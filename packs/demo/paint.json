@@ -7,7 +7,7 @@
     { "name": "Rust", "code": "DEMO-404" }
   ],
   "groups": [
-    { "id": "A", "label": "Building A", "parts": { "Body": "River Stone", "Trim": "Linen", "Door": "Harbor Blue" }, "note": "Porch rails: Rust" },
-    { "id": "B", "label": "Building B", "parts": { "Body": "Linen", "Trim": "River Stone", "Door": "Rust" } }
+    { "id": "A", "label": "Building A", "addresses": ["2, 4, 6, 8 Orchard Lane"], "parts": { "Body": "River Stone", "Trim": "Linen", "Door": "Harbor Blue" }, "note": "Porch rails: Rust" },
+    { "id": "B", "label": "Building B", "addresses": ["1, 3, 5, 7 Orchard Lane", "10 Maple Court"], "parts": { "Body": "Linen", "Trim": "River Stone", "Door": "Rust" } }
   ]
 }

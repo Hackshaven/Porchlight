@@ -44,6 +44,9 @@
     "name": "Acorn",
     "intro": "Ask a question about Maple Commons' rules and documents. Acorn answers from the documents and shows where each point comes from."
   },
+  "signIn": {
+    "intro": "Owners and residents of Maple Commons can sign in to follow their requests and see their home's paint scheme and who looks after each part. The manager links your sign-in to your home after checking the owner list."
+  },
   "porch": {
     "tagline": "A made-up neighborhood for trying Porchlight",
     "quickLinks": [

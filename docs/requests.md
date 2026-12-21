@@ -28,8 +28,9 @@ Deadlines are calendar days in `community.timeZone` (default UTC).
    The app checks the Access token's signature, audience, issuer, expiry and email itself, so the desk stays closed if Access is misconfigured or bypassed.
 
    Optional, for debugging while the site holds only test requests: `DESK_VIEWER_TOKENS`, comma-separated client IDs of Access service tokens (they end in `.access`). A listed token can open the desk read-only: it sees requests but gets no forms, and any change it tries is refused. Add a Service Auth policy for the token to the Access application. Remove the token from the list before real requests come in.
-3. **Local development.** `npm run db:local` creates the tables in a local SQLite file. Copy `.dev.vars.example` to `.dev.vars` to act as a staff member on `localhost` only.
+3. **Resident sign-in (optional).** Owners and residents can sign in by emailed code to see their requests and their home in one place; see [signin.md](signin.md).
+4. **Local development.** `npm run db:local` creates the tables in a local SQLite file. Copy `.dev.vars.example` to `.dev.vars` to act as a staff member on `localhost` only.
 
 ## Privacy
 
-Requests hold personal details, so they live only in the database, never in files or logs. Staff see contact details; the tracking page doesn't. Coming next: email notices (so people needn't keep the link), file uploads for drawings and photos, and resident sign-in that links requests to a home.
+Requests hold personal details, so they live only in the database, never in files or logs. Staff see contact details; the tracking page doesn't. A signed-in person's requests are tied to them and, once staff link them to a home, to that home ([signin.md](signin.md)). Coming next: email notices (so people needn't keep the link) and file uploads for drawings and photos.

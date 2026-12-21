@@ -47,6 +47,10 @@ export function validatePack(pack: Pack): string[] {
     if (!str(c.assistant.name) || c.assistant.name.length > 30) errors.push('community.assistant.name is required and must be 30 characters or fewer');
     if (c.assistant.intro !== undefined && (!str(c.assistant.intro) || c.assistant.intro.length > 400)) errors.push('community.assistant.intro must be 400 characters or fewer');
   }
+  if (c.signIn !== undefined) {
+    if (typeof c.signIn !== 'object' || c.signIn === null) errors.push('community.signIn must be an object, such as {}');
+    else if (c.signIn.intro !== undefined && (!str(c.signIn.intro) || c.signIn.intro.length > 400)) errors.push('community.signIn.intro must be 400 characters or fewer');
+  }
 
   const homeTypeIds = new Set((c.homeTypes || []).map((h) => h.id));
 

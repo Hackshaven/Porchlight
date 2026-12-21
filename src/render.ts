@@ -5,7 +5,7 @@ import { icon, type IconName } from './icons.ts';
 
 export const SOURCE_URL = 'https://github.com/Hackshaven/Porchlight';
 
-const WHO_LABEL: Record<Who, string> = {
+export const WHO_LABEL: Record<Who, string> = {
   association: 'The association',
   owner: 'You, the owner',
   shared: 'Shared',
@@ -85,7 +85,7 @@ h2.label,h3.label{font-family:var(--body);font-size:12px}
 .detail .material{background:var(--surface);border-radius:4px;padding:8px 12px}
 .titlebar{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px}
 .badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:700;background:var(--tint);color:var(--brand)}
-.badge.owner{background:var(--warm);color:var(--ink)}.badge.ask{background:transparent;border:1px solid var(--line);color:var(--ink)}
+.badge.owner{background:var(--warm);color:var(--ink)}.badge.ask{display:inline-block;margin:0;max-width:none;background:transparent;border:1px solid var(--line);color:var(--ink)}
 footer.site{background:var(--brand);color:var(--tint);padding:28px 0;font-size:14px}
 footer.site a{color:var(--on-brand)}
 footer.site .wrap{display:flex;flex-wrap:wrap;gap:8px 32px;justify-content:space-between}
@@ -137,6 +137,8 @@ export function layout(pack: Pack, title: string, path: string, body: string): s
   const portalUrl = c.contacts.portal?.url;
   const portal = portalUrl ? ` Official notices and payments: <a href="${e(portalUrl)}">${e(c.contacts.portal?.name || portalUrl)}</a>.` : '';
   const portalPill = portalUrl ? `<a class="pill" href="${e(portalUrl)}">${e(c.contacts.portal?.name || 'Owner portal')}</a>` : '';
+  // A plain link, the same for everyone, so public pages can still be cached.
+  const homePill = c.signIn ? `<a class="pill" href="/me"${path === '/me' ? ' aria-current="page"' : ''}>Your home</a>` : '';
   const logo = pack.assets?.logo ? '<img src="/logo.svg" alt="" width="40" height="40">' : '';
   return `<!doctype html>
 <html lang="en">
@@ -149,7 +151,7 @@ ${fonts}
 </head>
 <body>
 <a class="skip" href="#content">Skip to content</a>
-<header class="site"><div class="wrap"><a class="brandname" href="/">${logo}<span>${e(c.name)}</span></a><nav class="main" aria-label="Main">${navHtml}</nav>${portalPill}</div></header>
+<header class="site"><div class="wrap"><a class="brandname" href="/">${logo}<span>${e(c.name)}</span></a><nav class="main" aria-label="Main">${navHtml}</nav>${portalPill}${homePill}</div></header>
 ${body}
 <footer class="site"><div class="wrap"><p>${e(c.disclaimer)}${portal}</p><p>Runs on <a href="${SOURCE_URL}">Porchlight</a>, open-source software for neighborhood associations.</p></div></footer>
 </body>

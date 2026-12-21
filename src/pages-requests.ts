@@ -34,7 +34,7 @@ export function notSetUp(pack: Pack): string {
   return layout(pack, 'Requests', '/request', main(`<h1>Requests</h1><p>Requests aren't turned on for this site yet.${contact}</p>`));
 }
 
-export function requestForm(pack: Pack, values: Record<string, string>, problems: string[] = []): string {
+export function requestForm(pack: Pack, values: Record<string, string>, problems: string[] = [], signedInAs = ''): string {
   const v = (k: string) => e(values[k] || '');
   const kindChoice = (values.kind || '') as Kind | '';
   const kinds = (Object.keys(KINDS) as Kind[])
@@ -56,6 +56,7 @@ export function requestForm(pack: Pack, values: Record<string, string>, problems
     : '';
   const body = main(`<h1>Send a request</h1>
 <p>Your request goes to the board and the manager. You'll get a private link to follow it and add details. Keep that link: anyone who has it can read the request.</p>
+${signedInAs ? `<p class="card">You're signed in as <strong>${e(signedInAs)}</strong>. This request will also be on <a href="/me">your home page</a>.</p>` : ''}
 ${emergencyNote(pack)}
 ${problemsBox(problems)}
 <form class="stack" method="post" action="/request">
@@ -83,15 +84,15 @@ export function requestSent(pack: Pack, id: string, trackingUrl: string): string
   return layout(pack, `Request ${id}`, '/request', body);
 }
 
-function statusBadge(status: keyof typeof STATUSES): string {
+export function statusBadge(status: keyof typeof STATUSES): string {
   return `<span class="badge${status === 'waiting' ? ' owner' : ''}">${e(STATUSES[status])}</span>`;
 }
 
-function stampText(at: string): string {
+export function stampText(at: string): string {
   return showDate(at.slice(0, 10));
 }
 
-function dueText(pack: Pack, due: string): string {
+export function dueText(pack: Pack, due: string): string {
   const left = daysBetween(today(timeZoneOf(pack)), due);
   const when = left > 1 ? `${left} days left` : left === 1 ? '1 day left' : left === 0 ? 'due today' : `${-left} day${left === -1 ? '' : 's'} late`;
   return `<span class="due${left < 0 ? ' late' : ''}">${e(showDate(due))}</span> (${when})`;
@@ -133,18 +134,24 @@ function clockList(pack: Pack, clocks: ClockRow[]): string {
     .join('')}</ul>`;
 }
 
-export function trackingPage(pack: Pack, token: string, req: RequestRow, events: EventRow[], clocks: ClockRow[], notice = ''): string {
+/**
+ * One request as its sender sees it. `action` is where the "add details" form posts: the
+ * private link (/r/<token>) or the signed-in page (/me/r/<id>). `extra` is safe HTML shown
+ * under the notice.
+ */
+export function trackingPage(pack: Pack, action: string, req: RequestRow, events: EventRow[], clocks: ClockRow[], notice = '', extra = ''): string {
   const running = clocks.filter((c) => !c.stopped_on);
   const body = main(`<p class="label">Request ${e(req.id)} · ${e(KINDS[req.kind].label)}</p>
 <h1>${e(req.title)}</h1>
 <p>${statusBadge(req.status)} · Sent ${e(stampText(req.created_at))}</p>
 ${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}
+${extra}
 ${running.length ? `<section aria-labelledby="h-dl"><h2 id="h-dl" style="font-size:21px">Deadlines</h2>${clockList(pack, running)}</section>` : ''}
 <section aria-labelledby="h-what"><h2 id="h-what" style="font-size:21px">What you sent</h2><div class="card pre">${e(req.body)}</div></section>
 <section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(events, false)}</section>
 ${req.status === 'closed' ? '<p>This request is closed. To follow up, send a new request.</p>' : `<section aria-labelledby="h-add"><h2 id="h-add" style="font-size:21px">Add details</h2>
-<form class="stack" method="post" action="/r/${e(token)}"><div><label for="msg">Message to the board and manager</label><textarea id="msg" name="message" maxlength="5000" required></textarea></div><div><button class="btn" type="submit">Add to my request</button></div></form></section>`}
-<p style="margin-top:32px"><small>This page is private to whoever has its link.</small></p>`);
+<form class="stack" method="post" action="${e(action)}"><div><label for="msg">Message to the board and manager</label><textarea id="msg" name="message" maxlength="5000" required></textarea></div><div><button class="btn" type="submit">Add to my request</button></div></form></section>`}
+<p style="margin-top:32px"><small>${action.startsWith('/me/') ? 'Only you can see this page while signed in. Anyone with the request\'s private link can see it too.' : 'This page is private to whoever has its link.'}</small></p>`);
   return layout(pack, `Request ${req.id}`, '', body);
 }
 
@@ -156,7 +163,7 @@ export function staffOnly(pack: Pack): string {
   return layout(pack, 'Staff only', '', main(`<h1>This page is for the board and the manager</h1><p>Sign in with an email on the staff list. If you should have access, ask the site's administrator.</p>`));
 }
 
-export function desk(pack: Pack, staff: string, rows: DeskRow[], show: 'open' | 'closed'): string {
+export function desk(pack: Pack, staff: string, rows: DeskRow[], show: 'open' | 'closed', withPeople = false): string {
   const tabs = `<ul class="seg" style="margin-bottom:16px"><li><a href="/desk"${show === 'open' ? ' aria-current="true"' : ''}>Open</a></li><li><a href="/desk?show=closed"${show === 'closed' ? ' aria-current="true"' : ''}>Closed</a></li></ul>`;
   const table = rows.length
     ? `<div class="table-wrap"><table><thead><tr><th scope="col">Request</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Urgency</th><th scope="col">Sent</th><th scope="col">Next deadline</th></tr></thead><tbody>${rows
@@ -166,11 +173,18 @@ export function desk(pack: Pack, staff: string, rows: DeskRow[], show: 'open' | 
         )
         .join('')}</tbody></table></div>`
     : `<p>No ${show} requests.</p>`;
-  const body = main(`<p class="label">Staff desk · signed in as ${e(staff)}</p><h1>Requests</h1>${tabs}${table}`);
+  const people = withPeople ? `<p><a href="/desk/people">People and homes</a></p>` : '';
+  const body = main(`<p class="label">Staff desk · signed in as ${e(staff)}</p><div class="titlebar"><h1>Requests</h1>${people}</div>${tabs}${table}`);
   return layout(pack, 'Staff desk', '/desk', body);
 }
 
-export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: EventRow[], clocks: ClockRow[], problem = '', canAct = true): string {
+export interface Requester {
+  id: string;
+  email: string;
+  homes: string[];
+}
+
+export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: EventRow[], clocks: ClockRow[], problem = '', canAct = true, requester: Requester | null = null): string {
   const part = req.part_id ? pack.maintenance?.parts.find((p) => p.id === req.part_id) : undefined;
   // Each piece is already safe HTML: the name escaped, the links built from escaped values.
   const contact = [
@@ -204,7 +218,8 @@ ${canAct ? `<section aria-labelledby="h-reply"><h2 id="h-reply" style="font-size
 <dt>Sent</dt><dd>${e(stampText(req.created_at))}</dd>
 ${req.where_text ? `<dt>Where</dt><dd>${e(req.where_text)}</dd>` : ''}
 ${part ? `<dt>Part</dt><dd><a href="/explorer?part=${e(part.id)}">${e(part.label)}</a></dd>` : ''}
-<dt>Contact</dt><dd>${contact || '<small>None given</small>'}</dd></dl>
+<dt>Contact</dt><dd>${contact || '<small>None given</small>'}</dd>
+${requester ? `<dt>Signed in</dt><dd><a href="/desk/people/${e(requester.id)}">${e(requester.email)}</a><br><small>${requester.homes.length ? requester.homes.map(e).join('<br>') : 'Not linked to a home'}</small></dd>` : ''}</dl>
 ${canAct ? `<form method="post" action="/desk/r/${e(req.id)}" class="inline-form" style="margin-top:16px"><input type="hidden" name="action" value="status"><label for="status" class="sr">Status</label><select id="status" name="status">${statusOptions}</select><button class="btn outline" type="submit">Set status</button></form>` : ''}
 </section>
 <section class="card" aria-labelledby="h-clocks"><h2 id="h-clocks" style="font-size:21px">Deadlines</h2>${clockList(pack, clocks) || '<p>No deadlines running.</p>'}

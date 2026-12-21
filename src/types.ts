@@ -55,6 +55,14 @@ export interface Community {
     /** One or two sentences at the top of the Ask page. */
     intro?: string;
   };
+  /**
+   * Resident sign-in by emailed code. Leave it out and there is no sign-in or "Your home" page.
+   * Needs the records database, an email binding and EMAIL_FROM (docs/signin.md).
+   */
+  signIn?: {
+    /** A sentence or two at the top of the sign-in page: who can sign in and what they'll see. */
+    intro?: string;
+  };
   porch?: {
     /** Small line above the home page heading, e.g. "A lakeside neighborhood". Defaults to place. */
     tagline?: string;

@@ -32,6 +32,9 @@ export type Urgency = keyof typeof URGENCIES;
 export interface RequestRow {
   id: string;
   kind: Kind;
+  /** The signed-in person who sent it or added it to their page. */
+  opened_by: string | null;
+  home_id: string | null;
   where_text: string | null;
   part_id: string | null;
   title: string;
@@ -75,6 +78,10 @@ export interface NewRequest {
   name?: string;
   email?: string;
   phone?: string;
+  /** The signed-in person who sent it, so it shows on their "Your home" page. */
+  openedBy?: string;
+  /** Their home, when they're linked to exactly one. */
+  homeId?: string;
 }
 
 const LIMITS = { title: 140, body: 5000, where: 200, name: 120, email: 200, phone: 40 };
@@ -116,7 +123,7 @@ export function parseRequestForm(form: FormData, pack: Pack): { request?: NewReq
   };
 }
 
-function base64url(bytes: Uint8Array): string {
+export function base64url(bytes: Uint8Array): string {
   let s = '';
   for (const b of bytes) s += String.fromCharCode(b);
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -144,10 +151,10 @@ export async function createRequest(db: Database, pack: Pack, r: NewRequest, now
   const statements = [
     db
       .prepare(
-        `INSERT INTO requests (id, kind, tracking_hash, where_text, part_id, title, body, urgency, contact_name, contact_email, contact_phone, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO requests (id, kind, tracking_hash, home_id, opened_by, where_text, part_id, title, body, urgency, contact_name, contact_email, contact_phone, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .bind(id, r.kind, await hashToken(token), r.where ?? null, r.partId ?? null, r.title, r.body, r.urgency, r.name ?? null, r.email ?? null, r.phone ?? null, at, at),
+      .bind(id, r.kind, await hashToken(token), r.homeId ?? null, r.openedBy ?? null, r.where ?? null, r.partId ?? null, r.title, r.body, r.urgency, r.name ?? null, r.email ?? null, r.phone ?? null, at, at),
     db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) VALUES (?, ?, 'requester', 'opened', 1, NULL)`).bind(id, at),
   ];
   // A records request starts its legal clock on receipt.
