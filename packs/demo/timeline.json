@@ -1,0 +1,9 @@
+{
+  "title": "Our story",
+  "entries": [
+    { "year": "1888", "text": "A maple orchard is planted along the creek.", "source": "Demo history society" },
+    { "year": "1952", "text": "A cider mill goes up beside the orchard.", "source": "Demo county records" },
+    { "year": "2003", "text": "Maple Commons is built around the old mill." },
+    { "year": "2027", "text": "The neighborhood moves its website to Porchlight." }
+  ]
+}

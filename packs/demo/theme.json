@@ -1,0 +1,18 @@
+{
+  "colors": {
+    "brand": "#1f4e5a",
+    "onBrand": "#f7f5ef",
+    "surface": "#f7f5ef",
+    "raised": "#ffffff",
+    "ink": "#1d1d1b",
+    "inkMuted": "#5a5a55",
+    "accent": "#8a3b12",
+    "line": "#b9b3a6",
+    "tint": "#dfeaec",
+    "warmTint": "#f6e7c9"
+  },
+  "fonts": {
+    "display": "Georgia, 'Times New Roman', serif",
+    "body": "system-ui, -apple-system, 'Segoe UI', sans-serif"
+  }
+}

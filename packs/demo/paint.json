@@ -1,0 +1,13 @@
+{
+  "source": "the demo color sheet (made up)",
+  "colors": [
+    { "name": "River Stone", "code": "DEMO-101" },
+    { "name": "Harbor Blue", "code": "DEMO-202" },
+    { "name": "Linen", "code": "DEMO-303" },
+    { "name": "Rust", "code": "DEMO-404" }
+  ],
+  "groups": [
+    { "id": "A", "label": "Building A", "parts": { "Body": "River Stone", "Trim": "Linen", "Door": "Harbor Blue" }, "note": "Porch rails: Rust" },
+    { "id": "B", "label": "Building B", "parts": { "Body": "Linen", "Trim": "River Stone", "Door": "Rust" } }
+  ]
+}

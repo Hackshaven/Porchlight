@@ -1,0 +1,64 @@
+# Porchlight
+
+Open-source software for neighborhood associations, built on Cloudflare Workers.
+
+Porchlight gives an owners association one place for the things neighbors actually look for: who fixes what, what needs approval, the paint colors, the next meeting, and how to send a request. The board and the manager get dashboards with clocks for legal deadlines and an AI helper that drafts, but never decides.
+
+The code is the same for every community. Everything that makes a site about one particular neighborhood (its name, history, rules in plain language, colors, contacts and settings) comes from a **community pack** that each deployment keeps in its own private repo. This repo ships a made-up demo community, Maple Commons, so you can run it right away.
+
+> Status: phase 0. The public "porch" works: home page, house explorer, questions with search, paint colors and custom pages. Sign-in, requests, the board room and AI come next (see the roadmap below).
+
+## Try it
+
+Needs Node 22.18 or later.
+
+```sh
+npm install
+npm test        # builds the demo pack and runs the tests
+npm run dev     # serves the demo at http://localhost:8787
+```
+
+## How a real community uses it
+
+1. Make a **private** settings repo with a `pack/` folder (see [docs/pack-format.md](docs/pack-format.md)), your own `wrangler.jsonc`, and a `deny-list.txt` of words that must never appear in this public repo.
+2. Build with your pack: `PACK_DIR=../your-settings/pack npm run build`.
+3. Deploy from the settings repo, with your Cloudflare account and ids kept there.
+
+```
+porchlight/                 public: app code, block library, law packs, demo community
+your-settings-repo/         private: community pack, brand, wrangler settings, deny list
+Cloudflare D1 and R2        records: owners, requests, votes, files (never in any repo)
+```
+
+## What's in here
+
+| Path | What it is |
+| --- | --- |
+| `src/` | The Worker: routing, pages, safe Markdown, pack validation |
+| `packs/demo/` | Maple Commons, a made-up community used for development and tests |
+| `packs/law/` | Clocks and notes from public law, shared by every community in a state (CC BY 4.0) |
+| `migrations/` | The D1 records schema (turned on in phase 1) |
+| `scripts/build-pack.ts` | Validates a pack folder and bundles it for the Worker |
+| `scripts/check-deny-list.ts` | Fails if a private deny list matches anything in the repo or its history |
+
+## Keeping communities out of the code
+
+This repo must never hold a real community's name, streets, people, domains or documents. Three things enforce that:
+
+- `.gitignore` ignores every pack except the demo and the law packs.
+- CI runs `scripts/check-deny-list.ts` with a private list stored as a repository secret. It reports file, line and term number only, so the log never repeats the private words.
+- Reviewers check new examples and tests use made-up names, `example.org` addresses and 555-01xx phone numbers.
+
+## Roadmap
+
+| Phase | What it adds |
+| --- | --- |
+| 0 | Public porch from a community pack (this) |
+| 1 | Owner sign-in (email link or passkey), requests with tracking pages and clocks, Cloudflare Access for staff |
+| 2 | Board room: needs-you queue, projects, finance view, meeting packet digest |
+| 3 | AI helpers: question answering with sources, request triage, draft replies and minutes (drafts only) |
+| 4 | Connectors and plugins: email forwarding, recordings, document stores |
+
+## License
+
+Code: [Apache License 2.0](LICENSE). Law packs and the demo community: CC BY 4.0. See [NOTICE](NOTICE).

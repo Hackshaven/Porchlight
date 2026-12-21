@@ -1,0 +1,66 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { handle } from '../src/index.ts';
+
+const get = (path: string) => handle(new Request(`https://demo.example${path}`));
+
+test('home page names the community and links the tasks', async () => {
+  const res = get('/');
+  assert.equal(res.status, 200);
+  const body = await res.text();
+  assert.match(body, /Maple Commons/);
+  assert.match(body, /href="\/explorer"/);
+  assert.match(body, /Call 911 first/);
+});
+
+test('every page sends the security headers', () => {
+  for (const path of ['/', '/explorer', '/faq', '/paint', '/p/our-story', '/missing']) {
+    const res = get(path);
+    assert.match(res.headers.get('content-security-policy') || '', /script-src 'none'/, path);
+    assert.equal(res.headers.get('x-content-type-options'), 'nosniff', path);
+  }
+});
+
+test('house explorer shows the rule for the chosen part and home type', async () => {
+  const body = await get('/explorer?type=house&part=roof').text();
+  assert.match(body, /Owners of detached houses look after the whole roof/);
+  assert.match(body, /aria-current="true"[^>]*>Detached house|Detached house/);
+});
+
+test('house explorer falls back to the first part for an unknown id', async () => {
+  const res = get('/explorer?type=nope&part=nope');
+  assert.equal(res.status, 200);
+  assert.match(await res.text(), /Roof/);
+});
+
+test('question search keeps only matching sections and escapes the query', async () => {
+  const body = await get('/faq?q=%3Cscript%3Ebins').text();
+  assert.doesNotMatch(body, /<script>bins/);
+  const hits = await get('/faq?q=bins').text();
+  assert.match(hits, /1 section mentions “bins”/);
+  assert.match(hits, /After 6 PM/);
+  assert.doesNotMatch(hits, /How long does approval take/);
+});
+
+test('paint table shows each color code and group notes', async () => {
+  const body = await get('/paint').text();
+  assert.match(body, /River Stone<br><small>DEMO-101<\/small>/);
+  assert.match(body, /<th scope="col">Notes<\/th>/);
+  assert.match(body, /Porch rails: Rust/);
+});
+
+test('custom pages drop in pack blocks', async () => {
+  const body = await get('/p/our-story').text();
+  assert.match(body, /A maple orchard is planted/);
+});
+
+test('unknown pages and methods are refused', () => {
+  assert.equal(get('/nope').status, 404);
+  assert.equal(handle(new Request('https://demo.example/', { method: 'POST' })).status, 405);
+});
+
+test('the public pack API leaves out contacts', async () => {
+  const data = await get('/api/pack').json();
+  assert.equal(data.community.name, 'Maple Commons Owners Association');
+  assert.equal(JSON.stringify(data).includes('manager@example.org'), false);
+});

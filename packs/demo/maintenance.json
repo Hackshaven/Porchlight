@@ -1,0 +1,53 @@
+{
+  "source": "the demo maintenance chart (made up)",
+  "parts": [
+    {
+      "id": "roof",
+      "label": "Roof",
+      "byHomeType": {
+        "rowhome": { "who": "shared", "what": "The association replaces shingles. The structure underneath belongs to the owner.", "approval": "Yes, for any change of material or for solar panels.", "material": "Dark gray asphalt shingle.", "source": "Demo Declaration 6.1" },
+        "house": { "who": "owner", "what": "Owners of detached houses look after the whole roof.", "approval": "Yes, for any change of material or color.", "material": "Dark gray asphalt shingle.", "source": "Demo Declaration 6.3" }
+      }
+    },
+    {
+      "id": "siding",
+      "label": "Siding and paint",
+      "byHomeType": {
+        "rowhome": { "who": "association", "what": "The association repairs and repaints siding on a set cycle.", "approval": "Yes. Colors must match the building's color group.", "source": "Demo Declaration 6.1" },
+        "house": { "who": "owner", "what": "Owners repair and repaint their own siding.", "approval": "Yes, for any color change.", "source": "Demo Declaration 6.3" }
+      }
+    },
+    {
+      "id": "windows",
+      "label": "Windows",
+      "byHomeType": {
+        "rowhome": { "who": "owner", "what": "Owners repair or replace windows, glass and screens.", "approval": "Yes, unless the new window matches the old one.", "source": "Demo Design Guidelines 4" },
+        "house": { "who": "owner", "what": "Owners repair or replace windows, glass and screens.", "approval": "Yes, unless the new window matches the old one.", "source": "Demo Design Guidelines 4" }
+      }
+    },
+    {
+      "id": "front-door",
+      "label": "Front door",
+      "byHomeType": {
+        "rowhome": { "who": "shared", "what": "Owners replace the door. The association paints it.", "approval": "Yes, for a new style or color.", "source": "Demo Design Guidelines 4" },
+        "house": { "who": "owner", "what": "Owners look after the door, inside and out.", "approval": "Yes, for a new style or color.", "source": "Demo Design Guidelines 4" }
+      }
+    },
+    {
+      "id": "gutters",
+      "label": "Gutters",
+      "byHomeType": {
+        "rowhome": { "who": "ask", "what": "Keep them clear. For a repair, ask the manager, who can say who pays.", "approval": "No approval needed to clean them.", "source": "Demo Rules 7" },
+        "house": { "who": "owner", "what": "Owners clean and repair their gutters.", "approval": "No approval needed to clean them.", "source": "Demo Rules 7" }
+      }
+    },
+    {
+      "id": "common-landscaping",
+      "label": "Common lawns and trees",
+      "byHomeType": {
+        "rowhome": { "who": "association", "what": "The association looks after lawns and trees in the common areas.", "approval": "Don't change grading or drainage. Removing a tree needs approval.", "source": "Demo Declaration 5.2" },
+        "house": { "who": "owner", "what": "Owners look after their own yard. The association looks after the common areas.", "approval": "Removing a tree needs approval.", "source": "Demo Declaration 5.2" }
+      }
+    }
+  ]
+}

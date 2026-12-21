@@ -1,0 +1,19 @@
+{
+  "id": "us-co",
+  "jurisdiction": "Colorado, USA (Colorado Common Interest Ownership Act)",
+  "asOf": "2026-12",
+  "clocks": [
+    {
+      "id": "records-request",
+      "label": "Records request",
+      "days": 10,
+      "dayKind": "business",
+      "startsOn": "the association receives the owner's written request",
+      "citation": "C.R.S. 38-33.3-317"
+    }
+  ],
+  "notes": [
+    "A starting point, not legal advice. Check each clock against the current statute and your association's attorney before relying on it.",
+    "Yearly owner disclosures: C.R.S. 38-33.3-209.4. Add the due date that applies to your association in its community pack."
+  ]
+}

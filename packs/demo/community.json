@@ -1,0 +1,33 @@
+{
+  "id": "maple-commons",
+  "name": "Maple Commons Owners Association",
+  "shortName": "Maple Commons",
+  "place": "A made-up neighborhood in Example City, Colorado",
+  "lawPack": "us-co",
+  "homeTypes": [
+    { "id": "rowhome", "label": "Rowhome" },
+    { "id": "house", "label": "Detached house" }
+  ],
+  "contacts": {
+    "manager": {
+      "name": "Sam Rivera",
+      "org": "Example Property Management",
+      "email": "manager@example.org",
+      "phone": "555-0100",
+      "note": "Handles requests, account questions and records requests."
+    },
+    "portal": {
+      "name": "Owner portal",
+      "url": "https://example.org/portal",
+      "note": "Dues, statements and official notices."
+    },
+    "emergency": "Then call the management company's after-hours line, 555-0199, for water or building emergencies. This page works without signing in."
+  },
+  "clocks": {
+    "architecturalDecisionDays": 45
+  },
+  "disclaimer": "Demo content for a made-up neighborhood. In a real deployment this line says the site is an informal guide and the governing documents control.",
+  "pages": [
+    { "slug": "our-story", "title": "Our story", "file": "pages/our-story.md" }
+  ]
+}

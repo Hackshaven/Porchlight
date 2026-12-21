@@ -1,0 +1,233 @@
+import type { Pack, Part, PartRule, Who } from './types.ts';
+import { escapeHtml as e, inline, renderMarkdown } from './markdown.ts';
+
+const WHO_LABEL: Record<Who, string> = {
+  association: 'The association',
+  owner: 'You, the owner',
+  shared: 'Shared',
+  ask: 'Ask the manager',
+};
+
+function css(pack: Pack): string {
+  const c = pack.theme.colors;
+  const f = pack.theme.fonts;
+  return `
+:root{--brand:${c.brand};--on-brand:${c.onBrand};--surface:${c.surface};--raised:${c.raised};--ink:${c.ink};--muted:${c.inkMuted};--accent:${c.accent};--line:${c.line};--tint:${c.tint};--warm:${c.warmTint};
+--display:${f.display};--body:${f.body}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--surface);color:var(--ink);font:17px/1.55 var(--body)}
+a{color:var(--accent)}a:hover{color:var(--ink)}
+h1,h2,h3{font-family:var(--display);color:var(--brand);line-height:1.2;margin:0 0 .5em}
+h1{font-size:clamp(32px,5vw,48px)}h2{font-size:28px}h3{font-size:21px}
+.wrap{max-width:1160px;margin:0 auto;padding:0 24px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.skip{position:absolute;left:-999px}.skip:focus{left:8px;top:8px;background:#fff;padding:8px;z-index:9}
+header.site{background:var(--brand);color:var(--on-brand)}
+header.site .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;padding-top:14px;padding-bottom:14px}
+header.site a{color:var(--on-brand);text-decoration:none;font-weight:700}
+header.site a:hover,header.site a[aria-current]{text-decoration:underline;text-underline-offset:6px}
+.brandname{font-family:var(--display);font-size:20px;margin-right:auto}
+nav.main{display:flex;flex-wrap:wrap;gap:4px 20px;font-size:15px}
+.hero{background:var(--brand);color:var(--on-brand);padding:40px 0 56px}
+.hero h1{color:var(--on-brand)}.hero p{color:var(--tint);max-width:640px}
+.ask{display:flex;flex-wrap:wrap;gap:8px;max-width:760px;margin-top:20px}
+.ask input{flex:1 1 320px;min-height:52px;padding:0 16px;border:2px solid var(--on-brand);border-radius:6px;font:17px var(--body)}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 20px;border-radius:6px;border:2px solid var(--brand);background:var(--brand);color:var(--on-brand);font:700 16px var(--body);text-decoration:none;cursor:pointer}
+.btn.light{background:var(--surface);color:var(--brand);border-color:var(--surface)}
+.btn.outline{background:transparent;color:var(--brand)}
+main{padding:40px 0 64px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin:0;padding:0;list-style:none}
+.tile{display:block;height:100%;padding:20px;background:var(--raised);border:1px solid var(--line);border-radius:6px;color:var(--ink);text-decoration:none}
+.tile:hover{border-color:var(--muted)}.tile strong{display:block;font-family:var(--display);color:var(--brand);font-size:20px;margin-bottom:4px}
+.tile span{color:var(--muted);font-size:15px}
+.cols{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:32px;margin-top:40px}
+@media (max-width:820px){.cols{grid-template-columns:1fr}}
+.card{background:var(--raised);border:1px solid var(--line);border-radius:6px;padding:20px;margin-bottom:16px}
+.callout{background:var(--warm);border-radius:6px;padding:20px;margin-bottom:16px}
+.callout .label,.label{font-size:12px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:var(--muted);margin:0 0 6px}
+.contact{background:var(--tint);border-radius:6px;padding:20px}
+.timeline{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:20px;list-style:none;margin:16px 0 0;padding:0}
+.timeline li{border-top:3px solid var(--line);padding-top:12px}.timeline b{display:block;font-family:var(--display);font-size:26px;color:var(--brand)}
+.timeline small{display:block;color:var(--muted);margin-top:4px}
+.prose{max-width:780px}.prose h2{margin-top:1.6em}
+.table-wrap{overflow-x:auto;margin:16px 0}
+table{border-collapse:separate;border-spacing:0;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px 10px 0;border-bottom:1px solid var(--line)}
+thead th{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:0}
+.chip{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--brand);border-radius:999px;color:var(--brand);background:var(--raised);text-decoration:none;font-weight:700;font-size:15px}
+.chip[aria-current]{background:var(--brand);color:var(--on-brand)}
+.badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:700;background:var(--tint);color:var(--brand)}
+.badge.owner{background:var(--warm);color:var(--ink)}.badge.ask{background:transparent;border:1px solid var(--line);color:var(--ink)}
+footer.site{background:var(--brand);color:var(--tint);padding:28px 0;font-size:14px}
+footer.site a{color:var(--on-brand)}
+mark{background:var(--warm);color:inherit}
+`;
+}
+
+function layout(pack: Pack, title: string, path: string, body: string): string {
+  const c = pack.community;
+  const nav: Array<[string, string]> = [['/', 'Home'], ['/explorer', 'Who fixes this?'], ['/faq', 'Questions']];
+  if (pack.paint) nav.push(['/paint', 'Paint colors']);
+  for (const p of c.pages || []) nav.push([`/p/${p.slug}`, p.title]);
+  const navHtml = nav
+    .map(([href, label]) => `<a href="${href}"${href === path ? ' aria-current="page"' : ''}>${e(label)}</a>`)
+    .join('');
+  const fonts = pack.theme.fonts.googleFontsCss ? `<link rel="stylesheet" href="${e(pack.theme.fonts.googleFontsCss)}">` : '';
+  const portal = c.contacts.portal?.url ? ` Official notices and payments: <a href="${e(c.contacts.portal.url)}">${e(c.contacts.portal.name || c.contacts.portal.url)}</a>.` : '';
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${e(title)} · ${e(c.shortName)}</title>
+${fonts}
+<style>${css(pack)}</style>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="site"><div class="wrap"><a class="brandname" href="/">${e(c.name)}</a><nav class="main" aria-label="Main">${navHtml}</nav></div></header>
+${body}
+<footer class="site"><div class="wrap"><p>${e(c.disclaimer)}${portal}</p><p>Runs on Porchlight, open-source software for neighborhood associations.</p></div></footer>
+</body>
+</html>`;
+}
+
+function contactsAside(pack: Pack): string {
+  const m = pack.community.contacts.manager;
+  const manager = m
+    ? `<section class="contact" aria-labelledby="h-contact"><h2 id="h-contact" style="font-size:21px">Questions?</h2>
+<p><strong>${e(m.name || '')}</strong>${m.org ? `, ${e(m.org)}` : ''}</p>
+<p>${m.email ? `<a href="mailto:${e(m.email)}">${e(m.email)}</a>` : ''}${m.phone ? `<br><a href="tel:${e(m.phone.replace(/[^0-9+]/g, ''))}">${e(m.phone)}</a>` : ''}</p>
+${m.note ? `<p class="label" style="text-transform:none;letter-spacing:0">${e(m.note)}</p>` : ''}</section>`
+    : '';
+  return `<aside><section class="callout" aria-labelledby="h-emerg"><p class="label">Emergency</p><h2 id="h-emerg" style="font-size:21px;color:var(--ink)">Fire, gas or injury? Call 911 first.</h2><p>${e(pack.community.contacts.emergency)}</p></section>${manager}</aside>`;
+}
+
+export function timelineBlock(pack: Pack): string {
+  if (!pack.timeline) return '';
+  const items = pack.timeline.entries
+    .map((t) => `<li><b>${e(t.year)}</b>${inline(t.text)}${t.source ? `<small>Source: ${e(t.source)}</small>` : ''}</li>`)
+    .join('');
+  return `<section aria-labelledby="h-timeline"><h2 id="h-timeline">${e(pack.timeline.title)}</h2><ol class="timeline">${items}</ol></section>`;
+}
+
+export function porch(pack: Pack): string {
+  const tiles: Array<[string, string, string]> = [
+    ['/explorer', 'Who fixes this?', 'Pick a part of your home to see who looks after it and whether a change needs approval.'],
+    ['/faq', 'Questions and answers', 'Rules, requests, meetings and dues, in plain language with sources.'],
+  ];
+  if (pack.paint) tiles.push(['/paint', 'Paint colors', 'The approved colors for each building, with paint codes.']);
+  for (const p of pack.community.pages || []) tiles.push([`/p/${p.slug}`, p.title, 'More about the neighborhood.']);
+  const portal = pack.community.contacts.portal;
+  if (portal?.url) tiles.push([portal.url, portal.name || 'Owner portal', portal.note || 'Dues, statements and official notices.']);
+  const tileHtml = tiles.map(([href, t, d]) => `<li><a class="tile" href="${e(href)}"><strong>${e(t)}</strong><span>${e(d)}</span></a></li>`).join('');
+  const body = `<section class="hero"><div class="wrap">
+<p class="label" style="color:var(--tint)">${e(pack.community.place)}</p>
+<h1>What do you need today?</h1>
+<p>Answers come from the neighborhood's own documents. No sign-in needed.</p>
+<form class="ask" action="/faq" method="get" role="search"><label class="sr" for="q">Search the questions</label><input id="q" name="q" type="search" placeholder="Search rules, repairs, meetings or dues"><button class="btn light" type="submit">Search</button></form>
+</div></section>
+<main id="content"><div class="wrap">
+<h2>Start with a task</h2>
+<ul class="tiles">${tileHtml}</ul>
+<div class="cols"><div>${timelineBlock(pack)}</div>${contactsAside(pack)}</div>
+</div></main>`;
+  return layout(pack, 'Home', '/', body);
+}
+
+function ruleDetail(part: Part, rule: PartRule, typeLabel: string): string {
+  return `<section class="card" aria-live="polite" aria-labelledby="h-part">
+<p class="label">${e(typeLabel)}</p>
+<h2 id="h-part">${e(part.label)}</h2>
+<p><span class="badge ${rule.who}">${e(WHO_LABEL[rule.who])}</span></p>
+<h3 class="label">Who looks after it</h3><p>${inline(rule.what)}</p>
+${rule.material ? `<h3 class="label">Color or material</h3><p>${inline(rule.material)}</p>` : ''}
+<h3 class="label">Does a change need approval?</h3><p>${inline(rule.approval)}</p>
+${rule.source ? `<p class="label" style="text-transform:none;letter-spacing:0">Source: ${e(rule.source)}</p>` : ''}
+</section>`;
+}
+
+export function explorer(pack: Pack, url: URL): string {
+  const types = pack.community.homeTypes;
+  const parts = pack.maintenance?.parts || [];
+  const type = types.find((t) => t.id === url.searchParams.get('type')) || types[0];
+  const part = parts.find((p) => p.id === url.searchParams.get('part')) || parts[0];
+  const typeChips = types
+    .map((t) => `<li><a class="chip" href="/explorer?type=${e(t.id)}${part ? `&amp;part=${e(part.id)}` : ''}"${t.id === type.id ? ' aria-current="true"' : ''}>${e(t.label)}</a></li>`)
+    .join('');
+  const partChips = parts
+    .map((p) => `<li><a class="chip" href="/explorer?type=${e(type.id)}&amp;part=${e(p.id)}"${part && p.id === part.id ? ' aria-current="true"' : ''}>${e(p.label)}</a></li>`)
+    .join('');
+  const rule = part ? part.byHomeType[type.id] : undefined;
+  const detail = part && rule
+    ? ruleDetail(part, rule, type.label)
+    : `<section class="card"><p>No rule is recorded for this part and home type yet. Ask the manager.</p></section>`;
+  const body = `<main id="content"><div class="wrap">
+<h1>Who fixes this?</h1>
+<p>Pick your home type and a part of the house.${pack.maintenance ? ` From ${e(pack.maintenance.source)}.` : ''}</p>
+<h2 class="label">Home type</h2><ul class="chips">${typeChips}</ul>
+<div class="cols"><div><h2 class="label">Part of the house</h2><ul class="chips">${partChips}</ul></div>${detail}</div>
+<p class="label" style="text-transform:none;letter-spacing:0">${e(pack.community.disclaimer)}</p>
+</div></main>`;
+  return layout(pack, 'Who fixes this?', '/explorer', body);
+}
+
+export function faq(pack: Pack, url: URL): string {
+  const q = (url.searchParams.get('q') || '').trim().slice(0, 100);
+  if (!pack.faq) return layout(pack, 'Questions', '/faq', `<main id="content"><div class="wrap"><h1>Questions</h1><p>No questions are published yet.</p></div></main>`);
+  const { html, sections } = renderMarkdown(pack.faq);
+  let content = html;
+  let summary = '';
+  if (q) {
+    const needle = q.toLowerCase();
+    const hits = sections.filter((s) => s.text.toLowerCase().includes(needle) || s.title.toLowerCase().includes(needle));
+    summary = `<p role="status">${hits.length} ${hits.length === 1 ? 'section mentions' : 'sections mention'} “${e(q)}”. <a href="/faq">Show everything</a></p>`;
+    content = hits.map((s) => s.html).join('\n');
+  }
+  const toc = sections.map((s) => `<li><a href="#${e(s.id)}">${inline(s.title)}</a></li>`).join('');
+  const body = `<main id="content"><div class="wrap">
+<h1>Questions and answers</h1>
+<form class="ask" action="/faq" method="get" role="search"><label class="sr" for="q">Search the questions</label><input id="q" name="q" type="search" value="${e(q)}" placeholder="Search"><button class="btn" type="submit">Search</button></form>
+${summary}
+<div class="cols"><article class="prose">${content}</article><nav aria-label="Sections" class="card"><p class="label">Sections</p><ul>${toc}</ul></nav></div>
+</div></main>`;
+  return layout(pack, 'Questions', '/faq', body);
+}
+
+export function paint(pack: Pack): string | null {
+  if (!pack.paint) return null;
+  const partNames = Array.from(new Set(pack.paint.groups.flatMap((g) => Object.keys(g.parts))));
+  const hasNotes = pack.paint.groups.some((g) => g.note);
+  const codes = new Map(pack.paint.colors.map((c) => [c.name, c.code]));
+  // A cell names a color; show its code under it so nobody has to cross-reference the key.
+  const cell = (value: string) => {
+    const code = codes.get(value);
+    return `<td>${e(value)}${code ? `<br><small>${e(code)}</small>` : ''}</td>`;
+  };
+  const head = `<tr><th scope="col">Group</th>${partNames.map((p) => `<th scope="col">${e(p)}</th>`).join('')}${hasNotes ? '<th scope="col">Notes</th>' : ''}</tr>`;
+  const rows = pack.paint.groups
+    .map((g) => `<tr><th scope="row">${e(g.label || g.id)}${g.addresses?.length ? `<br><small>${e(g.addresses.join(', '))}</small>` : ''}</th>${partNames.map((p) => cell(g.parts[p] || '')).join('')}${hasNotes ? `<td>${e(g.note || '')}</td>` : ''}</tr>`)
+    .join('');
+  const key = pack.paint.colors.map((c) => `<li><strong>${e(c.name)}</strong> ${e(c.code)}</li>`).join('');
+  const body = `<main id="content"><div class="wrap">
+<h1>Paint colors</h1><p>From ${e(pack.paint.source)}. Give the painter or store the code; screen colors are not exact.</p>
+<div class="table-wrap"><table><thead>${head}</thead><tbody>${rows}</tbody></table></div>
+<h2>Color key</h2><ul>${key}</ul>
+</div></main>`;
+  return layout(pack, 'Paint colors', '/paint', body);
+}
+
+export function customPage(pack: Pack, slug: string): string | null {
+  const ref = (pack.community.pages || []).find((p) => p.slug === slug);
+  const md = ref ? pack.pages[slug] : undefined;
+  if (!ref || md === undefined) return null;
+  // A line holding only {{timeline}} drops in the timeline block.
+  const parts = md.split(/^\{\{timeline\}\}\s*$/m);
+  const html = parts.map((p) => renderMarkdown(p).html).join(timelineBlock(pack));
+  return layout(pack, ref.title, `/p/${slug}`, `<main id="content"><div class="wrap"><article class="prose">${html}</article></div></main>`);
+}
+
+export function notFound(pack: Pack): string {
+  return layout(pack, 'Not found', '', `<main id="content"><div class="wrap"><h1>That page isn't here</h1><p><a href="/">Back to the home page</a></p></div></main>`);
+}

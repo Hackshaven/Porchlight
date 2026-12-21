@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+.env
+src/generated/
+# A real community's pack and deny list never live in this repo.
+packs/*
+!packs/demo/
+!packs/law/
+deny-list.txt

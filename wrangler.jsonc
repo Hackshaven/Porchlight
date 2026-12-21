@@ -1,0 +1,13 @@
+// Settings for local development with the demo community.
+// A real deployment keeps its own copy of this file, with its own names and ids,
+// in a private settings repo. Never put a real community's details here.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "porchlight-demo",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true }
+  // Phase 1 adds:
+  // "d1_databases": [{ "binding": "DB", "database_name": "porchlight", "database_id": "<from your settings repo>" }],
+  // "r2_buckets": [{ "binding": "PUBLIC_FILES", "bucket_name": "<public bucket>" }]
+}
