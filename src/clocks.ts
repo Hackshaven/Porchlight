@@ -1,0 +1,47 @@
+// Deadline arithmetic. Dates are plain YYYY-MM-DD strings in the community's time zone,
+// because a deadline is a day on the calendar, not an instant.
+
+/** Today's date in a time zone, as YYYY-MM-DD. */
+export function today(timeZone: string, now: Date = new Date()): string {
+  // en-CA formats as YYYY-MM-DD.
+  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+}
+
+function toUtc(date: string): Date {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d));
+}
+
+function fromUtc(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * The due date `days` after `start`. Business days skip Saturdays and Sundays; public
+ * holidays are not counted out, so a business-day clock can come out a day or two early,
+ * which errs on the safe side.
+ */
+export function dueDate(start: string, days: number, kind: 'calendar' | 'business'): string {
+  const d = toUtc(start);
+  if (kind === 'calendar') {
+    d.setUTCDate(d.getUTCDate() + days);
+    return fromUtc(d);
+  }
+  let left = days;
+  while (left > 0) {
+    d.setUTCDate(d.getUTCDate() + 1);
+    const wd = d.getUTCDay();
+    if (wd !== 0 && wd !== 6) left--;
+  }
+  return fromUtc(d);
+}
+
+/** Whole days from `from` to `to` (negative when `to` has passed). */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((toUtc(to).getTime() - toUtc(from).getTime()) / 86_400_000);
+}
+
+/** A friendly date such as "Mon, Feb 1, 2027". */
+export function showDate(date: string): string {
+  return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }).format(toUtc(date));
+}

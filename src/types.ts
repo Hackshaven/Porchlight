@@ -35,6 +35,8 @@ export interface Community {
   shortName: string;
   place: string;
   lawPack: string;
+  /** IANA time zone for deadlines, such as America/Denver. Defaults to UTC. */
+  timeZone?: string;
   homeTypes: HomeType[];
   contacts: {
     manager?: Contact;

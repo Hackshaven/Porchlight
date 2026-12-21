@@ -1,0 +1,277 @@
+// Requests: what owners and residents send, and what staff do with them.
+// Everything here reads and writes the records database; nothing here renders HTML.
+
+import type { Database } from './db.ts';
+import type { Pack } from './types.ts';
+import { dueDate, showDate, today } from './clocks.ts';
+
+export const KINDS = {
+  maintenance: { prefix: 'M', label: 'Something needs fixing' },
+  architectural: { prefix: 'A', label: 'An exterior change (architectural request)' },
+  records: { prefix: 'D', label: 'A records or documents request' },
+  question: { prefix: 'Q', label: 'A question' },
+  concern: { prefix: 'C', label: 'A concern about a neighbor or a rule' },
+  other: { prefix: 'O', label: 'Something else' },
+} as const;
+export type Kind = keyof typeof KINDS;
+
+export const STATUSES = {
+  new: 'Received',
+  reviewing: 'Being reviewed',
+  waiting: 'Waiting on you',
+  scheduled: 'Work scheduled',
+  decided: 'Decision made',
+  closed: 'Closed',
+} as const;
+export type Status = keyof typeof STATUSES;
+
+export const URGENCIES = { routine: 'Routine', soon: 'Soon, within a few days', urgent: 'Urgent, but not an emergency' } as const;
+export type Urgency = keyof typeof URGENCIES;
+
+export interface RequestRow {
+  id: string;
+  kind: Kind;
+  where_text: string | null;
+  part_id: string | null;
+  title: string;
+  body: string;
+  urgency: Urgency;
+  contact_name: string | null;
+  contact_email: string | null;
+  contact_phone: string | null;
+  status: Status;
+  created_at: string;
+  updated_at: string;
+  closed_at: string | null;
+}
+
+export interface EventRow {
+  id: number;
+  at: string;
+  actor: string;
+  kind: 'opened' | 'message' | 'reply' | 'note' | 'status' | 'clock';
+  public: number;
+  detail: string | null;
+}
+
+export interface ClockRow {
+  id: number;
+  rule_id: string;
+  label: string;
+  citation: string | null;
+  started_on: string;
+  due_on: string;
+  stopped_on: string | null;
+}
+
+export interface NewRequest {
+  kind: Kind;
+  title: string;
+  body: string;
+  where?: string;
+  partId?: string;
+  urgency: Urgency;
+  name?: string;
+  email?: string;
+  phone?: string;
+}
+
+const LIMITS = { title: 140, body: 5000, where: 200, name: 120, email: 200, phone: 40 };
+
+/** Checks a submitted form and returns the clean request, or a list of problems to show the person. */
+export function parseRequestForm(form: FormData, pack: Pack): { request?: NewRequest; problems: string[] } {
+  const get = (k: string) => String(form.get(k) ?? '').trim();
+  const problems: string[] = [];
+  const kind = get('kind') as Kind;
+  if (!(kind in KINDS)) problems.push('Choose what the request is about.');
+  const title = get('title');
+  if (!title) problems.push('Give the request a short title.');
+  const body = get('body');
+  if (!body) problems.push('Describe what you need.');
+  const urgency = (get('urgency') || 'routine') as Urgency;
+  if (!(urgency in URGENCIES)) problems.push('Choose how soon it needs attention.');
+  const email = get('email');
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) problems.push('Check the email address.');
+  const partId = get('part');
+  const parts = pack.maintenance?.parts || [];
+  if (partId && !parts.some((p) => p.id === partId)) problems.push('Choose a part of the house from the list.');
+  for (const [k, max] of Object.entries(LIMITS)) {
+    if (get(k).length > max) problems.push(`Keep the ${k === 'body' ? 'description' : k} under ${max} characters.`);
+  }
+  if (problems.length) return { problems };
+  return {
+    problems,
+    request: {
+      kind,
+      title,
+      body,
+      urgency,
+      where: get('where') || undefined,
+      partId: partId || undefined,
+      name: get('name') || undefined,
+      email: email || undefined,
+      phone: get('phone') || undefined,
+    },
+  };
+}
+
+function base64url(bytes: Uint8Array): string {
+  let s = '';
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export async function hashToken(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export function timeZoneOf(pack: Pack): string {
+  return pack.community.timeZone || 'UTC';
+}
+
+/** Saves a new request and starts any clock that runs from receipt. Returns its id and the secret tracking token. */
+export async function createRequest(db: Database, pack: Pack, r: NewRequest, now = new Date()): Promise<{ id: string; token: string }> {
+  const prefix = KINDS[r.kind].prefix;
+  const counter = await db
+    .prepare('INSERT INTO counters (prefix, value) VALUES (?, 1) ON CONFLICT(prefix) DO UPDATE SET value = value + 1 RETURNING value')
+    .bind(prefix)
+    .first<{ value: number }>();
+  const id = `${prefix}-${String(counter!.value).padStart(4, '0')}`;
+  const token = base64url(crypto.getRandomValues(new Uint8Array(24)));
+  const at = now.toISOString().slice(0, 19) + 'Z';
+  const statements = [
+    db
+      .prepare(
+        `INSERT INTO requests (id, kind, tracking_hash, where_text, part_id, title, body, urgency, contact_name, contact_email, contact_phone, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(id, r.kind, await hashToken(token), r.where ?? null, r.partId ?? null, r.title, r.body, r.urgency, r.name ?? null, r.email ?? null, r.phone ?? null, at, at),
+    db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) VALUES (?, ?, 'requester', 'opened', 1, NULL)`).bind(id, at),
+  ];
+  // A records request starts its legal clock on receipt.
+  const clock = r.kind === 'records' ? pack.law?.clocks.find((c) => c.id === 'records-request') : undefined;
+  if (clock) {
+    const start = today(timeZoneOf(pack), now);
+    statements.push(
+      db
+        .prepare('INSERT INTO clocks (request_id, rule_id, label, citation, started_on, due_on) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(id, clock.id, clock.label, clock.citation, start, dueDate(start, clock.days, clock.dayKind)),
+    );
+  }
+  await db.batch(statements);
+  return { id, token };
+}
+
+export async function findByToken(db: Database, token: string): Promise<RequestRow | null> {
+  if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null;
+  return db.prepare('SELECT * FROM requests WHERE tracking_hash = ?').bind(await hashToken(token)).first<RequestRow>();
+}
+
+export async function findById(db: Database, id: string): Promise<RequestRow | null> {
+  return db.prepare('SELECT * FROM requests WHERE id = ?').bind(id).first<RequestRow>();
+}
+
+export async function eventsFor(db: Database, id: string, publicOnly: boolean): Promise<EventRow[]> {
+  const sql = `SELECT id, at, actor, kind, public, detail FROM request_events WHERE request_id = ?${publicOnly ? ' AND public = 1' : ''} ORDER BY at, id`;
+  return (await db.prepare(sql).bind(id).all<EventRow>()).results;
+}
+
+export async function clocksFor(db: Database, id: string): Promise<ClockRow[]> {
+  return (await db.prepare('SELECT id, rule_id, label, citation, started_on, due_on, stopped_on FROM clocks WHERE request_id = ? ORDER BY id').bind(id).all<ClockRow>()).results;
+}
+
+export interface DeskRow extends RequestRow {
+  next_due: string | null;
+}
+
+/** Requests for the staff desk, soonest deadline first, then oldest first. */
+export async function listForDesk(db: Database, show: 'open' | 'closed'): Promise<DeskRow[]> {
+  const where = show === 'open' ? "r.status <> 'closed'" : "r.status = 'closed'";
+  const sql = `SELECT r.*, (SELECT MIN(due_on) FROM clocks c WHERE c.request_id = r.id AND c.stopped_on IS NULL) AS next_due
+    FROM requests r WHERE ${where}
+    ORDER BY next_due IS NULL, next_due, r.created_at
+    LIMIT 200`;
+  return (await db.prepare(sql).all<DeskRow>()).results;
+}
+
+function stamp(now: Date): string {
+  return now.toISOString().slice(0, 19) + 'Z';
+}
+
+/** A message from the person who sent the request, added from the tracking page. */
+export async function addRequesterMessage(db: Database, id: string, text: string, now = new Date()): Promise<void> {
+  const at = stamp(now);
+  await db.batch([
+    db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) VALUES (?, ?, 'requester', 'message', 1, ?)`).bind(id, at, text),
+    db.prepare('UPDATE requests SET updated_at = ? WHERE id = ?').bind(at, id),
+  ]);
+}
+
+export type StaffAction =
+  | { action: 'reply'; text: string }
+  | { action: 'note'; text: string }
+  | { action: 'status'; status: Status }
+  | { action: 'start-clock' }
+  | { action: 'stop-clock'; clockId: number };
+
+/** Applies one staff action and records who did it. Returns a problem to show, or null. */
+export async function applyStaffAction(db: Database, pack: Pack, id: string, actor: string, a: StaffAction, now = new Date()): Promise<string | null> {
+  const req = await findById(db, id);
+  if (!req) return 'That request no longer exists.';
+  const at = stamp(now);
+  const event = (kind: EventRow['kind'], isPublic: boolean, detail: string) =>
+    db.prepare('INSERT INTO request_events (request_id, at, actor, kind, public, detail) VALUES (?, ?, ?, ?, ?, ?)').bind(id, at, actor, kind, isPublic ? 1 : 0, detail);
+  const audit = (action: string) => db.prepare('INSERT INTO audit_log (at, actor, action, target) VALUES (?, ?, ?, ?)').bind(at, actor, action, id);
+  const touch = db.prepare('UPDATE requests SET updated_at = ? WHERE id = ?').bind(at, id);
+
+  switch (a.action) {
+    case 'reply':
+    case 'note': {
+      const text = a.text.trim();
+      if (!text) return 'Write something first.';
+      if (text.length > 5000) return 'Keep it under 5,000 characters.';
+      await db.batch([event(a.action, a.action === 'reply', text), touch, audit(a.action)]);
+      return null;
+    }
+    case 'status': {
+      if (!(a.status in STATUSES)) return 'Pick a status from the list.';
+      if (a.status === req.status) return null;
+      await db.batch([
+        db.prepare('UPDATE requests SET status = ?, updated_at = ?, closed_at = ? WHERE id = ?').bind(a.status, at, a.status === 'closed' ? at : null, id),
+        event('status', true, a.status),
+        audit(`status:${a.status}`),
+      ]);
+      return null;
+    }
+    case 'start-clock': {
+      // The architectural decision clock starts when the application is complete, which only staff can say.
+      const days = pack.community.clocks?.architecturalDecisionDays;
+      if (req.kind !== 'architectural' || !days) return 'Only architectural requests have a decision clock.';
+      const running = (await clocksFor(db, id)).some((c) => c.rule_id === 'architectural-decision' && !c.stopped_on);
+      if (running) return 'The decision clock is already running.';
+      const start = today(timeZoneOf(pack), now);
+      const due = dueDate(start, days, 'calendar');
+      await db.batch([
+        db
+          .prepare('INSERT INTO clocks (request_id, rule_id, label, citation, started_on, due_on) VALUES (?, ?, ?, ?, ?, ?)')
+          .bind(id, 'architectural-decision', 'Architectural decision', `${days} days from a complete application`, start, due),
+        event('clock', true, `Application marked complete. Decision due by ${showDate(due)}.`),
+        touch,
+        audit('clock:start'),
+      ]);
+      return null;
+    }
+    case 'stop-clock': {
+      const clock = (await clocksFor(db, id)).find((c) => c.id === a.clockId && !c.stopped_on);
+      if (!clock) return 'That clock is not running.';
+      await db.batch([
+        db.prepare('UPDATE clocks SET stopped_on = ? WHERE id = ?').bind(today(timeZoneOf(pack), now), clock.id),
+        event('clock', false, `${clock.label} clock stopped.`),
+        touch,
+        audit('clock:stop'),
+      ]);
+      return null;
+    }
+  }
+}

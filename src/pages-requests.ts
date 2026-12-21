@@ -1,0 +1,216 @@
+// Pages for requests: the form, the private tracking page, and the staff desk.
+// All text from people is escaped; descriptions keep their line breaks.
+
+import type { Pack } from './types.ts';
+import { escapeHtml as e } from './markdown.ts';
+import { layout } from './render.ts';
+import { daysBetween, showDate, today } from './clocks.ts';
+import {
+  KINDS,
+  STATUSES,
+  URGENCIES,
+  timeZoneOf,
+  type ClockRow,
+  type DeskRow,
+  type EventRow,
+  type Kind,
+  type RequestRow,
+} from './requests.ts';
+
+const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
+
+function problemsBox(problems: string[]): string {
+  if (!problems.length) return '';
+  return `<div class="problems" role="alert"><p style="margin-top:0"><strong>Please fix ${problems.length === 1 ? 'this' : 'these'}:</strong></p><ul>${problems.map((p) => `<li>${e(p)}</li>`).join('')}</ul></div>`;
+}
+
+function emergencyNote(pack: Pack): string {
+  return `<div class="callout"><p class="label">Emergency</p><p style="margin:0"><strong>Fire, gas or injury? Call 911 first.</strong> ${e(pack.community.contacts.emergency)} This form is not watched around the clock.</p></div>`;
+}
+
+export function notSetUp(pack: Pack): string {
+  const m = pack.community.contacts.manager;
+  const contact = m?.email ? ` For now, email <a href="mailto:${e(m.email)}">${e(m.name || m.email)}</a>.` : '';
+  return layout(pack, 'Requests', '/request', main(`<h1>Requests</h1><p>Requests aren't turned on for this site yet.${contact}</p>`));
+}
+
+export function requestForm(pack: Pack, values: Record<string, string>, problems: string[] = []): string {
+  const v = (k: string) => e(values[k] || '');
+  const kindChoice = (values.kind || '') as Kind | '';
+  const kinds = (Object.keys(KINDS) as Kind[])
+    .map((k) => `<label class="radio"><input type="radio" name="kind" value="${k}"${k === kindChoice ? ' checked' : ''} required> ${e(KINDS[k].label)}</label>`)
+    .join('');
+  const parts = pack.maintenance?.parts || [];
+  const partOptions = parts.length
+    ? `<div><label for="part">Part of the house <span class="hint">Optional. Helps the manager see who looks after it.</span></label>
+<select id="part" name="part"><option value="">Not sure, or not about the house</option>${parts
+        .map((p) => `<option value="${e(p.id)}"${values.part === p.id ? ' selected' : ''}>${e(p.label)}</option>`)
+        .join('')}</select></div>`
+    : '';
+  const urg = (Object.keys(URGENCIES) as Array<keyof typeof URGENCIES>)
+    .map((u) => `<label class="radio"><input type="radio" name="urgency" value="${u}"${(values.urgency || 'routine') === u ? ' checked' : ''}> ${e(URGENCIES[u])}</label>`)
+    .join('');
+  const days = pack.community.clocks?.architecturalDecisionDays;
+  const archNote = days
+    ? `<p>For an exterior change, the board has ${days} days to decide once the application is complete. Describe the change, the materials and colors, and where on the home it goes. File uploads come later; for now the manager will tell you where to send drawings or photos.</p>`
+    : '';
+  const body = main(`<h1>Send a request</h1>
+<p>Your request goes to the board and the manager. You'll get a private link to follow it and add details. Keep that link: anyone who has it can read the request.</p>
+${emergencyNote(pack)}
+${problemsBox(problems)}
+<form class="stack" method="post" action="/request">
+<fieldset><legend>What is it about?</legend>${kinds}</fieldset>
+${archNote}
+<div><label for="title">Short title</label><input id="title" name="title" type="text" maxlength="140" required value="${v('title')}"></div>
+<div><label for="body">What do you need? <span class="hint">Say what, where and since when. Please don't include anyone else's private details.</span></label><textarea id="body" name="body" maxlength="5000" required>${v('body')}</textarea></div>
+<div><label for="where">Address or place <span class="hint">Your address, or where in the neighborhood.</span></label><input id="where" name="where" type="text" maxlength="200" value="${v('where')}" autocomplete="street-address"></div>
+${partOptions}
+<fieldset><legend>How soon?</legend>${urg}</fieldset>
+<div><label for="name">Your name <span class="hint">Optional, but the manager may need it to help.</span></label><input id="name" name="name" type="text" maxlength="120" value="${v('name')}" autocomplete="name"></div>
+<div><label for="email">Email <span class="hint">Optional. Only the board and manager see it.</span></label><input id="email" name="email" type="email" maxlength="200" value="${v('email')}" autocomplete="email"></div>
+<div><label for="phone">Phone <span class="hint">Optional. Only the board and manager see it.</span></label><input id="phone" name="phone" type="tel" maxlength="40" value="${v('phone')}" autocomplete="tel"></div>
+<div class="trap" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
+<div><button class="btn" type="submit">Send the request</button></div>
+</form>`);
+  return layout(pack, 'Send a request', '/request', body);
+}
+
+export function requestSent(pack: Pack, id: string, trackingUrl: string): string {
+  const body = main(`<h1>Request ${e(id)} is in</h1>
+<p>The board and the manager can see it now. Save this private link to check on it or add details later. Anyone with the link can read the request, so don't post it publicly.</p>
+<p class="linkbox"><a href="${e(trackingUrl)}">${e(trackingUrl)}</a></p>
+<p><a class="btn" href="${e(trackingUrl)}">Open my request</a></p>`);
+  return layout(pack, `Request ${id}`, '/request', body);
+}
+
+function statusBadge(status: keyof typeof STATUSES): string {
+  return `<span class="badge${status === 'waiting' ? ' owner' : ''}">${e(STATUSES[status])}</span>`;
+}
+
+function stampText(at: string): string {
+  return showDate(at.slice(0, 10));
+}
+
+function dueText(pack: Pack, due: string): string {
+  const left = daysBetween(today(timeZoneOf(pack)), due);
+  const when = left > 1 ? `${left} days left` : left === 1 ? '1 day left' : left === 0 ? 'due today' : `${-left} day${left === -1 ? '' : 's'} late`;
+  return `<span class="due${left < 0 ? ' late' : ''}">${e(showDate(due))}</span> (${when})`;
+}
+
+function eventText(ev: EventRow, forStaff: boolean): string {
+  switch (ev.kind) {
+    case 'opened':
+      return 'Request received.';
+    case 'status':
+      return `Status changed to <strong>${e(STATUSES[ev.detail as keyof typeof STATUSES] || ev.detail || '')}</strong>.`;
+    case 'reply':
+      return `<div class="pre">${e(ev.detail || '')}</div>`;
+    case 'message':
+      return `<div class="pre">${e(ev.detail || '')}</div>`;
+    case 'note':
+      return forStaff ? `<div class="pre">${e(ev.detail || '')}</div>` : '';
+    case 'clock':
+      return e(ev.detail || '');
+  }
+}
+
+function eventWho(ev: EventRow, forStaff: boolean): string {
+  if (ev.actor === 'requester') return forStaff ? 'Requester' : 'You';
+  const role = ev.kind === 'note' ? 'Internal note' : 'Board or manager';
+  return forStaff ? `${e(ev.actor)}${ev.kind === 'note' ? ' · internal note' : ev.public ? '' : ' · staff only'}` : role;
+}
+
+function eventList(events: EventRow[], forStaff: boolean): string {
+  return `<ol class="events">${events
+    .map((ev) => `<li class="${ev.kind === 'note' ? 'note' : ''}"><p class="meta">${e(stampText(ev.at))} · ${eventWho(ev, forStaff)}</p>${eventText(ev, forStaff)}</li>`)
+    .join('')}</ol>`;
+}
+
+function clockList(pack: Pack, clocks: ClockRow[]): string {
+  if (!clocks.length) return '';
+  return `<ul>${clocks
+    .map((c) => `<li><strong>${e(c.label)}</strong>${c.citation ? ` (${e(c.citation)})` : ''}: ${c.stopped_on ? `stopped ${e(showDate(c.stopped_on))}` : `due ${dueText(pack, c.due_on)}`}</li>`)
+    .join('')}</ul>`;
+}
+
+export function trackingPage(pack: Pack, token: string, req: RequestRow, events: EventRow[], clocks: ClockRow[], notice = ''): string {
+  const running = clocks.filter((c) => !c.stopped_on);
+  const body = main(`<p class="label">Request ${e(req.id)} · ${e(KINDS[req.kind].label)}</p>
+<h1>${e(req.title)}</h1>
+<p>${statusBadge(req.status)} · Sent ${e(stampText(req.created_at))}</p>
+${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}
+${running.length ? `<section aria-labelledby="h-dl"><h2 id="h-dl" style="font-size:21px">Deadlines</h2>${clockList(pack, running)}</section>` : ''}
+<section aria-labelledby="h-what"><h2 id="h-what" style="font-size:21px">What you sent</h2><div class="card pre">${e(req.body)}</div></section>
+<section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(events, false)}</section>
+${req.status === 'closed' ? '<p>This request is closed. To follow up, send a new request.</p>' : `<section aria-labelledby="h-add"><h2 id="h-add" style="font-size:21px">Add details</h2>
+<form class="stack" method="post" action="/r/${e(token)}"><div><label for="msg">Message to the board and manager</label><textarea id="msg" name="message" maxlength="5000" required></textarea></div><div><button class="btn" type="submit">Add to my request</button></div></form></section>`}
+<p style="margin-top:32px"><small>This page is private to whoever has its link.</small></p>`);
+  return layout(pack, `Request ${req.id}`, '', body);
+}
+
+export function trackingMissing(pack: Pack): string {
+  return layout(pack, 'Request not found', '', main(`<h1>We couldn't find that request</h1><p>Check that the whole link was copied. If it still doesn't work, <a href="/request">send a new request</a> and mention the old one.</p>`));
+}
+
+export function staffOnly(pack: Pack): string {
+  return layout(pack, 'Staff only', '', main(`<h1>This page is for the board and the manager</h1><p>Sign in with an email on the staff list. If you should have access, ask the site's administrator.</p>`));
+}
+
+export function desk(pack: Pack, staff: string, rows: DeskRow[], show: 'open' | 'closed'): string {
+  const tabs = `<ul class="seg" style="margin-bottom:16px"><li><a href="/desk"${show === 'open' ? ' aria-current="true"' : ''}>Open</a></li><li><a href="/desk?show=closed"${show === 'closed' ? ' aria-current="true"' : ''}>Closed</a></li></ul>`;
+  const table = rows.length
+    ? `<div class="table-wrap"><table><thead><tr><th scope="col">Request</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Urgency</th><th scope="col">Sent</th><th scope="col">Next deadline</th></tr></thead><tbody>${rows
+        .map(
+          (r) =>
+            `<tr><th scope="row"><a href="/desk/r/${e(r.id)}">${e(r.id)}</a></th><td>${e(r.title)}<br><small>${e(KINDS[r.kind].label)}</small></td><td>${statusBadge(r.status)}</td><td>${e(URGENCIES[r.urgency])}</td><td>${e(stampText(r.created_at))}</td><td>${r.next_due ? dueText(pack, r.next_due) : '<small>None</small>'}</td></tr>`,
+        )
+        .join('')}</tbody></table></div>`
+    : `<p>No ${show} requests.</p>`;
+  const body = main(`<p class="label">Staff desk · signed in as ${e(staff)}</p><h1>Requests</h1>${tabs}${table}`);
+  return layout(pack, 'Staff desk', '/desk', body);
+}
+
+export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: EventRow[], clocks: ClockRow[], problem = ''): string {
+  const part = req.part_id ? pack.maintenance?.parts.find((p) => p.id === req.part_id) : undefined;
+  // Each piece is already safe HTML: the name escaped, the links built from escaped values.
+  const contact = [
+    req.contact_name ? e(req.contact_name) : '',
+    req.contact_email ? `<a href="mailto:${e(req.contact_email)}">${e(req.contact_email)}</a>` : '',
+    req.contact_phone ? `<a href="tel:${e(req.contact_phone.replace(/[^0-9+]/g, ''))}">${e(req.contact_phone)}</a>` : '',
+  ]
+    .filter(Boolean)
+    .join('<br>');
+  const statusOptions = (Object.keys(STATUSES) as Array<keyof typeof STATUSES>)
+    .map((s) => `<option value="${s}"${s === req.status ? ' selected' : ''}>${e(STATUSES[s])}</option>`)
+    .join('');
+  const canStart = req.kind === 'architectural' && pack.community.clocks?.architecturalDecisionDays && !clocks.some((c) => c.rule_id === 'architectural-decision' && !c.stopped_on);
+  const stopButtons = clocks
+    .filter((c) => !c.stopped_on)
+    .map((c) => `<form method="post" action="/desk/r/${e(req.id)}" class="inline-form"><input type="hidden" name="action" value="stop-clock"><input type="hidden" name="clock" value="${c.id}"><button class="btn outline" type="submit">Stop the ${e(c.label.toLowerCase())} clock</button></form>`)
+    .join('');
+  const body = main(`<p class="label"><a href="/desk">Staff desk</a> · ${e(req.id)} · ${e(KINDS[req.kind].label)}</p>
+<h1>${e(req.title)}</h1>
+${problem ? `<div class="problems" role="alert">${e(problem)}</div>` : ''}
+<div class="cols" style="margin-top:16px"><div>
+<section aria-labelledby="h-req"><h2 id="h-req" style="font-size:21px">Request</h2><div class="card pre">${e(req.body)}</div></section>
+<section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(events, true)}</section>
+<section aria-labelledby="h-reply"><h2 id="h-reply" style="font-size:21px">Reply or note</h2>
+<form class="stack" method="post" action="/desk/r/${e(req.id)}"><div><label for="text">Message <span class="hint">A reply shows on the requester's tracking page. A note stays with staff.</span></label><textarea id="text" name="text" maxlength="5000" required></textarea></div>
+<div class="inline-form"><button class="btn" type="submit" name="action" value="reply">Post reply to requester</button><button class="btn outline" type="submit" name="action" value="note">Save internal note</button></div></form></section>
+</div><aside>
+<section class="card" aria-labelledby="h-facts"><h2 id="h-facts" style="font-size:21px">Details</h2><dl class="facts">
+<dt>Status</dt><dd>${statusBadge(req.status)}</dd>
+<dt>Urgency</dt><dd>${e(URGENCIES[req.urgency])}</dd>
+<dt>Sent</dt><dd>${e(stampText(req.created_at))}</dd>
+${req.where_text ? `<dt>Where</dt><dd>${e(req.where_text)}</dd>` : ''}
+${part ? `<dt>Part</dt><dd><a href="/explorer?part=${e(part.id)}">${e(part.label)}</a></dd>` : ''}
+<dt>Contact</dt><dd>${contact || '<small>None given</small>'}</dd></dl>
+<form method="post" action="/desk/r/${e(req.id)}" class="inline-form" style="margin-top:16px"><input type="hidden" name="action" value="status"><label for="status" class="sr">Status</label><select id="status" name="status">${statusOptions}</select><button class="btn outline" type="submit">Set status</button></form>
+</section>
+<section class="card" aria-labelledby="h-clocks"><h2 id="h-clocks" style="font-size:21px">Deadlines</h2>${clockList(pack, clocks) || '<p>No deadlines running.</p>'}
+${canStart ? `<form method="post" action="/desk/r/${e(req.id)}"><input type="hidden" name="action" value="start-clock"><p>When the application has everything the guidelines ask for, mark it complete. That starts the ${pack.community.clocks!.architecturalDecisionDays}-day decision clock.</p><button class="btn" type="submit">Application is complete</button></form>` : ''}
+${stopButtons}</section>
+<p><small>Signed in as ${e(staff)}. Every action is logged.</small></p>
+</aside></div>`);
+  return layout(pack, `${req.id} · Staff desk`, '/desk', body);
+}

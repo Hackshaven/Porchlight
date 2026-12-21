@@ -1,0 +1,3 @@
+# Copy to .dev.vars for local development. Never commit .dev.vars.
+# On localhost the staff desk treats you as this person (it must be in STAFF_EMAILS).
+DEV_STAFF_EMAIL=manager@example.org

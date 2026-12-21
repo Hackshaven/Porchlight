@@ -35,6 +35,13 @@ export function validatePack(pack: Pack): string[] {
   if (str(c.id) && !SLUG.test(c.id)) errors.push('community.id must be lower case letters, digits and dashes');
   if (!Array.isArray(c.homeTypes) || c.homeTypes.length === 0) errors.push('community.homeTypes needs at least one home type');
   if (!c.contacts || !str(c.contacts.emergency)) errors.push('community.contacts.emergency is required');
+  if (c.timeZone !== undefined) {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: c.timeZone });
+    } catch {
+      errors.push(`community.timeZone "${c.timeZone}" is not a time zone name such as America/Denver`);
+    }
+  }
 
   const homeTypeIds = new Set((c.homeTypes || []).map((h) => h.id));
 

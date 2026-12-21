@@ -6,8 +6,14 @@
   "name": "porchlight-demo",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
-  "observability": { "enabled": true }
-  // Phase 1 adds:
-  // "d1_databases": [{ "binding": "DB", "database_name": "porchlight", "database_id": "<from your settings repo>" }],
-  // "r2_buckets": [{ "binding": "PUBLIC_FILES", "bucket_name": "<public bucket>" }]
+  "observability": { "enabled": true },
+  // The records database. Locally this is a SQLite file under .wrangler/; run
+  // `npm run db:local` once to create the tables. A real deployment puts its own
+  // database id in its settings repo.
+  "d1_databases": [{ "binding": "DB", "database_name": "porchlight-demo", "database_id": "local-demo", "migrations_dir": "migrations" }],
+  "vars": {
+    // Who may use the staff desk. Locally, copy .dev.vars.example to .dev.vars to sign in as this person.
+    "STAFF_EMAILS": "manager@example.org"
+  }
+  // Later: "r2_buckets": [{ "binding": "FILES", "bucket_name": "<your bucket>" }]
 }

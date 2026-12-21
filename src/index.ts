@@ -1,15 +1,41 @@
 // Porchlight: the Worker that serves a neighborhood association's site.
-// Phase 0 serves the public "porch": home page, house explorer, questions,
-// paint colors and the community's own pages, all from the community pack.
+// The public "porch" (home page, house explorer, questions, paint colors and the
+// community's own pages) comes from the community pack. Requests and the staff desk
+// use the records database (D1) and Cloudflare Access.
 
 import packJson from './generated/pack.json' with { type: 'json' };
 import type { Pack } from './types.ts';
+import type { Database } from './db.ts';
 import { customPage, explorer, faq, notFound, paint, porch } from './render.ts';
+import { staffEmail } from './access.ts';
+import {
+  addRequesterMessage,
+  applyStaffAction,
+  clocksFor,
+  eventsFor,
+  findById,
+  findByToken,
+  listForDesk,
+  parseRequestForm,
+  createRequest,
+  type StaffAction,
+  type Status,
+} from './requests.ts';
+import { desk, deskRequest, notSetUp, requestForm, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
 
-const pack = packJson as unknown as Pack;
+const builtPack = packJson as unknown as Pack;
 
 export interface Env {
-  // Phase 1: DB (D1), PUBLIC_FILES and RECORDS (R2), AI, and the Access settings.
+  /** The records database. Without it the porch still works; requests show "not turned on". */
+  DB?: Database;
+  /** Cloudflare Access team address, such as https://example.cloudflareaccess.com */
+  ACCESS_TEAM_DOMAIN?: string;
+  /** Application Audience (AUD) tag of the Access application in front of the staff desk. */
+  ACCESS_AUD?: string;
+  /** Comma-separated emails allowed to use the staff desk. */
+  STAFF_EMAILS?: string;
+  /** Local development only (.dev.vars): act as this staff email on localhost. */
+  DEV_STAFF_EMAIL?: string;
 }
 
 const SECURITY_HEADERS: Record<string, string> = {
@@ -28,11 +54,26 @@ const SECURITY_HEADERS: Record<string, string> = {
   'permissions-policy': 'camera=(), microphone=(), geolocation=()',
 };
 
-function html(body: string, status = 200): Response {
+// Pages about one request or for staff: never cached, never indexed, never leak the URL.
+const PRIVATE_HEADERS: Record<string, string> = {
+  'cache-control': 'no-store',
+  'x-robots-tag': 'noindex, nofollow',
+  'referrer-policy': 'no-referrer',
+};
+
+function html(body: string, status = 200, extra: Record<string, string> = {}): Response {
   return new Response(body, {
     status,
-    headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300', ...SECURITY_HEADERS },
+    headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300', ...SECURITY_HEADERS, ...extra },
   });
+}
+
+function privateHtml(body: string, status = 200): Response {
+  return html(body, status, PRIVATE_HEADERS);
+}
+
+function redirect(location: string): Response {
+  return new Response(null, { status: 303, headers: { location, ...SECURITY_HEADERS, ...PRIVATE_HEADERS } });
 }
 
 function svg(body: string): Response {
@@ -58,12 +99,121 @@ function publicPack(p: Pack) {
   };
 }
 
-export function handle(request: Request): Response {
-  const url = new URL(request.url);
-  if (request.method !== 'GET' && request.method !== 'HEAD') {
-    return new Response('Method not allowed', { status: 405, headers: { allow: 'GET, HEAD', ...SECURITY_HEADERS } });
+/** A form post must come from this site's own pages. */
+function sameOrigin(request: Request, url: URL): boolean {
+  const origin = request.headers.get('origin');
+  if (origin) return origin === url.origin;
+  return request.headers.get('sec-fetch-site') === 'same-origin';
+}
+
+async function readForm(request: Request): Promise<FormData | null> {
+  const type = request.headers.get('content-type') || '';
+  if (!type.startsWith('application/x-www-form-urlencoded') && !type.startsWith('multipart/form-data')) return null;
+  if (Number(request.headers.get('content-length') || 0) > 64_000) return null;
+  try {
+    return await request.formData();
+  } catch {
+    return null;
   }
+}
+
+function refused(status: number, text: string): Response {
+  return new Response(text, { status, headers: { 'content-type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS, ...PRIVATE_HEADERS } });
+}
+
+export async function handle(request: Request, env: Env = {}, pack: Pack = builtPack): Promise<Response> {
+  const url = new URL(request.url);
+  const method = request.method;
   const path = url.pathname.replace(/\/+$/, '') || '/';
+  const isPost = method === 'POST';
+  if (method !== 'GET' && method !== 'HEAD' && !isPost) {
+    return new Response('Method not allowed', { status: 405, headers: { allow: 'GET, HEAD, POST', ...SECURITY_HEADERS } });
+  }
+  if (isPost && !sameOrigin(request, url)) return refused(403, 'This form must be sent from this site.');
+
+  // Requests from owners and residents.
+  if (path === '/request') {
+    if (!env.DB) return privateHtml(notSetUp(pack));
+    if (!isPost) {
+      const values: Record<string, string> = {};
+      for (const k of ['kind', 'part']) {
+        const v = url.searchParams.get(k);
+        if (v) values[k] = v;
+      }
+      return privateHtml(requestForm(pack, values));
+    }
+    const form = await readForm(request);
+    if (!form) return refused(400, 'That form could not be read.');
+    if (String(form.get('website') || '')) return refused(400, 'That form could not be read.');
+    const { request: parsed, problems } = parseRequestForm(form, pack);
+    if (!parsed) {
+      const values = Object.fromEntries([...form.entries()].map(([k, v]) => [k, String(v)]));
+      return privateHtml(requestForm(pack, values, problems), 422);
+    }
+    const { token } = await createRequest(env.DB, pack, parsed);
+    return redirect(`/r/${token}?new=1`);
+  }
+
+  const track = /^\/r\/([A-Za-z0-9_-]{20,64})$/.exec(path);
+  if (track) {
+    if (!env.DB) return privateHtml(notSetUp(pack));
+    const token = track[1];
+    const req = await findByToken(env.DB, token);
+    if (!req) return privateHtml(trackingMissing(pack), 404);
+    if (isPost) {
+      const form = await readForm(request);
+      const text = String(form?.get('message') || '').trim();
+      if (!text || text.length > 5000 || req.status === 'closed') return redirect(`/r/${token}`);
+      await addRequesterMessage(env.DB, req.id, text);
+      return redirect(`/r/${token}?added=1`);
+    }
+    const notice = url.searchParams.has('new')
+      ? `Request ${req.id} is in. Bookmark or save this page's address: it's your private link to this request.`
+      : url.searchParams.has('added')
+        ? 'Your message was added.'
+        : '';
+    return privateHtml(trackingPage(pack, token, req, await eventsFor(env.DB, req.id, true), await clocksFor(env.DB, req.id), notice));
+  }
+
+  // The staff desk, behind Cloudflare Access.
+  if (path === '/desk' || path.startsWith('/desk/')) {
+    const staff = await staffEmail(request, {
+      teamDomain: env.ACCESS_TEAM_DOMAIN,
+      audience: env.ACCESS_AUD,
+      staffEmails: env.STAFF_EMAILS,
+      devStaffEmail: env.DEV_STAFF_EMAIL,
+    });
+    if (!staff) return privateHtml(staffOnly(pack), 403);
+    if (!env.DB) return privateHtml(notSetUp(pack));
+    if (path === '/desk' && !isPost) {
+      const show = url.searchParams.get('show') === 'closed' ? 'closed' : 'open';
+      return privateHtml(desk(pack, staff, await listForDesk(env.DB, show), show));
+    }
+    const one = /^\/desk\/r\/([A-Z]-\d{4,})$/.exec(path);
+    if (one) {
+      const id = one[1];
+      let problem = '';
+      if (isPost) {
+        const form = await readForm(request);
+        if (!form) return refused(400, 'That form could not be read.');
+        const action = String(form.get('action') || '');
+        let a: StaffAction | null = null;
+        if (action === 'reply' || action === 'note') a = { action, text: String(form.get('text') || '') };
+        else if (action === 'status') a = { action, status: String(form.get('status') || '') as Status };
+        else if (action === 'start-clock') a = { action };
+        else if (action === 'stop-clock') a = { action, clockId: Number(form.get('clock')) };
+        problem = a ? (await applyStaffAction(env.DB, pack, id, staff, a)) || '' : 'Unknown action.';
+        if (!problem) return redirect(`/desk/r/${id}`);
+      }
+      const req = await findById(env.DB, id);
+      if (!req) return privateHtml(notFound(pack), 404);
+      return privateHtml(deskRequest(pack, staff, req, await eventsFor(env.DB, id, false), await clocksFor(env.DB, id), problem), problem ? 422 : 200);
+    }
+    return privateHtml(notFound(pack), 404);
+  }
+
+  if (isPost) return new Response('Method not allowed', { status: 405, headers: { allow: 'GET, HEAD', ...SECURITY_HEADERS } });
+
   switch (path) {
     case '/':
       return html(porch(pack));
@@ -94,7 +244,7 @@ export function handle(request: Request): Response {
 }
 
 export default {
-  async fetch(request: Request, _env: Env, _ctx: ExecutionContext): Promise<Response> {
-    return handle(request);
+  async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
+    return handle(request, env);
   },
 } satisfies ExportedHandler<Env>;

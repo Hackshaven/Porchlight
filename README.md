@@ -6,7 +6,7 @@ Porchlight gives an owners association one place for the things neighbors actual
 
 The code is the same for every community. Everything that makes a site about one particular neighborhood (its name, history, rules in plain language, colors, contacts and settings) comes from a **community pack** that each deployment keeps in its own private repo. This repo ships a made-up demo community, Maple Commons, so you can run it right away.
 
-> Status: phase 0. The public "porch" works: home page, house explorer, questions with search, paint colors and custom pages. Sign-in, requests, the board room and AI come next (see the roadmap below).
+> Status: phase 1 in progress. The public "porch" works (home page, house explorer, questions with search, paint colors, custom pages), and so do requests with private tracking links and a staff desk behind Cloudflare Access ([docs/requests.md](docs/requests.md)). Document library, AI help and resident sign-in come next.
 
 ## Try it
 
@@ -14,8 +14,10 @@ Needs Node 22.18 or later.
 
 ```sh
 npm install
-npm test        # builds the demo pack and runs the tests
-npm run dev     # serves the demo at http://localhost:8787
+npm test          # builds the demo pack and runs the tests
+npm run db:local  # creates the local records database (once)
+cp .dev.vars.example .dev.vars   # act as a staff member on localhost
+npm run dev       # serves the demo at http://localhost:8787 (staff desk at /desk)
 ```
 
 ## How a real community uses it
@@ -37,7 +39,7 @@ Cloudflare D1 and R2        records: owners, requests, votes, files (never in an
 | `src/` | The Worker: routing, pages, safe Markdown, pack validation |
 | `packs/demo/` | Maple Commons, a made-up community used for development and tests |
 | `packs/law/` | Clocks and notes from public law, shared by every community in a state (CC BY 4.0) |
-| `migrations/` | The D1 records schema (turned on in phase 1) |
+| `migrations/` | The D1 records schema |
 | `scripts/build-pack.ts` | Validates a pack folder and bundles it for the Worker |
 | `scripts/check-deny-list.ts` | Fails if a private deny list matches anything in the repo or its history |
 
@@ -53,8 +55,8 @@ This repo must never hold a real community's name, streets, people, domains or d
 
 | Phase | What it adds |
 | --- | --- |
-| 0 | Public porch from a community pack (this) |
-| 1 | Owner sign-in (email link or passkey), requests with tracking pages and clocks, Cloudflare Access for staff |
+| 0 | Public porch from a community pack (done) |
+| 1 | Requests with private tracking pages and clocks, a staff desk behind Cloudflare Access (done); document library with search; owner sign-in (email link or passkey) |
 | 2 | Board room: needs-you queue, projects, finance view, meeting packet digest |
 | 3 | AI helpers: question answering with sources, request triage, draft replies and minutes (drafts only) |
 | 4 | Connectors and plugins: email forwarding, recordings, document stores |

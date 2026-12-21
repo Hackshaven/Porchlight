@@ -7,6 +7,7 @@ const PATHS = {
   brush: 'M14 4l6 6-7 7-6-6zM7 11l-3 3a2.5 2.5 0 0 0 0 3.5L6.5 20a2.5 2.5 0 0 0 3.5 0l3-3',
   book: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M8 7h7',
   key: 'M14 10a4 4 0 1 0-1.2 2.8L20 20M16.5 16.5l2-2M18.5 18.5l2-2',
+  send: 'M4 12 20 4l-4 16-4-6zM12 14l8-10',
 } as const;
 
 export type IconName = keyof typeof PATHS;

@@ -91,12 +91,30 @@ footer.site a{color:var(--on-brand)}
 footer.site .wrap{display:flex;flex-wrap:wrap;gap:8px 32px;justify-content:space-between}
 footer.site p{margin:0 0 8px;max-width:760px}
 mark{background:var(--warm);color:inherit}
+form.stack{display:grid;gap:18px;max-width:720px}
+form.stack label{display:block;font-weight:700;margin-bottom:6px}
+form.stack .hint{display:block;font-weight:400;color:var(--muted);font-size:15px}
+input[type=text],input[type=email],input[type=tel],select,textarea{width:100%;min-height:48px;padding:10px 12px;border:1px solid var(--muted);border-radius:6px;background:var(--raised);color:var(--ink);font:17px/1.4 var(--body)}
+textarea{min-height:160px;resize:vertical}
+fieldset{border:0;margin:0;padding:0}legend{font-weight:700;margin-bottom:6px}
+.radio{display:flex;align-items:center;gap:10px;min-height:44px}.radio input{width:22px;height:22px}
+.problems{background:var(--warm);border-left:6px solid var(--accent);border-radius:6px;padding:16px 20px;margin-bottom:20px}
+.trap{position:absolute;left:-9999px}
+.pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.events{list-style:none;margin:0 0 28px;padding:0;display:grid;gap:12px}
+.events li{background:var(--raised);border:1px solid var(--line);border-radius:6px;padding:14px 16px}
+.events li.note{background:var(--warm)}
+.events .meta{font-size:14px;color:var(--muted);margin:0 0 4px}
+.facts{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}.facts dt{font-weight:700}.facts dd{margin:0}
+.due{font-weight:700}.due.late{color:var(--accent)}
+.linkbox{background:var(--raised);border:2px dashed var(--brand);border-radius:6px;padding:14px 16px;font-size:15px;overflow-wrap:anywhere}
+.inline-form{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.inline-form select{width:auto}
 `;
 }
 
-function layout(pack: Pack, title: string, path: string, body: string): string {
+export function layout(pack: Pack, title: string, path: string, body: string): string {
   const c = pack.community;
-  const nav: Array<[string, string]> = [['/', 'Home'], ['/explorer', 'Who fixes this?'], ['/faq', 'Questions']];
+  const nav: Array<[string, string]> = [['/', 'Home'], ['/request', 'Send a request'], ['/explorer', 'Who fixes this?'], ['/faq', 'Questions']];
   if (pack.paint) nav.push(['/paint', 'Paint colors']);
   for (const p of c.pages || []) nav.push([`/p/${p.slug}`, p.title]);
   const navHtml = nav
@@ -147,6 +165,7 @@ export function timelineBlock(pack: Pack): string {
 export function porch(pack: Pack): string {
   const c = pack.community;
   const tiles: Array<[string, string, string, IconName]> = [
+    ['/request', 'Send a request', 'A repair, an exterior change, a records request or a question. You get a private link to follow it.', 'send'],
     ['/explorer', 'Who fixes this?', 'Pick a part of your home to see who looks after it and whether a change needs approval.', 'house'],
     ['/faq', 'Questions and answers', 'Rules, requests, meetings and dues, in plain language with sources.', 'question'],
   ];
@@ -187,6 +206,7 @@ function ruleDetail(pack: Pack, part: Part, rule: PartRule, typeLabel: string): 
 ${rule.material ? `<div class="material"><h3 class="label" style="margin-top:4px">Color or material</h3><p style="margin-top:0">${inline(rule.material)}</p></div>` : ''}
 <h3 class="label">Does a change need approval?</h3><p>${inline(rule.approval)}</p>
 ${rule.source ? `<p class="label" style="text-transform:none;letter-spacing:0">Source: ${e(rule.source)}</p>` : ''}
+<p><a class="btn" href="/request?kind=maintenance&amp;part=${e(part.id)}">Report a problem with this</a></p>
 ${ask}
 </section>`;
 }
