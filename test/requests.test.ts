@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
+import { KINDS } from '../src/requests.ts';
 import type { Pack } from '../src/types.ts';
 import { testDatabase } from './helpers/d1.ts';
 
@@ -132,4 +133,10 @@ test('staff text is escaped everywhere', async () => {
     assert.doesNotMatch(page, /<img src=x/);
   }
   assert.doesNotMatch(deskPage, /<a href="x">/);
+});
+
+test('request letters are distinct and never look like digits', () => {
+  const letters = Object.values(KINDS).map((k) => k.prefix);
+  assert.equal(new Set(letters).size, letters.length);
+  for (const l of letters) assert.match(l, /^[A-HJ-NP-Z]$/, `${l} can be misread`);
 });

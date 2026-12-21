@@ -1,4 +1,5 @@
 // Requests: what owners and residents send, and what staff do with them.
+// Request numbers start with a letter for the kind. Never use O or I, which read as 0 and 1.
 // Everything here reads and writes the records database; nothing here renders HTML.
 
 import type { Database } from './db.ts';
@@ -11,7 +12,7 @@ export const KINDS = {
   records: { prefix: 'D', label: 'A records or documents request' },
   question: { prefix: 'Q', label: 'A question' },
   concern: { prefix: 'C', label: 'A concern about a neighbor or a rule' },
-  other: { prefix: 'O', label: 'Something else' },
+  other: { prefix: 'X', label: 'Something else' },
 } as const;
 export type Kind = keyof typeof KINDS;
 
