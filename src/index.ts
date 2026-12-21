@@ -24,6 +24,8 @@ import {
 import { desk, deskRequest, notSetUp, requestForm, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
 import { getDocument, listDocuments, readPage, searchLibrary } from './library.ts';
 import { documentPage, libraryEmpty, libraryHome, pageView } from './pages-library.ts';
+import { askLibrary, QUESTION_MAX, type AiBinding } from './ask.ts';
+import { askPage } from './pages-ask.ts';
 
 const builtPack = packJson as unknown as Pack;
 
@@ -40,6 +42,12 @@ export interface Env {
   DESK_VIEWER_TOKENS?: string;
   /** Local development only (.dev.vars): act as this staff email on localhost. */
   DEV_STAFF_EMAIL?: string;
+  /** Workers AI, for the Ask page. Without it the page says the helper isn't turned on. */
+  AI?: AiBinding;
+  /** The Workers AI model for the Ask page. Defaults to DEFAULT_MODEL in ask.ts. */
+  AI_MODEL?: string;
+  /** Optional Workers rate limiter for the Ask page, keyed by visitor address. */
+  ASK_LIMIT?: { limit(options: { key: string }): Promise<{ success: boolean }> };
 }
 
 const SECURITY_HEADERS: Record<string, string> = {
@@ -145,10 +153,11 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
   if (path === '/request') {
     if (!env.DB) return privateHtml(notSetUp(pack));
     if (!isPost) {
+      // Links can fill in the form, such as the Ask page's "send your question".
       const values: Record<string, string> = {};
-      for (const k of ['kind', 'part']) {
+      for (const [k, max] of [['kind', 40], ['part', 64], ['title', 140], ['body', 2000]] as const) {
         const v = url.searchParams.get(k);
-        if (v) values[k] = v;
+        if (v) values[k] = v.slice(0, max);
       }
       return privateHtml(requestForm(pack, values));
     }
@@ -223,6 +232,28 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       return privateHtml(deskRequest(pack, staff, req, await eventsFor(env.DB, id, false), await clocksFor(env.DB, id), problem, user.canAct), problem ? 422 : 200);
     }
     return privateHtml(notFound(pack), 404);
+  }
+
+  // Ask: the AI helper answers from the document library. Questions are sent by POST, so
+  // links and crawlers can't spend the AI allowance, and they're never stored or cached.
+  if (path === '/ask') {
+    const assistant = pack.community.assistant;
+    if (!assistant || !pack.library) return html(notFound(pack), 404);
+    if (!env.DB || !env.AI) return privateHtml(askPage(pack, '', null, 'off'), 503);
+    if (!isPost) return html(askPage(pack, '', null));
+    const form = await readForm(request);
+    if (!form) return refused(400, 'That form could not be read.');
+    const question = String(form.get('q') || '').replace(/\s+/g, ' ').trim();
+    if (question.length > QUESTION_MAX) return privateHtml(askPage(pack, question.slice(0, QUESTION_MAX), null, 'long'), 422);
+    if (question.length < 3 || !/\p{L}/u.test(question)) return privateHtml(askPage(pack, question, null, 'short'), 422);
+    if (env.ASK_LIMIT) {
+      const { success } = await env.ASK_LIMIT.limit({ key: request.headers.get('cf-connecting-ip') || 'unknown' });
+      if (!success) return privateHtml(askPage(pack, question, null, 'busy'), 429);
+    }
+    const result = await askLibrary({ db: env.DB, ai: env.AI, model: env.AI_MODEL, assistantName: assistant.name, communityName: pack.community.name, homeTypes: pack.community.homeTypes.map((h) => h.label) }, question);
+    // Counts only, for watching the free allowance. Never the question.
+    console.log(JSON.stringify({ event: 'ask', status: result.status, sources: result.sources.length, cited: result.cited.length, neurons: Math.round(result.neurons * 10) / 10 }));
+    return privateHtml(askPage(pack, question, result));
   }
 
   if (isPost) return new Response('Method not allowed', { status: 405, headers: { allow: 'GET, HEAD', ...SECURITY_HEADERS } });

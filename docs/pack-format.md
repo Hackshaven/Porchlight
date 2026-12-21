@@ -33,6 +33,7 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
   "clocks": { "architecturalDecisionDays": 45 },
   "disclaimer": "An informal guide. The governing documents and state law control.",
   "pages": [{ "slug": "our-story", "title": "Our story", "file": "pages/our-story.md" }],
+  "assistant": { "name": "Acorn", "intro": "Ask about our rules and documents." },
   "porch": {
     "tagline": "A made-up neighborhood for trying Porchlight",
     "quickLinks": [{ "label": "When can bins go out?", "href": "/faq?q=bins" }]
@@ -41,6 +42,8 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 ```
 
 `porch` is optional. `tagline` is the small line above the home page heading (it defaults to `place`). `quickLinks` appear as chips under the search box; each `href` is a path on the site or an `https://` address.
+
+`assistant` is optional. It turns on the Ask page (`/ask`), where an AI helper with this `name` answers questions from the document library and cites each passage. It needs a `library.json` and a Workers AI binding; see [ask.md](ask.md). `intro` replaces the first line of that page.
 
 `lawPack` names a folder under `packs/law/`, which supplies legal clocks such as records-request deadlines.
 

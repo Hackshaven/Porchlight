@@ -43,6 +43,11 @@ export function validatePack(pack: Pack): string[] {
     }
   }
 
+  if (c.assistant !== undefined) {
+    if (!str(c.assistant.name) || c.assistant.name.length > 30) errors.push('community.assistant.name is required and must be 30 characters or fewer');
+    if (c.assistant.intro !== undefined && (!str(c.assistant.intro) || c.assistant.intro.length > 400)) errors.push('community.assistant.intro must be 400 characters or fewer');
+  }
+
   const homeTypeIds = new Set((c.homeTypes || []).map((h) => h.id));
 
   for (const link of c.porch?.quickLinks || []) {

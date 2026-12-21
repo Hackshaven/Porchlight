@@ -31,6 +31,8 @@ export interface LibraryHit {
   snippet: string;
   /** Other pages of the same document with nearly the same text (a scan that repeats a copy). */
   alsoPages: number[];
+  /** The whole passage as plain text (not HTML), for the answer helper. Escape it before showing it. */
+  text: string;
 }
 
 export interface LibraryResults {
@@ -125,11 +127,12 @@ export function markedHtml(text: string): string {
   return escapeHtml(text).replaceAll(OPEN, '<mark>').replaceAll(CLOSE, '</mark>');
 }
 
-function words(text: string): Set<string> {
+export function wordSet(text: string): Set<string> {
   return new Set((text.toLowerCase().match(/\p{L}{3,}/gu) || []));
 }
 
-function similar(a: Set<string>, b: Set<string>): boolean {
+/** True when two passages share most of their words: the same text on two pages of a scan. */
+export function similar(a: Set<string>, b: Set<string>): boolean {
   if (!a.size || !b.size) return false;
   let shared = 0;
   for (const w of a) if (b.has(w)) shared += 1;
@@ -175,7 +178,7 @@ export async function searchLibrary(db: Database, text: string, options: { docum
       .all<HitRow>();
     const hits: Array<LibraryHit & { words: Set<string> }> = [];
     for (const r of results) {
-      const w = words(r.text);
+      const w = wordSet(r.text);
       const same = hits.find((h) => h.documentId === r.document_id && similar(h.words, w));
       if (same) {
         if (r.page !== null && r.page !== same.page && !same.alsoPages.includes(r.page)) same.alsoPages.push(r.page);
@@ -192,6 +195,7 @@ export async function searchLibrary(db: Database, text: string, options: { docum
         part: partFor({ parts }, r.page),
         snippet: markedHtml(r.snip),
         alsoPages: [],
+        text: r.text,
         words: w,
       });
     }

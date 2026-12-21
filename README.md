@@ -6,7 +6,7 @@ Porchlight gives an owners association one place for the things neighbors actual
 
 The code is the same for every community. Everything that makes a site about one particular neighborhood (its name, history, rules in plain language, colors, contacts and settings) comes from a **community pack** that each deployment keeps in its own private repo. This repo ships a made-up demo community, Maple Commons, so you can run it right away.
 
-> Status: phase 1 in progress. The public "porch" works (home page, house explorer, questions with search, paint colors, custom pages), requests with private tracking links and a staff desk behind Cloudflare Access ([docs/requests.md](docs/requests.md)), and a document library whose search quotes each passage with its document, page and section ([docs/pack-format.md](docs/pack-format.md#libraryjson)). AI help and resident sign-in come next.
+> Status: phase 1 in progress. The public "porch" works (home page, house explorer, questions with search, paint colors, custom pages), requests with private tracking links and a staff desk behind Cloudflare Access ([docs/requests.md](docs/requests.md)), a document library whose search quotes each passage with its document, page and section ([docs/pack-format.md](docs/pack-format.md#libraryjson)), and an Ask page where an AI helper answers from those documents and cites them ([docs/ask.md](docs/ask.md)). Resident sign-in comes next.
 
 ## Try it
 
@@ -57,9 +57,9 @@ This repo must never hold a real community's name, streets, people, domains or d
 | Phase | What it adds |
 | --- | --- |
 | 0 | Public porch from a community pack (done) |
-| 1 | Requests with private tracking pages and clocks, a staff desk behind Cloudflare Access (done); document library with cited search (done); owner sign-in (email link or passkey) |
+| 1 | Requests with private tracking pages and clocks, a staff desk behind Cloudflare Access (done); document library with cited search (done); Ask page that answers from the documents with citations (done); owner sign-in (email link or passkey) |
 | 2 | Board room: needs-you queue, projects, finance view, meeting packet digest |
-| 3 | AI helpers: question answering with sources, request triage, draft replies and minutes (drafts only) |
+| 3 | More AI helpers: request triage, draft replies and minutes (drafts only) |
 | 4 | Connectors and plugins: email forwarding, recordings, document stores |
 
 ## License

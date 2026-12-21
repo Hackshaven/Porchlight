@@ -74,7 +74,7 @@ function documentList(docs: LibraryDocument[]): string {
     .join('');
 }
 
-function citation(hit: LibraryResults['hits'][number], q: string): string {
+export function citation(hit: LibraryResults['hits'][number], q: string): string {
   const bits = [`<a href="/library/${e(hit.documentId)}">${e(hit.title)}</a>`];
   bits.push(hit.page === null ? `<a href="${pageHref(hit.documentId, null, q, hit.passageId)}">read this part</a>` : `<a href="${pageHref(hit.documentId, hit.page, q)}">page ${hit.page}</a>`);
   if (hit.section) bits.push(e(hit.section));

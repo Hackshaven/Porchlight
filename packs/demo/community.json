@@ -40,6 +40,10 @@
       "file": "pages/our-story.md"
     }
   ],
+  "assistant": {
+    "name": "Acorn",
+    "intro": "Ask a question about Maple Commons' rules and documents. Acorn answers from the documents and shows where each point comes from."
+  },
   "porch": {
     "tagline": "A made-up neighborhood for trying Porchlight",
     "quickLinks": [

@@ -48,6 +48,13 @@ export interface Community {
   };
   disclaimer: string;
   pages?: PageRef[];
+  /** The AI helper on the Ask page. Leave it out and there is no Ask page. Needs a library and an AI binding. */
+  assistant?: {
+    /** What the helper is called, such as "Sprout". Shown as "Ask Sprout". */
+    name: string;
+    /** One or two sentences at the top of the Ask page. */
+    intro?: string;
+  };
   porch?: {
     /** Small line above the home page heading, e.g. "A lakeside neighborhood". Defaults to place. */
     tagline?: string;

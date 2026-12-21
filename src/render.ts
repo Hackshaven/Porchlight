@@ -116,12 +116,17 @@ fieldset{border:0;margin:0;padding:0}legend{font-weight:700;margin-bottom:6px}
 .doclist .card{margin:0}.doclist h3{margin:0 0 8px}.doclist h3 a{color:var(--brand)}.doclist p{margin:0 0 8px}
 .pager{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;margin-top:24px}
 nav[aria-label="Filter by document"]{margin:12px 0}
+.answer{border-top:6px solid var(--brand);max-width:780px}.answer p,.answer li{font-size:18px}.answer .meta{font-size:15px}
+a.cite{font-size:.75em;font-weight:700;vertical-align:super;line-height:0;padding:0 2px;text-decoration:none}
+.hits li:target{outline:3px solid var(--accent);outline-offset:2px}
+details>summary{display:flex;align-items:center;min-height:44px;font-weight:700;color:var(--brand);cursor:pointer}
 `;
 }
 
 export function layout(pack: Pack, title: string, path: string, body: string): string {
   const c = pack.community;
   const nav: Array<[string, string]> = [['/', 'Home'], ['/request', 'Send a request'], ['/explorer', 'Who fixes this?'], ['/faq', 'Questions']];
+  if (pack.library && c.assistant) nav.push(['/ask', `Ask ${c.assistant.name}`]);
   if (pack.library) nav.push(['/library', 'Documents']);
   if (pack.paint) nav.push(['/paint', 'Paint colors']);
   for (const p of c.pages || []) nav.push([`/p/${p.slug}`, p.title]);
@@ -177,6 +182,7 @@ export function porch(pack: Pack): string {
     ['/explorer', 'Who fixes this?', 'Pick a part of your home to see who looks after it and whether a change needs approval.', 'house'],
     ['/faq', 'Questions and answers', 'Rules, requests, meetings and dues, in plain language with sources.', 'question'],
   ];
+  if (pack.library && c.assistant) tiles.push(['/ask', `Ask ${c.assistant.name}`, 'Type a question and get a short answer from the documents, with the page each point comes from.', 'chat']);
   if (pack.library) tiles.push(['/library', 'Documents', 'Search the governing documents, policies and forms. Every result names its page.', 'book']);
   if (pack.paint) tiles.push(['/paint', 'Paint colors', 'The approved colors for each building, with paint codes.', 'brush']);
   for (const p of c.pages || []) tiles.push([`/p/${p.slug}`, p.title, 'More about the neighborhood.', 'book']);
