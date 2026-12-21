@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
 import { cookie, newCode, readCookie, signinEmail, type OutgoingEmail } from '../src/signin.ts';
-import { paintGroupFor, splitAddress } from '../src/homes.ts';
+import { cleanAddress, paintGroupFor, paintStreets, splitAddress } from '../src/homes.ts';
 import { validatePack } from '../src/validate.ts';
 import type { Pack } from '../src/types.ts';
 import { testDatabase } from './helpers/d1.ts';
@@ -285,7 +285,7 @@ test('staff link a person to a home, and the home page shows its card', async ()
   assert.match(await missing.text(), /Give the home an address/);
 
   const linked = await call(env, `/desk/people/${id}`, { fields: { action: 'link', label: '4 Orchard Ln', home_type: 'rowhome', paint_group: 'auto', role: 'owner' } });
-  assert.equal(linked.headers.get('location'), `/desk/people/${id}`);
+  assert.equal(linked.headers.get('location'), `/desk/people/${id}?linked=1`);
   const audit = await db.prepare('SELECT actor, action FROM audit_log').first<{ actor: string; action: string }>();
   assert.deepEqual({ ...audit }, { actor: 'manager@example.org', action: 'link-home' });
 
@@ -309,6 +309,44 @@ test('staff link a person to a home, and the home page shows its card', async ()
   const { home_id } = (await db.prepare('SELECT home_id FROM memberships').first<{ home_id: string }>())!;
   await call(env, `/desk/people/${id}`, { fields: { action: 'unlink', home: home_id, role: 'owner' } });
   assert.match(await (await call(env, '/me', { jar: owner })).text(), /home isn&#39;t linked yet/);
+});
+
+test('the desk cleans addresses, says when no paint group fits, and drops unused homes', async () => {
+  const { env, db, mailer } = setup();
+  const owner = await signIn(env, mailer, 'owner@example.org');
+  const { id } = (await db.prepare('SELECT id FROM people').first<{ id: string }>())!;
+  const link = (label: string, home_type = 'rowhome') => call(env, `/desk/people/${id}`, { fields: { action: 'link', label, home_type, paint_group: 'auto', role: 'owner' } });
+
+  const full = await link('6 Orchard Lane, Example City, CO, 80000, United States');
+  assert.equal(full.headers.get('location'), `/desk/people/${id}?linked=1`);
+  assert.equal((await db.prepare('SELECT label, paint_group FROM homes').first<{ label: string; paint_group: string }>())?.paint_group, 'A');
+  assert.match(await (await call(env, `/desk/people/${id}?linked=1`)).text(), /<strong>6 Orchard Lane<\/strong> · Owner · Rowhome · paint Building A/);
+
+  const missing = await link('99 Elm Street');
+  assert.equal(missing.headers.get('location'), `/desk/people/${id}?linked=no-paint`);
+  const page = await (await call(env, `/desk/people/${id}?linked=no-paint`)).text();
+  assert.match(page, /no paint group lists that address/);
+  assert.match(page, /address lists cover Orchard Lane, Maple Court/);
+
+  const house = await link('30 Birch Road', 'house');
+  assert.equal(house.headers.get('location'), `/desk/people/${id}?linked=1`, 'a kind of home with a paint note needs no warning');
+  const me = await (await call(env, '/me', { jar: owner })).text();
+  assert.match(me, /Detached houses aren&#39;t on this sheet/);
+
+  const elm = await db.prepare("SELECT id FROM homes WHERE label = '99 Elm Street'").first<{ id: string }>();
+  await call(env, `/desk/people/${id}`, { fields: { action: 'unlink', home: elm!.id, role: 'owner' } });
+  assert.equal(await db.prepare("SELECT id FROM homes WHERE label = '99 Elm Street'").first(), null, 'a home nobody uses is removed');
+  await db.prepare("INSERT INTO homes (id, label, home_type) VALUES ('h_orphan', '1 Unused Way', 'rowhome')").run();
+  assert.doesNotMatch(await (await call(env, `/desk/people/${id}`)).text(), /1 Unused Way/, 'unused homes are not suggested');
+});
+
+test('addresses lose the city, state, ZIP and country', () => {
+  assert.equal(cleanAddress('45 Example Ave, Example City, CO, 80000, United States'), '45 Example Ave');
+  assert.equal(cleanAddress('12 Orchard Lane, Example City, CO 80000'), '12 Orchard Lane');
+  assert.equal(cleanAddress('12 Orchard Lane, Unit 2, Example City, CO 80000-1234, USA'), '12 Orchard Lane, Unit 2');
+  assert.equal(cleanAddress('  12   Orchard Lane, US '), '12 Orchard Lane');
+  assert.equal(cleanAddress('Building 5, unit 2'), 'Building 5, unit 2');
+  assert.deepEqual(paintStreets(pack), ['Orchard Lane', 'Maple Court']);
 });
 
 test('the desk people pages need a staff sign-in', async () => {
@@ -345,8 +383,10 @@ test('the sign-in email escapes the community name', () => {
   assert.match(mail.text, /work once, for 15 minutes/);
 });
 
-test('the pack check covers signIn', () => {
+test('the pack check covers signIn and paint notes', () => {
   const long = { ...pack, community: { ...pack.community, signIn: { intro: 'x'.repeat(401) } } } as Pack;
   assert.ok(validatePack(long).some((p) => p.includes('signIn.intro')));
+  const badNote = { ...pack, paint: { ...pack.paint!, typeNotes: { igloo: 'Cold.' } } } as Pack;
+  assert.ok(validatePack(badNote).some((p) => p.includes('"igloo" is not a home type id')));
   assert.deepEqual(validatePack(pack), []);
 });

@@ -294,9 +294,13 @@ export function paint(pack: Pack): string | null {
     .map((g) => `<tr><th scope="row">${e(g.label || g.id)}${g.addresses?.length ? `<br><small>${e(g.addresses.join(', '))}</small>` : ''}</th>${partNames.map((p) => cell(g.parts[p] || '')).join('')}${hasNotes ? `<td>${e(g.note || '')}</td>` : ''}</tr>`)
     .join('');
   const key = pack.paint.colors.map((c) => `<li><strong>${e(c.name)}</strong> ${e(c.code)}</li>`).join('');
+  const typeNotes = Object.entries(pack.paint.typeNotes || {})
+    .map(([type, note]) => `<p class="callout" style="max-width:780px"><strong>${e(pack.community.homeTypes.find((t) => t.id === type)?.label || type)}:</strong> ${e(note)}</p>`)
+    .join('');
   const body = `<main id="content"><div class="wrap">
 <h1>Paint colors</h1><p>From ${e(pack.paint.source)}. Give the painter or store the code; screen colors are not exact.</p>
 <div class="table-wrap"><table><thead>${head}</thead><tbody>${rows}</tbody></table></div>
+${typeNotes}
 <h2>Color key</h2><ul>${key}</ul>
 </div></main>`;
   return layout(pack, 'Paint colors', '/paint', body);

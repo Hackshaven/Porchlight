@@ -57,6 +57,32 @@ function streetKey(street: string): string {
     .join(' ');
 }
 
+/**
+ * An address as staff should store it: without the city, state, ZIP and country that
+ * phones and maps add, so "12 Orchard Lane, Example City, CO 80000, United States" and
+ * "12 Orchard Lane" are the same home. A unit after the street stays.
+ */
+export function cleanAddress(raw: string): string {
+  return raw
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/,\s*[^,]+,\s*[A-Za-z]{2}\.?\s*,?\s*\d{5}(?:-\d{4})?(?:\s*,\s*(?:USA?|United States(?: of America)?))?\s*$/i, '')
+    .replace(/,\s*(?:USA?|United States(?: of America)?)\s*$/i, '')
+    .trim();
+}
+
+/** The streets the paint sheet's address lists cover, for telling staff where a lookup can work. */
+export function paintStreets(pack: Pack): string[] {
+  const streets = new Set<string>();
+  for (const group of pack.paint?.groups || []) {
+    for (const line of group.addresses || []) {
+      const m = /^\s*[\d\s,&]+?\s+([A-Za-z].*)$/.exec(line);
+      if (m) streets.add(m[1].trim());
+    }
+  }
+  return [...streets];
+}
+
 /** The house number and street of an address, ignoring anything after a comma or a unit mark. */
 export function splitAddress(label: string): { number: string; street: string } | null {
   const m = /^\s*(\d+)[a-z]?\s+([^,#]+)/i.exec(label);
@@ -126,9 +152,12 @@ export async function getPerson(db: Database, id: string): Promise<PersonRow | n
   return db.prepare('SELECT id, email, display_name, phone, created_at, NULL AS homes, 0 AS requests FROM people WHERE id = ?').bind(id).first<PersonRow>();
 }
 
-/** Every home label, for the link form's suggestions. */
+/** Addresses already in use, for the link form's suggestions. */
 export async function homeLabels(db: Database): Promise<string[]> {
-  return (await db.prepare('SELECT label FROM homes ORDER BY label LIMIT 1000').all<{ label: string }>()).results.map((r) => r.label);
+  const sql = `SELECT label FROM homes h
+    WHERE EXISTS (SELECT 1 FROM memberships m WHERE m.home_id = h.id) OR EXISTS (SELECT 1 FROM requests r WHERE r.home_id = h.id)
+    ORDER BY label LIMIT 1000`;
+  return (await db.prepare(sql).all<{ label: string }>()).results.map((r) => r.label);
 }
 
 /** Who sent a request, for the desk: their sign-in address and linked homes. */
@@ -145,10 +174,14 @@ export interface HomeLink {
   role: HomeRole;
 }
 
-export function parseLinkForm(form: FormData, pack: Pack): { link?: HomeLink; problems: string[] } {
+/**
+ * The link form, checked. `noPaintMatch` is set when staff asked for a lookup, no paint
+ * group lists the address, and the pack has no note saying that kind of home has none.
+ */
+export function parseLinkForm(form: FormData, pack: Pack): { link?: HomeLink; problems: string[]; noPaintMatch?: boolean } {
   const get = (k: string) => String(form.get(k) || '').replace(/\s+/g, ' ').trim();
   const problems: string[] = [];
-  const label = get('label');
+  const label = cleanAddress(get('label'));
   if (!label) problems.push('Give the home an address or label.');
   if (label.length > 120) problems.push('Keep the address under 120 characters.');
   const homeType = get('home_type');
@@ -156,9 +189,12 @@ export function parseLinkForm(form: FormData, pack: Pack): { link?: HomeLink; pr
   const role = get('role') as HomeRole;
   if (!(role in HOME_ROLES)) problems.push('Choose owner or resident.');
   let paintGroup: string | null = get('paint_group') || null;
-  if (paintGroup === 'auto') paintGroup = paintGroupFor(pack, label);
+  const lookup = paintGroup === 'auto';
+  if (lookup) paintGroup = paintGroupFor(pack, label);
   else if (paintGroup && !pack.paint?.groups.some((g) => g.id === paintGroup)) problems.push('Choose a paint group from the list.');
-  return problems.length ? { problems } : { link: { label, homeType, paintGroup, role }, problems };
+  if (problems.length) return { problems };
+  const noPaintMatch = Boolean(pack.paint && lookup && !paintGroup && !pack.paint.typeNotes?.[homeType]);
+  return { link: { label, homeType, paintGroup, role }, problems, noPaintMatch };
 }
 
 /** Link a person to a home, adding the home if it's new. Staff did the checking; it's logged. */
@@ -180,6 +216,10 @@ export async function unlinkHome(db: Database, staff: string, personId: string, 
   const at = stamp(now);
   await db.batch([
     db.prepare('DELETE FROM memberships WHERE person_id = ? AND home_id = ? AND role = ?').bind(personId, homeId, role),
+    // A home nobody is linked to and no request names was most likely a typo: drop it.
+    db
+      .prepare('DELETE FROM homes WHERE id = ? AND NOT EXISTS (SELECT 1 FROM memberships WHERE home_id = ?) AND NOT EXISTS (SELECT 1 FROM requests WHERE home_id = ?)')
+      .bind(homeId, homeId, homeId),
     db.prepare("INSERT INTO audit_log (at, actor, action, target) VALUES (?, ?, 'unlink-home', ?)").bind(at, staff, `${personId} ${homeId} ${role}`),
   ]);
 }

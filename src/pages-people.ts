@@ -5,7 +5,7 @@ import { escapeHtml as e } from './markdown.ts';
 import { layout } from './render.ts';
 import { KINDS, type DeskRow } from './requests.ts';
 import { stampText, statusBadge } from './pages-requests.ts';
-import { HOME_ROLES, type HomeRow, type PersonRow } from './homes.ts';
+import { HOME_ROLES, paintStreets, type HomeRow, type PersonRow } from './homes.ts';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
 
@@ -29,7 +29,8 @@ ${table}`);
 function homeLine(pack: Pack, h: HomeRow): string {
   const type = pack.community.homeTypes.find((t) => t.id === h.home_type)?.label || h.home_type;
   const group = h.paint_group ? pack.paint?.groups.find((g) => g.id === h.paint_group) : undefined;
-  return `<strong>${e(h.label)}</strong> · ${e(HOME_ROLES[h.role])} · ${e(type)}${pack.paint ? ` · paint ${group ? e(group.label || group.id) : 'not set'}` : ''}`;
+  const paint = group ? e(group.label || group.id) : pack.paint?.typeNotes?.[h.home_type] ? 'none for this kind of home' : 'not set';
+  return `<strong>${e(h.label)}</strong> · ${e(HOME_ROLES[h.role])} · ${e(type)}${pack.paint ? ` · paint ${paint}` : ''}`;
 }
 
 export function personPage(
@@ -42,8 +43,16 @@ export function personPage(
   canAct: boolean,
   problems: string[] = [],
   values: Record<string, string> = {},
+  notice: '' | 'linked' | 'no-paint' = '',
 ): string {
   const v = (k: string) => e(values[k] || '');
+  const streets = paintStreets(pack);
+  const noticeHtml =
+    notice === 'linked'
+      ? '<p role="status" class="callout">Linked.</p>'
+      : notice === 'no-paint'
+        ? `<div role="status" class="callout"><p style="margin-top:0"><strong>Linked, but no paint group lists that address</strong>, so its paint is not set.${streets.length ? ` The paint sheet's address lists cover ${e(streets.join(', '))}.` : ''}</p><p style="margin:0">If the home has a paint group, link it again with the same address and choose the group.</p></div>`
+        : '';
   const homeList = homes.length
     ? `<ul class="hits">${homes
         .map(
@@ -70,7 +79,7 @@ export function personPage(
 ${problems.length ? `<div class="problems" role="alert"><ul style="margin:0">${problems.map((p) => `<li>${e(p)}</li>`).join('')}</ul></div>` : ''}
 <form class="stack" method="post" action="/desk/people/${e(person.id)}">
 <input type="hidden" name="action" value="link">
-<div><label for="label">Address <span class="hint">Use the same spelling every time, such as the owner list's. An address already on file is reused.</span></label><input id="label" name="label" type="text" maxlength="120" required list="home-labels" value="${v('label')}" autocomplete="off"><datalist id="home-labels">${labels.map((l) => `<option value="${e(l)}"></option>`).join('')}</datalist></div>
+<div><label for="label">Address <span class="hint">Street address only, spelled like the owner list. City, state and ZIP are dropped. An address already on file is reused.</span></label><input id="label" name="label" type="text" maxlength="120" required list="home-labels" value="${v('label')}" autocomplete="off"><datalist id="home-labels">${labels.map((l) => `<option value="${e(l)}"></option>`).join('')}</datalist></div>
 <div><label for="home_type">Kind of home</label><select id="home_type" name="home_type" required>${typeOptions}</select></div>
 ${paintOptions}
 <fieldset><legend>This person is the</legend>${roles}</fieldset>
@@ -83,6 +92,7 @@ ${paintOptions}
     : '<p>No requests on their page.</p>';
   const body = main(`<p class="label"><a href="/desk">Staff desk</a> · <a href="/desk/people">People</a></p>
 <h1 style="overflow-wrap:anywhere">${e(person.email)}</h1>
+${noticeHtml}
 <div class="cols" style="margin-top:16px"><div>
 <section aria-labelledby="h-homes"><h2 id="h-homes" style="font-size:21px">Homes</h2>${homeList}</section>
 ${linkForm}

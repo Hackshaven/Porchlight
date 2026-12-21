@@ -103,6 +103,11 @@ export function validatePack(pack: Pack): string[] {
         if (!codes.has(color) && !/confirm/i.test(color)) errors.push(`paint group ${g.id}: ${part} uses "${color}", which is not in paint.colors`);
       }
     }
+    const typeIds = new Set((c.homeTypes || []).map((h) => h.id));
+    for (const [type, note] of Object.entries(pack.paint.typeNotes || {})) {
+      if (!typeIds.has(type)) errors.push(`paint.typeNotes: "${type}" is not a home type id`);
+      if (!str(note) || note.length > 400) errors.push(`paint.typeNotes.${type} must be text of 400 characters or fewer`);
+    }
   }
 
   for (const ref of c.pages || []) {

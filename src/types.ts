@@ -156,6 +156,11 @@ export interface Paint {
   source: string;
   colors: PaintColor[];
   groups: PaintGroup[];
+  /**
+   * For kinds of home that have no paint group, such as homes whose owners choose their
+   * own colors: a note, by home type id, shown instead of "not set".
+   */
+  typeNotes?: Record<string, string>;
 }
 
 export interface TimelineEntry {

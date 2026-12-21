@@ -9,5 +9,8 @@
   "groups": [
     { "id": "A", "label": "Building A", "addresses": ["2, 4, 6, 8 Orchard Lane"], "parts": { "Body": "River Stone", "Trim": "Linen", "Door": "Harbor Blue" }, "note": "Porch rails: Rust" },
     { "id": "B", "label": "Building B", "addresses": ["1, 3, 5, 7 Orchard Lane", "10 Maple Court"], "parts": { "Body": "Linen", "Trim": "River Stone", "Door": "Rust" } }
-  ]
+  ],
+  "typeNotes": {
+    "house": "Detached houses aren't on this sheet. Owners choose their own colors from the palette above, and a change needs the board's approval first (made-up rule)."
+  }
 }

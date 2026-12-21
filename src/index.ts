@@ -432,7 +432,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
           const parsed = parseLinkForm(form, pack);
           if (parsed.link) {
             await linkHome(env.DB, staff, person.id, parsed.link);
-            return redirect(`/desk/people/${person.id}`);
+            return redirect(`/desk/people/${person.id}?linked=${parsed.noPaintMatch ? 'no-paint' : '1'}`);
           }
           problems = parsed.problems;
           values = Object.fromEntries([...form.entries()].map(([k, v]) => [k, String(v)]));
@@ -441,7 +441,9 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
           return redirect(`/desk/people/${person.id}`);
         } else problems = ['Unknown action.'];
       }
-      const page = personPage(pack, staff, person, await homesFor(env.DB, person.id), await requestsFor(env.DB, person.id), await homeLabels(env.DB), user.canAct, problems, values);
+      const linked = url.searchParams.get('linked');
+      const notice = isPost ? '' : linked === 'no-paint' ? 'no-paint' : linked ? 'linked' : '';
+      const page = personPage(pack, staff, person, await homesFor(env.DB, person.id), await requestsFor(env.DB, person.id), await homeLabels(env.DB), user.canAct, problems, values, notice);
       return privateHtml(page, problems.length ? 422 : 200);
     }
     const one = /^\/desk\/r\/([A-Z]-\d{4,})$/.exec(path);

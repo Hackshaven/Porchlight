@@ -25,7 +25,7 @@ Only SHA-256 hashes of the code, the link, the browser cookie and the session ar
 
 ## Linking a person to a home
 
-A new person can see only their own requests. Staff link them to a home on the desk: **Staff desk → People and homes → the person → Link to a home**. Check the manager's owner list or the lease on file first. The address is reused if it's already on file, the paint group is looked up from the paint sheet's address lists when it can be, and every link and unlink is written to the audit log with the staff member's email.
+A new person can see only their own requests. Staff link them to a home on the desk: **Staff desk → People and homes → the person → Link to a home**. Check the manager's owner list or the lease on file first. Type the street address; the city, state, ZIP and country that phones add are dropped, and an address already on file is reused. The paint group is looked up from the paint sheet's address lists; if no list has the address, the desk says so and names the streets the lists cover (unless the pack's `paint.typeNotes` says that kind of home has no paint group). Every link and unlink is written to the audit log with the staff member's email, and unlinking a home nobody else uses removes it.
 
 A person who isn't linked yet sees an **Ask to link my home** button that opens a request with the right title.
 

@@ -83,9 +83,12 @@ export function linkPage(pack: Pack, token: string, email: string | null): strin
   return layout(pack, 'Sign in', '/me', body);
 }
 
-function paintLine(pack: Pack, groupId: string | null): string {
+function paintLine(pack: Pack, groupId: string | null, homeType: string): string {
   const group = groupId ? pack.paint?.groups.find((g) => g.id === groupId) : undefined;
-  if (!group) return '<small>Not set. Ask the manager, or see <a href="/paint">all paint colors</a>.</small>';
+  if (!group) {
+    const note = pack.paint?.typeNotes?.[homeType];
+    return note ? `${e(note)}<br><a href="/paint">All paint colors</a>` : '<small>Not set. Ask the manager, or see <a href="/paint">all paint colors</a>.</small>';
+  }
   const codes = new Map(pack.paint!.colors.map((c) => [c.name, c.code]));
   const parts = Object.entries(group.parts)
     .map(([part, color]) => `<li>${e(part)}: <strong>${e(color)}</strong>${codes.get(color) ? ` <small style="white-space:nowrap">${e(codes.get(color)!)}</small>` : ''}</li>`)
@@ -112,7 +115,7 @@ function homeCard(pack: Pack, home: HomeRow, i: number): string {
 ${h2(`h-home-${i}`, home.label)}
 <dl class="facts">
 <dt>Kind of home</dt><dd>${e(type?.label || home.home_type)}</dd>
-${pack.paint ? `<dt>Paint scheme</dt><dd>${paintLine(pack, home.paint_group)}</dd>` : ''}
+${pack.paint ? `<dt>Paint scheme</dt><dd>${paintLine(pack, home.paint_group, home.home_type)}</dd>` : ''}
 </dl>
 ${pack.maintenance ? `<p style="margin:16px 0 0"><a href="/explorer?type=${e(home.home_type)}">See your kind of home in Who fixes this?</a></p>${whoTable(pack, home.home_type)}` : ''}
 </section>`;
