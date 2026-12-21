@@ -10,6 +10,12 @@ export interface AccessSettings {
   audience?: string;
   /** Comma-separated emails allowed to use the staff desk. */
   staffEmails?: string;
+  /**
+   * Comma-separated Access service token client IDs (they end in ".access") that may
+   * look at the desk but never change anything. For debugging while a site holds only
+   * test requests; leave empty otherwise.
+   */
+  viewerTokens?: string;
   /** Local development only: act as this staff email when the request comes from localhost. */
   devStaffEmail?: string;
 }
@@ -51,23 +57,33 @@ async function keysFor(teamDomain: string, fetcher: KeyFetcher): Promise<Jwk[]> 
 }
 
 export function staffList(settings: AccessSettings): string[] {
-  return (settings.staffEmails || '')
+  return listOf(settings.staffEmails);
+}
+
+function listOf(value?: string): string[] {
+  return (value || '')
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
 }
 
-/**
- * Returns the signed-in staff member's email, or null. Null means: not signed in through
- * Access, a token that fails any check, or an email that isn't on the staff list.
- */
-export async function staffEmail(request: Request, settings: AccessSettings, fetcher: KeyFetcher = defaultFetcher, now = Date.now()): Promise<string | null> {
-  const staff = staffList(settings);
-  const host = new URL(request.url).hostname;
-  if (settings.devStaffEmail && (host === 'localhost' || host === '127.0.0.1')) {
-    const dev = settings.devStaffEmail.toLowerCase();
-    return staff.includes(dev) ? dev : null;
-  }
+/** Who is at the desk, and whether they may change anything. */
+export interface DeskUser {
+  who: string;
+  canAct: boolean;
+}
+
+interface Claims {
+  aud: string | string[];
+  iss: string;
+  exp: number;
+  nbf?: number;
+  email?: string;
+  common_name?: string;
+}
+
+/** Checks the Access token's signature, audience, issuer and dates. Null if any check fails. */
+async function verifiedClaims(request: Request, settings: AccessSettings, fetcher: KeyFetcher, now: number): Promise<Claims | null> {
   if (!settings.teamDomain || !settings.audience) return null;
   const token = request.headers.get('cf-access-jwt-assertion');
   if (!token) return null;
@@ -75,7 +91,7 @@ export async function staffEmail(request: Request, settings: AccessSettings, fet
   if (parts.length !== 3) return null;
   try {
     const header = b64urlJson<{ alg: string; kid: string }>(parts[0]);
-    const claims = b64urlJson<{ aud: string | string[]; iss: string; exp: number; nbf?: number; email?: string }>(parts[1]);
+    const claims = b64urlJson<Claims>(parts[1]);
     if (header.alg !== 'RS256') return null;
     const jwk = (await keysFor(settings.teamDomain, fetcher)).find((k) => k.kid === header.kid);
     if (!jwk) return null;
@@ -87,9 +103,35 @@ export async function staffEmail(request: Request, settings: AccessSettings, fet
     if (claims.iss !== settings.teamDomain.replace(/\/+$/, '')) return null;
     const secs = Math.floor(now / 1000);
     if (!(claims.exp > secs) || (claims.nbf && claims.nbf > secs + 60)) return null;
-    const email = (claims.email || '').toLowerCase();
-    return email && staff.includes(email) ? email : null;
+    return claims;
   } catch {
     return null;
   }
+}
+
+/**
+ * Returns who is at the desk, or null. People on the staff list may act. A service token
+ * on the viewer list may only look. Null means: not signed in through Access, a token
+ * that fails any check, or someone on neither list.
+ */
+export async function deskUser(request: Request, settings: AccessSettings, fetcher: KeyFetcher = defaultFetcher, now = Date.now()): Promise<DeskUser | null> {
+  const staff = staffList(settings);
+  const host = new URL(request.url).hostname;
+  if (settings.devStaffEmail && (host === 'localhost' || host === '127.0.0.1')) {
+    const dev = settings.devStaffEmail.toLowerCase();
+    return staff.includes(dev) ? { who: dev, canAct: true } : null;
+  }
+  const claims = await verifiedClaims(request, settings, fetcher, now);
+  if (!claims) return null;
+  const email = (claims.email || '').toLowerCase();
+  if (email) return staff.includes(email) ? { who: email, canAct: true } : null;
+  const token = (claims.common_name || '').toLowerCase();
+  if (token && listOf(settings.viewerTokens).includes(token)) return { who: `service token ${token.slice(0, 8)}… (read-only)`, canAct: false };
+  return null;
+}
+
+/** The signed-in staff member's email, or null. Read-only viewers get null. */
+export async function staffEmail(request: Request, settings: AccessSettings, fetcher: KeyFetcher = defaultFetcher, now = Date.now()): Promise<string | null> {
+  const user = await deskUser(request, settings, fetcher, now);
+  return user?.canAct ? user.who : null;
 }

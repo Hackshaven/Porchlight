@@ -26,6 +26,8 @@ Deadlines are calendar days in `community.timeZone` (default UTC).
    - `STAFF_EMAILS`: comma-separated emails allowed to use the desk
 
    The app checks the Access token's signature, audience, issuer, expiry and email itself, so the desk stays closed if Access is misconfigured or bypassed.
+
+   Optional, for debugging while the site holds only test requests: `DESK_VIEWER_TOKENS`, comma-separated client IDs of Access service tokens (they end in `.access`). A listed token can open the desk read-only: it sees requests but gets no forms, and any change it tries is refused. Add a Service Auth policy for the token to the Access application. Remove the token from the list before real requests come in.
 3. **Local development.** `npm run db:local` creates the tables in a local SQLite file. Copy `.dev.vars.example` to `.dev.vars` to act as a staff member on `localhost` only.
 
 ## Privacy

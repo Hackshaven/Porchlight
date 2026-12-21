@@ -7,7 +7,7 @@ import packJson from './generated/pack.json' with { type: 'json' };
 import type { Pack } from './types.ts';
 import type { Database } from './db.ts';
 import { customPage, explorer, faq, notFound, paint, porch } from './render.ts';
-import { staffEmail } from './access.ts';
+import { deskUser } from './access.ts';
 import {
   addRequesterMessage,
   applyStaffAction,
@@ -34,6 +34,8 @@ export interface Env {
   ACCESS_AUD?: string;
   /** Comma-separated emails allowed to use the staff desk. */
   STAFF_EMAILS?: string;
+  /** Access service token client IDs that may view the desk read-only (debugging during tests). */
+  DESK_VIEWER_TOKENS?: string;
   /** Local development only (.dev.vars): act as this staff email on localhost. */
   DEV_STAFF_EMAIL?: string;
 }
@@ -183,13 +185,16 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
 
   // The staff desk, behind Cloudflare Access.
   if (path === '/desk' || path.startsWith('/desk/')) {
-    const staff = await staffEmail(request, {
+    const user = await deskUser(request, {
       teamDomain: env.ACCESS_TEAM_DOMAIN,
       audience: env.ACCESS_AUD,
       staffEmails: env.STAFF_EMAILS,
+      viewerTokens: env.DESK_VIEWER_TOKENS,
       devStaffEmail: env.DEV_STAFF_EMAIL,
     });
-    if (!staff) return privateHtml(staffOnly(pack), 403);
+    if (!user) return privateHtml(staffOnly(pack), 403);
+    if (isPost && !user.canAct) return refused(403, 'This sign-in can look at the desk but not change anything.');
+    const staff = user.who;
     if (!env.DB) return privateHtml(notSetUp(pack));
     if (path === '/desk' && !isPost) {
       const show = url.searchParams.get('show') === 'closed' ? 'closed' : 'open';
@@ -213,7 +218,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       }
       const req = await findById(env.DB, id);
       if (!req) return privateHtml(notFound(pack), 404);
-      return privateHtml(deskRequest(pack, staff, req, await eventsFor(env.DB, id, false), await clocksFor(env.DB, id), problem), problem ? 422 : 200);
+      return privateHtml(deskRequest(pack, staff, req, await eventsFor(env.DB, id, false), await clocksFor(env.DB, id), problem, user.canAct), problem ? 422 : 200);
     }
     return privateHtml(notFound(pack), 404);
   }
