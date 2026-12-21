@@ -11,6 +11,7 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 | `timeline.json` | no | History entries for the timeline block |
 | `faq.md` | no | Questions and answers in Markdown; each `##` heading is a searchable section |
 | `pages/*.md` | no | Custom pages listed in `community.json` |
+| `library.json` | no | Public documents for the Documents page and its cited search (text goes to the records database, see below) |
 | `logo.svg` | no | Square mark shown beside the name in the header (served at `/logo.svg`) |
 | `hero.svg` | no | Wide artwork along the bottom of the home page banner (served at `/hero.svg`) |
 
@@ -87,6 +88,41 @@ Ten colors as `#rrggbb` (`brand`, `onBrand`, `surface`, `raised`, `ink`, `inkMut
 ## paint.json
 
 `colors` lists `{ "name", "code" }`. Each group has an `id`, optional `label` and `addresses`, and `parts` mapping a part name to a color name from `colors`. A value containing "confirm" is allowed for colors still being checked.
+
+## library.json
+
+The document library: the community's public documents, searchable on `/library` with every result citing its document, page and section. The text is not bundled into the Worker. `scripts/build-library.ts` turns it into SQL for the records database, and a deploy loads it when it changed:
+
+```sh
+PACK_DIR=../settings/pack node scripts/build-library.ts --out library.sql
+npx wrangler d1 execute DB --remote --file library.sql
+```
+
+```json
+{
+  "documents": [
+    {
+      "id": "declaration",
+      "title": "Declaration of Covenants",
+      "kind": "governing",
+      "summary": "Who maintains what and what needs approval.",
+      "note": "Optional: something a reader should know before relying on it.",
+      "file": "library/declaration.txt",
+      "textFrom": "pdf-text",
+      "source": { "label": "Owner portal", "url": "https://example.org/docs/declaration.pdf" },
+      "parts": [{ "from": 1, "to": 40, "label": "Declaration as recorded" }, { "from": 41, "to": 44, "label": "First Amendment" }]
+    }
+  ]
+}
+```
+
+- `kind` is one of `governing`, `policy`, `form`, `guide`, `reference`, `minutes`, `other`.
+- `file` is a path inside the pack folder. A `.txt` file holds one page per form feed character, which is what `pdftotext` writes; join OCR output the same way, so page numbers match the PDF. A `.md` file (such as `faq.md`) is cited by heading instead of page; use `"textFrom": "markdown"` for it.
+- `textFrom` is `pdf-text`, `ocr`, `markdown` or `typed`. Pages for `ocr` documents warn that machine-read text can be off.
+- `source.url` is where readers can open the original. The original always controls.
+- `parts` labels page ranges when one file bundles several documents (a declaration with its amendments). Headings found on earlier pages stop at the start of each part.
+
+Only put public documents here. Anyone who can open the site can read and search them.
 
 ## Pages and blocks
 

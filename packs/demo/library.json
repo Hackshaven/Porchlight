@@ -1,0 +1,49 @@
+{
+  "documents": [
+    {
+      "id": "declaration",
+      "title": "Declaration of Covenants",
+      "kind": "governing",
+      "summary": "Who maintains what, how dues work, and the approval needed to change the outside of a home.",
+      "file": "library/declaration.txt",
+      "textFrom": "typed",
+      "source": {
+        "label": "Owner portal",
+        "url": "https://example.org/portal/documents/declaration.pdf"
+      },
+      "parts": [
+        {
+          "from": 1,
+          "to": 1,
+          "label": "Purpose and definitions"
+        },
+        {
+          "from": 2,
+          "to": 3,
+          "label": "Maintenance and architectural review"
+        }
+      ]
+    },
+    {
+      "id": "rules",
+      "title": "Rules and Regulations",
+      "kind": "governing",
+      "summary": "Day-to-day rules for trash, parking, pets and quiet hours.",
+      "file": "library/rules.txt",
+      "textFrom": "typed",
+      "note": "A made-up example. The Board can change rules after notice to owners.",
+      "source": {
+        "label": "Owner portal",
+        "url": "https://example.org/portal/documents/rules.pdf"
+      }
+    },
+    {
+      "id": "faq",
+      "title": "Questions and answers",
+      "kind": "guide",
+      "summary": "The neighborhood's plain-language answers, cited by question.",
+      "file": "faq.md",
+      "textFrom": "markdown"
+    }
+  ]
+}

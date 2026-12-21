@@ -109,12 +109,20 @@ fieldset{border:0;margin:0;padding:0}legend{font-weight:700;margin-bottom:6px}
 .due{font-weight:700}.due.late{color:var(--accent)}
 .linkbox{background:var(--raised);border:2px dashed var(--brand);border-radius:6px;padding:14px 16px;font-size:15px;overflow-wrap:anywhere}
 .inline-form{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.inline-form select{width:auto}
+.meta{font-size:15px;color:var(--muted);margin:0 0 8px}
+.hits{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:12px}.hits .card{margin:0}
+.hits blockquote{margin:8px 0;padding:0 0 0 14px;border-left:4px solid var(--line)}.hits blockquote p{margin:0}
+.doclist{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:16px;list-style:none;margin:0 0 32px;padding:0}
+.doclist .card{margin:0}.doclist h3{margin:0 0 8px}.doclist h3 a{color:var(--brand)}.doclist p{margin:0 0 8px}
+.pager{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;margin-top:24px}
+nav[aria-label="Filter by document"]{margin:12px 0}
 `;
 }
 
 export function layout(pack: Pack, title: string, path: string, body: string): string {
   const c = pack.community;
   const nav: Array<[string, string]> = [['/', 'Home'], ['/request', 'Send a request'], ['/explorer', 'Who fixes this?'], ['/faq', 'Questions']];
+  if (pack.library) nav.push(['/library', 'Documents']);
   if (pack.paint) nav.push(['/paint', 'Paint colors']);
   for (const p of c.pages || []) nav.push([`/p/${p.slug}`, p.title]);
   const navHtml = nav
@@ -169,6 +177,7 @@ export function porch(pack: Pack): string {
     ['/explorer', 'Who fixes this?', 'Pick a part of your home to see who looks after it and whether a change needs approval.', 'house'],
     ['/faq', 'Questions and answers', 'Rules, requests, meetings and dues, in plain language with sources.', 'question'],
   ];
+  if (pack.library) tiles.push(['/library', 'Documents', 'Search the governing documents, policies and forms. Every result names its page.', 'book']);
   if (pack.paint) tiles.push(['/paint', 'Paint colors', 'The approved colors for each building, with paint codes.', 'brush']);
   for (const p of c.pages || []) tiles.push([`/p/${p.slug}`, p.title, 'More about the neighborhood.', 'book']);
   const portal = c.contacts.portal;
@@ -248,7 +257,8 @@ export function faq(pack: Pack, url: URL): string {
   if (q) {
     const needle = q.toLowerCase();
     const hits = sections.filter((s) => s.text.toLowerCase().includes(needle) || s.title.toLowerCase().includes(needle));
-    summary = `<p role="status">${hits.length} ${hits.length === 1 ? 'section mentions' : 'sections mention'} “${e(q)}”. <a href="/faq">Show everything</a></p>`;
+    const docs = pack.library ? ` <a href="/library?q=${encodeURIComponent(q)}">Search the full documents</a>.` : '';
+    summary = `<p role="status">${hits.length} ${hits.length === 1 ? 'section mentions' : 'sections mention'} “${e(q)}”. <a href="/faq">Show everything</a>.${docs}</p>`;
     content = hits.map((s) => s.html).join('\n');
   }
   const toc = sections.map((s) => `<li><a href="#${e(s.id)}">${inline(s.title)}</a></li>`).join('');

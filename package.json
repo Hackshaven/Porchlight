@@ -13,6 +13,7 @@
     "deploy": "npm run pack && wrangler deploy",
     "test": "npm run pack && node --disable-warning=ExperimentalWarning --test \"test/*.test.ts\"",
     "db:local": "wrangler d1 migrations apply DB --local",
+    "library": "node scripts/build-library.ts",
     "deny-check": "node scripts/check-deny-list.ts"
   },
   "devDependencies": {

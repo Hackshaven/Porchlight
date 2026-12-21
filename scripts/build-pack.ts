@@ -8,8 +8,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Pack } from '../src/types.ts';
-import { validatePack } from '../src/validate.ts';
+import type { LibraryManifest, Pack } from '../src/types.ts';
+import { validateLibrary, validatePack } from '../src/validate.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const packDir = resolve(process.env.PACK_DIR || join(root, 'packs', 'demo'));
@@ -55,6 +55,11 @@ function readSvg(file: string): string | undefined {
 const logo = readSvg('logo.svg');
 const hero = readSvg('hero.svg');
 
+// library.json lists documents whose text goes to the records database at deploy time
+// (scripts/build-library.ts). Only the count is bundled, to show the Documents page.
+const library = readJson<LibraryManifest>('library.json');
+const libraryErrors = library ? validateLibrary(library, (f) => existsSync(join(packDir, f))) : [];
+
 const pack: Pack = {
   community,
   theme: readJson<Pack['theme']>('theme.json', true)!,
@@ -64,10 +69,11 @@ const pack: Pack = {
   faq: readText(packDir, 'faq.md'),
   pages,
   law,
+  library: library && Array.isArray(library.documents) ? { documents: library.documents.length } : undefined,
   assets: logo || hero ? { logo, hero } : undefined,
 };
 
-const errors = validatePack(pack);
+const errors = [...validatePack(pack), ...libraryErrors];
 if (errors.length) {
   console.error(`The pack in ${packDir} has ${errors.length} problem(s):`);
   for (const e of errors) console.error(`  - ${e}`);
@@ -76,4 +82,4 @@ if (errors.length) {
 
 mkdirSync(dirname(outFile), { recursive: true });
 writeFileSync(outFile, JSON.stringify(pack, null, 2));
-console.log(`Built the "${community.shortName}" pack: ${pack.maintenance?.parts.length ?? 0} house parts, ${Object.keys(pages).length} page(s), law pack ${law?.id ?? 'none'}.`);
+console.log(`Built the "${community.shortName}" pack: ${pack.maintenance?.parts.length ?? 0} house parts, ${Object.keys(pages).length} page(s), ${pack.library?.documents ?? 0} library document(s), law pack ${law?.id ?? 'none'}.`);

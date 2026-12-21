@@ -171,6 +171,35 @@ export interface LawPack {
   notes?: string[];
 }
 
+/** What a library document is, for grouping on the Documents page. */
+export const LIBRARY_KINDS = ['governing', 'policy', 'form', 'guide', 'reference', 'minutes', 'other'] as const;
+export type LibraryKind = (typeof LIBRARY_KINDS)[number];
+
+/** How a document's text was made: a PDF's own text, OCR of a scan, Markdown, or typed in. */
+export const TEXT_FROM = ['pdf-text', 'ocr', 'markdown', 'typed'] as const;
+export type TextFrom = (typeof TEXT_FROM)[number];
+
+/** One document in library.json. Its text goes to the records database, not into the Worker. */
+export interface LibraryEntry {
+  id: string;
+  title: string;
+  kind: LibraryKind;
+  summary?: string;
+  /** Something a reader should know first, such as "this form still shows an old deadline". */
+  note?: string;
+  /** Path inside the pack folder. Text files hold one page per form feed; .md files are cited by heading. */
+  file: string;
+  textFrom: TextFrom;
+  /** Where the original lives, so readers can check it. */
+  source?: { label?: string; url?: string };
+  /** Labels for page ranges in a file that bundles several documents. */
+  parts?: Array<{ from: number; to: number; label: string }>;
+}
+
+export interface LibraryManifest {
+  documents: LibraryEntry[];
+}
+
 export interface Pack {
   community: Community;
   theme: Theme;
@@ -180,6 +209,8 @@ export interface Pack {
   faq?: string;
   pages: Record<string, string>;
   law?: LawPack;
+  /** Set when the pack has a library.json. The documents themselves live in the records database. */
+  library?: { documents: number };
   /** Optional artwork from the pack folder: logo.svg (header) and hero.svg (bottom of the home page banner). */
   assets?: {
     logo?: string;

@@ -22,6 +22,8 @@ import {
   type Status,
 } from './requests.ts';
 import { desk, deskRequest, notSetUp, requestForm, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
+import { getDocument, listDocuments, readPage, searchLibrary } from './library.ts';
+import { documentPage, libraryEmpty, libraryHome, pageView } from './pages-library.ts';
 
 const builtPack = packJson as unknown as Pack;
 
@@ -224,6 +226,26 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
   }
 
   if (isPost) return new Response('Method not allowed', { status: 405, headers: { allow: 'GET, HEAD', ...SECURITY_HEADERS } });
+
+  // The document library: public documents with cited search, from the records database.
+  if (path === '/library' || path.startsWith('/library/')) {
+    if (!env.DB || !pack.library) return html(libraryEmpty(pack), 404);
+    const q = (url.searchParams.get('q') || '').trim().slice(0, 200);
+    if (path === '/library') {
+      const docs = await listDocuments(env.DB);
+      if (!docs.length) return html(libraryEmpty(pack));
+      const docId = docs.some((d) => d.id === url.searchParams.get('doc')) ? url.searchParams.get('doc') : null;
+      const results = q || url.searchParams.has('q') ? await searchLibrary(env.DB, q, { documentId: docId }) : null;
+      return html(libraryHome(pack, docs, q, results, docId));
+    }
+    const m = /^\/library\/([a-z0-9][a-z0-9-]{0,63})(?:\/(\d{1,4}))?$/.exec(path);
+    const doc = m ? await getDocument(env.DB, m[1]) : null;
+    if (!m || !doc) return html(notFound(pack), 404);
+    if (m[2] === undefined) return html(documentPage(pack, doc, q, doc.pages === null ? await readPage(env.DB, doc.id, null, q) : null));
+    const page = Number(m[2]);
+    if (doc.pages === null || page < 1 || page > doc.pages) return html(notFound(pack), 404);
+    return html(pageView(pack, doc, page, await readPage(env.DB, doc.id, page, q), q));
+  }
 
   switch (path) {
     case '/':

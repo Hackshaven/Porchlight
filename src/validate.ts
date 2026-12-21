@@ -1,4 +1,4 @@
-import { SPOTS, type Pack, type Who } from './types.ts';
+import { LIBRARY_KINDS, SPOTS, TEXT_FROM, type LibraryManifest, type Pack, type Who } from './types.ts';
 
 const WHO: Who[] = ['association', 'owner', 'shared', 'ask'];
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -108,6 +108,38 @@ export function validatePack(pack: Pack): string[] {
   if (pack.law) {
     for (const clock of pack.law.clocks || []) {
       if (!(clock.days > 0) || !str(clock.citation)) errors.push(`law clock "${clock.id}" needs days and a citation`);
+    }
+  }
+  return errors;
+}
+
+/**
+ * Checks library.json. `hasFile` says whether a path inside the pack folder exists.
+ * Returns a list of problems; an empty list means the library can be loaded.
+ */
+export function validateLibrary(manifest: LibraryManifest, hasFile: (path: string) => boolean): string[] {
+  const errors: string[] = [];
+  if (!manifest || !Array.isArray(manifest.documents)) return ['library.json needs a "documents" list'];
+  const seen = new Set<string>();
+  for (const d of manifest.documents) {
+    const name = `library document "${d?.id}"`;
+    if (!str(d?.id) || !SLUG.test(d.id)) {
+      errors.push(`${name} needs an id of lower case letters, digits and dashes`);
+      continue;
+    }
+    if (seen.has(d.id)) errors.push(`${name} is listed twice`);
+    seen.add(d.id);
+    if (!str(d.title)) errors.push(`${name} needs a title`);
+    if (!(LIBRARY_KINDS as readonly string[]).includes(d.kind)) errors.push(`${name} has kind "${d.kind}"; use one of ${LIBRARY_KINDS.join(', ')}`);
+    if (!(TEXT_FROM as readonly string[]).includes(d.textFrom)) errors.push(`${name} has textFrom "${d.textFrom}"; use one of ${TEXT_FROM.join(', ')}`);
+    if (!str(d.file) || d.file.startsWith('/') || d.file.split(/[\\/]/).includes('..')) errors.push(`${name} needs a file path inside the pack folder`);
+    else if (!hasFile(d.file)) errors.push(`${name}: ${d.file} is missing`);
+    else if ((d.textFrom === 'markdown') !== d.file.endsWith('.md')) errors.push(`${name}: use textFrom "markdown" exactly when the file ends in .md`);
+    if (d.source?.url !== undefined && !/^https:\/\/[^\s]+$/.test(d.source.url)) errors.push(`${name}: source.url must be an https address`);
+    for (const part of d.parts || []) {
+      if (!(Number.isInteger(part.from) && Number.isInteger(part.to) && part.from >= 1 && part.to >= part.from) || !str(part.label)) {
+        errors.push(`${name}: each part needs whole page numbers from <= to and a label`);
+      }
     }
   }
   return errors;

@@ -5,7 +5,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { readdirSync, readFileSync } from 'node:fs';
 import type { Database, Statement } from '../../src/db.ts';
 
-export function testDatabase(): Database {
+/** A test database. `exec` runs a whole SQL file, the way `wrangler d1 execute --file` does. */
+export function testDatabase(): Database & { exec(sql: string): void } {
   const db = new DatabaseSync(':memory:');
   const dir = new URL('../../migrations/', import.meta.url);
   for (const f of readdirSync(dir).filter((n) => n.endsWith('.sql')).sort()) {
@@ -19,6 +20,7 @@ export function testDatabase(): Database {
     exec: () => (/\bRETURNING\b/i.test(sql) ? db.prepare(sql).all(...(values as never[])) : db.prepare(sql).run(...(values as never[]))),
   });
   return {
+    exec: (sql: string) => db.exec(sql),
     prepare: (sql) => statement(sql),
     batch: async (stmts) => {
       // D1 runs a batch as one transaction.
