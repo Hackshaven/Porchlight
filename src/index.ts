@@ -55,10 +55,12 @@ const SECURITY_HEADERS: Record<string, string> = {
 };
 
 // Pages about one request or for staff: never cached, never indexed, never leak the URL.
+// 'same-origin' keeps the address from other sites. ('no-referrer' would also make
+// browsers send "Origin: null" with this site's own forms.)
 const PRIVATE_HEADERS: Record<string, string> = {
   'cache-control': 'no-store',
   'x-robots-tag': 'noindex, nofollow',
-  'referrer-policy': 'no-referrer',
+  'referrer-policy': 'same-origin',
 };
 
 function html(body: string, status = 200, extra: Record<string, string> = {}): Response {
@@ -99,10 +101,14 @@ function publicPack(p: Pack) {
   };
 }
 
-/** A form post must come from this site's own pages. */
+/**
+ * A form post must come from this site's own pages. Browsers can send "Origin: null"
+ * (strict referrer settings, privacy features); then Sec-Fetch-Site, which a page
+ * can't set, decides.
+ */
 function sameOrigin(request: Request, url: URL): boolean {
   const origin = request.headers.get('origin');
-  if (origin) return origin === url.origin;
+  if (origin && origin !== 'null') return origin === url.origin;
   return request.headers.get('sec-fetch-site') === 'same-origin';
 }
 

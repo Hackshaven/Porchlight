@@ -45,7 +45,7 @@ test('a request gets a number, a private link and a history', async () => {
   assert.match(link, /^\/r\/[A-Za-z0-9_-]{30,}$/);
   const page = await get(env, `${link}?new=1`);
   assert.equal(page.headers.get('cache-control'), 'no-store');
-  assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(page.headers.get('referrer-policy'), 'same-origin');
   const body = await page.text();
   assert.match(body, /Request M-0001 is in/);
   assert.match(body, /Loose gutter/);

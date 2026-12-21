@@ -90,6 +90,14 @@ test('unknown pages and methods are refused', async () => {
   assert.equal((await post({ origin: 'https://demo.example' })).status, 405);
 });
 
+test('a form sent with "Origin: null" counts only when the browser says same-origin', async () => {
+  const post = (headers: Record<string, string>) => handle(new Request('https://demo.example/', { method: 'POST', headers }));
+  assert.equal((await post({ origin: 'null', 'sec-fetch-site': 'same-origin' })).status, 405, 'passes the check, then 405 for this path');
+  assert.equal((await post({ origin: 'null', 'sec-fetch-site': 'cross-site' })).status, 403);
+  assert.equal((await post({ origin: 'null' })).status, 403);
+  assert.equal((await post({ 'sec-fetch-site': 'same-site' })).status, 403);
+});
+
 test('the public pack API leaves out contacts', async () => {
   const data = await (await get('/api/pack')).json();
   assert.equal(data.community.name, 'Maple Commons Owners Association');
