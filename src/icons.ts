@@ -1,0 +1,16 @@
+// Small line icons for the home page tiles. Drawn here so the site needs no icon font.
+// Each is a 24 x 24 path set, stroked in the current text color.
+
+const PATHS = {
+  house: 'M3 11 12 4l9 7M5 10v10h14V10M10 20v-6h4v6',
+  question: 'M4 5h16v11H9l-5 4zM10 9a2 2 0 1 1 3 1.7c-.6.4-1 .8-1 1.5M12 14.5v.01',
+  brush: 'M14 4l6 6-7 7-6-6zM7 11l-3 3a2.5 2.5 0 0 0 0 3.5L6.5 20a2.5 2.5 0 0 0 3.5 0l3-3',
+  book: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 21V5M8 7h7',
+  key: 'M14 10a4 4 0 1 0-1.2 2.8L20 20M16.5 16.5l2-2M18.5 18.5l2-2',
+} as const;
+
+export type IconName = keyof typeof PATHS;
+
+export function icon(name: IconName): string {
+  return `<svg class="icon" viewBox="0 0 24 24" width="28" height="28" aria-hidden="true" focusable="false"><path d="${PATHS[name]}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+}

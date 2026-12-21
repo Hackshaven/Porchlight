@@ -1,4 +1,4 @@
-import type { Pack, Who } from './types.ts';
+import { SPOTS, type Pack, type Who } from './types.ts';
 
 const WHO: Who[] = ['association', 'owner', 'shared', 'ask'];
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -6,6 +6,21 @@ const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 function str(v: unknown): v is string {
   return typeof v === 'string' && v.trim().length > 0;
+}
+
+/** Artwork is served from the site's own address, so it must be plain drawing: no script, no outside links. */
+export function svgProblems(name: string, svg: string): string[] {
+  const problems: string[] = [];
+  if (!/^\s*<svg[\s>]/i.test(svg)) problems.push(`${name} must start with <svg`);
+  if (/<script|<foreignObject|<iframe|<embed|<object/i.test(svg)) problems.push(`${name} must not contain script or embedded content`);
+  if (/\son[a-z]+\s*=/i.test(svg)) problems.push(`${name} must not contain event handlers`);
+  if (/(href|src)\s*=\s*["']\s*(?!#)/i.test(svg)) problems.push(`${name} must not link to other files; use # references only`);
+  if (svg.length > 200_000) problems.push(`${name} is over 200 KB`);
+  return problems;
+}
+
+function linkOk(href: string): boolean {
+  return /^\/(?!\/)/.test(href) || href.startsWith('https://');
 }
 
 /** Checks a built pack and returns a list of problems. An empty list means the pack is usable. */
@@ -22,6 +37,11 @@ export function validatePack(pack: Pack): string[] {
   if (!c.contacts || !str(c.contacts.emergency)) errors.push('community.contacts.emergency is required');
 
   const homeTypeIds = new Set((c.homeTypes || []).map((h) => h.id));
+
+  for (const link of c.porch?.quickLinks || []) {
+    if (!str(link.label) || !str(link.href)) errors.push('community.porch.quickLinks entries need a label and an href');
+    else if (!linkOk(link.href)) errors.push(`quick link "${link.label}" must be a path like /faq?q=bins or an https address`);
+  }
 
   const t = pack.theme as Pack['theme'] | undefined;
   if (!t) {
@@ -42,11 +62,21 @@ export function validatePack(pack: Pack): string[] {
       if (!str(p.id) || !SLUG.test(p.id)) errors.push(`maintenance part "${p.id}" needs a slug id`);
       if (seen.has(p.id)) errors.push(`maintenance part "${p.id}" is listed twice`);
       seen.add(p.id);
+      if (p.spot !== undefined && !(SPOTS as readonly string[]).includes(p.spot)) {
+        errors.push(`maintenance part "${p.id}" has spot "${p.spot}"; use one of ${SPOTS.join(', ')}`);
+      }
       for (const [type, rule] of Object.entries(p.byHomeType || {})) {
         if (!homeTypeIds.has(type)) errors.push(`maintenance part "${p.id}" names unknown home type "${type}"`);
         if (!WHO.includes(rule.who)) errors.push(`maintenance part "${p.id}" (${type}) has who "${rule.who}"; use ${WHO.join(', ')}`);
         if (!str(rule.what) || !str(rule.approval)) errors.push(`maintenance part "${p.id}" (${type}) needs what and approval`);
       }
+    }
+  }
+
+  for (const [type, look] of Object.entries(pack.maintenance?.look || {})) {
+    if (!homeTypeIds.has(type)) errors.push(`maintenance.look names unknown home type "${type}"`);
+    for (const [k, v] of Object.entries(look)) {
+      if (!HEX.test(String(v))) errors.push(`maintenance.look.${type}.${k} must be a #rrggbb color`);
     }
   }
 
@@ -62,6 +92,10 @@ export function validatePack(pack: Pack): string[] {
   for (const ref of c.pages || []) {
     if (!SLUG.test(ref.slug)) errors.push(`page "${ref.slug}" needs a slug`);
     if (!(ref.slug in pack.pages)) errors.push(`page "${ref.slug}" has no file ${ref.file}`);
+  }
+
+  for (const [name, svg] of Object.entries(pack.assets || {})) {
+    if (typeof svg === 'string') errors.push(...svgProblems(`${name}.svg`, svg));
   }
 
   if (pack.law) {

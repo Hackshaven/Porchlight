@@ -5,8 +5,14 @@
   "place": "A made-up neighborhood in Example City, Colorado",
   "lawPack": "us-co",
   "homeTypes": [
-    { "id": "rowhome", "label": "Rowhome" },
-    { "id": "house", "label": "Detached house" }
+    {
+      "id": "rowhome",
+      "label": "Rowhome"
+    },
+    {
+      "id": "house",
+      "label": "Detached house"
+    }
   ],
   "contacts": {
     "manager": {
@@ -28,6 +34,27 @@
   },
   "disclaimer": "Demo content for a made-up neighborhood. In a real deployment this line says the site is an informal guide and the governing documents control.",
   "pages": [
-    { "slug": "our-story", "title": "Our story", "file": "pages/our-story.md" }
-  ]
+    {
+      "slug": "our-story",
+      "title": "Our story",
+      "file": "pages/our-story.md"
+    }
+  ],
+  "porch": {
+    "tagline": "A made-up neighborhood for trying Porchlight",
+    "quickLinks": [
+      {
+        "label": "Who fixes the gutters?",
+        "href": "/explorer?type=rowhome&part=gutters"
+      },
+      {
+        "label": "When can bins go out?",
+        "href": "/faq?q=bins"
+      },
+      {
+        "label": "Paint colors",
+        "href": "/paint"
+      }
+    ]
+  }
 }

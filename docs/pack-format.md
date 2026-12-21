@@ -11,6 +11,8 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 | `timeline.json` | no | History entries for the timeline block |
 | `faq.md` | no | Questions and answers in Markdown; each `##` heading is a searchable section |
 | `pages/*.md` | no | Custom pages listed in `community.json` |
+| `logo.svg` | no | Square mark shown beside the name in the header (served at `/logo.svg`) |
+| `hero.svg` | no | Wide artwork along the bottom of the home page banner (served at `/hero.svg`) |
 
 ## community.json
 
@@ -29,9 +31,15 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
   },
   "clocks": { "architecturalDecisionDays": 45 },
   "disclaimer": "An informal guide. The governing documents and state law control.",
-  "pages": [{ "slug": "our-story", "title": "Our story", "file": "pages/our-story.md" }]
+  "pages": [{ "slug": "our-story", "title": "Our story", "file": "pages/our-story.md" }],
+  "porch": {
+    "tagline": "A made-up neighborhood for trying Porchlight",
+    "quickLinks": [{ "label": "When can bins go out?", "href": "/faq?q=bins" }]
+  }
 }
 ```
+
+`porch` is optional. `tagline` is the small line above the home page heading (it defaults to `place`). `quickLinks` appear as chips under the search box; each `href` is a path on the site or an `https://` address.
 
 `lawPack` names a folder under `packs/law/`, which supplies legal clocks such as records-request deadlines.
 
@@ -64,6 +72,18 @@ Ten colors as `#rrggbb` (`brand`, `onBrand`, `surface`, `raised`, `ink`, `inkMut
 
 `who` is one of `association`, `owner`, `shared` or `ask` (ask the manager). Every home type key must exist in `community.homeTypes`.
 
+### The house drawing
+
+"Who fixes this?" shows one built-in drawing of a home with a garage. Each place on it is a link to a part. A part lands on the place named by its `spot`, or by its `id` when that is a place name. Places: `roof`, `siding`, `trim`, `windows`, `front-door`, `garage-door`, `porch-light`, `gutters`, `fence`, `yard`, `heat-pump`, `common-areas`. Places with no part are drawn but not linked, and `trim` opens the `siding` part when there is no trim part. Parts with no place still appear in the list under the drawing, which is also what keyboard and screen reader users get.
+
+`look` colors the drawing for each home type. Any color left out uses a neutral default.
+
+```json
+"look": {
+  "rowhome": { "body": "#7d8f94", "trim": "#f7f5ef", "door": "#1f4e5a", "garage": "#f7f5ef", "fence": "#8a7356" }
+}
+```
+
 ## paint.json
 
 `colors` lists `{ "name", "code" }`. Each group has an `id`, optional `label` and `addresses`, and `parts` mapping a part name to a color name from `colors`. A value containing "confirm" is allowed for colors still being checked.
@@ -71,6 +91,10 @@ Ten colors as `#rrggbb` (`brand`, `onBrand`, `surface`, `raised`, `ink`, `inkMut
 ## Pages and blocks
 
 Pages are Markdown. A line holding only `{{timeline}}` inserts the timeline block. More blocks (map, gallery, people, document list) come in later phases. A block a community needs that others don't can live in its settings repo until it is general enough to add here.
+
+## Artwork
+
+`logo.svg` and `hero.svg` are plain drawings. The build drops comments, the XML header and `<metadata>`, then refuses any file with script, embedded content, event handlers, or links to other files. Give `hero.svg` a wide `viewBox` and `preserveAspectRatio="xMidYMax slice"` so it fills the banner on any screen. Use only artwork the community owns or may share.
 
 ## Safety
 

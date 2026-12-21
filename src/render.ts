@@ -1,5 +1,9 @@
 import type { Pack, Part, PartRule, Who } from './types.ts';
 import { escapeHtml as e, inline, renderMarkdown } from './markdown.ts';
+import { houseDrawing } from './house.ts';
+import { icon, type IconName } from './icons.ts';
+
+export const SOURCE_URL = 'https://github.com/Hackshaven/Porchlight';
 
 const WHO_LABEL: Record<Who, string> = {
   association: 'The association',
@@ -23,22 +27,29 @@ h1{font-size:clamp(32px,5vw,48px)}h2{font-size:28px}h3{font-size:21px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .skip{position:absolute;left:-999px}.skip:focus{left:8px;top:8px;background:#fff;padding:8px;z-index:9}
 header.site{background:var(--brand);color:var(--on-brand)}
-header.site .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;padding-top:14px;padding-bottom:14px}
+header.site .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;padding-top:12px;padding-bottom:12px}
 header.site a{color:var(--on-brand);text-decoration:none;font-weight:700}
 header.site a:hover,header.site a[aria-current]{text-decoration:underline;text-underline-offset:6px}
-.brandname{font-family:var(--display);font-size:20px;margin-right:auto}
+.brandname{display:flex;align-items:center;gap:12px;font-family:var(--display);font-size:20px;margin-right:auto}
+.brandname img{width:40px;height:40px;border-radius:8px}
 nav.main{display:flex;flex-wrap:wrap;gap:4px 20px;font-size:15px}
-.hero{background:var(--brand);color:var(--on-brand);padding:40px 0 56px}
+header.site a.pill,.hero a.pill{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--tint);border-radius:999px;font-weight:400;font-size:15px}
+.hero{position:relative;overflow:hidden;background:var(--brand);color:var(--on-brand);padding:48px 0 150px}
+.hero.plain{padding-bottom:64px}
 .hero h1{color:var(--on-brand)}.hero p{color:var(--tint);max-width:640px}
+.hero-art{position:absolute;left:0;right:0;bottom:0;width:100%;height:150px;display:block}
+.quick{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 0;padding:0;list-style:none}
+.hero a.pill{color:var(--on-brand);text-decoration:none}.hero a.pill:hover{text-decoration:underline}
 .ask{display:flex;flex-wrap:wrap;gap:8px;max-width:760px;margin-top:20px}
 .ask input{flex:1 1 320px;min-height:52px;padding:0 16px;border:2px solid var(--on-brand);border-radius:6px;font:17px var(--body)}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 20px;border-radius:6px;border:2px solid var(--brand);background:var(--brand);color:var(--on-brand);font:700 16px var(--body);text-decoration:none;cursor:pointer}
 .btn.light{background:var(--surface);color:var(--brand);border-color:var(--surface)}
 .btn.outline{background:transparent;color:var(--brand)}
 main{padding:40px 0 64px}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin:0;padding:0;list-style:none}
-.tile{display:block;height:100%;padding:20px;background:var(--raised);border:1px solid var(--line);border-radius:6px;color:var(--ink);text-decoration:none}
-.tile:hover{border-color:var(--muted)}.tile strong{display:block;font-family:var(--display);color:var(--brand);font-size:20px;margin-bottom:4px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin:0;padding:0;list-style:none}
+.tile{display:flex;flex-direction:column;gap:8px;height:100%;padding:24px;background:var(--raised);border:1px solid var(--line);border-radius:6px;color:var(--ink);text-decoration:none}
+.tile:hover{border-color:var(--muted)}.tile strong{display:block;font-family:var(--display);color:var(--brand);font-size:20px}
+.tile .icon{color:var(--brand)}
 .tile span{color:var(--muted);font-size:15px}
 .cols{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:32px;margin-top:40px}
 @media (max-width:820px){.cols{grid-template-columns:1fr}}
@@ -57,10 +68,28 @@ thead th{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(
 .chips{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:0}
 .chip{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--brand);border-radius:999px;color:var(--brand);background:var(--raised);text-decoration:none;font-weight:700;font-size:15px}
 .chip[aria-current]{background:var(--brand);color:var(--on-brand)}
+.seg{display:inline-flex;border:1px solid var(--brand);border-radius:6px;overflow:hidden;list-style:none;margin:0;padding:0}
+.seg li+li{border-left:1px solid var(--brand)}
+.seg a{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;font-weight:700;font-size:15px;color:var(--brand);background:var(--raised);text-decoration:none}
+.seg a[aria-current]{background:var(--brand);color:var(--on-brand)}
+.explore{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:24px;align-items:start;margin-top:24px}
+@media (max-width:900px){.explore{grid-template-columns:1fr}.explore.picked .detail{order:-1}}
+h2.label,h3.label{font-family:var(--body);font-size:12px}
+.panel{background:var(--raised);border:1px solid var(--line);border-radius:6px;padding:16px}
+.house{display:block;width:100%;height:auto;border-radius:4px}
+.house a{cursor:pointer}.house a:hover{opacity:.85}
+.house a.on .shape{stroke:var(--surface);stroke-width:6;paint-order:stroke}
+.house .pin{fill:#d4aa55;stroke:#22221f;stroke-width:3}
+.detail{border-top:6px solid var(--brand)}
+.detail h3.label{color:var(--brand);margin-top:16px}
+.detail .material{background:var(--surface);border-radius:4px;padding:8px 12px}
+.titlebar{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px}
 .badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:13px;font-weight:700;background:var(--tint);color:var(--brand)}
 .badge.owner{background:var(--warm);color:var(--ink)}.badge.ask{background:transparent;border:1px solid var(--line);color:var(--ink)}
 footer.site{background:var(--brand);color:var(--tint);padding:28px 0;font-size:14px}
 footer.site a{color:var(--on-brand)}
+footer.site .wrap{display:flex;flex-wrap:wrap;gap:8px 32px;justify-content:space-between}
+footer.site p{margin:0 0 8px;max-width:760px}
 mark{background:var(--warm);color:inherit}
 `;
 }
@@ -74,7 +103,10 @@ function layout(pack: Pack, title: string, path: string, body: string): string {
     .map(([href, label]) => `<a href="${href}"${href === path ? ' aria-current="page"' : ''}>${e(label)}</a>`)
     .join('');
   const fonts = pack.theme.fonts.googleFontsCss ? `<link rel="stylesheet" href="${e(pack.theme.fonts.googleFontsCss)}">` : '';
-  const portal = c.contacts.portal?.url ? ` Official notices and payments: <a href="${e(c.contacts.portal.url)}">${e(c.contacts.portal.name || c.contacts.portal.url)}</a>.` : '';
+  const portalUrl = c.contacts.portal?.url;
+  const portal = portalUrl ? ` Official notices and payments: <a href="${e(portalUrl)}">${e(c.contacts.portal?.name || portalUrl)}</a>.` : '';
+  const portalPill = portalUrl ? `<a class="pill" href="${e(portalUrl)}">${e(c.contacts.portal?.name || 'Owner portal')}</a>` : '';
+  const logo = pack.assets?.logo ? '<img src="/logo.svg" alt="" width="40" height="40">' : '';
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -86,9 +118,9 @@ ${fonts}
 </head>
 <body>
 <a class="skip" href="#content">Skip to content</a>
-<header class="site"><div class="wrap"><a class="brandname" href="/">${e(c.name)}</a><nav class="main" aria-label="Main">${navHtml}</nav></div></header>
+<header class="site"><div class="wrap"><a class="brandname" href="/">${logo}<span>${e(c.name)}</span></a><nav class="main" aria-label="Main">${navHtml}</nav>${portalPill}</div></header>
 ${body}
-<footer class="site"><div class="wrap"><p>${e(c.disclaimer)}${portal}</p><p>Runs on Porchlight, open-source software for neighborhood associations.</p></div></footer>
+<footer class="site"><div class="wrap"><p>${e(c.disclaimer)}${portal}</p><p>Runs on <a href="${SOURCE_URL}">Porchlight</a>, open-source software for neighborhood associations.</p></div></footer>
 </body>
 </html>`;
 }
@@ -113,21 +145,29 @@ export function timelineBlock(pack: Pack): string {
 }
 
 export function porch(pack: Pack): string {
-  const tiles: Array<[string, string, string]> = [
-    ['/explorer', 'Who fixes this?', 'Pick a part of your home to see who looks after it and whether a change needs approval.'],
-    ['/faq', 'Questions and answers', 'Rules, requests, meetings and dues, in plain language with sources.'],
+  const c = pack.community;
+  const tiles: Array<[string, string, string, IconName]> = [
+    ['/explorer', 'Who fixes this?', 'Pick a part of your home to see who looks after it and whether a change needs approval.', 'house'],
+    ['/faq', 'Questions and answers', 'Rules, requests, meetings and dues, in plain language with sources.', 'question'],
   ];
-  if (pack.paint) tiles.push(['/paint', 'Paint colors', 'The approved colors for each building, with paint codes.']);
-  for (const p of pack.community.pages || []) tiles.push([`/p/${p.slug}`, p.title, 'More about the neighborhood.']);
-  const portal = pack.community.contacts.portal;
-  if (portal?.url) tiles.push([portal.url, portal.name || 'Owner portal', portal.note || 'Dues, statements and official notices.']);
-  const tileHtml = tiles.map(([href, t, d]) => `<li><a class="tile" href="${e(href)}"><strong>${e(t)}</strong><span>${e(d)}</span></a></li>`).join('');
-  const body = `<section class="hero"><div class="wrap">
-<p class="label" style="color:var(--tint)">${e(pack.community.place)}</p>
+  if (pack.paint) tiles.push(['/paint', 'Paint colors', 'The approved colors for each building, with paint codes.', 'brush']);
+  for (const p of c.pages || []) tiles.push([`/p/${p.slug}`, p.title, 'More about the neighborhood.', 'book']);
+  const portal = c.contacts.portal;
+  if (portal?.url) tiles.push([portal.url, portal.name || 'Owner portal', portal.note || 'Dues, statements and official notices.', 'key']);
+  const tileHtml = tiles
+    .map(([href, t, d, i]) => `<li><a class="tile" href="${e(href)}">${icon(i)}<strong>${e(t)}</strong><span>${e(d)}</span></a></li>`)
+    .join('');
+  const quick = (c.porch?.quickLinks || [])
+    .map((q) => `<li><a class="pill" href="${e(q.href)}">${e(q.label)}</a></li>`)
+    .join('');
+  const art = pack.assets?.hero ? '<img class="hero-art" src="/hero.svg" alt="">' : '';
+  const body = `<section class="hero${art ? '' : ' plain'}"><div class="wrap">
+<p class="label" style="color:var(--tint)">${e(c.porch?.tagline || c.place)}</p>
 <h1>What do you need today?</h1>
 <p>Answers come from the neighborhood's own documents. No sign-in needed.</p>
 <form class="ask" action="/faq" method="get" role="search"><label class="sr" for="q">Search the questions</label><input id="q" name="q" type="search" placeholder="Search rules, repairs, meetings or dues"><button class="btn light" type="submit">Search</button></form>
-</div></section>
+${quick ? `<ul class="quick" aria-label="Common questions">${quick}</ul>` : ''}
+</div>${art}</section>
 <main id="content"><div class="wrap">
 <h2>Start with a task</h2>
 <ul class="tiles">${tileHtml}</ul>
@@ -136,15 +176,18 @@ export function porch(pack: Pack): string {
   return layout(pack, 'Home', '/', body);
 }
 
-function ruleDetail(part: Part, rule: PartRule, typeLabel: string): string {
-  return `<section class="card" aria-live="polite" aria-labelledby="h-part">
+function ruleDetail(pack: Pack, part: Part, rule: PartRule, typeLabel: string): string {
+  const m = pack.community.contacts.manager;
+  const ask = m?.email ? `<p><a href="mailto:${e(m.email)}?subject=${encodeURIComponent(`Question about: ${part.label}`)}">Not sure? Email ${e(m.name || 'the manager')}</a></p>` : '';
+  return `<section class="panel detail" aria-labelledby="h-part">
 <p class="label">${e(typeLabel)}</p>
 <h2 id="h-part">${e(part.label)}</h2>
 <p><span class="badge ${rule.who}">${e(WHO_LABEL[rule.who])}</span></p>
 <h3 class="label">Who looks after it</h3><p>${inline(rule.what)}</p>
-${rule.material ? `<h3 class="label">Color or material</h3><p>${inline(rule.material)}</p>` : ''}
+${rule.material ? `<div class="material"><h3 class="label" style="margin-top:4px">Color or material</h3><p style="margin-top:0">${inline(rule.material)}</p></div>` : ''}
 <h3 class="label">Does a change need approval?</h3><p>${inline(rule.approval)}</p>
 ${rule.source ? `<p class="label" style="text-transform:none;letter-spacing:0">Source: ${e(rule.source)}</p>` : ''}
+${ask}
 </section>`;
 }
 
@@ -153,22 +196,25 @@ export function explorer(pack: Pack, url: URL): string {
   const parts = pack.maintenance?.parts || [];
   const type = types.find((t) => t.id === url.searchParams.get('type')) || types[0];
   const part = parts.find((p) => p.id === url.searchParams.get('part')) || parts[0];
-  const typeChips = types
-    .map((t) => `<li><a class="chip" href="/explorer?type=${e(t.id)}${part ? `&amp;part=${e(part.id)}` : ''}"${t.id === type.id ? ' aria-current="true"' : ''}>${e(t.label)}</a></li>`)
+  const typeLinks = types
+    .map((t) => `<li><a href="/explorer?type=${e(t.id)}${part ? `&amp;part=${e(part.id)}` : ''}"${t.id === type.id ? ' aria-current="true"' : ''}>${e(t.label)}</a></li>`)
     .join('');
   const partChips = parts
     .map((p) => `<li><a class="chip" href="/explorer?type=${e(type.id)}&amp;part=${e(p.id)}"${part && p.id === part.id ? ' aria-current="true"' : ''}>${e(p.label)}</a></li>`)
     .join('');
   const rule = part ? part.byHomeType[type.id] : undefined;
   const detail = part && rule
-    ? ruleDetail(part, rule, type.label)
-    : `<section class="card"><p>No rule is recorded for this part and home type yet. Ask the manager.</p></section>`;
+    ? ruleDetail(pack, part, rule, type.label)
+    : `<section class="panel detail"><p>No rule is recorded for this part and home type yet. Ask the manager.</p></section>`;
   const body = `<main id="content"><div class="wrap">
-<h1>Who fixes this?</h1>
-<p>Pick your home type and a part of the house.${pack.maintenance ? ` From ${e(pack.maintenance.source)}.` : ''}</p>
-<h2 class="label">Home type</h2><ul class="chips">${typeChips}</ul>
-<div class="cols"><div><h2 class="label">Part of the house</h2><ul class="chips">${partChips}</ul></div>${detail}</div>
-<p class="label" style="text-transform:none;letter-spacing:0">${e(pack.community.disclaimer)}</p>
+<div class="titlebar"><div><h1 style="margin:0">Who fixes this?</h1>
+<p style="margin:.4em 0 0;color:var(--muted);max-width:640px">Tap a part of the house to see who looks after it and whether a change needs approval.${pack.maintenance ? ` From ${e(pack.maintenance.source)}.` : ''}</p></div>
+<nav aria-label="Home type"><ul class="seg">${typeLinks}</ul></nav></div>
+<div class="explore${url.searchParams.has('part') ? ' picked' : ''}"><section class="panel" aria-labelledby="h-parts">
+${parts.length ? houseDrawing(pack, type.id, part) : ''}
+<h2 class="label" id="h-parts" style="margin-top:16px">${parts.length ? '<span aria-hidden="true">Or pick from the list</span><span class="sr">Parts of the house</span>' : 'Parts of the house'}</h2><ul class="chips">${partChips}</ul>
+</section>${detail}</div>
+<p class="label" style="text-transform:none;letter-spacing:0;margin-top:24px">${e(pack.community.disclaimer)}</p>
 </div></main>`;
   return layout(pack, 'Who fixes this?', '/explorer', body);
 }

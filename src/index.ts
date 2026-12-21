@@ -35,6 +35,12 @@ function html(body: string, status = 200): Response {
   });
 }
 
+function svg(body: string): Response {
+  return new Response(body, {
+    headers: { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'public, max-age=3600', ...SECURITY_HEADERS },
+  });
+}
+
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
@@ -68,6 +74,11 @@ export function handle(request: Request): Response {
     case '/paint': {
       const page = paint(pack);
       return page ? html(page) : html(notFound(pack), 404);
+    }
+    case '/logo.svg':
+    case '/hero.svg': {
+      const art = pack.assets?.[path === '/logo.svg' ? 'logo' : 'hero'];
+      return art ? svg(art) : html(notFound(pack), 404);
     }
     case '/api/pack':
       return json(publicPack(pack));

@@ -19,3 +19,20 @@ test('validation catches the usual mistakes', () => {
   assert.ok(errors.some((e) => e.includes('unknown home type "castle"')));
   assert.ok(errors.some((e) => e.includes('has who "nobody"')));
 });
+
+test('validation refuses unsafe artwork, odd links and unknown drawing spots', () => {
+  const broken = structuredClone(built);
+  broken.assets = { logo: '<svg onload="x()"><script>x()</script></svg>', hero: '<svg><image href="https://elsewhere.example/a.png"/></svg>' };
+  broken.community.porch = { quickLinks: [{ label: 'Bad', href: 'javascript:alert(1)' }, { label: 'Other site', href: '//elsewhere.example' }] };
+  broken.maintenance!.parts[0].spot = 'chimney' as never;
+  broken.maintenance!.look = { castle: { body: 'red' } };
+  const errors = validatePack(broken);
+  assert.ok(errors.some((e) => e.includes('logo.svg must not contain script')));
+  assert.ok(errors.some((e) => e.includes('logo.svg must not contain event handlers')));
+  assert.ok(errors.some((e) => e.includes('hero.svg must not link to other files')));
+  assert.ok(errors.some((e) => e.includes('quick link "Bad"')));
+  assert.ok(errors.some((e) => e.includes('quick link "Other site"')));
+  assert.ok(errors.some((e) => e.includes('spot "chimney"')));
+  assert.ok(errors.some((e) => e.includes('unknown home type "castle"') && e.includes('look')));
+  assert.ok(errors.some((e) => e.includes('look.castle.body')));
+});

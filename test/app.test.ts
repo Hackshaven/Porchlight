@@ -13,6 +13,33 @@ test('home page names the community and links the tasks', async () => {
   assert.match(body, /Call 911 first/);
 });
 
+test('home page shows the pack artwork and quick questions', async () => {
+  const body = await get('/').text();
+  assert.match(body, /<img src="\/logo.svg"/);
+  assert.match(body, /<img class="hero-art" src="\/hero.svg"/);
+  assert.match(body, /href="\/faq\?q=bins">When can bins go out\?/);
+});
+
+test('artwork is served as SVG with the security headers', async () => {
+  for (const path of ['/logo.svg', '/hero.svg']) {
+    const res = get(path);
+    assert.equal(res.status, 200, path);
+    assert.match(res.headers.get('content-type') || '', /image\/svg\+xml/);
+    assert.match(res.headers.get('content-security-policy') || '', /script-src 'none'/);
+    assert.match(await res.text(), /^<svg/);
+  }
+});
+
+test('the house drawing links each tied part and marks the chosen one', async () => {
+  const body = await get('/explorer?type=house&part=front-door').text();
+  assert.match(body, /<svg class="house"/);
+  assert.match(body, /<a href="\/explorer\?type=house&amp;part=roof" tabindex="-1"><title>Roof<\/title>/);
+  assert.match(body, /<a href="\/explorer\?type=house&amp;part=front-door" tabindex="-1" class="on">/);
+  assert.match(body, /part=common-landscaping" tabindex="-1"/);
+  assert.match(body, /<circle class="pin"/);
+  assert.match(body, /class="explore picked"/);
+});
+
 test('every page sends the security headers', () => {
   for (const path of ['/', '/explorer', '/faq', '/paint', '/p/our-story', '/missing']) {
     const res = get(path);

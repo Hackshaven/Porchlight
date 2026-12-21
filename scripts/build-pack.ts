@@ -41,6 +41,20 @@ const law = existsSync(join(lawDir, 'clocks.json'))
   ? (JSON.parse(readFileSync(join(lawDir, 'clocks.json'), 'utf8')) as Pack['law'])
   : undefined;
 
+// Optional artwork. Editors often leave comments, an XML header or a large metadata
+// block in an SVG; none of it is needed to draw, so it is dropped here.
+function readSvg(file: string): string | undefined {
+  const text = readText(packDir, file);
+  if (text === undefined) return undefined;
+  return text
+    .replace(/<\?xml[^>]*\?>/g, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<metadata[\s\S]*?<\/metadata>/gi, '')
+    .trim();
+}
+const logo = readSvg('logo.svg');
+const hero = readSvg('hero.svg');
+
 const pack: Pack = {
   community,
   theme: readJson<Pack['theme']>('theme.json', true)!,
@@ -50,6 +64,7 @@ const pack: Pack = {
   faq: readText(packDir, 'faq.md'),
   pages,
   law,
+  assets: logo || hero ? { logo, hero } : undefined,
 };
 
 const errors = validatePack(pack);
