@@ -446,7 +446,7 @@ const manifest: MapManifest = {
   version: 1,
   title: 'Maple Commons in 3D',
   audience: 'everyone',
-  lead: 'A made-up neighborhood, drawn by a script to show what the map can do. Pick a layer, or tap anything on the map.',
+  lead: 'A made-up neighborhood, drawn by a script to show what the map can do.',
   areas: [
     {
       id: area,

@@ -9,37 +9,40 @@ import { fly, marks } from './scene.js';
 import { area, layerOf, layers, map, now } from './state.js';
 import { open } from './app.js';
 
-/** On a phone the panel is a sheet that slides over the map. */
-export function sheet(on) {
-  $('#panel').classList.toggle('open', on);
-  document.body.classList.toggle('sheet', on);
-  $('#sheet').setAttribute('aria-expanded', on);
-  $('#sheet').textContent = on ? 'Close layers' : 'Layers';
-}
-
 /** Tree layers all recolor the trees, and band layers all stripe the fences, so only one of each shows at a time. */
 const oneAtATime = (l) => l.kind === 'trees' || l.kind === 'band';
 
+/** The groups that are folded open. The first starts that way. */
+const unfolded = new Set();
+
+function row(l) {
+  const box = el('input', { type: 'checkbox', checked: Boolean(l.on), id: 'layer-' + l.id });
+  box.onchange = async () => {
+    l.on = box.checked;
+    if (l.on && oneAtATime(l)) for (const other of layers) if (other !== l && other.kind === l.kind) other.on = false;
+    await refresh();
+    panel();
+    document.getElementById(box.id)?.focus({ preventScroll: true });
+  };
+  const node = el('div', { className: 'layer' }, el('label', {}, box, l.name));
+  if (l.on) node.append(about(l));
+  return node;
+}
+
 export function panel() {
-  const scroll = $('#panel-body').scrollTop;
-  const rows = [];
-  let group;
-  for (const l of layers) {
-    if (l.group !== group) rows.push(el('h3', { textContent: (group = l.group) }));
-    const box = el('input', { type: 'checkbox', checked: Boolean(l.on), id: 'layer-' + l.id });
-    box.onchange = async () => {
-      l.on = box.checked;
-      if (l.on && oneAtATime(l)) for (const other of layers) if (other !== l && other.kind === l.kind) other.on = false;
-      await refresh();
-      panel();
-      document.getElementById(box.id)?.focus({ preventScroll: true });
-    };
-    const row = el('div', { className: 'layer' }, el('label', {}, box, l.name));
-    if (l.on) row.append(about(l));
-    rows.push(row);
-  }
-  $('#layers').replaceChildren(...rows);
-  $('#panel-body').scrollTop = scroll;
+  const side = $('.map .side');
+  const scroll = side.scrollTop;
+  const names = [...new Set(layers.map((l) => l.group))];
+  if (!$('#layers').children.length) unfolded.add(names[0]);
+  const groups = names.map((name) => {
+    const own = layers.filter((l) => l.group === name);
+    const on = own.filter((l) => l.on).length;
+    const box = el('details', { className: 'group', open: unfolded.has(name) }, el('summary', {}, name, on ? el('span', { className: 'badge', textContent: `${on} on` }) : ''), ...own.map(row));
+    box.ontoggle = () => (box.open ? unfolded.add(name) : unfolded.delete(name));
+    return box;
+  });
+  $('#layers').replaceChildren(...groups);
+  side.scrollTop = scroll;
 }
 
 const say = (text, className = '') => el('p', { textContent: text, className });
@@ -81,11 +84,10 @@ function keyOf(l) {
 
 const items = (list) => el('ul', { className: 'items' }, ...list.map((node) => el('li', {}, node)));
 
-/** Opens the area a shape is in, if it is not the one showing, and tucks the sheet away. Null if another area was chosen meanwhile. */
+/** Opens the area a shape is in, if it is not the one showing. Null if another area was chosen meanwhile. */
 async function goTo(f) {
   const a = map.areas.find((q) => startsIn(q, f));
   if (a && a !== area && !(await open(a))) return null;
-  sheet(false);
   return local(area, firstPoint(f));
 }
 
@@ -160,6 +162,7 @@ export async function openFile(f) {
     l = { id: 'file-' + layers.length, group: 'Opened files', name: f.name.replace(/\.(geo)?json$/i, ''), kind: 'shapes', opened: true, color: '#B0327A', opacity: 0.85, on: true, geo, source: 'a file you opened' };
     const n = singles(geo).filter(here).length;
     layers.push(l);
+    unfolded.add(l.group);
     await refresh();
     panel();
     said.textContent = n ? `${n} item${n > 1 ? 's' : ''} from ${f.name} ${n > 1 ? 'are' : 'is'} on the map.` : `${f.name} opened, but nothing in it falls inside this area.`;

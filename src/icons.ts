@@ -1,4 +1,4 @@
-// Small line icons for the home page tiles. Drawn here so the site needs no icon font.
+// Small line icons for the home page tiles and the map's buttons. Drawn here so the site needs no icon font.
 // Each is a 24 x 24 path set, stroked in the current text color.
 
 const PATHS = {
@@ -9,6 +9,12 @@ const PATHS = {
   key: 'M14 10a4 4 0 1 0-1.2 2.8L20 20M16.5 16.5l2-2M18.5 18.5l2-2',
   send: 'M4 12 20 4l-4 16-4-6zM12 14l8-10',
   chat: 'M4 5h16v11H9l-5 4zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01',
+  plus: 'M12 5v14M5 12h14',
+  minus: 'M5 12h14',
+  turnLeft: 'M4 4v5h5M4.6 9A8.2 8.2 0 1 1 4 14',
+  turnRight: 'M20 4v5h-5M19.4 9A8.2 8.2 0 1 0 20 14',
+  expand: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+  close: 'M6 6l12 12M18 6 6 18',
   map: 'M9 4 3 6.5v13L9 17l6 3 6-2.5v-13L15 7zM9 4v13M15 7v13',
 } as const;
 

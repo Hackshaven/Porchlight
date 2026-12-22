@@ -4,7 +4,7 @@ import { $, day, el, feet, money } from './dom.js';
 import { linesOf } from './fence.js';
 import { inside, local, singles, toPath, toSegment } from './geo.js';
 import { here, valueOf } from './layers.js';
-import { cam, canvas, draw, drawTwice, fly, marks, reshadow } from './scene.js';
+import { aim, cam, canvas, draw, drawTwice, fly, makeRoom, marks, reshadow } from './scene.js';
 import { area, layerOf, layers, map, now } from './state.js';
 import { LISTS_DISAGREE, compareKey, listById, nameOn } from './treelists.js';
 
@@ -35,21 +35,24 @@ const unpick = () => marks.querySelectorAll('.sel').forEach((m) => m.classList.r
 
 export function shut() {
   $('#card').hidden = true;
+  makeRoom();
   clearTrees();
   light();
   unpick();
 }
 
-/** Opens the card with a title, [name, value] rows (empty values are skipped) and paragraphs. */
-export function card(title, rows = [], ...paragraphs) {
+/** Opens the card: a small label saying what kind of thing it is, a title, [name, value] rows (empty values are skipped) and paragraphs. */
+export function card(kind, title, rows = [], ...paragraphs) {
   clearTrees();
   light();
+  $('#card-kind').textContent = kind === title ? '' : kind;
   $('#card-title').textContent = title;
-  const list = el('dl');
+  const list = el('dl', { className: 'facts' });
   for (const [name, value] of rows) if (value != null && value !== '') list.append(el('dt', { textContent: name }), el('dd', { textContent: value }));
   $('#card-body').replaceChildren(...(list.children.length ? [list] : []), ...paragraphs.filter(Boolean).map((p) => el('p', { textContent: p })));
   $('#card').hidden = false;
   $('#card').scrollTop = 0;
+  makeRoom();
 }
 
 /** The nearest address to a spot. */
@@ -63,20 +66,19 @@ export function show(l, f, m) {
   if (l.opened) {
     // a file the visitor opened: show whatever it says
     const rows = Object.entries(p).slice(0, 12).map(([k, v]) => [k, String(v)]);
-    card(p.title || p.name || l.name, rows);
+    card('From your file', p.title || p.name || l.name, rows);
   } else if (l.kind === 'points') {
-    card(p.title || 'Point', [['Cost', p.cost && money(p.cost)], ['Status', p.status], ['Layer', l.name], ['As of', l.when || day(l.asOf)]], p.detail);
+    card(l.name, p.title || 'Point', [['Cost', p.cost && money(p.cost)], ['Status', p.status], ['As of', l.when || day(l.asOf)]], p.detail);
   } else if (l.kind === 'path') {
-    card(`${p.n}. ${p.title}`, p.rows, l.note);
+    card(l.name, `${p.n}. ${p.title}`, p.rows, l.note);
   } else {
     const rows = [
       ['What', p.what === p.title ? '' : p.what],
       ['Length', p.length && `${feet(p.length)} ft`],
       ['Width', p.length && p.width && `about ${Math.round(p.width * 6.56168) / 2} ft`],
-      ['Layer', l.name],
       ['As of', l.when || day(l.asOf)],
     ];
-    card(p.title || p.who || p.what || l.name, rows, l.source && `Source: ${l.source}`);
+    card(l.name, p.title || p.who || p.what || l.name, rows, l.source && `Source: ${l.source}`);
   }
   draw();
 }
@@ -95,17 +97,17 @@ export function section(f) {
     ['Reserve study replaces it', p.due && `about ${p.due}`],
     ['Placement', p.seen],
   ];
-  card(p.title, rows, p.note, p.past);
+  card(layerOf('fence')?.name || 'Fence', p.title, rows, p.note, p.past);
   light(f);
   clearTrees(linesOf(f).flat());
 }
 
-export const grassBed = (l, f) => card(f.properties.title, [['Clumps counted', f.properties.count], ['Looks like', f.properties.kind]], f.properties.seen, l.cardNote);
+export const grassBed = (l, f) => card(l.name, f.properties.title, [['Clumps counted', f.properties.count], ['Looks like', f.properties.kind]], f.properties.seen, l.cardNote);
 
 export function home(h, name) {
   const paint = (map.paint || []).find((g) => g.id === String(h.paint));
   const rows = [['Building height', `${feet(h.height)} ft`], ['Paint group', paint && (paint.label || paint.id)], ...Object.entries(paint?.parts || {})];
-  card(name, rows, map.buildingNotes?.[h.note]);
+  card('Home', name, rows, map.buildingNotes?.[h.note]);
 }
 
 function tree(t) {
@@ -131,14 +133,14 @@ function tree(t) {
     : lists.length && !named.length
       ? lists.length > 1 ? 'On neither tree list.' : `Not on ${lists[0].short}.`
       : lists.filter((l) => l.missing && !named.includes(l)).map((l) => l.missing).join(' ');
-  card(differ ? names.join(' or ') + '?' : names[0] || 'Tree', rows, says, trees.source);
+  card('Tree', differ ? names.join(' or ') + '?' : names[0] || 'Tree', rows, says, trees.source);
 }
 
 /** Shows a small structure, seen from its front. `spot` is its entry in the area's places. */
 export function place(spot) {
   fly(spot.x, spot.y, 19, spot.from);
   const t = now.solid.find((o) => o.userData.t?.title === spot.name)?.userData.t;
-  if (t) card(t.title, t.rows, t.detail);
+  if (t) card('Small structure', t.title, t.rows, t.detail);
   const [dx, dy] = spot.from || [0, 0];
   clearTrees([[spot.x, spot.y], [spot.x + dx * 19, spot.y + dy * 19]]);
 }
@@ -157,8 +159,7 @@ export function visitSection(f) {
   const [dx, dy] = ways.map((d) => [d, blocked(d)]).sort((p, q) => p[1] - q[1])[0][0];
   section(f);
   clearTrees([...spots, [x + dx * back * 1.6, y + dy * back * 1.6]]);
-  const short = back * (innerWidth < 821 ? 0.42 : 0.2); // aim a little short, so the card does not cover it
-  fly(x + dx * short, y + dy * short, back * 1.7, [dx, dy, 0.7]);
+  fly(x, y, back * 1.7, [dx, dy, 0.7]);
 }
 
 // ---------- taps
@@ -178,13 +179,14 @@ function hit(e) {
 export function tap(e) {
   const h = hit(e);
   if (!h) return;
+  aim(h.point);
   const { x, y } = h.point;
   const { kind, l, f, t, h: building, list } = h.object.userData;
   if (kind === 'around' || (kind === 'land' && !inside(now.ring, x, y))) return outside(x, y);
   if (kind === 'path') return show(l, f, [...marks.children].find((m) => m.f === f));
   if (kind === 'fence') return section(f);
   if (kind === 'grass') return grassBed(layerOf('grass'), f);
-  if (kind === 'thing') return card(t.title, t.rows, t.detail);
+  if (kind === 'thing') return card('Small structure', t.title, t.rows, t.detail);
   if (kind === 'home') return home(building, nearest(x, y)?.name || building.addresses[0]);
   if (kind === 'tree') return tree(list[h.instanceId]);
 
@@ -214,7 +216,7 @@ function covers(f, x, y) {
 function outside(x, y) {
   const o = area.around;
   if (!o) return shut();
-  if (o.road.some((ring) => inside(ring, x, y))) return card('Road', [], 'Shown so you can find your way. It is not part of the model.');
-  if (inside(o.lot, x, y) || !o.edge) return card('Not part of the community', [], o.note);
-  return card('Outside the community', [], o.edge);
+  if (o.road.some((ring) => inside(ring, x, y))) return card('Around the map', 'Road', [], 'Shown so you can find your way. It is not part of the model.');
+  if (inside(o.lot, x, y) || !o.edge) return card('Around the map', 'Not part of the community', [], o.note);
+  return card('Around the map', 'Outside the community', [], o.edge);
 }
