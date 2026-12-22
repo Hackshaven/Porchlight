@@ -5,6 +5,7 @@ import { handle, type Env } from '../src/index.ts';
 import { parseCsv, toCsv } from '../src/csv.ts';
 import { applyImport, boardSummary, getItem, listItems, planImport, readCsv, readDate, statusGroup, addItem, changesFor, updateItem, setArchived, STALE_EDIT } from '../src/board.ts';
 import { dueDate, today } from '../src/clocks.ts';
+import { calendarFile } from '../src/ics.ts';
 import { timeZoneOf } from '../src/requests.ts';
 import type { DeskUser } from '../src/access.ts';
 import type { Pack } from '../src/types.ts';
@@ -433,4 +434,78 @@ test('an apostrophe a cell really starts with survives a download and a bring-in
   const cells = ["'-5 is not a formula", "'quoted'", 'plain', '=SUM(A1)'];
   assert.deepEqual(parseCsv(toCsv([cells])), [cells]);
   assert.deepEqual(parseCsv("'Tis the season,'x\n"), [["'Tis the season", "'x"]], 'a file from elsewhere keeps its apostrophes');
+});
+
+test('calendar files escape text, fold long lines and end all-day events the next day', () => {
+  const file = calendarFile('Board, calendar', [
+    { uid: 'board-date-D-1@example.org', date: '2026-12-31', title: 'Taxes; file, then pay', description: 'Line one\nLine two \\ done', categories: ['Taxes'], url: 'https://example.org/desk/board/calendar/D-1', changed: '2026-12-01T10:00:00Z' },
+    { uid: 'board-date-D-2@example.org', date: '2027-02-28', title: `Long ${'é'.repeat(60)}` },
+  ], new Date('2026-12-22T18:00:00.123Z'));
+  assert.ok(file.endsWith('\r\n'));
+  const lines = file.split('\r\n').slice(0, -1);
+  assert.ok(lines.every((l) => new TextEncoder().encode(l).length <= 75), 'no line is longer than 75 bytes');
+  assert.ok(!file.replace(/\r\n/g, '').includes('\n'), 'every line break is CRLF');
+  const unfolded = file.replace(/\r\n /g, '');
+  assert.match(unfolded, /X-WR-CALNAME:Board\\, calendar\r\n/);
+  assert.match(unfolded, /SUMMARY:Taxes\\; file\\, then pay\r\n/);
+  assert.match(unfolded, /DESCRIPTION:Line one\\nLine two \\\\ done\r\n/);
+  assert.match(unfolded, /DTSTART;VALUE=DATE:20261231\r\nDTEND;VALUE=DATE:20270101\r\n/);
+  assert.match(unfolded, /DTSTART;VALUE=DATE:20270228\r\nDTEND;VALUE=DATE:20270301\r\n/);
+  assert.match(unfolded, /DTSTAMP:20261222T180000Z\r\n/);
+  assert.match(unfolded, /LAST-MODIFIED:20261201T100000Z\r\n/);
+  assert.match(unfolded, new RegExp(`SUMMARY:Long ${'é'.repeat(60)}\r\n`), 'folding never splits a character');
+  assert.equal(file.match(/BEGIN:VEVENT/g)?.length, 2);
+});
+
+test('the calendar shows a month, keeps the list, and downloads calendar files', async () => {
+  const env = envWithDb();
+  const meeting = day(10);
+  const month = meeting.slice(0, 7);
+  await post(env, '/desk/board/calendar/new', { 'form-action': 'save', date: meeting, title: 'Quarterly board meeting', category: 'Meeting', note: 'Clubhouse, 7 PM' });
+  await post(env, '/desk/board/calendar/new', { 'form-action': 'save', date: day(12), title: 'Insurance renewal', category: 'Insurance' });
+  await post(env, '/desk/board/projects/new', { 'form-action': 'save', id: 'T-1', title: 'Prune the trees', status: 'In progress', due: `${written(meeting)} meeting` });
+  await post(env, '/desk/board/projects/new', { 'form-action': 'save', id: 'T-2', title: 'Fix the gate', status: 'In progress', due: written(day(11)), category: 'Amenities' });
+
+  const page = await (await get(env, `/desk/board/calendar?month=${month}`)).text();
+  assert.match(page, /<table class="month">/);
+  assert.match(page, new RegExp(`href="#day-${meeting}" aria-label="[^"]+: 1 entry, with a board meeting"`));
+  assert.match(page, new RegExp(`<li id="day-${meeting}">`), 'the day in the grid points at its line in the list');
+  assert.match(page, /1 project comes to this meeting/);
+  if (day(11).startsWith(month)) assert.match(page, /Due: T-2 Fix the gate/, 'a project due on another day shows on its day');
+  assert.doesNotMatch(page, /Due: T-1/, 'a project due at a meeting is counted on the meeting');
+  assert.match(page, /href="\/desk\/board\/calendar\.ics\?only=meetings"/);
+  assert.match(await (await get(env, '/desk/board/calendar?month=nonsense')).text(), /<table class="month">/, 'a bad month shows this month');
+  const list = await (await get(env, '/desk/board/calendar?view=list')).text();
+  assert.doesNotMatch(list, /<table class="month">/);
+  assert.match(list, /Insurance renewal/);
+  assert.match(list, /aria-current="page">List</);
+  const empty = await (await get(env, '/desk/board/calendar?month=2001-01')).text();
+  assert.match(empty, /Nothing on the calendar in January 2001\. The next date is <a href="\/desk\/board\/calendar\?month=/);
+
+  const all = await get(env, '/desk/board/calendar.ics');
+  assert.equal(all.status, 200);
+  assert.equal(all.headers.get('content-type'), 'text/calendar; charset=utf-8');
+  assert.match(all.headers.get('content-disposition') || '', /^inline; filename="board-calendar-\d{4}-\d{2}-\d{2}\.ics"$/);
+  const text = (await all.text()).replace(/\r\n /g, '');
+  assert.equal(text.match(/BEGIN:VEVENT/g)?.length, 3, 'two dates and the project due on a day with no meeting');
+  assert.match(text, /UID:board-date-D-1@localhost:8787\r\n/);
+  assert.match(text, /SUMMARY:Due: T-2 Fix the gate\r\n/);
+  assert.match(text, /DESCRIPTION:Type: Amenities\\n\\n/, "a project's category stays in its notes, under the pack's label");
+  assert.match(text, /CATEGORIES:Amenities\r\n/);
+  assert.match(text, /DESCRIPTION:1 project comes to this meeting\.\\n\\n[^\r]*Notes: Clubhouse\\, 7 PM/);
+  assert.match(text, new RegExp(`URL:http://localhost:8787/desk/board/meeting/${meeting}/D-1\r\n`));
+  const meetings = (await (await get(env, '/desk/board/calendar.ics?only=meetings')).text());
+  assert.equal(meetings.match(/BEGIN:VEVENT/g)?.length, 1);
+  assert.match(meetings, /X-WR-CALNAME:[^\r]*board meetings/);
+
+  const one = await get(env, '/desk/board/calendar/D-2.ics');
+  assert.equal(one.status, 200);
+  assert.match(one.headers.get('content-disposition') || '', /filename="D-2\.ics"/);
+  assert.match(await one.text(), /SUMMARY:Insurance renewal/);
+  assert.match(await (await get(env, '/desk/board/calendar/D-2')).text(), /href="\/desk\/board\/calendar\/D-2\.ics"/);
+  assert.match(await (await get(env, `/desk/board/meeting/${meeting}`)).text(), /href="\/desk\/board\/calendar\/D-1\.ics"/);
+  assert.equal((await get(env, '/desk/board/calendar/D-9.ics')).status, 404);
+  await post(env, '/desk/board/calendar/D-2', { 'form-action': 'archive' });
+  assert.equal((await get(env, '/desk/board/calendar/D-2.ics')).status, 404, 'a date taken off the calendar has no file');
+  assert.equal((await post(env, '/desk/board/calendar.ics', {})).status, 405);
 });

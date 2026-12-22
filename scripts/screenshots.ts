@@ -40,6 +40,8 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'board-projects', title: 'Board projects', path: '/desk/board/projects' },
   { name: 'board-project', title: 'A board project', path: '/desk/board/projects/G-1' },
   { name: 'board-calendar', title: 'Board calendar', path: '/desk/board/calendar' },
+  { name: 'board-calendar-list', title: 'Board calendar as a list', path: '/desk/board/calendar?view=list' },
+  { name: 'board-date', title: 'A calendar date', path: '/desk/board/calendar/D-3' },
   { name: 'board-meeting', title: 'Getting ready for a meeting', path: '/desk/board/meeting/next' },
   { name: 'board-decisions', title: 'Board decisions', path: '/desk/board/decisions' },
   { name: 'board-feedback', title: 'Board room feedback', path: '/desk/board/feedback' },
