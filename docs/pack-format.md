@@ -93,7 +93,7 @@ Ten colors as `#rrggbb` (`brand`, `onBrand`, `surface`, `raised`, `ink`, `inkMut
 
 ## paint.json
 
-`colors` lists `{ "name", "code" }`. Each group has an `id`, optional `label` and `addresses`, and `parts` mapping a part name to a color name from `colors`. Write each `addresses` entry as house numbers, then the street they share, such as `"2, 4, 6 Orchard Lane"`: the staff desk uses these lists to find a home's paint group when it links a person to a home. `typeNotes` is optional: a note per home type id for kinds of home with no paint group, such as homes whose owners choose their own colors. It shows on the paint page and on a home's card instead of "not set". A value containing "confirm" is allowed for colors still being checked.
+`colors` lists `{ "name", "code" }`, with an optional `"hex"` such as `"#6B8460"` for a color chip beside the name. Chips are approximate screen colors, never paint matches; say where they come from in the optional `chipNote`, which shows under the color key. Each group has an `id`, optional `label` and `addresses`, and `parts` mapping a part name to a color name from `colors`. Write each `addresses` entry as house numbers, then the street they share, such as `"2, 4, 6 Orchard Lane"`: the staff desk uses these lists to find a home's paint group when it links a person to a home. `typeNotes` is optional: a note per home type id for kinds of home with no paint group, such as homes whose owners choose their own colors. It shows on the paint page and on a home's card instead of "not set". A value containing "confirm" is allowed for colors still being checked.
 
 ## library.json
 

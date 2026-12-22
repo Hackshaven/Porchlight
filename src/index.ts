@@ -62,6 +62,8 @@ import {
 } from './homes.ts';
 import { SIGNIN_NOTICES, SIGNIN_PROBLEMS, codePage, homePage, linkPage, signinOff, signinPage } from './pages-signin.ts';
 import { peopleList, personPage } from './pages-people.ts';
+import { FORM_LIMIT_PROBLEM, TURNSTILE_ORIGIN, TURNSTILE_PROBLEM, passesTurnstile, turnstileField, turnstileKey, underFormLimit, type RateLimiter } from './guard.ts';
+import { emailsFor, errorCode, noticeNewRequest, noticeRequesterMessage, noticeUpdate, noticesFrom, type Change, type Notices } from './notices.ts';
 
 const builtPack = packJson as unknown as Pack;
 
@@ -90,6 +92,20 @@ export interface Env {
   EMAIL_FROM?: string;
   /** Most sign-in emails the site sends in an hour. Defaults to DEFAULT_HOURLY in signin.ts. */
   SIGNIN_HOURLY_LIMIT?: string;
+  /** Request emails to send: "staff", "requester" or both, comma-separated. Off when empty. See docs/requests.md. */
+  NOTICES?: string;
+  /** Who gets staff emails, comma-separated. Defaults to STAFF_EMAILS. */
+  NOTICE_EMAILS?: string;
+  /** The address request emails come from. Defaults to EMAIL_FROM. */
+  NOTICE_FROM?: string;
+  /** Most request emails the site sends in an hour. Defaults to DEFAULT_NOTICE_HOURLY in notices.ts. */
+  NOTICE_HOURLY_LIMIT?: string;
+  /** Optional Workers rate limiter for the request form, requester messages and sign-in, keyed by visitor address. */
+  FORM_LIMIT?: RateLimiter;
+  /** Cloudflare Turnstile site key. With TURNSTILE_SECRET, anonymous forms ask for a quick check that the visitor is a person. */
+  TURNSTILE_SITE_KEY?: string;
+  /** Cloudflare Turnstile secret key (a Worker secret, never in git). */
+  TURNSTILE_SECRET?: string;
 }
 
 const SECURITY_HEADERS: Record<string, string> = {
@@ -124,8 +140,13 @@ function html(body: string, status = 200, extra: Record<string, string> = {}): R
   });
 }
 
-function privateHtml(body: string, status = 200): Response {
-  return html(body, status, PRIVATE_HEADERS);
+// Pages that show the Turnstile check may load its one script and frame, and nothing else.
+const CHECK_HEADERS: Record<string, string> = {
+  'content-security-policy': SECURITY_HEADERS['content-security-policy'].replace("script-src 'none'", `script-src ${TURNSTILE_ORIGIN}; frame-src ${TURNSTILE_ORIGIN}`),
+};
+
+function privateHtml(body: string, status = 200, check = false): Response {
+  return html(body, status, check ? { ...PRIVATE_HEADERS, ...CHECK_HEADERS } : PRIVATE_HEADERS);
 }
 
 function redirect(location: string, cookies: string[] = []): Response {
@@ -137,14 +158,6 @@ function redirect(location: string, cookies: string[] = []): Response {
 /** One line of JSON in the Worker's logs. Counts and reasons only, never a person's details. */
 function log(data: Record<string, unknown>): void {
   console.log(JSON.stringify(data));
-}
-
-/** A short reason from an Email Service error, such as E_RECIPIENT_PLAN_RESTRICTED. */
-function errorCode(err: unknown): string {
-  const code = typeof err === 'object' && err && 'code' in err ? String((err as { code: unknown }).code) : '';
-  if (/^[A-Za-z0-9_.-]{1,60}$/.test(code)) return code;
-  const named = /\bE_[A-Z_]{3,60}\b/.exec(err instanceof Error ? err.message : '');
-  return named ? named[0] : err instanceof Error ? err.name : 'unknown';
 }
 
 function svg(body: string): Response {
@@ -206,27 +219,34 @@ async function signedIn(db: Database, email: string, now: Date): Promise<Respons
 }
 
 /** Sign-in, sign-out and the "Your home" pages. All private, never cached. */
-async function accountRoutes(request: Request, url: URL, path: string, db: Database, env: Env, pack: Pack): Promise<Response> {
+type Later = (work: Promise<unknown>) => Promise<void>;
+
+async function accountRoutes(request: Request, url: URL, path: string, db: Database, env: Env, pack: Pack, notices: Notices | null, later: Later): Promise<Response> {
   const isPost = request.method === 'POST';
   const now = new Date();
 
   if (path === '/signin') {
+    const siteKey = turnstileKey(env);
+    const check = siteKey ? turnstileField(siteKey) : '';
+    const page = (options: { email?: string; problem?: string; notice?: string }, status = 200) => privateHtml(signinPage(pack, { ...options, check }), status, Boolean(check));
     if (!isPost) {
       if (await currentPerson(db, request, now)) return redirect('/me');
       const key = url.searchParams.get('notice') || '';
       const notice = key in SIGNIN_NOTICES ? SIGNIN_NOTICES[key as keyof typeof SIGNIN_NOTICES] : '';
-      return privateHtml(signinPage(pack, { notice }));
+      return page({ notice });
     }
     const form = await readForm(request);
     if (!form || String(form.get('website') || '')) return refused(400, 'That form could not be read.');
     const typed = String(form.get('email') || '').slice(0, 200);
+    if (!(await underFormLimit(env, request, 'signin'))) return page({ email: typed, problem: FORM_LIMIT_PROBLEM }, 429);
     const email = normalizeEmail(typed);
-    if (!email) return privateHtml(signinPage(pack, { email: typed, problem: SIGNIN_PROBLEMS.email }), 422);
+    if (!email) return page({ email: typed, problem: SIGNIN_PROBLEMS.email }, 422);
+    if (!(await passesTurnstile(env, request, form))) return page({ email, problem: TURNSTILE_PROBLEM }, 422);
     const hourly = Number(env.SIGNIN_HOURLY_LIMIT) > 0 ? Number(env.SIGNIN_HOURLY_LIMIT) : undefined;
     const started = await startSignin(db, email, { hourly, now });
     if (started.status !== 'ok') {
       log({ event: 'signin', step: started.status });
-      return privateHtml(signinPage(pack, { email, problem: SIGNIN_PROBLEMS[started.status] }), 429);
+      return page({ email, problem: SIGNIN_PROBLEMS[started.status] }, 429);
     }
     const message = signinEmail(pack, started.code, `${url.origin}/signin/link?t=${started.linkToken}`);
     try {
@@ -234,7 +254,7 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
     } catch (err) {
       await cancelSignin(db, started.browserToken, now);
       log({ event: 'signin', step: 'send-failed', reason: errorCode(err) });
-      return privateHtml(signinPage(pack, { email, problem: SIGNIN_PROBLEMS.failed }), 502);
+      return page({ email, problem: SIGNIN_PROBLEMS.failed }, 502);
     }
     log({ event: 'signin', step: 'sent' });
     return redirect('/signin/code', [cookie(SIGNIN_COOKIE, started.browserToken, CODE_MINUTES * 60)]);
@@ -303,14 +323,24 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
     const form = await readForm(request);
     const text = String(form?.get('message') || '').trim();
     if (!text || text.length > 5000 || req.status === 'closed') return redirect(action);
+    if (!(await underFormLimit(env, request, 'message'))) return redirect(`${action}?slow=1`);
     await addRequesterMessage(db, req.id, text);
+    if (notices) await later(noticeRequesterMessage(db, notices, req));
     return redirect(`${action}?added=1`);
   }
-  const notice = url.searchParams.has('added') ? 'Your message was added.' : '';
+  const notice = url.searchParams.has('added')
+    ? 'Your message was added.'
+    : url.searchParams.has('slow')
+      ? "You've sent several messages in the last minute. Please wait a minute, then send yours again."
+      : '';
   return privateHtml(trackingPage(pack, action, req, await eventsFor(db, req.id, true), await clocksFor(db, req.id), notice, '<p><a href="/me">Back to your home page</a></p>'));
 }
 
-export async function handle(request: Request, env: Env = {}, pack: Pack = builtPack): Promise<Response> {
+/**
+ * Answers one request. `waitUntil` lets emails finish after the response is sent; without
+ * it (in tests) they are sent before the response returns.
+ */
+export async function handle(request: Request, env: Env = {}, pack: Pack = builtPack, waitUntil?: (work: Promise<unknown>) => void): Promise<Response> {
   const url = new URL(request.url);
   const method = request.method;
   const path = url.pathname.replace(/\/+$/, '') || '/';
@@ -319,19 +349,29 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     return new Response('Method not allowed', { status: 405, headers: { allow: 'GET, HEAD, POST', ...SECURITY_HEADERS } });
   }
   if (isPost && !sameOrigin(request, url)) return refused(403, 'This form must be sent from this site.');
+  const notices = env.DB ? noticesFrom(env, pack, url.origin) : null;
+  const later: Later = async (work) => {
+    if (waitUntil) waitUntil(work);
+    else await work;
+  };
 
   // Resident sign-in. Staff use Cloudflare Access for the desk instead.
   const signinOn = Boolean(pack.community.signIn && env.DB && env.EMAIL && env.EMAIL_FROM);
   if (ACCOUNT_PATH.test(path)) {
     if (!pack.community.signIn) return html(notFound(pack), 404);
     if (!signinOn) return privateHtml(signinOff(pack), 503);
-    return accountRoutes(request, url, path, env.DB!, env, pack);
+    return accountRoutes(request, url, path, env.DB!, env, pack, notices, later);
   }
 
   // Requests from owners and residents.
   if (path === '/request') {
     if (!env.DB) return privateHtml(notSetUp(pack));
     const person = signinOn ? await currentPerson(env.DB, request) : null;
+    // Signed-in people have already proved their email, so only anonymous senders get the check.
+    const siteKey = turnstileKey(env);
+    const check = siteKey && !person ? turnstileField(siteKey) : '';
+    const formPage = (values: Record<string, string>, problems: string[], status = 200) =>
+      privateHtml(requestForm(pack, values, problems, person?.email, Boolean(notices?.requester), check), status, Boolean(check));
     if (!isPost) {
       // Links can fill in the form, such as the Ask page's "send your question".
       const values: Record<string, string> = {};
@@ -340,22 +380,26 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
         if (v) values[k] = v.slice(0, max);
       }
       if (person) Object.assign(values, { name: person.display_name || '', email: person.email, phone: person.phone || '' });
-      return privateHtml(requestForm(pack, values, [], person?.email));
+      return formPage(values, []);
     }
     const form = await readForm(request);
     if (!form) return refused(400, 'That form could not be read.');
     if (String(form.get('website') || '')) return refused(400, 'That form could not be read.');
+    const typed = Object.fromEntries([...form.entries()].map(([k, v]) => [k, String(v)]));
+    if (!(await underFormLimit(env, request, 'request'))) return formPage(typed, [FORM_LIMIT_PROBLEM], 429);
     const { request: parsed, problems } = parseRequestForm(form, pack);
-    if (!parsed) {
-      const values = Object.fromEntries([...form.entries()].map(([k, v]) => [k, String(v)]));
-      return privateHtml(requestForm(pack, values, problems, person?.email), 422);
-    }
+    if (parsed && check && !(await passesTurnstile(env, request, form))) problems.push(TURNSTILE_PROBLEM);
+    if (!parsed || problems.length) return formPage(typed, problems, 422);
     if (person) {
       parsed.openedBy = person.id;
       const homeIds = new Set((await homesFor(env.DB, person.id)).map((h) => h.id));
       if (homeIds.size === 1) parsed.homeId = [...homeIds][0];
     }
-    const { token } = await createRequest(env.DB, pack, parsed);
+    const { id, token } = await createRequest(env.DB, pack, parsed);
+    if (notices) {
+      const saved = await findById(env.DB, id);
+      if (saved) await later(noticeNewRequest(env.DB, notices, saved, token));
+    }
     return redirect(`/r/${token}?new=1`);
   }
 
@@ -374,13 +418,18 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       }
       const text = String(form?.get('message') || '').trim();
       if (!text || text.length > 5000 || req.status === 'closed') return redirect(`/r/${token}`);
+      if (!(await underFormLimit(env, request, 'message'))) return redirect(`/r/${token}?slow=1`);
       await addRequesterMessage(env.DB, req.id, text);
+      if (notices) await later(noticeRequesterMessage(env.DB, notices, req));
       return redirect(`/r/${token}?added=1`);
     }
+    const emailed = Boolean(notices?.requester && (req.contact_email || req.opened_by));
     const notice = url.searchParams.has('new')
-      ? `Request ${req.id} is in. Bookmark or save this page's address: it's your private link to this request.`
+      ? `Request ${req.id} is in. Bookmark or save this page's address: it's your private link to this request.${emailed ? " We're also emailing the link to you." : ''}`
       : url.searchParams.has('added')
         ? 'Your message was added.'
+        : url.searchParams.has('slow')
+          ? "You've sent several messages in the last minute. Please wait a minute, then send yours again."
         : url.searchParams.has('claimed') && person && req.opened_by === person.id
           ? 'This request is now on your home page.'
           : '';
@@ -459,13 +508,24 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
         else if (action === 'status') a = { action, status: String(form.get('status') || '') as Status };
         else if (action === 'start-clock') a = { action };
         else if (action === 'stop-clock') a = { action, clockId: Number(form.get('clock')) };
+        const before = a?.action === 'status' ? (await findById(env.DB, id))?.status : undefined;
         problem = a ? (await applyStaffAction(env.DB, pack, id, staff, a)) || '' : 'Unknown action.';
+        if (!problem && a && notices?.requester) {
+          // Tell the sender about what they can see: replies, status changes and a started clock.
+          const change: Change | null =
+            a.action === 'reply' ? { kind: 'reply', text: a.text.trim() }
+            : a.action === 'status' && before !== a.status ? { kind: 'status', status: a.status }
+            : a.action === 'start-clock' ? { kind: 'clock' }
+            : null;
+          if (change) await later(noticeUpdate(env.DB, notices, id, change));
+        }
         if (!problem) return redirect(`/desk/r/${id}`);
       }
       const req = await findById(env.DB, id);
       if (!req) return privateHtml(notFound(pack), 404);
       const requester = req.opened_by ? await requesterSummary(env.DB, req.opened_by) : null;
-      return privateHtml(deskRequest(pack, staff, req, await eventsFor(env.DB, id, false), await clocksFor(env.DB, id), problem, user.canAct, requester), problem ? 422 : 200);
+      const emails = await emailsFor(env.DB, id);
+      return privateHtml(deskRequest(pack, staff, req, await eventsFor(env.DB, id, false), await clocksFor(env.DB, id), problem, user.canAct, requester, emails), problem ? 422 : 200);
     }
     return privateHtml(notFound(pack), 404);
   }
@@ -476,20 +536,25 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     const assistant = pack.community.assistant;
     if (!assistant || !pack.library) return html(notFound(pack), 404);
     if (!env.DB || !env.AI) return privateHtml(askPage(pack, '', null, 'off'), 503);
-    if (!isPost) return html(askPage(pack, '', null));
+    const siteKey = turnstileKey(env);
+    const check = siteKey ? turnstileField(siteKey) : '';
+    if (!isPost) return html(askPage(pack, '', null, undefined, check), 200, check ? CHECK_HEADERS : {});
+    const answer = (q: string, result: Parameters<typeof askPage>[2], problem?: Parameters<typeof askPage>[3], status = 200) =>
+      privateHtml(askPage(pack, q, result, problem, check), status, Boolean(check));
     const form = await readForm(request);
     if (!form) return refused(400, 'That form could not be read.');
     const question = String(form.get('q') || '').replace(/\s+/g, ' ').trim();
-    if (question.length > QUESTION_MAX) return privateHtml(askPage(pack, question.slice(0, QUESTION_MAX), null, 'long'), 422);
-    if (question.length < 3 || !/\p{L}/u.test(question)) return privateHtml(askPage(pack, question, null, 'short'), 422);
+    if (question.length > QUESTION_MAX) return answer(question.slice(0, QUESTION_MAX), null, 'long', 422);
+    if (question.length < 3 || !/\p{L}/u.test(question)) return answer(question, null, 'short', 422);
     if (env.ASK_LIMIT) {
       const { success } = await env.ASK_LIMIT.limit({ key: request.headers.get('cf-connecting-ip') || 'unknown' });
-      if (!success) return privateHtml(askPage(pack, question, null, 'busy'), 429);
+      if (!success) return answer(question, null, 'busy', 429);
     }
+    if (!(await passesTurnstile(env, request, form))) return answer(question, null, 'check', 422);
     const result = await askLibrary({ db: env.DB, ai: env.AI, model: env.AI_MODEL, assistantName: assistant.name, communityName: pack.community.name, homeTypes: pack.community.homeTypes.map((h) => h.label) }, question);
     // Counts only, for watching the free allowance. Never the question.
     console.log(JSON.stringify({ event: 'ask', status: result.status, sources: result.sources.length, cited: result.cited.length, neurons: Math.round(result.neurons * 10) / 10 }));
-    return privateHtml(askPage(pack, question, result));
+    return answer(question, result);
   }
 
   if (isPost) return new Response('Method not allowed', { status: 405, headers: { allow: 'GET, HEAD', ...SECURITY_HEADERS } });
@@ -544,7 +609,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
 }
 
 export default {
-  async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
-    return handle(request, env);
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    return handle(request, env, builtPack, (work) => ctx.waitUntil(work));
   },
 } satisfies ExportedHandler<Env>;

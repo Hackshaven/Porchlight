@@ -21,5 +21,9 @@
   // Resident sign-in emails codes through Cloudflare Email Service. Locally, wrangler
   // prints the emails instead of sending them. To try it, add the binding and a sender:
   // "send_email": [{ "name": "EMAIL" }], and in "vars": "EMAIL_FROM": "signin@example.org"
+  // With the binding, "NOTICES": "staff,requester" in "vars" also emails staff about new
+  // requests and senders about replies (docs/requests.md#emails).
+  // Spam guards (docs/requests.md#spam-guards): "ratelimits" for FORM_LIMIT and ASK_LIMIT,
+  // and Turnstile with TURNSTILE_SITE_KEY plus a TURNSTILE_SECRET secret.
   // Later: "r2_buckets": [{ "binding": "FILES", "bucket_name": "<your bucket>" }]
 }

@@ -62,6 +62,9 @@ main{padding:40px 0 64px}
 .timeline small{display:block;color:var(--muted);margin-top:4px}
 .prose{max-width:780px}.prose h2{margin-top:1.6em}
 .table-wrap{overflow-x:auto;margin:16px 0}
+.swatch{display:inline-block;width:1.1em;height:1.1em;border-radius:4px;border:1px solid var(--muted);vertical-align:-.2em;margin-right:.4em}
+.paint-key{list-style:none;padding:0;margin:16px 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.paint-key li{display:flex;align-items:center;gap:12px}.paint-key .swatch{width:56px;height:56px;margin:0;border-radius:8px;flex:none}
 table{border-collapse:separate;border-spacing:0;width:100%;font-size:15px}
 th,td{text-align:left;vertical-align:top;padding:10px 12px 10px 0;border-bottom:1px solid var(--line)}
 thead th{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
@@ -279,21 +282,30 @@ ${summary}
   return layout(pack, 'Questions', '/faq', body);
 }
 
+/** A small color chip beside a color's name. Decorative: the name and code carry the meaning. */
+export function swatch(hex: string | undefined): string {
+  return hex && /^#[0-9A-Fa-f]{6}$/.test(hex) ? `<span class="swatch" style="background:${hex}" aria-hidden="true"></span>` : '';
+}
+
 export function paint(pack: Pack): string | null {
   if (!pack.paint) return null;
   const partNames = Array.from(new Set(pack.paint.groups.flatMap((g) => Object.keys(g.parts))));
   const hasNotes = pack.paint.groups.some((g) => g.note);
-  const codes = new Map(pack.paint.colors.map((c) => [c.name, c.code]));
-  // A cell names a color; show its code under it so nobody has to cross-reference the key.
+  const colors = new Map(pack.paint.colors.map((c) => [c.name, c]));
+  const hasChips = pack.paint.colors.some((c) => c.hex);
+  // A cell names a color; show its chip and code so nobody has to cross-reference the key.
   const cell = (value: string) => {
-    const code = codes.get(value);
-    return `<td>${e(value)}${code ? `<br><small>${e(code)}</small>` : ''}</td>`;
+    const color = colors.get(value);
+    return `<td>${swatch(color?.hex)}${e(value)}${color ? `<br><small>${e(color.code)}</small>` : ''}</td>`;
   };
   const head = `<tr><th scope="col">Group</th>${partNames.map((p) => `<th scope="col">${e(p)}</th>`).join('')}${hasNotes ? '<th scope="col">Notes</th>' : ''}</tr>`;
   const rows = pack.paint.groups
     .map((g) => `<tr><th scope="row">${e(g.label || g.id)}${g.addresses?.length ? `<br><small>${e(g.addresses.join(', '))}</small>` : ''}</th>${partNames.map((p) => cell(g.parts[p] || '')).join('')}${hasNotes ? `<td>${e(g.note || '')}</td>` : ''}</tr>`)
     .join('');
-  const key = pack.paint.colors.map((c) => `<li><strong>${e(c.name)}</strong> ${e(c.code)}</li>`).join('');
+  const key = pack.paint.colors.map((c) => `<li>${swatch(c.hex)}<span><strong>${e(c.name)}</strong><br>${e(c.code)}</span></li>`).join('');
+  const chipNote = hasChips
+    ? `<p style="max-width:780px"><small>The chips are approximate screen colors, not paint matches.${pack.paint.chipNote ? ` ${e(pack.paint.chipNote)}` : ''} Always choose from the code and a real paint chip.</small></p>`
+    : '';
   const typeNotes = Object.entries(pack.paint.typeNotes || {})
     .map(([type, note]) => `<p class="callout" style="max-width:780px"><strong>${e(pack.community.homeTypes.find((t) => t.id === type)?.label || type)}:</strong> ${e(note)}</p>`)
     .join('');
@@ -301,7 +313,8 @@ export function paint(pack: Pack): string | null {
 <h1>Paint colors</h1><p>From ${e(pack.paint.source)}. Give the painter or store the code; screen colors are not exact.</p>
 <div class="table-wrap"><table><thead>${head}</thead><tbody>${rows}</tbody></table></div>
 ${typeNotes}
-<h2>Color key</h2><ul>${key}</ul>
+<h2>Color key</h2><ul class="paint-key">${key}</ul>
+${chipNote}
 </div></main>`;
   return layout(pack, 'Paint colors', '/paint', body);
 }

@@ -142,6 +142,8 @@ export interface Maintenance {
 export interface PaintColor {
   name: string;
   code: string;
+  /** An approximate screen color for a chip, such as "#6B8460". Never a paint match. */
+  hex?: string;
 }
 
 export interface PaintGroup {
@@ -161,6 +163,8 @@ export interface Paint {
    * own colors: a note, by home type id, shown instead of "not set".
    */
   typeNotes?: Record<string, string>;
+  /** Where the chip colors come from, shown under the color key when any color has a hex. */
+  chipNote?: string;
 }
 
 export interface TimelineEntry {

@@ -104,6 +104,10 @@ export function validatePack(pack: Pack): string[] {
       }
     }
     const typeIds = new Set((c.homeTypes || []).map((h) => h.id));
+    for (const c of pack.paint.colors || []) {
+      if (c.hex !== undefined && !/^#[0-9A-Fa-f]{6}$/.test(String(c.hex))) errors.push(`paint color "${c.name}": hex must look like #6B8460`);
+    }
+    if (pack.paint.chipNote !== undefined && (!str(pack.paint.chipNote) || pack.paint.chipNote.length > 400)) errors.push('paint.chipNote must be text of 400 characters or fewer');
     for (const [type, note] of Object.entries(pack.paint.typeNotes || {})) {
       if (!typeIds.has(type)) errors.push(`paint.typeNotes: "${type}" is not a home type id`);
       if (!str(note) || note.length > 400) errors.push(`paint.typeNotes.${type} must be text of 400 characters or fewer`);

@@ -1,15 +1,16 @@
 {
   "source": "the demo color sheet (made up)",
   "colors": [
-    { "name": "River Stone", "code": "DEMO-101" },
-    { "name": "Harbor Blue", "code": "DEMO-202" },
-    { "name": "Linen", "code": "DEMO-303" },
-    { "name": "Rust", "code": "DEMO-404" }
+    { "name": "River Stone", "code": "DEMO-101", "hex": "#8C8A80" },
+    { "name": "Harbor Blue", "code": "DEMO-202", "hex": "#3E5C76" },
+    { "name": "Linen", "code": "DEMO-303", "hex": "#EFE8DA" },
+    { "name": "Rust", "code": "DEMO-404", "hex": "#9A4A2B" }
   ],
   "groups": [
     { "id": "A", "label": "Building A", "addresses": ["2, 4, 6, 8 Orchard Lane"], "parts": { "Body": "River Stone", "Trim": "Linen", "Door": "Harbor Blue" }, "note": "Porch rails: Rust" },
     { "id": "B", "label": "Building B", "addresses": ["1, 3, 5, 7 Orchard Lane", "10 Maple Court"], "parts": { "Body": "Linen", "Trim": "River Stone", "Door": "Rust" } }
   ],
+  "chipNote": "Made-up colors for the demo.",
   "typeNotes": {
     "house": "Detached houses aren't on this sheet. Owners choose their own colors from the palette above, and a change needs the board's approval first (made-up rule)."
   }

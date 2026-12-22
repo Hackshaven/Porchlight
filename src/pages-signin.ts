@@ -3,7 +3,7 @@
 
 import type { Pack } from './types.ts';
 import { escapeHtml as e } from './markdown.ts';
-import { layout, WHO_LABEL } from './render.ts';
+import { layout, swatch, WHO_LABEL } from './render.ts';
 import { KINDS, type DeskRow } from './requests.ts';
 import { dueText, stampText, statusBadge } from './pages-requests.ts';
 import { HOME_ROLES, type HomeRow } from './homes.ts';
@@ -42,7 +42,7 @@ export function signinOff(pack: Pack): string {
   );
 }
 
-export function signinPage(pack: Pack, options: { email?: string; problem?: string; notice?: string } = {}): string {
+export function signinPage(pack: Pack, options: { email?: string; problem?: string; notice?: string; check?: string } = {}): string {
   const intro = pack.community.signIn?.intro || `Owners and residents of ${pack.community.shortName} can sign in to follow their requests and see their home's details.`;
   const body = main(`<h1>Sign in</h1>
 <p style="max-width:720px">${e(intro)}</p>
@@ -51,6 +51,7 @@ ${problemBox(options.problem || '')}
 <form class="stack" method="post" action="/signin">
 <div><label for="email">Your email</label><input id="email" name="email" type="email" maxlength="200" required autocomplete="email" value="${e(options.email || '')}"></div>
 <div class="trap" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
+${options.check || ''}
 <div><button class="btn" type="submit">Email me a code</button></div>
 </form>
 <p style="max-width:720px;margin-top:24px"><small>No password. We email you a six-digit code and a link, and either one signs you in. You don't need to sign in to read this site or to send a request.</small></p>`);
@@ -89,9 +90,12 @@ function paintLine(pack: Pack, groupId: string | null, homeType: string): string
     const note = pack.paint?.typeNotes?.[homeType];
     return note ? `${e(note)}<br><a href="/paint">All paint colors</a>` : '<small>Not set. Ask the manager, or see <a href="/paint">all paint colors</a>.</small>';
   }
-  const codes = new Map(pack.paint!.colors.map((c) => [c.name, c.code]));
+  const colors = new Map(pack.paint!.colors.map((c) => [c.name, c]));
   const parts = Object.entries(group.parts)
-    .map(([part, color]) => `<li>${e(part)}: <strong>${e(color)}</strong>${codes.get(color) ? ` <small style="white-space:nowrap">${e(codes.get(color)!)}</small>` : ''}</li>`)
+    .map(([part, name]) => {
+      const color = colors.get(name);
+      return `<li>${e(part)}: ${swatch(color?.hex)}<strong>${e(name)}</strong>${color ? ` <small style="white-space:nowrap">${e(color.code)}</small>` : ''}</li>`;
+    })
     .join('');
   return `${e(group.label || group.id)}<ul style="margin:4px 0 0;padding-left:20px">${parts}</ul>${group.note ? `<small>${e(group.note)}</small><br>` : ''}<a href="/paint">All paint colors</a>`;
 }

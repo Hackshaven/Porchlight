@@ -1,6 +1,7 @@
 // The Ask page: a question box, then the helper's answer with the passages it used.
 // The answer HTML comes from ask.ts, already escaped; everything else is escaped here.
 
+import { TURNSTILE_PROBLEM } from './guard.ts';
 import type { Pack } from './types.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { layout } from './render.ts';
@@ -8,7 +9,7 @@ import { citation } from './pages-library.ts';
 import { QUESTION_MAX, type AskResult, type Source } from './ask.ts';
 
 /** Why there is no answer to show: the helper is off, the question can't be used, or too many came in at once. */
-export type AskProblem = 'off' | 'short' | 'long' | 'busy';
+export type AskProblem = 'off' | 'short' | 'long' | 'busy' | 'check';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
 
@@ -73,17 +74,18 @@ const PROBLEMS: Record<AskProblem, (name: string) => string> = {
   short: () => 'Type a question of a few words, such as “How tall can a fence be?”',
   long: () => `Please keep the question under ${QUESTION_MAX} characters.`,
   busy: (name) => `${name} has had a lot of questions in the last minute. Please wait a moment and ask again.`,
+  check: () => e(TURNSTILE_PROBLEM),
 };
 
 /** The Ask page, with an answer when there is one. */
-export function askPage(pack: Pack, question: string, result: AskResult | null, problem?: AskProblem): string {
+export function askPage(pack: Pack, question: string, result: AskResult | null, problem?: AskProblem, check = ''): string {
   const nameText = assistantName(pack);
   const name = e(nameText);
   const intro = pack.community.assistant?.intro;
   const form =
     problem === 'off'
       ? ''
-      : `<form class="stack" method="post" action="/ask" style="margin-top:20px"><div><label for="aq">Your question <span class="hint">Please leave out names, addresses and account details.</span></label><textarea id="aq" name="q" maxlength="${QUESTION_MAX}" required style="min-height:96px">${e(question)}</textarea></div><div><button class="btn" type="submit">Ask ${name}</button></div></form>`;
+      : `<form class="stack" method="post" action="/ask" style="margin-top:20px"><div><label for="aq">Your question <span class="hint">Please leave out names, addresses and account details.</span></label><textarea id="aq" name="q" maxlength="${QUESTION_MAX}" required style="min-height:96px">${e(question)}</textarea></div>${check}<div><button class="btn" type="submit">Ask ${name}</button></div></form>`;
   const body = `<h1>Ask ${name}</h1>
 <p style="max-width:720px">${intro ? e(intro) : `Ask a question about the neighborhood's rules and documents. ${name} writes a short answer from the documents and shows where each point comes from.`}</p>
 <p class="meta" style="max-width:720px">${name} is an AI helper. It answers only from the <a href="/library">public documents</a>, can be wrong, and doesn't make decisions for the board. Questions aren't saved.</p>

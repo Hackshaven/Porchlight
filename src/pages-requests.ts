@@ -16,6 +16,7 @@ import {
   type Kind,
   type RequestRow,
 } from './requests.ts';
+import type { EmailLogRow, NoticeKind } from './notices.ts';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
 
@@ -34,7 +35,7 @@ export function notSetUp(pack: Pack): string {
   return layout(pack, 'Requests', '/request', main(`<h1>Requests</h1><p>Requests aren't turned on for this site yet.${contact}</p>`));
 }
 
-export function requestForm(pack: Pack, values: Record<string, string>, problems: string[] = [], signedInAs = ''): string {
+export function requestForm(pack: Pack, values: Record<string, string>, problems: string[] = [], signedInAs = '', emailsSender = false, check = ''): string {
   const v = (k: string) => e(values[k] || '');
   const kindChoice = (values.kind || '') as Kind | '';
   const kinds = (Object.keys(KINDS) as Kind[])
@@ -68,9 +69,10 @@ ${archNote}
 ${partOptions}
 <fieldset><legend>How soon?</legend>${urg}</fieldset>
 <div><label for="name">Your name <span class="hint">Optional, but the manager may need it to help.</span></label><input id="name" name="name" type="text" maxlength="120" value="${v('name')}" autocomplete="name"></div>
-<div><label for="email">Email <span class="hint">Optional. Only the board and manager see it.</span></label><input id="email" name="email" type="email" maxlength="200" value="${v('email')}" autocomplete="email"></div>
+<div><label for="email">Email <span class="hint">${emailsSender ? "Optional. We'll email you the private link and any updates. Only the board and manager see your address." : 'Optional. Only the board and manager see it.'}</span></label><input id="email" name="email" type="email" maxlength="200" value="${v('email')}" autocomplete="email"></div>
 <div><label for="phone">Phone <span class="hint">Optional. Only the board and manager see it.</span></label><input id="phone" name="phone" type="tel" maxlength="40" value="${v('phone')}" autocomplete="tel"></div>
 <div class="trap" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
+${check}
 <div><button class="btn" type="submit">Send the request</button></div>
 </form>`);
   return layout(pack, 'Send a request', '/request', body);
@@ -184,7 +186,27 @@ export interface Requester {
   homes: string[];
 }
 
-export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: EventRow[], clocks: ClockRow[], problem = '', canAct = true, requester: Requester | null = null): string {
+const EMAIL_KINDS: Record<NoticeKind, string> = {
+  'staff-new': 'New-request email to staff',
+  'staff-message': 'New-message email to staff',
+  receipt: 'Receipt with the private link, to the requester',
+  update: 'Update email to the requester',
+};
+
+const EMAIL_ERRORS: Record<string, string> = {
+  E_RECIPIENT_PLAN_RESTRICTED: "the address isn't on the account's allowed list",
+  'hourly-limit': "the site's hourly email limit was reached",
+};
+
+function emailList(rows: EmailLogRow[]): string {
+  if (!rows.length) return '';
+  const items = rows
+    .map((r) => `<li>${e(stampText(r.at))}: ${e(EMAIL_KINDS[r.kind] || r.kind)}. ${r.ok ? 'Sent.' : `<strong>Not sent</strong>: ${e(EMAIL_ERRORS[r.error || ''] || r.error || 'unknown problem')}.`}</li>`)
+    .join('');
+  return `<section class="card" aria-labelledby="h-emails"><h2 id="h-emails" style="font-size:21px">Emails</h2><ul style="margin:0;padding-left:20px">${items}</ul></section>`;
+}
+
+export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: EventRow[], clocks: ClockRow[], problem = '', canAct = true, requester: Requester | null = null, emails: EmailLogRow[] = []): string {
   const part = req.part_id ? pack.maintenance?.parts.find((p) => p.id === req.part_id) : undefined;
   // Each piece is already safe HTML: the name escaped, the links built from escaped values.
   const contact = [
@@ -225,6 +247,7 @@ ${canAct ? `<form method="post" action="/desk/r/${e(req.id)}" class="inline-form
 <section class="card" aria-labelledby="h-clocks"><h2 id="h-clocks" style="font-size:21px">Deadlines</h2>${clockList(pack, clocks) || '<p>No deadlines running.</p>'}
 ${canStart ? `<form method="post" action="/desk/r/${e(req.id)}"><input type="hidden" name="action" value="start-clock"><p>When the application has everything the guidelines ask for, mark it complete. That starts the ${pack.community.clocks!.architecturalDecisionDays}-day decision clock.</p><button class="btn" type="submit">Application is complete</button></form>` : ''}
 ${stopButtons}</section>
+${emailList(emails)}
 <p><small>Signed in as ${e(staff)}.${canAct ? ' Every action is logged.' : ''}</small></p>
 </aside></div>`);
   return layout(pack, `${req.id} · Staff desk`, '/desk', body);
