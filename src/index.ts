@@ -218,7 +218,7 @@ function publicPack(p: Pack) {
  * (strict referrer settings, privacy features); then Sec-Fetch-Site, which a page
  * can't set, decides.
  */
-function sameOrigin(request: Request, url: URL): boolean {
+export function sameOrigin(request: Request, url: URL): boolean {
   const origin = request.headers.get('origin');
   if (origin && origin !== 'null') return origin === url.origin;
   return request.headers.get('sec-fetch-site') === 'same-origin';

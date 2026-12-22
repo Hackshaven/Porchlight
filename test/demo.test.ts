@@ -174,9 +174,29 @@ test('a copy erases itself after a day, and the visitor starts over', async () =
 test('forms from other sites and rushes of new copies are turned away', async () => {
   const { env, copies } = setup();
   assert.equal((await visitor(env).go('/request', { kind: 'question' }, 'https://elsewhere.example')).status, 403);
+  const send = (headers: Record<string, string>) => demo(new Request(`${origin}/demo/signin`, { method: 'POST', headers, body: new URLSearchParams() }), env);
+  assert.equal((await send({ origin: 'null' })).status, 403);
+  assert.equal([...copies.keys()].length, 0);
+  assert.equal((await send({ origin: 'null', 'sec-fetch-site': 'same-origin' })).status, 303, 'some browsers hide the origin');
+  copies.clear();
   env.COPY_LIMIT = { limit: async () => ({ success: false }) };
   assert.equal((await visitor(env).go('/demo/signin', {})).status, 429);
   assert.equal([...copies.keys()].filter((k) => k.includes('/visitor/')).length, 0);
+});
+
+test('a link can\'t sign anyone in, and a private copy still has limits', async () => {
+  const { env } = setup();
+  const v = visitor(env);
+  const link = await v.go('/demo/signin');
+  assert.equal(link.location, '/signin');
+  assert.equal(link.headers.getSetCookie().length, 0);
+
+  await v.go('/desk/r/M-0002', { action: 'note', text: 'Called the roofer.' });
+  assert.ok(v.jar.has('__Host-demo'));
+  assert.equal((await v.go('/demo/signin', {}, 'https://elsewhere.example')).status, 403);
+  env.SEND_LIMIT = { limit: async () => ({ success: false }) };
+  assert.equal((await v.go('/desk/r/M-0002', { action: 'note', text: 'Called again.' })).status, 429);
+  assert.equal((await v.go('/desk')).status, 200, 'looking is never limited');
 });
 
 test("a made-up cookie or header can't open or start a copy", async () => {

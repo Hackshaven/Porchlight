@@ -138,6 +138,8 @@ export class DemoSandbox {
       return this.page(inboxPage(pack, rows));
     }
     if (path === '/demo/signin') {
+      // The Worker has checked that a form was sent from this site. A link only looks.
+      if (request.method !== 'POST') return new Response(null, { status: 303, headers: { location: '/signin', 'cache-control': 'no-store' } });
       const token = await createSession(this.db, RESIDENT);
       return new Response(null, { status: 303, headers: { location: '/me', 'cache-control': 'no-store', 'set-cookie': cookie(SESSION_COOKIE, token, SESSION_DAYS * 86_400) } });
     }

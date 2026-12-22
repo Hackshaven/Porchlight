@@ -25,6 +25,7 @@
   "ratelimits": [
     { "name": "FORM_LIMIT", "namespace_id": "7401", "simple": { "limit": 10, "period": 60 } },
     { "name": "ASK_LIMIT", "namespace_id": "7402", "simple": { "limit": 5, "period": 60 } },
-    { "name": "COPY_LIMIT", "namespace_id": "7403", "simple": { "limit": 5, "period": 60 } }
+    { "name": "COPY_LIMIT", "namespace_id": "7403", "simple": { "limit": 5, "period": 60 } },
+    { "name": "SEND_LIMIT", "namespace_id": "7404", "simple": { "limit": 30, "period": 60 } }
   ]
 }

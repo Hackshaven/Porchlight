@@ -5,7 +5,7 @@
 // their own that lasts a day. Settings are in wrangler.demo.jsonc; docs/demo.md explains it.
 
 import buildJson from '../src/generated/demo.json' with { type: 'json' };
-import { handle } from '../src/index.ts';
+import { handle, sameOrigin } from '../src/index.ts';
 import { today } from '../src/clocks.ts';
 import { base64url, timeZoneOf } from '../src/requests.ts';
 import { cookie, readCookie } from '../src/signin.ts';
@@ -24,6 +24,8 @@ export interface WorkerEnv extends DemoEnv {
   SANDBOX: { idFromName(name: string): unknown; get(id: unknown): Stub };
   /** Private copies one address may start in a minute. */
   COPY_LIMIT?: RateLimiter;
+  /** Forms one address may send in a minute, on top of the app's own limits. The desk has none, because its staff are trusted; here everyone is staff. */
+  SEND_LIMIT?: RateLimiter;
 }
 
 /** The Durable Object class. wrangler.demo.jsonc names it. */
@@ -54,6 +56,10 @@ export async function demo(request: Request, env: WorkerEnv, now = new Date()): 
     return withBar(await handle(request, {}, build.pack));
   }
 
+  if (!reading) {
+    if (request.method !== 'POST' || !sameOrigin(request, url)) return plain(403, 'This form must be sent from this site.');
+    if (!(await underLimit(env.SEND_LIMIT, visitorKey(request)))) return plain(429, "You've sent a lot in the last minute. Please wait a minute, then try again.");
+  }
   const mine = readCookie(request, COPY_COOKIE);
   if (mine) {
     const answer = await send(`visitor/${mine}`, 'visitor', reading ? request : request.clone());
@@ -62,7 +68,6 @@ export async function demo(request: Request, env: WorkerEnv, now = new Date()): 
   if (reading) return shared();
 
   // The first form a visitor sends starts their own copy.
-  if (request.method !== 'POST' || request.headers.get('origin') !== url.origin) return plain(403, 'This form must be sent from this site.');
   if (!(await underLimit(env.COPY_LIMIT, visitorKey(request)))) return plain(429, 'The demo is busy. Please wait a minute, then try again.');
   const token = base64url(crypto.getRandomValues(new Uint8Array(24)));
   const answer = await send(`visitor/${token}`, 'new', request);

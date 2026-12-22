@@ -22,7 +22,7 @@ The AI helper runs on Cloudflare, so Wrangler needs you to be signed in (`npx wr
 
 After publishing, `node scripts/check-demo.ts https://your-demo-address` checks the live copy: the main pages, a private copy with a sample owner signed in, and one question to the AI helper.
 
-It fits the Workers Free plan: no D1 database, no email setup and no secrets. Starting a private copy writes a few hundred rows at most, so the free plan's 100,000 a day covers hundreds of visitors who try something. `COPY_LIMIT` slows down anyone starting many.
+It fits the Workers Free plan: no D1 database, no email setup and no secrets. Starting a private copy writes a few hundred rows at most, so the free plan's 100,000 a day covers hundreds of visitors who try something. `COPY_LIMIT` slows down anyone starting many, and `SEND_LIMIT` anyone sending a flood of forms.
 
 ## Changing it
 
