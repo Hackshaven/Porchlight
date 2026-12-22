@@ -4,7 +4,7 @@
 
 import { createHash } from 'node:crypto';
 import { imageSize } from './art.ts';
-import { LAYER_KINDS, MAP_AUDIENCES, rank, type AreaItems, type BuiltMap, type MapArea, type MapAudience, type MapItem, type MapLayer, type MapManifest } from './map.ts';
+import { LAYER_KINDS, MAP_AUDIENCES, nearestHome, rank, type AreaItems, type BuiltMap, type MapArea, type MapAudience, type MapItem, type MapLayer, type MapManifest, type MapSection } from './map.ts';
 import type { Pack } from './types.ts';
 // The viewer's own plain functions, so the list and the picture always agree.
 import { FENCE_KINDS } from '../viewer/fence-kinds.js';
@@ -113,7 +113,8 @@ export function buildMap(source: MapManifest, pack: Pick<Pack, 'community' | 'pa
     if (list.length) items[l.id] = list;
   }
   const inside = Object.fromEntries(manifest.areas.map((a) => [a.id, areaItems(a, listing, pack)]));
-  return { map: { manifest, files, items, inside }, output, errors };
+  const sections = Object.fromEntries(manifest.layers.filter((l) => l.flags).map((l) => [l.id, sectionsOf(l, listing)]));
+  return { map: { manifest, files, items, inside, sections }, output, errors };
 }
 
 // ---------- checks
@@ -303,9 +304,6 @@ interface Listing {
 
 const feet = (meters: number) => Math.round(meters * 3.28084).toLocaleString('en-US');
 
-const nearest = (a: MapArea, [x, y]: number[]): string | undefined =>
-  a.addresses.map((h) => ({ name: h.name, d: Math.hypot(h.x - x, h.y - y) })).sort((p, q) => p.d - q.d)[0]?.name;
-
 /** The middle of a shape's points, near enough to say which home it is by. */
 function middle(a: MapArea, coordinates: any): number[] {
   const spots: number[][] = [];
@@ -349,9 +347,22 @@ function itemsOf(l: MapLayer, listing: Listing): MapItem[] {
     ];
     const numbered = p.n !== undefined && p.title ? `${p.n}. ` : '';
     const length = Number(p.length) || Number(p.ft) / 3.28084 || 0;
-    return { area: a?.id, title: numbered + title, facts: said.filter(isText), near: a && f.geometry ? nearest(a, middle(a, f.geometry.coordinates)) : undefined, count: 1, length };
+    return { area: a?.id, title: numbered + title, facts: said.filter(isText), near: a && f.geometry ? nearestHome(a, middle(a, f.geometry.coordinates)) : undefined, count: 1, length };
   });
   return together(lines);
+}
+
+/** What staff can flag in a layer. Items need an `id` for that; the condition people set is kept under it. */
+function sectionsOf(l: MapLayer, listing: Listing): Record<string, MapSection> {
+  const { areas } = listing.manifest;
+  const sections: Record<string, MapSection> = {};
+  for (const f of listing.layers[l.id].geo?.features || []) {
+    const { id, title } = f.properties;
+    if (!isText(id) || !f.geometry) continue;
+    const a = areas.find((q) => startsIn(q, f));
+    sections[id] = { title: title || id, near: a && nearestHome(a, middle(a, f.geometry.coordinates)) };
+  }
+  return sections;
 }
 
 /** What stands in an area whichever layers are on: the homes, the small structures and the trees. */
@@ -364,7 +375,7 @@ function areaItems(a: MapArea, { manifest, areas }: Listing, { paint }: Pick<Pac
       const facts = [`${feet(b.height)} ft tall`, group && `paint group: ${group.label || group.id}`, ...spoken(Object.entries(group?.parts || {})), b.note && `drawn as: ${b.note}`];
       return { title: b.addresses.join(', '), facts: facts.filter(isText), count: 1 };
     }),
-    things: things.map((t) => ({ title: t.title, facts: [...spoken(t.rows), t.detail].filter(isText), near: nearest(a, t.at), count: 1 })),
+    things: things.map((t) => ({ title: t.title, facts: [...spoken(t.rows), t.detail].filter(isText), near: nearestHome(a, t.at), count: 1 })),
     trees: together(
       trees.map((t) => {
         const named = lists.filter((l) => nameOn(t, l.id));
@@ -373,7 +384,7 @@ function areaItems(a: MapArea, { manifest, areas }: Listing, { paint }: Pick<Pac
           return `${l.name}: ${name}${no ? `, no. ${no}` : ''}${likely ? ' (likely match)' : ''}${place ? `, ${place}` : ''}`;
         });
         const names = [...new Set(named.map((l) => nameOn(t, l.id)))];
-        return { title: names.join(' or ') || 'Tree', facts: [`${feet(t.h)} ft tall`, `${feet(t.r * 2)} ft wide`, ...where], near: nearest(a, [t.x, t.y]), count: 1, length: 0 };
+        return { title: names.join(' or ') || 'Tree', facts: [`${feet(t.h)} ft tall`, `${feet(t.r * 2)} ft wide`, ...where], near: nearestHome(a, [t.x, t.y]), count: 1, length: 0 };
       }),
     ),
   };
@@ -408,12 +419,12 @@ function treeItems(l: MapLayer, { manifest, areas, layers }: Listing): MapItem[]
       const near = layers[l.id].near?.[a.id] || [];
       const close = Object.keys(mode!.colors)[0];
       const names = (t: any) => [...new Set((manifest.trees?.lists || []).map((q) => nameOn(t, q.id)).filter(Boolean))].join(' or ') || 'Tree';
-      trees.forEach((t, i) => mode!.keyOf(t, i) === close && lines.push({ area: a.id, title: names(t), facts: [near[i] < 0.5 ? 'touching a building or over it' : `${feet(near[i])} ft from a building`], near: nearest(a, [t.x, t.y]), count: 1 }));
+      trees.forEach((t, i) => mode!.keyOf(t, i) === close && lines.push({ area: a.id, title: names(t), facts: [near[i] < 0.5 ? 'touching a building or over it' : `${feet(near[i])} ft from a building`], near: nearestHome(a, [t.x, t.y]), count: 1 }));
     }
     if (l.mode !== 'compare') continue;
     const [one, two] = l.lists!.map((id) => listById(manifest.trees, id)!);
     const odd = trees.filter((t) => compareKey(manifest.trees, [one, two], t) === LISTS_DISAGREE);
-    lines.push(...together(odd.map((t) => ({ area: a.id, title: `${nameOn(t, one.id)} or ${nameOn(t, two.id)}?`, facts: [], near: nearest(a, [t.x, t.y]), count: 1, length: 0 }))));
+    lines.push(...together(odd.map((t) => ({ area: a.id, title: `${nameOn(t, one.id)} or ${nameOn(t, two.id)}?`, facts: [], near: nearestHome(a, [t.x, t.y]), count: 1, length: 0 }))));
   }
   return lines;
 }

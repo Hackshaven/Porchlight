@@ -27,9 +27,25 @@ Each level sees what the levels before it see. The rules are enforced by the Wor
 
 Don't put records about people in map files. Names, balances, requests and votes belong in the database.
 
+## What staff add
+
+The desk's map (`/desk/map`) is also a place to keep notes. Anything added there is saved in the database, not in the pack, so it needs the `DB` binding and migration `0007_map.sql`:
+
+- **Pins.** "Add a pin", then tap the spot, or use the middle of the picture (with a keyboard: the arrow keys move the map under the mark, and Enter picks). A pin is a problem, a proposal, a box, valve or meter, or a note, with a name and a longer text. Anyone on the staff list can change, move or remove one, and put a removed one back right away.
+- **The condition of a fence section.** Pick a fence, then "Set the condition". It works for a `band` layer with `flags`, and the choices are the layer's own `colors`. The newest condition counts over what the pack's files say, and the older ones stay in the database.
+- **Where a request is.** Open requests can be placed on the map, from the map itself or from the request's own page. That page also works without the 3D picture: choose an address, or use the location of a photo that came with the request. A closed request leaves the map.
+
+Only staff ever see any of it, whatever the map's `audience` is. `/map` has no way to ask for it, and the person who sent a request is not shown where staff placed it. The cards say who added each thing and when, and every change goes in the audit log. If two people change the same thing, the second is told instead of overwriting the first. A sign-in that is read-only can look but not add.
+
+Links open the map at one thing: `/desk/map?pin=3`, `?request=M-0003`, `?section=F5`, and `?place=M-0003` to choose a request's spot.
+
+The database keeps longitude and latitude, so pins and requests stay put when the map is redrawn. Conditions are kept by the section's `id`, so **keep each fence section's `id` the same** when you update the map, and give a new section a new one.
+
+Something the community has decided on, or wants residents to see, belongs in a layer in the pack. Pins are for the work in between.
+
 ## The plain list
 
-`/map/list` and `/desk/map/list` say everything on the map in words, under the same rules: each layer's items with what their cards say, and under each area its homes, small structures and trees. The build writes the list from the same files, so it can't fall behind. It is for anyone who can't use a 3D picture, or would rather read.
+`/map/list` and `/desk/map/list` say everything on the map in words, under the same rules: each layer's items with what their cards say, and under each area its homes, small structures and trees. The build writes the list from the same files, so it can't fall behind. The desk's list starts with what staff added. It is for anyone who can't use a 3D picture, or would rather read.
 
 ## Turning it on
 
@@ -122,7 +138,3 @@ What a real map needs, and where communities usually find it:
 Don't copy from commercial map apps. Their pictures and 3D models can't be reused.
 
 The scripts that turn those sources into files are different for every place and hold real addresses, so keep them with the settings repo or somewhere else private. After changing the demo, run `node scripts/demo-map.ts` again and commit what it writes.
-
-## Not yet
-
-Saving things from the map: pins, a flag on a fence, a location on a request. Those are records, so they will go in the database, with the same audiences.

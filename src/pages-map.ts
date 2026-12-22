@@ -7,6 +7,8 @@ import { escapeHtml as e } from './markdown.ts';
 import { icon } from './icons.ts';
 import { divider, layout } from './render.ts';
 import { layersFor, plannedFor, type BuiltMap, type MapAudience, type MapItem, type MapLayer } from './map.ts';
+import { isPlaced, nearWords, PIN_KINDS, type MapNotes } from './map-notes.ts';
+import { STATUSES, timeZoneOf } from './requests.ts';
 import type { Pack } from './types.ts';
 
 /** /map for residents and visitors, /desk/map for staff. The page's files sit under the same path. */
@@ -15,14 +17,20 @@ export type MapBase = '/map' | '/desk/map';
 /** Breadcrumbs: the staff map sits under the desk. */
 const above = (base: MapBase): Array<[string, string]> => (base === '/desk/map' ? [['/desk', 'Staff desk']] : []);
 
-export function mapPage(pack: Pack, map: BuiltMap, level: MapAudience, base: MapBase): string {
+/** Only the staff map has this: whether the person may add to it, and for the list, what is there. */
+export interface StaffMap {
+  canAct: boolean;
+  notes?: MapNotes;
+}
+
+export function mapPage(pack: Pack, map: BuiltMap, level: MapAudience, base: MapBase, staff?: StaffMap): string {
   const m = map.manifest;
   const planned = plannedFor(map, level);
   const places = m.areas.some((a) => a.places?.length);
   const tool = (name: string, label: string, inner: string) => `<button type="button" data-do="${name}" aria-label="${label}" title="${label}">${inner}</button>`;
   const body = `<link rel="stylesheet" href="/map/viewer/${e(map.viewer.css)}">
 <main id="content" class="mapmain">
-<section class="map" id="map" data-base="${base}" aria-label="3D map">
+<section class="map" id="map" data-base="${base}"${staff ? ` data-added="${staff.canAct ? 'edit' : 'view'}"` : ''} aria-label="3D map">
 <div id="areas" class="seg" role="group" aria-label="Choose an area"></div>
 <div class="mapview">
 <div id="stage">
@@ -31,6 +39,12 @@ export function mapPage(pack: Pack, map: BuiltMap, level: MapAudience, base: Map
 <p id="load" role="status">Loading the map…<noscript> It needs JavaScript. <a href="${base}/list">The plain list</a> has the same information.</noscript></p>
 <p id="hint" aria-hidden="true" hidden>Click the map first, then scroll to zoom</p>
 </div>
+${staff?.canAct ? `<div id="placing" class="panel" role="group" aria-labelledby="placing-what" hidden>
+<p id="placing-what" role="status"></p>
+<button type="button" class="btn" id="placing-here">Use the middle of the picture</button>
+<button type="button" class="btn outline" id="placing-stop">Cancel</button>
+<p class="sr">With the map selected, the arrow keys move it under the mark in the middle and Enter picks that spot.</p>
+</div>` : ''}
 <div id="tools" role="group" aria-label="Move the map">
 ${tool('in', 'Zoom in', icon('plus', 22))}
 ${tool('out', 'Zoom out', icon('minus', 22))}
@@ -43,13 +57,14 @@ ${tool('home', 'Show the whole area again', 'Reset')}
 <section id="card" class="panel detail" aria-live="polite" aria-labelledby="card-title" hidden>
 <button type="button" id="card-close" aria-label="Close details">${icon('close', 22)}</button>
 <p class="label" id="card-kind"></p>
-<h2 id="card-title"></h2>
+<h2 id="card-title" tabindex="-1"></h2>
 <div id="card-body"></div>
 </section>
 </div>
 <div class="side panel">
 <label for="find">Find a home${places ? ' or place' : ''}</label>
 <select id="find"><option value="">Choose an address</option></select>
+${staff ? `${staff.canAct ? '<button type="button" class="btn" id="add-pin">Add a pin</button>' : ''}<p class="meta" id="added-note" role="status"></p>` : ''}
 <h2 class="label">Layers</h2>
 <div id="layers"></div>
 <details class="group"><summary>Your own layer</summary>
@@ -81,7 +96,7 @@ const audienceNote = (map: BuiltMap, l: MapLayer): string =>
 
 const day = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
-export function mapList(pack: Pack, map: BuiltMap, level: MapAudience, base: MapBase): string {
+export function mapList(pack: Pack, map: BuiltMap, level: MapAudience, base: MapBase, staff?: StaffMap): string {
   const m = map.manifest;
   const layers = layersFor(map, level);
   const planned = plannedFor(map, level);
@@ -97,7 +112,7 @@ ${fold('Homes', map.inside[a.id].homes)}${fold('Small structures', map.inside[a.
   const kinds = Object.entries(m.buildingNotes || {});
   const groups = [...new Set(layers.map((l) => l.group))];
   const body = `<main id="content"><div class="wrap">
-<h2>Areas</h2>${areas}
+${staff?.notes ? addedList(pack, map, staff.notes) : ''}<h2>Areas</h2>${areas}
 ${kinds.length ? `<h3>How the homes are drawn</h3><ul style="max-width:780px">${kinds.map(([kind, note]) => `<li><strong>${e(kind)}:</strong> ${e(note)}</li>`).join('')}</ul>` : ''}
 ${m.trees?.source ? `<p style="max-width:780px">Trees: ${e(m.trees.source)}</p>` : ''}
 ${groups.map((g) => `<h2>${e(g)}</h2>${layers.filter((l) => l.group === g).map((l) => layerCard(map, l)).join('')}`).join('\n')}
@@ -110,6 +125,32 @@ ${m.credits ? `<p><small>${e(m.credits)}</small></p>` : ''}
     intro: `Everything <a href="${base}">on the map</a>, in words.${m.lead ? ` ${e(m.lead)}` : ''}`,
     up: [...above(base), [base, m.title]],
   });
+}
+
+/** What staff have added to the map, newest first, each with a link that opens it there. */
+function addedList(pack: Pack, map: BuiltMap, { pins, flags, requests }: MapNotes): string {
+  const zone = timeZoneOf(pack);
+  const date = (at: string) => new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: zone });
+  const near = (lon: number, lat: number) => {
+    const home = nearWords(map, lon, lat);
+    return home ? `near ${home}` : '';
+  };
+  const item = (title: string, link: string, facts: string[], note?: string | null) =>
+    `<li><a href="/desk/map?${link}"><strong>${e(title)}</strong></a>: ${e(facts.filter(Boolean).join('; '))}${note ? `<br><span class="pre">${e(note)}</span>` : ''}</li>`;
+  const block = (id: string, name: string, none: string, items: string[], about = '') =>
+    `<section class="card" aria-labelledby="added-${id}"><h3 id="added-${id}">${name}</h3>${items.length ? `${about}<ul>${items.join('')}</ul>` : `<p>${none}</p>`}</section>`;
+  const placed = requests.filter((r) => isPlaced(map, r));
+  const waiting = requests.filter((r) => !placed.includes(r));
+  const known = flags.filter((f) => map.sections?.[f.layer_id]);
+  return `<h2>Added by the board</h2>
+${block('pins', 'Pins', 'None yet. <a href="/desk/map">Add one on the map.</a>', pins.map((p) => item(p.title, `pin=${p.id}`, [PIN_KINDS[p.kind].label, near(p.lon, p.lat), `added ${date(p.created_at)} by ${p.created_by}`], p.note)))}
+${known.length || Object.values(map.sections || {}).some((s) => Object.keys(s).length) ? block('flags', 'Fence sections checked', 'None yet. Choose a fence on the map to set its condition.', known.map((f) => {
+    const section = map.sections![f.layer_id][f.section_id];
+    return item(section?.title || f.section_title, `section=${encodeURIComponent(f.section_id)}`, [f.state, section?.near ? `near ${section.near}` : section ? '' : 'no longer on the map', `set ${date(f.at)} by ${f.actor}`], f.note);
+  }), '<p>Newer than the conditions listed further down, which come from the community’s records.</p>') : ''}
+${block('requests', 'Open requests on the map', 'None yet.', placed.map((r) => item(`${r.id} ${r.title}`, `request=${r.id}`, [STATUSES[r.status], near(r.lon!, r.lat!), `sent ${date(r.created_at)}`])))}
+${waiting.length ? block('waiting', 'Open requests not on the map yet', '', waiting.map((r) => `<li><a href="/desk/r/${e(r.id)}"><strong>${e(`${r.id} ${r.title}`)}</strong></a>${r.where_text ? `: ${e(r.where_text)}` : ''}</li>`)) : ''}
+`;
 }
 
 const line = (i: MapItem) => {

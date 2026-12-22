@@ -10,6 +10,8 @@ export const el = (tag, props = {}, ...children) => {
 };
 
 export const day = (iso) => iso && new Date(iso + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+/** The day of a moment, on the visitor's own calendar. */
+export const since = (iso) => iso && new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 export const money = (n) => '$' + Number(n).toLocaleString('en-US');
 export const feet = (meters) => Math.round(meters * 3.28084);
 export const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();

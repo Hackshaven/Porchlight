@@ -3,10 +3,13 @@
 // Never put a real person's details here: example.org addresses and 555-01xx numbers only.
 
 import type { Database, Statement } from '../src/db.ts';
+import type { MapArea } from '../src/map.ts';
 import type { Pack } from '../src/types.ts';
 import { dueDate, showDate } from '../src/clocks.ts';
-import { hashToken, type EventRow, type Kind, type Status, type Urgency } from '../src/requests.ts';
+import { hashToken, timeZoneOf, type EventRow, type Kind, type Status, type Urgency } from '../src/requests.ts';
 import { stamp } from '../src/signin.ts';
+import type { PinKind } from '../src/map-notes.ts';
+import { lonlat } from '../viewer/geo.js';
 
 /** The made-up owner a visitor can sign in as. */
 export const RESIDENT = 'jordan.lee@example.org';
@@ -123,10 +126,18 @@ export function sampleToken(id: string): string {
   return `sample-link-for-request-${id}`;
 }
 
+function startOfDay(timeZone: string, now: Date): number {
+  const clock = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(now);
+  const [h, m, s] = clock.split(':').map(Number);
+  return Math.floor(now.getTime() / 1000) * 1000 - (h * 3600 + m * 60 + s) * 1000;
+}
+
 /** Fills an empty sandbox with the made-up people and requests. */
 export async function loadSamples(db: Database, pack: Pack, staff: string, now = new Date()): Promise<void> {
-  // A little before now, so nothing is dated in the future.
-  const at = (ago: number, minutes = 0) => stamp(new Date(now.getTime() - ago * DAY - (90 - minutes) * 60_000));
+  // Counted from the start of the community's day, so every copy made that day holds the same
+  // times: a form someone opened in the shared copy still fits the copy their first save makes.
+  const start = startOfDay(timeZoneOf(pack), now);
+  const at = (ago: number, minutes = 0) => stamp(new Date(start - ago * DAY + minutes * 60_000));
   const day = (ago: number) => at(ago).slice(0, 10);
   const run: Statement[] = [];
   const add = (sql: string, ...values: unknown[]) => run.push(db.prepare(sql).bind(...values));
@@ -171,6 +182,7 @@ export async function loadSamples(db: Database, pack: Pack, staff: string, now =
     events.forEach((ev, i) => event(r.id, at(ev.ago, i + 1), ev.by === 'staff' ? staff : 'requester', ev.kind, ev.text));
   }
   for (const [prefix, value] of counters) add('INSERT INTO counters (prefix, value) VALUES (?, ?)', prefix, value);
+  if (pack.map) mapSamples(add, at, pack.map.manifest.areas[0], staff);
   if (pack.board) boardSamples(add, at, day, staff);
   await db.batch(run);
 }
@@ -221,6 +233,27 @@ const SAMPLE_DATES: Array<{ id: string; title: string; ago: number; category: st
 ];
 
 type Add = (sql: string, ...values: unknown[]) => void;
+
+// What the made-up board added to the made-up map. Spots are in the area's own meters.
+
+const SAMPLE_PINS: Array<{ kind: PinKind; title: string; note?: string; spot: [number, number]; ago: number }> = [
+  { kind: 'problem', title: 'Lamp post leaning by the guest spaces', note: 'It moves when you push it. Ask the electrician to look before the next wind.', spot: [97, 71], ago: 4 },
+  { kind: 'proposal', title: 'A bench facing the pond', note: 'An owner offered to pay for half.', spot: [33, 19], ago: 12 },
+  { kind: 'box', title: 'Sprinkler control box', note: 'Behind the shrub. The key is in the shed.', spot: [66, 57], ago: 30 },
+];
+const SAMPLE_PLACES: Array<{ id: string; spot: [number, number]; source: 'map' | 'address' }> = [
+  { id: 'M-0003', spot: [97.5, 36], source: 'map' },
+  { id: 'M-0002', spot: [35, 73], source: 'address' },
+];
+
+function mapSamples(add: Add, at: (ago: number, minutes?: number) => string, area: MapArea, staff: string): void {
+  for (const p of SAMPLE_PINS) {
+    add('INSERT INTO map_pins (lon, lat, kind, title, note, created_at, created_by, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', ...lonlat(area, p.spot), p.kind, p.title, p.note ?? null, at(p.ago), staff, at(p.ago), staff);
+  }
+  for (const p of SAMPLE_PLACES) add('INSERT INTO map_places (request_id, lon, lat, source, at, actor) VALUES (?, ?, ?, ?, ?, ?)', p.id, ...lonlat(area, p.spot), p.source, at(0), staff);
+  add('INSERT INTO map_flags (layer_id, section_id, section_title, state, note, at, actor) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    'fence-condition', 'F2', 'West rail fence, part 2 of 2', 'Watch', 'The top rail is loose at the north end.', at(2), staff);
+}
 
 function boardSamples(add: Add, at: (ago: number, minutes?: number) => string, day: (ago: number) => string, staff: string): void {
   const written = (date: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(`${date}T00:00:00Z`));
