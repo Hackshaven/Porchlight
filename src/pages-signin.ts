@@ -163,6 +163,7 @@ ${requestList(pack, requests)}
 <div><label for="phone">Phone</label><input id="phone" name="phone" type="tel" maxlength="40" autocomplete="tel" value="${e(person.phone || '')}"></div>
 <div><button class="btn outline" type="submit">Save details</button></div>
 </form></section>
+${pack.map && pack.map.manifest.audience !== 'board' && homes.length ? `<section class="card" aria-labelledby="h-map">${h2('h-map', 'Neighborhood map')}<p style="margin:0"><a href="/map">Open the 3D map</a></p></section>` : ''}
 ${portal?.url ? `<section class="card" aria-labelledby="h-portal">${h2('h-portal', 'Dues and statements')}<p>${e(portal.note || 'Dues, statements and official notices are on the owner portal.')}</p><p style="margin:0"><a href="${e(portal.url)}">${e(portal.name || 'Owner portal')}</a></p></section>` : ''}
 </aside></div>`);
   return layout(pack, 'Your home', '/me', body);

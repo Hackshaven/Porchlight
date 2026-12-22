@@ -9,6 +9,7 @@ const PATHS = {
   key: 'M14 10a4 4 0 1 0-1.2 2.8L20 20M16.5 16.5l2-2M18.5 18.5l2-2',
   send: 'M4 12 20 4l-4 16-4-6zM12 14l8-10',
   chat: 'M4 5h16v11H9l-5 4zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01',
+  map: 'M9 4 3 6.5v13L9 17l6 3 6-2.5v-13L15 7zM9 4v13M15 7v13',
 } as const;
 
 export type IconName = keyof typeof PATHS;

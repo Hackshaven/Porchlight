@@ -5,6 +5,7 @@
     "moduleResolution": "bundler",
     "lib": ["es2022", "webworker"],
     "strict": true,
+    "allowJs": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,

@@ -1,0 +1,126 @@
+# The 3D map
+
+A community pack can hold a 3D map of the community's own land: the homes, the ground, trees, fences, walks and any layers the association wants on top, such as snow routes, a tree list or a contractor's bid. It is not a world map. Each area is cut out at the community's edge.
+
+The code that draws it (`viewer/`) is the same for every community. Everything about a place is data in the pack's `map/` folder. Maple Commons has a made-up one in `packs/demo/map/`; `npm run dev` shows it at `/map`, and at `/desk/map` with the board's layers. Communities with no `map/` folder have no map page and no links to one.
+
+## Who sees what
+
+The map as a whole has an `audience`, and so does every layer:
+
+| Audience | Who | Where |
+| --- | --- | --- |
+| `everyone` | Anyone who can open the site | `/map` |
+| `residents` | People signed in and linked to a home (needs `community.signIn`) | `/map` |
+| `board` | Staff who can open the desk | `/desk/map` |
+
+Each level sees what the levels before it see. The rules are enforced by the Worker, not by the script in the browser:
+
+- The browser is sent a list of only the layers that person may see.
+- Every map file has a public name made from a hash of its content, and the Worker checks each request for one. A file is as open as the most open layer that uses it, and never more open than the map.
+- The home page, the header and "Your home" link to the map only when the person could open it.
+- The build refuses a layer whose private values sit in a file that a more open layer also uses. Put those values in a `facts` file instead (below). Shapes can be shared; `facts`, `mask` and `near` files, and `grid` pictures, can't.
+
+**House numbers, street names and tree names are part of the area**, so everyone who can open the map can read them. The build refuses an `addresses`, `streets` or tree list layer that is stricter than the map, and a stricter `compare` layer unless each list it compares is also a layer everyone with the map can see. To keep names from people, leave them out of the area.
+
+Don't put records about people in map files. Names, balances, requests and votes belong in the database.
+
+## The plain list
+
+`/map/list` and `/desk/map/list` say everything on the map in words, under the same rules: each layer's items with what their cards say, and under each area its homes, small structures and trees. The build writes the list from the same files, so it can't fall behind. It is for anyone who can't use a 3D picture, or would rather read.
+
+## Turning it on
+
+Map files are [static assets](https://developers.cloudflare.com/workers/static-assets/), beside the pack's pictures. The Worker has to answer for them, so the `assets` block in `wrangler.jsonc` needs all three lines (with the path from that file):
+
+```jsonc
+"assets": {
+  "directory": "./src/generated/public",
+  "binding": "ASSETS",
+  "run_worker_first": ["/map/*", "/desk/*", "!/map/viewer/*"]
+}
+```
+
+Without `binding` the map page says it isn't turned on. Without `run_worker_first` Cloudflare would hand out map files by name with no check, so don't leave it out.
+
+`npm run pack` checks the folder, copies the files, and bundles the viewer. Each file can be up to 10 MB, but phones have to load them; aim for 10 MB or less in all.
+
+The map page's Content Security Policy allows the site's own script and requests to the site itself, and nothing else. All other pages still run no script.
+
+## map/map.json
+
+`packs/demo/map/map.json` is a complete example, and the types in `src/map.ts` list every field.
+
+| Field | What it holds |
+| --- | --- |
+| `version` | `1` |
+| `title`, `lead` | The heading, and a sentence above the layers |
+| `audience` | Who may open the map |
+| `areas` | One entry per separate piece of land (below). Two or more get a switch at the top |
+| `layers` | In the order they are listed, under their `group` headings (below) |
+| `trees` | Where the trees come from, and tree lists to color them by |
+| `buildingNotes` | Sentences for a home's card, by the `note` in the buildings file |
+| `planned` | Layers there is room for later, what each needs, and who may see that line |
+| `trust` | What the map gets wrong or can't show. Be plain about it |
+| `credits` | Credit for the data and photos. Many public sources require it |
+
+### Areas
+
+Positions are in meters, `x` east and `y` north of the area's southwest corner. `origin` is a longitude and latitude, and `toLocal` turns degrees from there into meters: `x = a·dlon + b·dlat + c`, one row each for x and y. GeoJSON layers use ordinary longitude and latitude.
+
+`size` is the width and height in meters, `grid` the number of terrain points each way (one per meter, so one more than the size). `outline` is the community's edge. `addresses` are the homes in the finder, with a label position and height; `ranges` are the labels shown from far away, one per building. `streets` are names painted on the ground, turned by `turn` degrees. `places` are small structures to offer in the finder. `sun` is where the sun stood when the ground picture was taken, so the shading matches its shadows.
+
+`around` draws a plain setting outside the edge: a street, a neighbor's lot in gray, simple gray buildings. It helps people get their bearings, and makes clear what isn't the association's.
+
+Each area names these `files`:
+
+| File | What it is |
+| --- | --- |
+| `terrain` | `{ "d": [...] }`: ground height at each grid point in centimeters, row by row from the southwest corner, each number the change from the one before |
+| `ground` | A picture of the ground from straight above, covering the whole area (north up) |
+| `roofs` | One picture holding every roof, which the buildings' `uv` numbers point into |
+| `buildings` | A list of buildings (below) |
+| `trees` | A list of trees: `x`, `y`, height `h`, crown radius `r`, lowest branches `lo`, shape `pt` (under 0.3 is drawn as a conifer when no list names the tree), color `c`, and `names` by tree list |
+| `things` | Optional small structures, such as a mail shelter, made of bars (`beams`) and flat `sheets` in centimeters |
+
+A building has its `addresses`, `paint` group, `height`, `body` and `trim` colors, and a `mesh` of triangles in centimeters: corners `v`, picture positions `uv` in 8192nds, a direction `n` per triangle in hundredths, and a `kind` per triangle (0 roof, 1 wall, 2 trim, 4 metal roof). It can also have drawn walls: `walls` are strips along the ground with a surface (metal, siding, stone), `parts` are doors, windows and rails placed on them, `boxes` are light boxes on the roof, and `tones` are the ten colors they use, numbered 0 to 9. A building with `walls` needs all ten. `scripts/demo-map.ts` builds simple gable houses with all of these in about a hundred lines, and says what each number is.
+
+### Layers
+
+Every layer has an `id`, `group`, `name`, `kind` and `audience`. `on` turns it on at the start. `source`, `asOf` (a date) and `note` appear under its name: say where the information came from and how old it is.
+
+| Kind | What it draws | Needs |
+| --- | --- | --- |
+| `addresses`, `streets` | House numbers and street names from the area | |
+| `shapes` | Flat color on the ground: walks, snow routes, land | `data`; `color`, or `by` and `colors`; optional `mask` pictures |
+| `points` | Pins, numbered by `n`, such as the items of a bid | `data`, `color` |
+| `path` | A line in the air at height `z` | `data`, `by`, `colors`; `rows` for the card on each line |
+| `grid` | A value for each square meter, such as hours of sun | `data`: one gray picture per area (white is no value); `scale`, `ramp`, `legend` |
+| `fence` | Fences, walls and gates, built in 3D | `data`; each has `k`: `rail3`, `rail2`, `rail2w`, `picket`, `privacy`, `vinyl`, `gate` or `wall` |
+| `band` | A strip of color along each fence, by `by` | `data`, `by`, `colors`; `flags` with `quiet` and `fine` puts a pin on problems |
+| `grass` | Clumps of ornamental grass | `data` with MultiPoint shapes, `by`, `colors` |
+| `trees` | Colors the trees | `mode`: `list` (one list), `compare` (where two lists disagree) or `close` (branches near a building) |
+| `show-trees` | A switch for hiding the trees | |
+
+`data` is the name of a GeoJSON file. A feature's `title`, `what`, `detail`, `status`, `cost` and similar properties fill its card. A feature with no shape is listed as not placed yet, so nothing from a bid goes missing. The build checks that each shape is one its kind of layer can draw: a `Point` for `points`, a `LineString` for `path`, and lines for `fence` and `band`.
+
+`facts` keeps the private part of a layer in its own file: `{ "F5": { "state": "Needs repair", "note": "..." } }`, joined to the items in `data` by their `id`. That way everyone can see a fence, and only the board sees its condition.
+
+Anyone can also open a GeoJSON file of their own from the map page. It stays in their browser.
+
+## Making a map
+
+What a real map needs, and where communities usually find it:
+
+- **Ground, trees and roof shapes**: many states and counties publish laser scans (lidar) and aerial photos. Check the license and put the credit in `credits`.
+- **Building outlines and addresses**: the county, or OpenStreetMap (credit required).
+- **Walls**: photos the association took itself.
+- **Fences, walks, tree lists, snow routes**: contracts, reserve studies and a walk around.
+
+Don't copy from commercial map apps. Their pictures and 3D models can't be reused.
+
+The scripts that turn those sources into files are different for every place and hold real addresses, so keep them with the settings repo or somewhere else private. After changing the demo, run `node scripts/demo-map.ts` again and commit what it writes.
+
+## Not yet
+
+Saving things from the map: pins, a flag on a fence, a location on a request. Those are records, so they will go in the database, with the same audiences.
