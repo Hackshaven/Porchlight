@@ -6,10 +6,13 @@
 // Law packs come from packs/law/<community.lawPack>.
 
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildSync } from 'esbuild';
 import type { LibraryManifest, Pack } from '../src/types.ts';
+import { MAP_HEADERS, type MapManifest } from '../src/map.ts';
+import { buildMap } from '../src/map-build.ts';
 import { svgProblems, validateLibrary, validatePack } from '../src/validate.ts';
 import { ART_HEADERS, ART_MAX_BYTES, artPathProblem, artReferences, extension, imageSize } from '../src/art.ts';
 
@@ -116,7 +119,36 @@ for (const { file, where } of artReferences(pack)) {
 }
 if (Object.keys(art).length) pack.art = art;
 
-const errors = [...artErrors, ...validatePack(pack), ...libraryErrors];
+// The 3D map (map/map.json), after the pictures: its files go beside them, under /map/.
+const mapErrors: string[] = [];
+const mapSource = readJson<MapManifest>('map/map.json');
+if (mapSource) {
+  const mapDir = join(packDir, 'map');
+  const built = buildMap(mapSource, pack, (file) => (existsSync(join(mapDir, file)) ? readFileSync(join(mapDir, file)) : undefined));
+  mapErrors.push(...built.errors);
+  if (built.map) {
+    mkdirSync(join(publicDir, 'map', 'files'), { recursive: true });
+    for (const [name, bytes] of built.output) writeFileSync(join(publicDir, 'map', 'files', name), bytes);
+    pack.map = { ...built.map, viewer: bundleViewer() };
+    appendFileSync(join(publicDir, '_headers'), MAP_HEADERS);
+  }
+}
+
+/** The map's script and styles, each as one file with a content hash in its name. */
+function bundleViewer(): { js: string; css: string } {
+  const dir = join(publicDir, 'map', 'viewer');
+  mkdirSync(dir, { recursive: true });
+  const bundle = (entry: string, ext: 'js' | 'css'): string => {
+    const { outputFiles } = buildSync({ entryPoints: [join(root, 'viewer', entry)], bundle: true, minify: true, format: 'esm', target: 'es2022', legalComments: 'inline', write: false });
+    const bytes = outputFiles[0].contents;
+    const name = `viewer-${createHash('sha256').update(bytes).digest('hex').slice(0, 10)}.${ext}`;
+    writeFileSync(join(dir, name), bytes);
+    return name;
+  };
+  return { js: bundle('main.js', 'js'), css: bundle('viewer.css', 'css') };
+}
+
+const errors = [...artErrors, ...mapErrors, ...validatePack(pack), ...libraryErrors];
 if (errors.length) {
   console.error(`The pack in ${packDir} has ${errors.length} problem(s):`);
   for (const e of errors) console.error(`  - ${e}`);
@@ -125,4 +157,4 @@ if (errors.length) {
 
 mkdirSync(dirname(outFile), { recursive: true });
 writeFileSync(outFile, JSON.stringify(pack, null, 2));
-console.log(`Built the "${community.shortName}" pack: ${pack.maintenance?.parts.length ?? 0} house parts, ${Object.keys(art).length} picture(s), ${Object.keys(pages).length} page(s), ${pack.library?.documents ?? 0} library document(s), law pack ${law?.id ?? 'none'}.`);
+console.log(`Built the "${community.shortName}" pack: ${pack.maintenance?.parts.length ?? 0} house parts, ${Object.keys(art).length} picture(s), ${pack.map ? `a map with ${pack.map.manifest.layers.length} layers, ` : ''}${Object.keys(pages).length} page(s), ${pack.library?.documents ?? 0} library document(s), law pack ${law?.id ?? 'none'}.`);

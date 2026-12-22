@@ -64,6 +64,8 @@ import {
 } from './homes.ts';
 import { SIGNIN_NOTICES, SIGNIN_PROBLEMS, codePage, homePage, linkPage, signinOff, signinPage } from './pages-signin.ts';
 import { peopleList, personPage } from './pages-people.ts';
+import { manifestFor, mayFetch, mayOpen, sameForAll, type BuiltMap, type MapAudience } from './map.ts';
+import { mapForResidents, mapList, mapOff, mapPage, type MapBase } from './pages-map.ts';
 import { FORM_LIMIT_PROBLEM, TURNSTILE_ORIGIN, TURNSTILE_PROBLEM, passesTurnstile, turnstileField, turnstileKey, underFormLimit, underLimit, visitorKey, type RateLimiter } from './guard.ts';
 import { emailsFor, errorCode, noticeNewRequest, noticeRequesterMessage, noticeUpdate, noticesFrom, requesterAddress, type Change, type Notices } from './notices.ts';
 import {
@@ -85,6 +87,8 @@ import {
 const builtPack = packJson as unknown as Pack;
 
 export interface Env {
+  /** The static files (wrangler.jsonc "assets" with this binding), for the 3D map. Without it the map page says it's off. */
+  ASSETS?: { fetch(request: Request): Promise<Response> };
   /** The records database. Without it the porch still works; requests show "not turned on". */
   DB?: Database;
   /** Cloudflare Access team address, such as https://example.cloudflareaccess.com */
@@ -164,6 +168,11 @@ function html(body: string, status = 200, extra: Record<string, string> = {}): R
 // Pages that show the Turnstile check may load its one script and frame, and nothing else.
 const CHECK_HEADERS: Record<string, string> = {
   'content-security-policy': SECURITY_HEADERS['content-security-policy'].replace("script-src 'none'", `script-src ${TURNSTILE_ORIGIN}; frame-src ${TURNSTILE_ORIGIN}`),
+};
+
+// The map page is the only one that runs the site's own script, and it may fetch only from this site.
+const MAP_HEADERS: Record<string, string> = {
+  'content-security-policy': SECURITY_HEADERS['content-security-policy'].replace("script-src 'none'", "script-src 'self'; connect-src 'self'"),
 };
 
 function privateHtml(body: string, status = 200, check = false): Response {
@@ -445,6 +454,48 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
   return privateHtml(page, problems.length ? 422 : 200);
 }
 
+/** Who is asking for the public map: a signed-in person with a home here is a resident. */
+async function mapLevel(request: Request, env: Env, signinOn: boolean): Promise<{ level: MapAudience; signedIn: boolean }> {
+  const person = signinOn ? await currentPerson(env.DB!, request) : null;
+  if (!person) return { level: 'everyone', signedIn: false };
+  const homes = await homesFor(env.DB!, person.id);
+  return { level: homes.length ? 'residents' : 'everyone', signedIn: true };
+}
+
+const MAP_FILE_TYPES: Record<string, string> = { json: 'application/json; charset=utf-8', png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
+
+/**
+ * The 3D map: its page, the plain list, the layers this person may see and the files behind
+ * them. Everything is checked against `level` here, so the browser never gets what it shouldn't show.
+ */
+async function mapRoutes(request: Request, path: string, base: MapBase, level: MapAudience, env: Env, pack: Pack, map: BuiltMap): Promise<Response> {
+  const open = base === '/map' && sameForAll(map);
+  const page = (body: string, extra: Record<string, string> = {}) => html(body, 200, open ? extra : { ...PRIVATE_HEADERS, ...extra });
+  const rest = path.slice(base.length);
+  if (rest === '/list') return page(mapList(pack, map, level, base));
+  if (!env.ASSETS) return privateHtml(mapOff(pack), 503);
+  if (rest === '') return page(mapPage(pack, map, level, base), MAP_HEADERS);
+  if (rest === '/map.json') {
+    const res = json(manifestFor(pack, map, level));
+    if (!open) for (const [k, v] of Object.entries(PRIVATE_HEADERS)) res.headers.set(k, v);
+    return res;
+  }
+  const name = /^\/files\/([0-9a-f]{32}\.(json|png|jpg|webp))$/.exec(rest);
+  if (!name || !mayFetch(map, name[1], level)) return html(notFound(pack), 404, PRIVATE_HEADERS);
+  // The name is a hash of the content. A file anyone may see can be kept for good; the rest
+  // may be kept too, but the browser must ask each time, so losing access takes effect at once.
+  const headers = new Headers({
+    ...SECURITY_HEADERS,
+    'content-type': MAP_FILE_TYPES[name[2]],
+    'cache-control': map.files[name[1]] === 'everyone' ? 'public, max-age=31536000, immutable' : 'private, no-cache',
+    etag: `"${name[1]}"`,
+  });
+  if (request.headers.get('if-none-match')?.includes(name[1])) return new Response(null, { status: 304, headers });
+  const file = await env.ASSETS.fetch(new Request(new URL(`/map/files/${name[1]}`, request.url)));
+  if (!file.ok) return html(notFound(pack), 404, PRIVATE_HEADERS);
+  return new Response(file.body, { headers });
+}
+
 /**
  * Answers one request. `waitUntil` lets emails finish after the response is sent; without
  * it (in tests) they are sent before the response returns.
@@ -597,6 +648,9 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     if (!user) return privateHtml(staffOnly(pack), 403);
     if (isPost && !user.canAct) return refused(403, 'This sign-in can look at the desk but not change anything.');
     const staff = user.who;
+    if (!isPost && (path === '/desk/map' || path.startsWith('/desk/map/')) && mayOpen(pack.map, 'board')) {
+      return mapRoutes(request, path, '/desk/map', 'board', env, pack, pack.map);
+    }
     if (!env.DB) return privateHtml(notSetUp(pack));
     if (path === '/desk' && !isPost) {
       const show = url.searchParams.get('show') === 'closed' ? 'closed' : 'open';
@@ -724,6 +778,14 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     const page = Number(m[2]);
     if (doc.pages === null || page < 1 || page > doc.pages) return html(notFound(pack), 404);
     return html(pageView(pack, doc, page, await readPage(env.DB, doc.id, page, q), q));
+  }
+
+  // The 3D map, for whoever its audience is. Board-only maps and layers are under /desk/map.
+  if ((path === '/map' || path.startsWith('/map/')) && pack.map && pack.map.manifest.audience !== 'board') {
+    const { level, signedIn } = await mapLevel(request, env, signinOn);
+    if (mayOpen(pack.map, level)) return mapRoutes(request, path, '/map', level, env, pack, pack.map);
+    if (path !== '/map' && path !== '/map/list') return html(notFound(pack), 404, PRIVATE_HEADERS);
+    return signedIn ? privateHtml(mapForResidents(pack), 403) : redirect('/signin?notice=needed');
   }
 
   switch (path) {

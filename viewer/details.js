@@ -1,0 +1,220 @@
+// The card that opens when something is picked, and working out what a tap landed on.
+import * as T from 'three';
+import { $, day, el, feet, money } from './dom.js';
+import { linesOf } from './fence.js';
+import { inside, local, singles, toPath, toSegment } from './geo.js';
+import { here, valueOf } from './layers.js';
+import { cam, canvas, draw, drawTwice, fly, marks, reshadow } from './scene.js';
+import { area, layerOf, layers, map, now } from './state.js';
+import { LISTS_DISAGREE, compareKey, listById, nameOn } from './treelists.js';
+
+// ---------- the card
+
+/** Hides the trees that would cover a line of spots while its card is open. With no line, brings them all back. */
+function clearTrees(line) {
+  if (!line && !now.cleared) return;
+  now.cleared = Boolean(line);
+  for (const m of now.wood) {
+    const matrices = m.instanceMatrix.array;
+    m.userData.all ??= matrices.slice();
+    matrices.set(m.userData.all);
+    if (line) m.userData.list.forEach((t, i) => toPath(line, t.x, t.y) < t.r + 1.2 && matrices.fill(0, i * 16, i * 16 + 15));
+    m.instanceMatrix.needsUpdate = true;
+  }
+  reshadow();
+  drawTwice();
+}
+
+/** Lights up one fence section, or none. */
+function light(f) {
+  for (const [, glow] of now?.fences || []) glow.visible = Boolean(f) && glow.userData.f.properties === f.properties;
+  draw();
+}
+
+const unpick = () => marks.querySelectorAll('.sel').forEach((m) => m.classList.remove('sel'));
+
+export function shut() {
+  $('#card').hidden = true;
+  clearTrees();
+  light();
+  unpick();
+}
+
+/** Opens the card with a title, [name, value] rows (empty values are skipped) and paragraphs. */
+export function card(title, rows = [], ...paragraphs) {
+  clearTrees();
+  light();
+  $('#card-title').textContent = title;
+  const list = el('dl');
+  for (const [name, value] of rows) if (value != null && value !== '') list.append(el('dt', { textContent: name }), el('dd', { textContent: value }));
+  $('#card-body').replaceChildren(...(list.children.length ? [list] : []), ...paragraphs.filter(Boolean).map((p) => el('p', { textContent: p })));
+  $('#card').hidden = false;
+  $('#card').scrollTop = 0;
+}
+
+/** The nearest address to a spot. */
+const nearest = (x, y) => area.addresses.map((a) => [a, Math.hypot(a.x - x, a.y - y)]).sort((p, q) => p[1] - q[1])[0]?.[0];
+
+/** A point, a route, or a shape painted on the ground. */
+export function show(l, f, m) {
+  unpick();
+  m?.classList.add('sel');
+  const p = f.properties || {};
+  if (l.opened) {
+    // a file the visitor opened: show whatever it says
+    const rows = Object.entries(p).slice(0, 12).map(([k, v]) => [k, String(v)]);
+    card(p.title || p.name || l.name, rows);
+  } else if (l.kind === 'points') {
+    card(p.title || 'Point', [['Cost', p.cost && money(p.cost)], ['Status', p.status], ['Layer', l.name], ['As of', l.when || day(l.asOf)]], p.detail);
+  } else if (l.kind === 'path') {
+    card(`${p.n}. ${p.title}`, p.rows, l.note);
+  } else {
+    const rows = [
+      ['What', p.what === p.title ? '' : p.what],
+      ['Length', p.length && `${feet(p.length)} ft`],
+      ['Width', p.length && p.width && `about ${Math.round(p.width * 6.56168) / 2} ft`],
+      ['Layer', l.name],
+      ['As of', l.when || day(l.asOf)],
+    ];
+    card(p.title || p.who || p.what || l.name, rows, l.source && `Source: ${l.source}`);
+  }
+  draw();
+}
+
+/** One stretch of fence. */
+export function section(f) {
+  const p = f.properties;
+  const flags = layers.find((l) => l.flags);
+  unpick();
+  const rows = [
+    ['Condition', flags && valueOf(flags, f)],
+    ['Type', p.what],
+    ['Length', p.ft && `${p.ft} ft`],
+    ['Height', p.height],
+    ['Who maintains it', p.who],
+    ['Reserve study replaces it', p.due && `about ${p.due}`],
+    ['Placement', p.seen],
+  ];
+  card(p.title, rows, p.note, p.past);
+  light(f);
+  clearTrees(linesOf(f).flat());
+}
+
+export const grassBed = (l, f) => card(f.properties.title, [['Clumps counted', f.properties.count], ['Looks like', f.properties.kind]], f.properties.seen, l.cardNote);
+
+export function home(h, name) {
+  const paint = (map.paint || []).find((g) => g.id === String(h.paint));
+  const rows = [['Building height', `${feet(h.height)} ft`], ['Paint group', paint && (paint.label || paint.id)], ...Object.entries(paint?.parts || {})];
+  card(name, rows, map.buildingNotes?.[h.note]);
+}
+
+function tree(t) {
+  const trees = map.trees || {};
+  const lists = trees.lists || [];
+  const named = lists.filter((l) => nameOn(t, l.id));
+  const compared = layers.find((l) => l.mode === 'compare');
+  const differ = compared && compareKey(trees, compared.lists.map((id) => listById(trees, id)), t) === LISTS_DISAGREE;
+  const names = [...new Set(named.map((l) => nameOn(t, l.id)))];
+  const near = layers.find((l) => l.distances?.[area.id])?.distances[area.id][t.index];
+  const rows = [
+    ...named.flatMap((l) => {
+      const { name, no, likely, where } = t.names[l.id];
+      return [[l.name, name + (no ? `, no. ${no}` : '') + (likely ? ' (likely match)' : '')], [`Where ${l.short} puts it`, where]];
+    }),
+    [trees.measured ? `Height in ${trees.measured}` : 'Height', `${feet(t.h)} ft`],
+    ['Crown width', `${feet(t.r * 2)} ft`],
+    ['Nearest building', near == null ? '' : near < 0.5 ? 'Touching or over it' : `${feet(near)} ft away`],
+    ['Nearest home', nearest(t.x, t.y)?.name],
+  ];
+  const says = differ
+    ? 'The two lists disagree, so check this one on a walk.'
+    : lists.length && !named.length
+      ? lists.length > 1 ? 'On neither tree list.' : `Not on ${lists[0].short}.`
+      : lists.filter((l) => l.missing && !named.includes(l)).map((l) => l.missing).join(' ');
+  card(differ ? names.join(' or ') + '?' : names[0] || 'Tree', rows, says, trees.source);
+}
+
+/** Shows a small structure, seen from its front. `spot` is its entry in the area's places. */
+export function place(spot) {
+  fly(spot.x, spot.y, 19, spot.from);
+  const t = now.solid.find((o) => o.userData.t?.title === spot.name)?.userData.t;
+  if (t) card(t.title, t.rows, t.detail);
+  const [dx, dy] = spot.from || [0, 0];
+  clearTrees([[spot.x, spot.y], [spot.x + dx * 19, spot.y + dy * 19]]);
+}
+
+/** Stands back from a fence section, on the side with the fewest homes in the way. */
+export function visitSection(f) {
+  const spots = linesOf(f).flat();
+  const mean = (i) => spots.reduce((s, p) => s + p[i], 0) / spots.length;
+  const [x, y] = [mean(0), mean(1)];
+  const back = Math.max(12, ...spots.map((p) => Math.hypot(p[0] - x, p[1] - y) * 2.6));
+  const blocked = ([dx, dy]) => {
+    const view = [[x, y], [x + dx * back * 1.4, y + dy * back * 1.4]];
+    return area.addresses.filter((a) => toPath(view, a.x, a.y) < 7).length + (dy > 0 ? 0.5 : 0); // from the south when it is a tie: better light
+  };
+  const ways = Array.from({ length: 16 }, (_, i) => [Math.cos((i * Math.PI) / 8), Math.sin((i * Math.PI) / 8)]);
+  const [dx, dy] = ways.map((d) => [d, blocked(d)]).sort((p, q) => p[1] - q[1])[0][0];
+  section(f);
+  clearTrees([...spots, [x + dx * back * 1.6, y + dy * back * 1.6]]);
+  const short = back * (innerWidth < 821 ? 0.42 : 0.2); // aim a little short, so the card does not cover it
+  fly(x + dx * short, y + dy * short, back * 1.7, [dx, dy, 0.7]);
+}
+
+// ---------- taps
+
+const ray = new T.Raycaster();
+
+function hit(e) {
+  const r = canvas.getBoundingClientRect();
+  ray.setFromCamera(new T.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2), cam);
+  const fences = now.fences?.[0]?.[0].visible ? now.fences.map(([, panel]) => panel) : [];
+  const routes = now.stems.children.filter((s) => s.userData.kind === 'path');
+  const crowns = now.wood[0].visible ? now.crowns : [];
+  const grass = (now.grass || []).filter((g) => g.visible);
+  return ray.intersectObjects([now.land, ...now.solid, ...fences, ...routes, ...crowns, ...grass], false).find((h) => h.object !== now.land || inside(now.rim, h.point.x, h.point.y));
+}
+
+export function tap(e) {
+  const h = hit(e);
+  if (!h) return;
+  const { x, y } = h.point;
+  const { kind, l, f, t, h: building, list } = h.object.userData;
+  if (kind === 'around' || (kind === 'land' && !inside(now.ring, x, y))) return outside(x, y);
+  if (kind === 'path') return show(l, f, [...marks.children].find((m) => m.f === f));
+  if (kind === 'fence') return section(f);
+  if (kind === 'grass') return grassBed(layerOf('grass'), f);
+  if (kind === 'thing') return card(t.title, t.rows, t.detail);
+  if (kind === 'home') return home(building, nearest(x, y)?.name || building.addresses[0]);
+  if (kind === 'tree') return tree(list[h.instanceId]);
+
+  // The ground. Grass is thin, so a tap beside a clump counts; then whatever is painted here; then a fence close by.
+  const bed = now.grass?.find((g) => g.visible && g.userData.list.some(([p, q]) => Math.hypot(p - x, q - y) < 0.9));
+  if (bed) return grassBed(layerOf('grass'), bed.userData.f);
+  for (const layer of layers.filter((q) => q.on && q.kind === 'shapes').reverse()) {
+    const shape = singles(layer.geo).reverse().find((s) => covers(s, x, y));
+    if (shape) return show(layer, shape);
+  }
+  const reach = Math.min(3, Math.max(0.8, h.distance * 0.008));
+  const fences = layers.some((q) => q.on && (q.kind === 'fence' || q.kind === 'band')) ? layerOf('fence')?.geo?.features || [] : [];
+  const closest = fences.filter(here).map((s) => [s, Math.min(...linesOf(s).map((line) => toPath(line, x, y)))]).sort((p, q) => p[1] - q[1])[0];
+  if (closest && closest[1] < reach) return section(closest[0]);
+  shut();
+}
+
+function covers(f, x, y) {
+  const { type, coordinates } = f.geometry;
+  if (type === 'Polygon') return inside(coordinates[0].map((p) => local(area, p)), x, y);
+  if (type !== 'LineString') return false;
+  const line = coordinates.map((p) => local(area, p));
+  return line.some((p, i) => i && toSegment(x, y, line[i - 1], p) < (f.properties?.width || 1.2) / 2 + 0.6);
+}
+
+/** Land drawn for reference, past the community's edge. */
+function outside(x, y) {
+  const o = area.around;
+  if (!o) return shut();
+  if (o.road.some((ring) => inside(ring, x, y))) return card('Road', [], 'Shown so you can find your way. It is not part of the model.');
+  if (inside(o.lot, x, y) || !o.edge) return card('Not part of the community', [], o.note);
+  return card('Outside the community', [], o.edge);
+}

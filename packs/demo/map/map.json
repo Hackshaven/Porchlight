@@ -1,0 +1,698 @@
+{
+  "version": 1,
+  "title": "Maple Commons in 3D",
+  "audience": "everyone",
+  "lead": "A made-up neighborhood, drawn by a script to show what the map can do. Pick a layer, or tap anything on the map.",
+  "areas": [
+    {
+      "id": "commons",
+      "name": "Maple Commons",
+      "origin": [
+        0,
+        0
+      ],
+      "toLocal": [
+        [
+          111320,
+          0,
+          0
+        ],
+        [
+          0,
+          110574,
+          0
+        ]
+      ],
+      "size": [
+        160,
+        120
+      ],
+      "grid": [
+        161,
+        121
+      ],
+      "outline": [
+        [
+          6,
+          14
+        ],
+        [
+          152,
+          14
+        ],
+        [
+          155,
+          17
+        ],
+        [
+          155,
+          78
+        ],
+        [
+          126,
+          80
+        ],
+        [
+          124,
+          112
+        ],
+        [
+          120,
+          116
+        ],
+        [
+          14,
+          116
+        ],
+        [
+          6,
+          106
+        ]
+      ],
+      "files": {
+        "terrain": "terrain.json",
+        "ground": "ground.png",
+        "roofs": "roofs.png",
+        "buildings": "buildings.json",
+        "trees": "trees.json",
+        "things": "things.json"
+      },
+      "addresses": [
+        {
+          "name": "2 Orchard Lane",
+          "x": 25,
+          "y": 80,
+          "h": 10.8
+        },
+        {
+          "name": "4 Orchard Lane",
+          "x": 35,
+          "y": 80,
+          "h": 10.8
+        },
+        {
+          "name": "6 Orchard Lane",
+          "x": 45,
+          "y": 80,
+          "h": 10.8
+        },
+        {
+          "name": "8 Orchard Lane",
+          "x": 55,
+          "y": 80,
+          "h": 10.8
+        },
+        {
+          "name": "1 Orchard Lane",
+          "x": 25,
+          "y": 45,
+          "h": 10.8
+        },
+        {
+          "name": "3 Orchard Lane",
+          "x": 35,
+          "y": 45,
+          "h": 10.8
+        },
+        {
+          "name": "5 Orchard Lane",
+          "x": 45,
+          "y": 45,
+          "h": 10.8
+        },
+        {
+          "name": "7 Orchard Lane",
+          "x": 55,
+          "y": 45,
+          "h": 10.8
+        },
+        {
+          "name": "10 Maple Court",
+          "x": 65,
+          "y": 45,
+          "h": 10.8
+        },
+        {
+          "name": "12 Maple Court",
+          "x": 129,
+          "y": 31,
+          "h": 6.6
+        },
+        {
+          "name": "14 Maple Court",
+          "x": 129,
+          "y": 51,
+          "h": 8.4
+        },
+        {
+          "name": "16 Maple Court",
+          "x": 129,
+          "y": 70,
+          "h": 6.6
+        },
+        {
+          "name": "18 Maple Court",
+          "x": 76,
+          "y": 97,
+          "h": 8.4
+        }
+      ],
+      "ranges": [
+        {
+          "name": "Building A",
+          "x": 40,
+          "y": 80,
+          "h": 10.8
+        },
+        {
+          "name": "Building B",
+          "x": 45,
+          "y": 45,
+          "h": 10.8
+        },
+        {
+          "name": "12",
+          "x": 129,
+          "y": 31,
+          "h": 8
+        },
+        {
+          "name": "14",
+          "x": 129,
+          "y": 51,
+          "h": 9.8
+        },
+        {
+          "name": "16",
+          "x": 129,
+          "y": 70,
+          "h": 8
+        },
+        {
+          "name": "18",
+          "x": 76,
+          "y": 97,
+          "h": 9.8
+        }
+      ],
+      "streets": [
+        {
+          "name": "Orchard Lane",
+          "x": 44,
+          "y": 62.5,
+          "turn": 0
+        },
+        {
+          "name": "Maple Court",
+          "x": 109,
+          "y": 46,
+          "turn": 90
+        },
+        {
+          "name": "Main Street",
+          "x": 60,
+          "y": 6.5,
+          "turn": 0
+        }
+      ],
+      "places": [
+        {
+          "name": "Mail kiosk",
+          "x": 88,
+          "y": 76,
+          "from": [
+            -0.4,
+            -0.9,
+            0.42
+          ]
+        }
+      ],
+      "sun": [
+        120,
+        -178,
+        238
+      ],
+      "around": {
+        "plate": [
+          [
+            2,
+            2
+          ],
+          [
+            158,
+            2
+          ],
+          [
+            158,
+            118
+          ],
+          [
+            2,
+            118
+          ]
+        ],
+        "lot": [
+          [
+            126,
+            80
+          ],
+          [
+            155,
+            78
+          ],
+          [
+            155,
+            116
+          ],
+          [
+            122,
+            116
+          ],
+          [
+            124,
+            112
+          ]
+        ],
+        "road": [
+          [
+            [
+              2,
+              2
+            ],
+            [
+              158,
+              2
+            ],
+            [
+              158,
+              11
+            ],
+            [
+              2,
+              11
+            ]
+          ],
+          [
+            [
+              105,
+              11
+            ],
+            [
+              113,
+              11
+            ],
+            [
+              113,
+              14.2
+            ],
+            [
+              105,
+              14.2
+            ]
+          ]
+        ],
+        "lines": [
+          {
+            "points": [
+              [
+                2,
+                6.5
+              ],
+              [
+                158,
+                6.5
+              ]
+            ],
+            "width": 0.3,
+            "color": "#E3B23C",
+            "dash": [
+              3,
+              3
+            ]
+          }
+        ],
+        "models": "neighbors.json",
+        "label": {
+          "name": "Not part of\nMaple Commons",
+          "x": 139,
+          "y": 86,
+          "turn": 0,
+          "size": 3.6
+        },
+        "note": "A neighbor’s land, drawn in plain gray so the homes have a setting.",
+        "edge": "Drawn plain only to show where the street is."
+      }
+    }
+  ],
+  "layers": [
+    {
+      "id": "walks",
+      "group": "Streets, walks and homes",
+      "name": "Walks and paths",
+      "kind": "shapes",
+      "audience": "everyone",
+      "on": true,
+      "data": "walks.json",
+      "by": "what",
+      "colors": {
+        "Shared walk": "#F1E6CB",
+        "Garden path": "#C98F6A"
+      },
+      "opacity": 0.95,
+      "edge": true,
+      "source": "Made up for the demo",
+      "asOf": "2026-12-01"
+    },
+    {
+      "id": "numbers",
+      "group": "Streets, walks and homes",
+      "name": "House numbers",
+      "kind": "addresses",
+      "audience": "everyone",
+      "on": true,
+      "note": "From far away each building shows its name. Zoom in to see every home."
+    },
+    {
+      "id": "streets",
+      "group": "Streets, walks and homes",
+      "name": "Street names",
+      "kind": "streets",
+      "audience": "everyone",
+      "on": true
+    },
+    {
+      "id": "shutoffs",
+      "group": "Streets, walks and homes",
+      "name": "Water shutoffs",
+      "kind": "points",
+      "audience": "residents",
+      "data": "water-shutoffs.json",
+      "color": "#2B62C9",
+      "pinHeight": 5,
+      "note": "Signed-in residents see this layer.",
+      "source": "Made up for the demo",
+      "asOf": "2026-12-01"
+    },
+    {
+      "id": "fences",
+      "group": "Fences and walls",
+      "name": "Fences, walls and gates",
+      "kind": "fence",
+      "audience": "everyone",
+      "on": true,
+      "data": "fences.json",
+      "note": "Tap a fence for its type, length and who looks after it.",
+      "source": "Made up for the demo",
+      "asOf": "2026-12-01"
+    },
+    {
+      "id": "fence-who",
+      "group": "Fences and walls",
+      "name": "Who maintains each fence",
+      "kind": "band",
+      "audience": "everyone",
+      "data": "fences.json",
+      "by": "who",
+      "colors": {
+        "Association": "#2B62C9",
+        "Owner": "#1E8F86"
+      },
+      "source": "Made up for the demo",
+      "asOf": "2026-12-01"
+    },
+    {
+      "id": "fence-condition",
+      "group": "Fences and walls",
+      "name": "Fence condition",
+      "kind": "band",
+      "audience": "board",
+      "data": "fences.json",
+      "facts": "fence-condition.json",
+      "by": "state",
+      "flags": true,
+      "quiet": "Not checked",
+      "fine": "Good",
+      "colors": {
+        "Not checked": "#8D8A82",
+        "Good": "#2E8B4F",
+        "Watch": "#E2A400",
+        "Repair under way": "#2B62C9",
+        "Needs repair": "#C8462F"
+      },
+      "note": "Only staff see this layer, at the desk.",
+      "source": "Made up for the demo",
+      "asOf": "2026-12-01"
+    },
+    {
+      "id": "tree-bid",
+      "group": "Proposals and projects",
+      "name": "Tree care bid",
+      "kind": "points",
+      "audience": "board",
+      "data": "tree-bid.json",
+      "color": "#7A3E32",
+      "note": "A bid the board is deciding on, with each item where it would happen.",
+      "source": "Made up for the demo",
+      "asOf": "2026-12-01"
+    },
+    {
+      "id": "snow",
+      "group": "Snow",
+      "name": "Who clears the snow",
+      "kind": "shapes",
+      "audience": "everyone",
+      "data": "snow.json",
+      "by": "who",
+      "colors": {
+        "Association": "#2B62C9",
+        "Example City": "#D98A1F"
+      },
+      "opacity": 0.72,
+      "source": "Made up for the demo",
+      "asOf": "2026-12-01"
+    },
+    {
+      "id": "winter-sun",
+      "group": "Snow",
+      "name": "Winter sun on the ground",
+      "kind": "grid",
+      "audience": "everyone",
+      "data": {
+        "commons": "winter-sun.png"
+      },
+      "scale": 20,
+      "ramp": [
+        [
+          0,
+          "#1F3F8F"
+        ],
+        [
+          1,
+          "#2F62B8"
+        ],
+        [
+          3,
+          "#8FB4D9"
+        ],
+        [
+          5,
+          "#F1DFA0"
+        ],
+        [
+          7,
+          "#F0B63F"
+        ]
+      ],
+      "opacity": 0.78,
+      "legend": {
+        "title": "Hours of sun on the shortest day",
+        "ticks": [
+          "0",
+          "3",
+          "7"
+        ]
+      },
+      "note": "Ice lasts longest where the ground is blue.",
+      "source": "Worked out from the homes’ shapes"
+    },
+    {
+      "id": "common-ground",
+      "group": "Trees and landscape",
+      "name": "Landscape the association looks after",
+      "kind": "shapes",
+      "audience": "everyone",
+      "data": "garden.json",
+      "mask": {
+        "commons": "common-ground.png"
+      },
+      "color": "#2E8B4F",
+      "opacity": 0.55,
+      "source": "Made up for the demo",
+      "asOf": "2026-12-01"
+    },
+    {
+      "id": "grasses",
+      "group": "Trees and landscape",
+      "name": "Ornamental grasses",
+      "kind": "grass",
+      "audience": "everyone",
+      "on": true,
+      "data": "grasses.json",
+      "by": "kind",
+      "colors": {
+        "Feather reed grass": "#E3C58C"
+      },
+      "cardNote": "Cut back once a year, in late winter.",
+      "source": "Made up for the demo",
+      "asOf": "2026-12-01"
+    },
+    {
+      "id": "inventory",
+      "group": "Trees and landscape",
+      "name": "Tree inventory, 2019",
+      "kind": "trees",
+      "audience": "everyone",
+      "mode": "list",
+      "list": "inventory-2019",
+      "source": "Made up for the demo",
+      "asOf": "2019-06-01"
+    },
+    {
+      "id": "visit",
+      "group": "Trees and landscape",
+      "name": "Arborist’s visit, 2026",
+      "kind": "trees",
+      "audience": "everyone",
+      "mode": "list",
+      "list": "visit-2026",
+      "source": "Made up for the demo",
+      "asOf": "2026-05-01"
+    },
+    {
+      "id": "tree-check",
+      "group": "Trees and landscape",
+      "name": "Trees to check on a walk",
+      "kind": "trees",
+      "audience": "board",
+      "mode": "compare",
+      "lists": [
+        "visit-2026",
+        "inventory-2019"
+      ],
+      "note": "Where the two tree lists disagree.",
+      "source": "Made up for the demo",
+      "asOf": "2026-12-01"
+    },
+    {
+      "id": "close-trees",
+      "group": "Trees and landscape",
+      "name": "Branches within 4 feet of a home",
+      "kind": "trees",
+      "audience": "board",
+      "mode": "close",
+      "within": 4,
+      "near": {
+        "commons": "near-buildings.json"
+      },
+      "source": "Made up for the demo",
+      "asOf": "2026-12-01"
+    },
+    {
+      "id": "photo-flight",
+      "group": "The model",
+      "name": "Roof photo flight",
+      "kind": "path",
+      "audience": "board",
+      "data": "photo-flight.json",
+      "by": "pass",
+      "colors": {
+        "High": "#1E6FD9"
+      },
+      "note": "A drone loop for photographing the roofs.",
+      "source": "Made up for the demo",
+      "asOf": "2026-12-01"
+    },
+    {
+      "id": "trees",
+      "group": "The model",
+      "name": "Show trees",
+      "kind": "show-trees",
+      "audience": "everyone",
+      "on": true
+    }
+  ],
+  "trees": {
+    "source": "Placed by a script for the demo.",
+    "families": {
+      "Oak": [
+        "Bur oak"
+      ]
+    },
+    "conifers": [
+      "Blue spruce"
+    ],
+    "lists": [
+      {
+        "id": "visit-2026",
+        "name": "Arborist’s visit, 2026",
+        "short": "the arborist",
+        "colors": {
+          "Red maple": "#C2562D",
+          "Bur oak": "#8A5A2B",
+          "Crabapple": "#D77A9A",
+          "Honeylocust": "#E0B93A",
+          "Blue spruce": "#2F7A6A",
+          "Pear": "#E8E2C4"
+        },
+        "other": {
+          "label": "Other kind",
+          "color": "#7E57A6"
+        },
+        "none": {
+          "label": "Not named on the visit",
+          "color": "#A9AFA0"
+        }
+      },
+      {
+        "id": "inventory-2019",
+        "name": "Inventory, 2019",
+        "short": "the 2019 inventory",
+        "colors": {
+          "Red maple": "#C2562D",
+          "Bur oak": "#8A5A2B",
+          "Crabapple": "#D77A9A",
+          "Honeylocust": "#E0B93A",
+          "Blue spruce": "#2F7A6A"
+        },
+        "other": {
+          "label": "Other kind",
+          "color": "#7E57A6"
+        },
+        "none": {
+          "label": "Not in the 2019 inventory",
+          "color": "#A9AFA0"
+        }
+      }
+    ]
+  },
+  "buildingNotes": {
+    "rowhome": "Made up for the demo. Colors follow the demo paint sheet.",
+    "house": "Made up for the demo. Owners of detached houses choose their own colors."
+  },
+  "planned": [
+    {
+      "name": "Sprinkler lines and valves",
+      "needs": "The irrigation drawing, or a walk with the landscaper.",
+      "audience": "board"
+    },
+    {
+      "name": "New plantings",
+      "needs": "Bed outlines and plant lists.",
+      "audience": "everyone"
+    }
+  ],
+  "trust": [
+    "Nothing here is real. The land, homes, trees and records were made up to show how the map works."
+  ],
+  "credits": "Drawn by scripts/demo-map.ts. Viewer: three.js."
+}

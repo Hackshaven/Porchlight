@@ -1,0 +1,206 @@
+// The optional 3D map: what is in a community's map/ folder, and who may see each part.
+// docs/map.md explains every field. The build (src/map-build.ts) checks the folder and
+// copies its files; the Worker (index.ts, pages-map.ts) uses only what is in this file.
+
+import type { PaintGroup, Pack } from './types.ts';
+
+/** Who may see the map, or one layer of it. Each level sees everything the ones before it see. */
+export const MAP_AUDIENCES = ['everyone', 'residents', 'board'] as const;
+export type MapAudience = (typeof MAP_AUDIENCES)[number];
+
+export const rank = (audience: MapAudience): number => MAP_AUDIENCES.indexOf(audience);
+
+export const LAYER_KINDS = ['addresses', 'streets', 'shapes', 'points', 'path', 'grid', 'fence', 'band', 'grass', 'trees', 'show-trees'] as const;
+export type LayerKind = (typeof LAYER_KINDS)[number];
+
+/** A spot in an area, in meters: x east and y north of its southwest corner. */
+export type Spot = [number, number];
+
+export interface MapAddress {
+  name: string;
+  x: number;
+  y: number;
+  /** Height of the building's top above the ground, so its number sits on the roof. */
+  h: number;
+}
+
+/** Land drawn for reference around a community, such as the streets beside it. */
+export interface MapSetting {
+  plate: Spot[];
+  lot: Spot[];
+  road: Spot[][];
+  island?: Spot[][];
+  lines?: Array<{ points: Spot[]; width: number; color: string; dash?: number[] }>;
+  shade?: Spot[][];
+  /** A file of plain shapes for neighboring buildings. */
+  models?: string;
+  label?: { name: string; x: number; y: number; turn: number; size: number };
+  note?: string;
+  edge?: string;
+}
+
+export interface MapArea {
+  id: string;
+  name: string;
+  /** Longitude and latitude of the point `toLocal` counts from. */
+  origin: [number, number];
+  /** Turns (longitude - origin, latitude - origin) into meters: two rows of three numbers. */
+  toLocal: [[number, number, number], [number, number, number]];
+  /** Width and height in meters, and the terrain's points across and up (one per meter). */
+  size: [number, number];
+  grid: [number, number];
+  /** The community's edge. Everything outside it is cut away. */
+  outline: Spot[];
+  files: { terrain: string; ground: string; roofs: string; buildings: string; trees: string; things?: string };
+  addresses: MapAddress[];
+  /** One label per building for when the map is far away. */
+  ranges?: MapAddress[];
+  streets?: Array<{ name: string; x: number; y: number; turn: number; edge?: boolean }>;
+  /** Small structures to offer in the finder, with the direction to look from. */
+  places?: Array<{ name: string; x: number; y: number; from: [number, number, number] }>;
+  /** Where the sun stood when the ground picture was taken, as meters from the middle of the area. */
+  sun?: [number, number, number];
+  around?: MapSetting;
+}
+
+export interface MapLayer {
+  id: string;
+  group: string;
+  name: string;
+  kind: LayerKind;
+  audience: MapAudience;
+  on?: boolean;
+  source?: string;
+  /** The date the information was true, as YYYY-MM-DD, and words to show instead of it. */
+  asOf?: string;
+  when?: string;
+  note?: string;
+  /** Extra line on the card of an item in this layer. */
+  cardNote?: string;
+  /** A GeoJSON file, or for a grid one gray picture per area id. */
+  data?: string | Record<string, string>;
+  /** A black and white picture per area id, painted in the layer's color where it is white. */
+  mask?: Record<string, string>;
+  /** Facts that only this layer's audience may see, by the `id` of each item in `data`. */
+  facts?: string;
+  /** For "close" tree layers: each tree's distance to a building in meters, per area id. */
+  near?: Record<string, string>;
+  by?: string;
+  colors?: Record<string, string>;
+  color?: string;
+  opacity?: number;
+  edge?: boolean;
+  ramp?: Array<[number, string]>;
+  scale?: number;
+  fade?: boolean;
+  legend?: { title: string; ticks: string[] };
+  pinHeight?: number;
+  /** For a "band" that reports problems: its values that mean "nothing to report" and "checked, fine". */
+  flags?: boolean;
+  quiet?: string;
+  fine?: string;
+  /** How a tree layer sorts trees. */
+  mode?: 'list' | 'compare' | 'close';
+  list?: string;
+  lists?: [string, string];
+  within?: number;
+}
+
+export interface TreeList {
+  id: string;
+  name: string;
+  /** How to say it in a sentence, such as "the 2020 inventory". */
+  short: string;
+  colors: Record<string, string>;
+  other: { label: string; color: string };
+  none: { label: string; color: string };
+  /** What a tree's card says when only another list names it. */
+  missing?: string;
+}
+
+export interface MapManifest {
+  version: 1;
+  title: string;
+  audience: MapAudience;
+  lead?: string;
+  areas: MapArea[];
+  layers: MapLayer[];
+  trees?: {
+    measured?: string;
+    source?: string;
+    /** Names that count as the same kind of tree. */
+    families?: Record<string, string[]>;
+    conifers?: string[];
+    lists?: TreeList[];
+  };
+  /** Sentences for a home's card, by the key in the building's `note`. */
+  buildingNotes?: Record<string, string>;
+  planned?: Array<{ name: string; needs: string; audience: MapAudience }>;
+  trust?: string[];
+  credits?: string;
+}
+
+/** One line of the plain list beside the map. */
+export interface MapItem {
+  area?: string;
+  title: string;
+  facts: string[];
+  /** The nearest address. */
+  near?: string;
+  /** How many identical items this line stands for. */
+  count: number;
+}
+
+/** What stands in an area, in words: the homes and small structures, and every tree. Everyone who can open the map gets these. */
+export interface AreaItems {
+  homes: MapItem[];
+  things: MapItem[];
+  trees: MapItem[];
+}
+
+/** What the build puts in the pack: the manifest with each file's public name, and who may fetch each file. */
+export interface BuiltMap {
+  manifest: MapManifest;
+  files: Record<string, MapAudience>;
+  /** The plain list's lines, by layer id. */
+  items: Record<string, MapItem[]>;
+  /** The plain list's lines for what is in each area, by area id. */
+  inside: Record<string, AreaItems>;
+  viewer: { js: string; css: string };
+}
+
+export const mayOpen = (map: BuiltMap | undefined, level: MapAudience): map is BuiltMap => Boolean(map) && rank(level) >= rank(map!.manifest.audience);
+
+/** The layers a person may see, in the pack's order. */
+export const layersFor = (map: BuiltMap, level: MapAudience): MapLayer[] => map.manifest.layers.filter((l) => rank(l.audience) <= rank(level));
+
+export const plannedFor = (map: BuiltMap, level: MapAudience) => (map.manifest.planned || []).filter((p) => rank(p.audience) <= rank(level));
+
+/** Whether a person may fetch a map file. Names the build didn't make are refused too. */
+export const mayFetch = (map: BuiltMap, name: string, level: MapAudience): boolean => Object.hasOwn(map.files, name) && rank(map.files[name]) <= rank(level);
+
+/** Whether every visitor sees the same map, so its pages may be cached. */
+export const sameForAll = ({ manifest }: BuiltMap): boolean =>
+  manifest.audience === 'everyone' && ![...manifest.layers, ...(manifest.planned || [])].some((x) => x.audience === 'residents');
+
+/** The manifest the viewer gets: only this person's layers, with the paint groups for the homes' cards. */
+export function manifestFor(pack: Pack, map: BuiltMap, level: MapAudience): Partial<MapManifest> & { paint: Array<Pick<PaintGroup, 'id' | 'label' | 'parts'>> } {
+  const { version, title, areas, trees, buildingNotes } = map.manifest;
+  const paint = (pack.paint?.groups || []).map(({ id, label, parts }) => ({ id, label, parts }));
+  return { version, title, areas, layers: layersFor(map, level), trees, buildingNotes, paint };
+}
+
+/**
+ * Headers for the map's static files. The viewer is the same for everyone and is served
+ * directly; map files normally go through the Worker, which checks who may have them and
+ * sets its own headers (these apply only if a deployment leaves out run_worker_first).
+ */
+export const MAP_HEADERS = `
+/map/viewer/*
+  Cache-Control: public, max-age=31536000, immutable
+  X-Content-Type-Options: nosniff
+/map/files/*
+  Cache-Control: private, no-store
+  X-Content-Type-Options: nosniff
+  X-Robots-Tag: noindex
+`;

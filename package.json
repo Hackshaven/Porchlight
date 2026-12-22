@@ -17,6 +17,8 @@
     "deny-check": "node scripts/check-deny-list.ts"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
+    "three": "0.188.0",
     "wrangler": "^4.0.0"
   }
 }

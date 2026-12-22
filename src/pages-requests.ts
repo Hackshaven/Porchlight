@@ -236,8 +236,9 @@ export function desk(pack: Pack, staff: string, rows: DeskRow[], show: 'open' | 
         )
         .join('')}</tbody></table></div>`
     : `<p>No ${show} requests.</p>`;
-  const people = withPeople ? `<p><a href="/desk/people">People and homes</a></p>` : '';
-  const body = main(`<p class="label">Staff desk · signed in as ${e(staff)}</p><div class="titlebar"><h1>Requests</h1>${people}</div>${tabs}${table}`);
+  const links = [withPeople ? '<a href="/desk/people">People and homes</a>' : '', pack.map ? '<a href="/desk/map">Map</a>' : ''].filter(Boolean);
+  const more = links.length ? `<p>${links.join(' · ')}</p>` : '';
+  const body = main(`<p class="label">Staff desk · signed in as ${e(staff)}</p><div class="titlebar"><h1>Requests</h1>${more}</div>${tabs}${table}`);
   return layout(pack, 'Staff desk', '/desk', body);
 }
 
