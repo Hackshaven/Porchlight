@@ -47,12 +47,11 @@
 #card-body { font-size: 16px; }
 #card-body p { margin: 10px 0 0; }
 #card-body .facts { grid-template-columns: auto minmax(0, 1fr); font-size: 15px; }
-#card-body .facts dd { overflow-wrap: anywhere; }
 #card-body .facts dt { font-weight: 400; color: var(--muted); }
 #card-body .applies { margin-top: 12px; }
 
 #card-title:focus-visible { outline-offset: 4px; }
-#card-body p { white-space: pre-line; overflow-wrap: anywhere; }
+#card-body p, #card-body .facts dd { white-space: pre-line; overflow-wrap: anywhere; }
 /* the buttons stay in sight while a long card scrolls under them */
 #card .inline-form { position: sticky; bottom: calc(-1 * var(--card-pad)); z-index: 1; margin: 6px 0 calc(-1 * var(--card-pad)); padding: 8px 0 var(--card-pad); background: var(--raised); }
 #card-body .btn { min-height: 44px; padding: 0 16px; font-size: 15px; }

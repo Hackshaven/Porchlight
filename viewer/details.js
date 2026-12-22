@@ -96,6 +96,7 @@ export function section(f) {
   unpick();
   const rows = [
     ['Condition', flags && valueOf(flags, f)],
+    ['What they saw', set?.note],
     ['Set by', set && `${set.actor}, ${since(set.at)}`],
     ['Type', p.what],
     ['Length', p.ft && `${p.ft} ft`],
@@ -104,7 +105,7 @@ export function section(f) {
     ['Reserve study replaces it', p.due && `about ${p.due}`],
     ['Placement', p.seen],
   ];
-  card(layerOf('fence')?.name || 'Fence', p.title, rows, set?.note, set && p.note ? `Earlier: ${p.note}` : p.note, p.past, sectionTools(f));
+  card(layerOf('fence')?.name || 'Fence', p.title, rows, set && p.note ? `Earlier: ${p.note}` : p.note, p.past, sectionTools(f));
   pickOut(f);
 }
 

@@ -260,7 +260,7 @@ function pinCard(f) {
       card('Pin', 'Pin removed', [], `“${p.title}” is off the map.`, row(button('Put it back', () => press({ do: 'pin-restore', id }, () => openItem('pins', id)))));
     })),
   );
-  card('Pin', p.title, [['Kind', p.kind], ['Near', where(f)], ['Added by', by(p.created_by, p.created_at)], ['Changed by', p.updated_at === p.created_at ? '' : by(p.updated_by, p.updated_at)]], p.note, tools);
+  card('Pin', p.title, [['Kind', p.kind], ['Note', p.note], ['Near', where(f)], ['Added by', by(p.created_by, p.created_at)], ['Changed by', p.updated_at === p.created_at ? '' : by(p.updated_by, p.updated_at)]], tools);
 }
 
 // ---------- requests
