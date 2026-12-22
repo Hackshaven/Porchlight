@@ -8,7 +8,7 @@ import { daysBetween, showDate } from './clocks.ts';
 import { stampText } from './pages-requests.ts';
 import {
   columnLabel, columnsFor, editableColumns, HISTORY_SHOWN, isMeeting, meetingHref, RESULTS, statusGroup, valueOf,
-  type BoardItem, type BoardSummary, type ChangeRow, type DecisionRow, type FeedbackRow, type ImportPlan, type ItemKind, type Meeting, type ParsedCsv,
+  type BoardItem, type BoardSummary, type CalendarEntry, type ChangeRow, type DecisionRow, type FeedbackRow, type ImportPlan, type ItemKind, type Meeting, type ParsedCsv,
 } from './board.ts';
 
 export interface BoardContext {
@@ -61,6 +61,31 @@ const STYLE = `
 .dates time{font-weight:700}
 .dates small{display:block;color:var(--muted)}
 .dates a{display:inline-flex;align-items:center;min-height:44px}
+.dates li:target{background:var(--tint)}
+.monthbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin:20px 0 8px}
+.monthbar h2{margin:0}
+.monthnav{display:flex;flex-wrap:wrap;gap:8px}
+.monthnav a{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--brand);border-radius:6px;font-weight:700;font-size:15px;color:var(--brand);background:var(--raised);text-decoration:none}
+.month-wrap{position:relative}
+table.month{width:100%;table-layout:fixed;border-collapse:collapse;margin:0 0 16px}
+table.month th{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:6px 4px;text-align:left}
+table.month abbr{text-decoration:none}
+table.month td{border:1px solid var(--line);vertical-align:top;height:108px;padding:0;background:var(--raised)}
+table.month td.out{background:transparent}
+table.month td.meet{box-shadow:inset 0 4px 0 var(--brand)}
+table.month .dn{display:block;font-weight:700;font-size:14px;padding:6px 8px 2px}
+table.month td.today .dn{color:var(--accent)}
+table.month td.today{outline:2px solid var(--accent);outline-offset:-2px}
+table.month td a{display:block;min-height:108px;color:var(--ink);text-decoration:none}
+table.month td a:hover,table.month td a:focus-visible{background:var(--tint)}
+table.month .ev span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;font-size:13px;line-height:1.3;margin:2px 6px;padding:2px 6px;border-radius:4px;background:var(--tint);overflow:hidden;overflow-wrap:anywhere}
+table.month .ev .m{background:var(--brand);color:var(--on-brand)}
+table.month .ev .p{background:var(--warm)}
+table.month .ev .more{display:block;background:none;color:var(--muted)}
+table.month .count{display:none}
+.month-list{font-size:20px;margin-top:8px}
+@media (max-width:420px){.month-wrap{margin:0 -24px}table.month th:first-child{padding-left:6px}table.month td:first-child{border-left:0}table.month td:last-child{border-right:0}}
+@media (max-width:640px){table.month th{font-size:11px;letter-spacing:0;padding:4px 2px}table.month td{height:56px}table.month td a{min-height:56px}table.month .ev{display:none}table.month .dn{padding:4px 6px 0}table.month .count{display:inline-block;margin:2px 6px;min-width:22px;padding:0 4px;border-radius:999px;background:var(--tint);color:var(--ink);font-size:12px;font-weight:700;text-align:center;line-height:22px}table.month td.meet .count{background:var(--brand);color:var(--on-brand)}}
 @media (max-width:520px){.dates li{grid-template-columns:1fr}}
 .board-main table td.next{min-width:240px}
 .board-main table th[scope=row]{white-space:nowrap}
@@ -343,15 +368,108 @@ function monthName(date: string): string {
 }
 
 /** One date in a list. A meeting links to its meeting page, unless `details` (already on that page). */
-function dateLine(pack: Pack, d: BoardItem, details = false): string {
+/**
+ * One date in a list. A meeting links to its meeting page, unless `details` (already on that page).
+ * `id` anchors the line, so a day in the month grid can point at it.
+ */
+function dateLine(pack: Pack, d: BoardItem, details = false, id = '', projects = 0): string {
   const meeting = isMeeting(pack, d) && !details;
   const link = meeting ? `<a href="${meetingHref(d)}">${e(d.title)}</a>` : `<a href="${dateHref(d.id)}">${e(d.title)}</a>`;
   const cat = d.fields.category ? ` <span class="badge cat">${e(d.fields.category)}</span>` : '';
   const lead = d.owner ? `<small>${e(columnLabel(pack, 'date', 'owner'))}: ${e(d.owner)}</small>` : '';
-  return `<li><time datetime="${e(d.on_date || '')}">${e(d.on_date ? short(d.on_date) : '')}</time><div>${link}${cat}${lead}${meeting ? ` <small><a href="${dateHref(d.id)}">Details of this date</a></small>` : ''}</div></li>`;
+  const due = meeting && projects ? `<small>${projects} project${projects === 1 ? ' comes' : 's come'} to this meeting</small>` : '';
+  return `<li${id ? ` id="${id}"` : ''}><time datetime="${e(d.on_date || '')}">${e(d.on_date ? short(d.on_date) : '')}</time><div>${link}${cat}${lead}${due}${meeting ? ` <small><a href="${dateHref(d.id)}">Details of this date</a></small>` : ''}</div></li>`;
 }
 
-export function calendarPage(pack: Pack, ctx: BoardContext, dates: BoardItem[], notice = '', archived?: BoardItem[]): string {
+/** A project due on a day with no meeting, in a list of dates. */
+function dueLine(pack: Pack, p: BoardItem, id = ''): string {
+  const owner = p.owner ? `<small>${e(columnLabel(pack, 'project', 'owner'))}: ${e(p.owner)}</small>` : '';
+  return `<li${id ? ` id="${id}"` : ''}><time datetime="${e(p.on_date || '')}">${e(p.on_date ? short(p.on_date) : '')}</time><div><a href="${projectHref(p.id)}">Due: ${e(p.id)} ${e(p.title)}</a> ${statusBadge(pack, p.status)}${owner}</div></li>`;
+}
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const dayAnchor = (date: string) => `day-${date}`;
+
+/** The month before or after `month` (YYYY-MM). */
+export function shiftMonth(month: string, by: number): string {
+  const [y, m] = month.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + by, 1));
+  return d.toISOString().slice(0, 7);
+}
+
+/** A month as a grid of weeks. Each day with something on it links to that day in the list below. */
+function monthGrid(month: string, entries: CalendarEntry[], today: string): string {
+  const [y, m] = month.split('-').map(Number);
+  const lead = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+  const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const byDay = new Map<string, CalendarEntry[]>();
+  for (const x of entries) byDay.set(x.date, [...(byDay.get(x.date) || []), x]);
+  const cells: string[] = Array.from({ length: lead }, () => '<td class="out"></td>');
+  for (let d = 1; d <= days; d++) {
+    const date = `${month}-${String(d).padStart(2, '0')}`;
+    const list = byDay.get(date) || [];
+    const meeting = list.some((x) => x.meeting);
+    const cls = [meeting ? 'meet' : '', date === today ? 'today' : ''].filter(Boolean).join(' ');
+    const attrs = `${cls ? ` class="${cls}"` : ''}${date === today ? ' aria-current="date"' : ''}`;
+    if (!list.length) {
+      cells.push(`<td${attrs}><span class="dn">${d}</span></td>`);
+      continue;
+    }
+    const label = `${longDate(date)}: ${list.length} ${list.length === 1 ? 'entry' : 'entries'}${meeting ? ', with a board meeting' : ''}`;
+    const shown = list.slice(0, 3).map((x) => `<span class="${x.meeting ? 'm' : x.kind === 'project' ? 'p' : 'd'}">${e(x.kind === 'project' ? `Due: ${x.item.id} ${x.item.title}` : x.item.title)}</span>`).join('');
+    const more = list.length > 3 ? `<span class="more">${list.length - 3} more</span>` : '';
+    cells.push(`<td${attrs}><a href="#${dayAnchor(date)}" aria-label="${e(label)}"><span class="dn">${d}</span><span class="ev">${shown}${more}</span><span class="count">${list.length}</span></a></td>`);
+  }
+  while (cells.length % 7) cells.push('<td class="out"></td>');
+  const rows: string[] = [];
+  for (let i = 0; i < cells.length; i += 7) rows.push(`<tr>${cells.slice(i, i + 7).join('')}</tr>`);
+  const head = WEEKDAYS.map((w) => `<th scope="col"><abbr title="${w}">${w.slice(0, 3)}</abbr></th>`).join('');
+  return `<div class="month-wrap"><table class="month"><caption class="sr">${e(monthName(`${month}-01`))}</caption><thead><tr>${head}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+}
+
+export interface MonthView {
+  /** YYYY-MM */
+  month: string;
+  /** Every entry on the calendar; the page picks out the month's own. */
+  entries: CalendarEntry[];
+}
+
+const VIEW_TABS = (current: 'month' | 'list') =>
+  `<ul class="seg" aria-label="How to show the calendar"><li><a href="/desk/board/calendar"${current === 'month' ? ' aria-current="page"' : ''}>Month</a></li><li><a href="/desk/board/calendar?view=list"${current === 'list' ? ' aria-current="page"' : ''}>List</a></li></ul>`;
+
+function exportCard(): string {
+  return `<section class="card" aria-labelledby="h-export"><h2 id="h-export">Add to your calendar</h2>
+<p>Download a calendar file, then open it in Apple Calendar, Google Calendar or Outlook. On a phone, tap a link and choose to add the events.</p>
+<div class="actions"><a class="btn outline" href="/desk/board/calendar.ics">Everything (.ics)</a><a class="btn outline" href="/desk/board/calendar.ics?only=meetings">Board meetings only (.ics)</a></div>
+<p class="meta">A file is a copy as of today: changes made here later don't reach it. Each date's page has its own file too.</p></section>`;
+}
+
+export function calendarPage(pack: Pack, ctx: BoardContext, dates: BoardItem[], notice = '', archived?: BoardItem[], view?: MonthView): string {
+  const add = ctx.canAct ? '<a class="btn" href="/desk/board/calendar/new">Add a date</a>' : '';
+  const titlebar = `<div class="titlebar"><h1>Calendar</h1><div class="actions">${add}<a class="btn outline" href="/desk/board/import?kind=date">Bring in a spreadsheet</a><a class="btn outline" href="/desk/board/calendar.csv">Download as a spreadsheet</a></div></div>
+${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}`;
+  if (view) {
+    const { month, entries } = view;
+    const mine = entries.filter((x) => x.date.startsWith(`${month}-`));
+    const thisMonth = ctx.today.slice(0, 7);
+    const nav = `<nav class="monthnav" aria-label="Months"><a href="/desk/board/calendar?month=${shiftMonth(month, -1)}">Previous<span class="sr"> month</span></a>${month === thisMonth ? '' : `<a href="/desk/board/calendar?month=${thisMonth}">This month</a>`}<a href="/desk/board/calendar?month=${shiftMonth(month, 1)}">Next<span class="sr"> month</span></a></nav>`;
+    const seen = new Set<string>();
+    const anchor = (date: string) => (seen.has(date) ? '' : (seen.add(date), dayAnchor(date)));
+    const after = entries.find((x) => x.date > `${month}-31`);
+    const list = mine.length
+      ? `<ul class="dates">${mine.map((x) => (x.kind === 'project' ? dueLine(pack, x.item, anchor(x.date)) : dateLine(pack, x.item, false, anchor(x.date), x.projects))).join('')}</ul>`
+      : `<p>Nothing on the calendar in ${e(monthName(`${month}-01`))}.${after ? ` The next date is <a href="/desk/board/calendar?month=${after.date.slice(0, 7)}">${e(longDate(after.date))}</a>.` : ''}</p>`;
+    const inner = `${titlebar}
+<p>Board meetings, deadlines and the projects due on other days. A meeting's page lists the projects due at it.</p>
+${VIEW_TABS('month')}
+<div class="monthbar"><h2>${e(monthName(`${month}-01`))}</h2>${nav}</div>
+${monthGrid(month, entries, ctx.today)}
+<h3 class="month-list">In ${e(monthName(`${month}-01`))}</h3>
+${list}
+${exportCard()}
+<p><a href="/desk/board/calendar?show=archived">Dates taken off the calendar</a></p>`;
+    return shell(pack, ctx, '/desk/board/calendar', `Calendar, ${monthName(`${month}-01`)}`, inner);
+  }
   if (archived) {
     const list = archived.length
       ? `<ul class="dates">${archived.map((d) => dateLine(pack, d, true)).join('')}</ul>`
@@ -371,11 +489,11 @@ export function calendarPage(pack: Pack, ctx: BoardContext, dates: BoardItem[], 
     ? [...months].map(([m, items]) => `<h2>${e(m)}</h2><ul class="dates">${items.map((d) => dateLine(pack, d)).join('')}</ul>`).join('')
     : '<p>No dates ahead. Add the board meetings and deadlines.</p>';
   const earlier = past.length ? `<details><summary>Earlier dates (${past.length})</summary><ul class="dates">${past.map((d) => dateLine(pack, d)).join('')}</ul></details>` : '';
-  const add = ctx.canAct ? '<a class="btn" href="/desk/board/calendar/new">Add a date</a>' : '';
-  const inner = `<div class="titlebar"><h1>Calendar</h1><div class="actions">${add}<a class="btn outline" href="/desk/board/import?kind=date">Bring in a spreadsheet</a><a class="btn outline" href="/desk/board/calendar.csv">Download as a spreadsheet</a></div></div>
-${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}
+  const inner = `${titlebar}
 <p>Board meetings and deadlines. A meeting's page lists the projects due that day.</p>
+${VIEW_TABS('list')}
 ${list}${earlier}
+${exportCard()}
 <p><a href="/desk/board/calendar?show=archived">Dates taken off the calendar</a></p>`;
   return shell(pack, ctx, '/desk/board/calendar', 'Calendar', inner);
 }
@@ -387,11 +505,13 @@ export function datePage(pack: Pack, ctx: BoardContext, item: BoardItem, changes
   const edit = ctx.canAct
     ? `<details${problems.length ? ' open' : ''}><summary>Change this date</summary>${problemsBox(problems)}${itemForm(pack, 'date', item, values, dateHref(item.id), lists, 'Save changes')}</details>`
     : '';
-  const meeting = isMeeting(pack, item) && item.on_date ? `<p><a class="btn" href="${meetingHref(item)}">Get ready for this meeting</a></p>` : '';
+  const meeting = isMeeting(pack, item) && item.on_date ? `<a class="btn" href="${meetingHref(item)}">Get ready for this meeting</a>` : '';
+  const file = item.on_date && !item.archived ? `<a class="btn outline" href="${dateHref(item.id)}.ics">Add to your calendar<span class="sr">: ${e(item.title)}</span></a>` : '';
+  const top = meeting || file ? `<div class="actions" style="margin-bottom:16px">${meeting}${file}</div>` : '';
   const inner = `<p class="label"><a href="/desk/board/calendar">Calendar</a></p>
 <h1>${e(item.title)}</h1>
 ${item.archived ? '<p class="callout">This date is off the calendar.</p>' : ''}${saved ? '<p role="status" class="callout">Saved.</p>' : ''}
-${meeting}<section class="card">${factList(pack, 'date', item)}</section>
+${top}<section class="card">${factList(pack, 'date', item)}</section>
 ${edit}<div class="actions">${archive}</div>
 <section aria-labelledby="h-hist"><h2 id="h-hist">History</h2>${historyList(pack, 'date', changes, wholeHistory ? null : `${dateHref(item.id)}?history=all#h-hist`)}</section>`;
   return shell(pack, ctx, '/desk/board/calendar', item.title, inner);
@@ -427,6 +547,7 @@ export function meetingPage(pack: Pack, ctx: BoardContext, m: Meeting, decisions
   const inner = `<p class="label"><a href="/desk/board/calendar">Calendar</a></p>
 <h1>${e(m.item.title)}</h1>
 <p class="meta">${e(showDate(date))}, ${e(when)}.${m.item.owner ? ` ${e(columnLabel(pack, 'date', 'owner'))}: ${e(m.item.owner)}.` : ''}</p>
+<div class="actions" style="margin-bottom:16px"><a class="btn outline" href="${dateHref(m.item.id)}.ics">Add to your calendar<span class="sr">: ${e(m.item.title)}</span></a></div>
 ${note}
 <section aria-labelledby="h-agenda"><h2 id="h-agenda">Projects that come to this meeting (${m.projects.length})</h2>${cards}</section>
 ${sameDay}

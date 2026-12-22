@@ -9,8 +9,9 @@ import { timeZoneOf } from './requests.ts';
 import {
   addDecision, addFeedback, addItem, applyImport, changesFor, getItem, itemsCsv, listDecisions, listFeedback, listItems, meetingOn,
   openFeedbackCount, planImport, readCsv, readDecision, readValues, removeDecision, setArchived, setFeedbackDone, STALE_EDIT, statusGroup, updateItem,
-  boardSummary, isMeeting, type BoardItem, type ItemKind,
+  boardSummary, calendarEntries, calendarEvents, isMeeting, type BoardItem, type ItemKind,
 } from './board.ts';
+import { calendarFile } from './ics.ts';
 import {
   boardHome, calendarPage, datePage, decisionsPage, feedbackPage, importPage, meetingPage, newItemPage, projectPage, projectsPage,
   type BoardContext, type ProjectFilter,
@@ -22,8 +23,12 @@ export interface BoardHttp {
   refused(status: number, text: string): Response;
   readForm(request: Request, limit?: number): Promise<FormData | null>;
   notFound(): Response;
-  download(body: string, filename: string, type: string): Response;
+  /** `inline` lets a phone open the file in its own app (a calendar file in Calendar) rather than save it. */
+  download(body: string, filename: string, type: string, inline?: boolean): Response;
 }
+
+const ICS_TYPE = 'text/calendar; charset=utf-8';
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 /** A board room address to come back to, or the front page when it isn't one. */
 function boardPath(value: unknown): string {
@@ -123,6 +128,30 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     return http.page(newItemPage(pack, ctx, kind, l, result.problems, values), 422);
   }
 
+  // Calendar files. Matched before the item pages below, whose pattern would take "D-5.ics" as an ID.
+  if (path === '/desk/board/calendar.ics') {
+    if (isPost) return http.refused(405, 'Nothing to send here.');
+    const meetingsOnly = url.searchParams.get('only') === 'meetings';
+    let entries = calendarEntries(pack, await listItems(db, 'date'), await listItems(db, 'project'));
+    if (meetingsOnly) entries = entries.filter((x) => x.meeting);
+    const name = `${pack.community.name}: ${meetingsOnly ? 'board meetings' : 'board calendar'}`;
+    return http.download(calendarFile(name, calendarEvents(pack, entries, url.origin), now), `${meetingsOnly ? 'board-meetings' : 'board-calendar'}-${ctx.today}.ics`, ICS_TYPE, true);
+  }
+  const ics = /^\/desk\/board\/calendar\/([^/]+)\.ics$/.exec(path);
+  if (ics) {
+    if (isPost) return http.refused(405, 'Nothing to send here.');
+    let id: string;
+    try {
+      id = decodeURIComponent(ics[1]);
+    } catch {
+      return http.notFound();
+    }
+    const item = await getItem(db, 'date', id);
+    if (!item || !item.on_date || item.archived) return http.notFound();
+    const entry = calendarEntries(pack, [item], await listItems(db, 'project')).find((x) => x.kind === 'date')!;
+    return http.download(calendarFile(`${pack.community.name}: ${item.title}`, calendarEvents(pack, [entry], url.origin), now), `${id}.ics`, ICS_TYPE, true);
+  }
+
   const one = /^\/desk\/board\/(projects|calendar)\/([^/]+)$/.exec(path);
   if (one) {
     const kind: ItemKind = one[1] === 'projects' ? 'project' : 'date';
@@ -165,7 +194,12 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     const imported = /^(\d+)-(\d+)$/.exec(url.searchParams.get('imported') || '');
     const notice = imported ? `Brought in from the spreadsheet: ${imported[1]} added, ${imported[2]} changed.` : '';
     if (url.searchParams.get('show') === 'archived') return http.page(calendarPage(pack, ctx, [], '', await listItems(db, 'date', true)));
-    return http.page(calendarPage(pack, ctx, await listItems(db, 'date'), notice));
+    const dates = await listItems(db, 'date');
+    if (url.searchParams.get('view') === 'list') return http.page(calendarPage(pack, ctx, dates, notice));
+    const asked = url.searchParams.get('month') || '';
+    const month = MONTH.test(asked) ? asked : ctx.today.slice(0, 7);
+    const entries = calendarEntries(pack, dates, await listItems(db, 'project'));
+    return http.page(calendarPage(pack, ctx, dates, notice, undefined, { month, entries }));
   }
 
   const meeting = /^\/desk\/board\/meeting\/(\d{4}-\d{2}-\d{2}|next)(?:\/([^/]+))?$/.exec(path);
