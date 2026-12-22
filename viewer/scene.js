@@ -138,13 +138,16 @@ export const aim = (spot) => (aimed = spot);
 function clearance() {
   const card = $('#card').getBoundingClientRect();
   const { width, height: h, bottom } = stage.getBoundingClientRect();
-  const under = card.width > width / 2 ? bottom - card.top : 0;
+  const under = card.width > width / 2 ? Math.max(0, bottom - card.top) : 0;
   if (!under) return usual();
   if (!picked) return under / 2;
   cam.updateMatrixWorld();
   const y = ((1 - picked.clone().project(cam).y) * h) / 2;
   return Math.min(h, lift + Math.max(0, y - Math.max(40, h - under - 50)));
 }
+
+/** Whether the card sits under the picture instead of over it, as a form does on a phone. */
+export const cardBelow = () => $('#card').getBoundingClientRect().top >= stage.getBoundingClientRect().bottom;
 
 let sliding = 0;
 
@@ -219,5 +222,17 @@ const moveCamera = (change) => {
   ctl.update();
   draw();
 };
+/** Moves over the ground, `right` and `up` as seen on the screen, in shorter steps from closer by. */
+export function slide(right, up) {
+  framed = null;
+  const step = distance() * 0.04;
+  const across = new T.Vector3().setFromMatrixColumn(cam.matrix, 0); // always level
+  const ahead = new T.Vector3(0, 0, 1).cross(across);
+  const by = across.multiplyScalar(right * step).addScaledVector(ahead, up * step);
+  cam.position.add(by);
+  ctl.target.add(by);
+  ctl.update();
+  draw();
+}
 export const spin = (angle) => moveCamera((o) => o.applyAxisAngle(new T.Vector3(0, 0, 1), angle));
 export const zoom = (k) => moveCamera((o) => o.setLength(Math.min(ctl.maxDistance, Math.max(ctl.minDistance, o.length() * k))));

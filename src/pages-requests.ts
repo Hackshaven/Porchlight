@@ -16,6 +16,8 @@ import {
   type Kind,
   type RequestRow,
 } from './requests.ts';
+import type { BuiltMap } from './map.ts';
+import { addressChoice, addressChoices, nearWords, spotOn, type PlaceRow } from './map-notes.ts';
 import type { EmailLogRow, NoticeKind } from './notices.ts';
 import { FILE_ACCEPT, FILE_LIMITS, type FileRow } from './files.ts';
 
@@ -268,7 +270,37 @@ function emailList(rows: EmailLogRow[]): string {
   return `<section class="card" aria-labelledby="h-emails"><h2 id="h-emails" style="font-size:21px">Emails</h2><ul style="margin:0;padding-left:20px">${items}</ul></section>`;
 }
 
-export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: EventRow[], clocks: ClockRow[], problem = '', canAct = true, requester: Requester | null = null, emails: EmailLogRow[] = [], fileRows: FileRow[] = []): string {
+/** The 3D map, for a request's page on the desk, and where the request is on it. */
+export interface OnMap {
+  map: BuiltMap;
+  place: PlaceRow | null;
+}
+
+const PLACED: Record<PlaceRow['source'], string> = { map: 'Placed on the map', address: 'Placed at an address', photo: 'Placed where a photo was taken' };
+
+/** Where a request is. Works without a script, for anyone who would rather not use the 3D map. */
+function mapCard(req: RequestRow, { map, place }: OnMap, files: FileRow[], homes: string[], canAct: boolean): string {
+  if (!place && (req.status === 'closed' || !canAct)) return '';
+  const near = place ? nearWords(map, place.lon, place.lat) : undefined;
+  const form = (action: string, inner: string) => `<form method="post" action="/desk/r/${e(req.id)}" class="inline-form" style="margin-top:12px"><input type="hidden" name="action" value="${action}">${inner}</form>`;
+  const picked = addressChoice(map, req.where_text, ...homes.map((h) => h.replace(/ \([^)]*\)$/, ''))); // without "(owner)"
+  const photos = files.filter((f) => !f.removed_at && f.lat !== null && f.lon !== null && spotOn(map, f.lon, f.lat));
+  const open = req.status !== 'closed';
+  const pick = `/desk/map?place=${e(req.id)}`;
+  const elsewhere = `${form('map-address', `<label for="map-address" class="sr">Address</label><select id="map-address" name="address" required><option value="">Choose an address</option>${addressChoices(map).map((c) => `<option value="${e(c.value)}"${c.value === picked ? ' selected' : ''}>${e(c.name)}</option>`).join('')}</select><button class="btn outline" type="submit">Put it there</button>`)}
+${photos.map((f) => form('map-photo', `<input type="hidden" name="file" value="${e(f.id)}"><button class="btn outline" type="submit">Use where photo ${files.filter((q) => q.kind === 'photo').indexOf(f) + 1} was taken</button>`)).join('')}`;
+  const body = place
+    ? `<p>${PLACED[place.source]}${near ? `, near ${e(near)}` : ''}, by ${e(place.actor)}, ${e(stampText(place.at))}.</p>
+${open ? `<p><a class="btn" href="/desk/map?request=${e(req.id)}">See it on the map</a></p>` : ''}
+${canAct ? `<details><summary>Move it or take it off</summary>${open ? `<p><a href="${pick}">Pick another spot on the map</a></p>${elsewhere}` : ''}${form('map-remove', '<button class="btn outline" type="submit">Take it off the map</button>')}</details>` : ''}`
+    : `<p>This request isn't on the map yet. Only staff see where it is.</p>
+<p><a class="btn" href="${pick}">Pick the spot on the map</a></p>
+<p style="margin-bottom:0"><strong>Or use an address${photos.length ? ' or a photo' : ''}</strong></p>${elsewhere}`;
+  return `<section class="card" aria-labelledby="h-map"><h2 id="h-map" style="font-size:21px">On the map</h2>
+${body}</section>`;
+}
+
+export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: EventRow[], clocks: ClockRow[], problem = '', canAct = true, requester: Requester | null = null, emails: EmailLogRow[] = [], fileRows: FileRow[] = [], onMap: OnMap | null = null): string {
   const files = fileGroups(fileRows, events, `/desk/r/${req.id}/f/`, { requestId: req.id, canAct });
   const part = req.part_id ? pack.maintenance?.parts.find((p) => p.id === req.part_id) : undefined;
   // Each piece is already safe HTML: the name escaped, the links built from escaped values.
@@ -310,6 +342,7 @@ ${canAct ? `<form method="post" action="/desk/r/${e(req.id)}" class="inline-form
 <section class="card" aria-labelledby="h-clocks"><h2 id="h-clocks" style="font-size:21px">Deadlines</h2>${clockList(pack, clocks) || '<p>No deadlines running.</p>'}
 ${canStart ? `<form method="post" action="/desk/r/${e(req.id)}"><input type="hidden" name="action" value="start-clock"><p>When the application has everything the guidelines ask for, mark it complete. That starts the ${pack.community.clocks!.architecturalDecisionDays}-day decision clock.</p><button class="btn" type="submit">Application is complete</button></form>` : ''}
 ${stopButtons}</section>
+${onMap ? mapCard(req, onMap, fileRows, requester?.homes || [], canAct) : ''}
 ${emailList(emails)}
 <p><small>Signed in as ${e(staff)}.${canAct ? ' Every action is logged.' : ''}</small></p>
 </aside></div>`);

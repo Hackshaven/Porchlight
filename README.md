@@ -62,7 +62,7 @@ This repo must never hold a real community's name, streets, people, domains or d
 | Phase | What it adds |
 | --- | --- |
 | 0 | Public porch from a community pack (done) |
-| 1 | Requests with private tracking pages and clocks, a staff desk behind Cloudflare Access (done); document library with cited search (done); Ask page that answers from the documents with citations (done); resident sign-in by emailed code, with a "Your home" page (done; passkeys later); request emails, rate limits and an optional Turnstile check (done); 3D map from the community pack (done; pins and flags saved from the map later) |
+| 1 | Requests with private tracking pages and clocks, a staff desk behind Cloudflare Access (done); document library with cited search (done); Ask page that answers from the documents with citations (done); resident sign-in by emailed code, with a "Your home" page (done; passkeys later); request emails, rate limits and an optional Turnstile check (done); 3D map from the community pack, where staff can save pins, fence conditions and where a request is (done) |
 | 2 | Board room: needs-you queue, projects, finance view, meeting packet digest |
 | 3 | More AI helpers: request triage, draft replies and minutes (drafts only) |
 | 4 | Connectors and plugins: email forwarding, recordings, document stores |

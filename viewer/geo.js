@@ -9,6 +9,13 @@ export const local = (area, [lon, lat]) => {
   return [p[0] * u + p[1] * v + p[2], q[0] * u + q[1] * v + q[2]];
 };
 
+/** Local meters back to longitude and latitude. */
+export const lonlat = (area, [x, y]) => {
+  const [[a, b, c], [d, e, f]] = area.toLocal;
+  const k = a * e - b * d;
+  return [area.origin[0] + (e * (x - c) - b * (y - f)) / k, area.origin[1] + (a * (y - f) - d * (x - c)) / k];
+};
+
 export const inside = (ring, x, y) => {
   let c = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {

@@ -67,7 +67,8 @@ import {
 import { SIGNIN_NOTICES, SIGNIN_PROBLEMS, codePage, homePage, linkPage, signinOff, signinPage } from './pages-signin.ts';
 import { peopleList, personPage } from './pages-people.ts';
 import { manifestFor, mayFetch, mayOpen, sameForAll, type BuiltMap, type MapAudience } from './map.ts';
-import { mapForResidents, mapList, mapOff, mapPage, type MapBase } from './pages-map.ts';
+import { addressPlace, mapNotes, notesForViewer, placeOf, placeRequest, saveNote, unplaceRequest, type SaveResult } from './map-notes.ts';
+import { mapForResidents, mapList, mapOff, mapPage, type MapBase, type StaffMap } from './pages-map.ts';
 import { FORM_LIMIT_PROBLEM, TURNSTILE_ORIGIN, TURNSTILE_PROBLEM, passesTurnstile, turnstileField, turnstileKey, underFormLimit, underLimit, visitorKey, type RateLimiter } from './guard.ts';
 import { emailsFor, errorCode, noticeNewRequest, noticeRequesterMessage, noticeUpdate, noticesFrom, requesterAddress, type Change, type Notices } from './notices.ts';
 import {
@@ -517,13 +518,13 @@ const MAP_FILE_TYPES: Record<string, string> = { json: 'application/json; charse
  * The 3D map: its page, the plain list, the layers this person may see and the files behind
  * them. Everything is checked against `level` here, so the browser never gets what it shouldn't show.
  */
-async function mapRoutes(request: Request, path: string, base: MapBase, level: MapAudience, env: Env, pack: Pack, map: BuiltMap): Promise<Response> {
+async function mapRoutes(request: Request, path: string, base: MapBase, level: MapAudience, env: Env, pack: Pack, map: BuiltMap, staff?: StaffMap): Promise<Response> {
   const open = base === '/map' && sameForAll(map);
   const page = (body: string, extra: Record<string, string> = {}) => html(body, 200, open ? extra : { ...PRIVATE_HEADERS, ...extra });
   const rest = path.slice(base.length);
-  if (rest === '/list') return page(mapList(pack, map, level, base));
+  if (rest === '/list') return page(mapList(pack, map, level, base, staff));
   if (!env.ASSETS) return privateHtml(mapOff(pack), 503);
-  if (rest === '') return page(mapPage(pack, map, level, base), MAP_HEADERS);
+  if (rest === '') return page(mapPage(pack, map, level, base, staff), MAP_HEADERS);
   if (rest === '/map.json') {
     const res = json(manifestFor(pack, map, level));
     if (!open) for (const [k, v] of Object.entries(PRIVATE_HEADERS)) res.headers.set(k, v);
@@ -543,6 +544,24 @@ async function mapRoutes(request: Request, path: string, base: MapBase, level: M
   const file = await env.ASSETS.fetch(new Request(new URL(`/map/files/${name[1]}`, request.url)));
   if (!file.ok) return html(notFound(pack), 404, PRIVATE_HEADERS);
   return new Response(file.body, { headers });
+}
+
+/**
+ * What staff added to the map, for the staff map's own script. A POST saves one change first.
+ * Either way the answer holds everything as it now is, so the map shows what others added too.
+ */
+async function mapAdded(request: Request, db: Database | undefined, map: BuiltMap, user: DeskUser): Promise<Response> {
+  let result: SaveResult | Record<string, never> = {};
+  if (request.method === 'POST') {
+    if (!db) return refused(503, 'The records database is not connected.');
+    const form = await readForm(request);
+    if (!form) return refused(400, 'That form could not be read.');
+    result = await saveNote(db, map, user.who, form);
+  }
+  const added = notesForViewer(map, db ? await mapNotes(db) : { pins: [], flags: [], requests: [] });
+  const res = json({ ...added, ...result }, 'status' in result ? result.status : 200);
+  for (const [k, v] of Object.entries(PRIVATE_HEADERS)) res.headers.set(k, v);
+  return res;
 }
 
 /**
@@ -713,8 +732,10 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     if (!user) return privateHtml(staffOnly(pack), 403);
     if (isPost && !user.canAct) return refused(403, 'This sign-in can look at the desk but not change anything.');
     const staff = user.who;
-    if (!isPost && (path === '/desk/map' || path.startsWith('/desk/map/')) && mayOpen(pack.map, 'board')) {
-      return mapRoutes(request, path, '/desk/map', 'board', env, pack, pack.map);
+    if ((path === '/desk/map' || path.startsWith('/desk/map/')) && mayOpen(pack.map, 'board')) {
+      if (path === (isPost ? '/desk/map/save' : '/desk/map/added.json')) return mapAdded(request, env.DB, pack.map, user);
+      const notes = path === '/desk/map/list' && env.DB ? await mapNotes(env.DB) : undefined;
+      if (!isPost) return mapRoutes(request, path, '/desk/map', 'board', env, pack, pack.map, { canAct: user.canAct && Boolean(env.DB), notes });
     }
     if (!env.DB) return privateHtml(notSetUp(pack));
     if (pack.board && (path === '/desk/board' || path.startsWith('/desk/board/'))) {
@@ -764,6 +785,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     const one = /^\/desk\/r\/([A-Z]-\d{4,})$/.exec(path);
     if (one) {
       const id = one[1];
+      const onMap = mayOpen(pack.map, 'board') ? pack.map : null;
       let problem = '';
       if (isPost) {
         const form = await readForm(request);
@@ -774,13 +796,26 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
           if (env.FILES) await removeFile(env.DB, env.FILES, id, String(form.get('file') || ''), staff);
           return redirect(`/desk/r/${id}`);
         }
+        if (onMap && action.startsWith('map-')) {
+          let done: SaveResult = { problem: 'Unknown action.', status: 422 };
+          if (action === 'map-remove') done = await unplaceRequest(env.DB, staff, id);
+          else if (action === 'map-address') {
+            const at = addressPlace(onMap, String(form.get('address') || ''));
+            done = at ? await placeRequest(env.DB, onMap, staff, id, at[0], at[1], 'address') : { problem: 'Choose an address from the list.', status: 422 };
+          } else if (action === 'map-photo') {
+            const photo = (await filesFor(env.DB, id)).find((f) => f.id === form.get('file') && !f.removed_at);
+            done = await placeRequest(env.DB, onMap, staff, id, photo?.lon ?? NaN, photo?.lat ?? NaN, 'photo');
+          }
+          if ('saved' in done) return redirect(`/desk/r/${id}#h-map`);
+          problem = done.problem;
+        }
         let a: StaffAction | null = null;
         if (action === 'reply' || action === 'note') a = { action, text: String(form.get('text') || '') };
         else if (action === 'status') a = { action, status: String(form.get('status') || '') as Status };
         else if (action === 'start-clock') a = { action };
         else if (action === 'stop-clock') a = { action, clockId: Number(form.get('clock')) };
         const before = a?.action === 'status' ? (await findById(env.DB, id))?.status : undefined;
-        problem = a ? (await applyStaffAction(env.DB, pack, id, staff, a)) || '' : 'Unknown action.';
+        if (!problem) problem = a ? (await applyStaffAction(env.DB, pack, id, staff, a)) || '' : 'Unknown action.';
         if (!problem && a && notices?.requester) {
           // Tell the sender about what they can see: replies, status changes and a started clock.
           const change: Change | null =
@@ -797,7 +832,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       const requester = req.opened_by ? await requesterSummary(env.DB, req.opened_by) : null;
       const emails = await emailsFor(env.DB, id);
       const files = await filesFor(env.DB, id);
-      return privateHtml(deskRequest(pack, staff, req, await eventsFor(env.DB, id, false), await clocksFor(env.DB, id), problem, user.canAct, requester, emails, files), problem ? 422 : 200);
+      return privateHtml(deskRequest(pack, staff, req, await eventsFor(env.DB, id, false), await clocksFor(env.DB, id), problem, user.canAct, requester, emails, files, onMap && { map: onMap, place: await placeOf(env.DB, id) }), problem ? 422 : 200);
     }
     return privateHtml(notFound(pack), 404);
   }

@@ -10,5 +10,6 @@ export interface Statement {
 
 export interface Database {
   prepare(sql: string): Statement;
-  batch(statements: Statement[]): Promise<unknown[]>;
+  /** Runs them all or none. Each answer has the rows its statement gave back, such as from RETURNING. */
+  batch<T = Record<string, unknown>>(statements: Statement[]): Promise<Array<{ results: T[] }>>;
 }
