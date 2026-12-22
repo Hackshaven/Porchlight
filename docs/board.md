@@ -95,4 +95,4 @@ The board room is on when the community pack has a `board.json`. Every part of i
 
 Projects, dates, decisions and feedback live in the records database (`migrations/0006_board.sql`), never in the pack or in git, because they hold names, amounts and the board's working notes. `board.json` holds only the column headings and lists of words.
 
-The tables are `board_items` (projects and dates, with columns a community adds kept as JSON in `fields`), `board_changes` (one row per changed field), `board_decisions` and `feedback`. Live calendar links are in `calendar_feeds` (`migrations/0007_calendar_feeds.sql`): whose each link is, its settings and a hash of its secret, never the secret.
+The tables are `board_items` (projects and dates, with columns a community adds kept as JSON in `fields`), `board_changes` (one row per changed field), `board_decisions` and `feedback`. Live calendar links are in `calendar_feeds` (`migrations/0008_calendar_feeds.sql`): whose each link is, its settings and a hash of its secret, never the secret.
