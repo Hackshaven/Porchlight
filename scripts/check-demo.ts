@@ -28,9 +28,9 @@ function check(what: string, ok: boolean, detail = ''): void {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : ` ${detail}`}`);
 }
 
-// A new address can take a moment to answer everywhere.
-for (let i = 0; i < 12; i++) {
-  if (await visit('/demo').then((r) => r.status === 200, () => false)) break;
+// A first deploy can take a minute to reach everywhere, the visitors' databases last.
+for (let i = 0; i < 24; i++) {
+  if (await visit('/desk').then((r) => r.status === 200 && r.text.includes('A-0001'), () => false)) break;
   await new Promise((done) => setTimeout(done, 5000));
 }
 
