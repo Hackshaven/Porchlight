@@ -28,33 +28,47 @@ function check(what: string, ok: boolean, detail = ''): void {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : ` ${detail}`}`);
 }
 
+const sleep = (seconds: number) => new Promise((done) => setTimeout(done, seconds * 1000));
+
 // A first deploy can take a minute to reach everywhere, the visitors' databases last.
 for (let i = 0; i < 24; i++) {
   if (await visit('/desk').then((r) => r.status === 200 && r.text.includes('A-0001'), () => false)) break;
-  await new Promise((done) => setTimeout(done, 5000));
+  await sleep(5);
 }
 
-for (const [path, words] of [
-  ['/', 'What do you need today?'],
-  ['/demo', 'community.json'],
-  ['/explorer', 'Who fixes this?'],
-  ['/library?q=fence', 'Declaration'],
-  ['/map/map.json', 'walks'],
-  ['/desk', 'A-0001'],
-  ['/demo/inbox', 'Emails'],
-]) {
-  const { status, text } = await visit(path);
-  check(path, status === 200 && text.includes(words), `answered ${status}`);
+async function round(): Promise<void> {
+  for (const [path, words] of [
+    ['/', 'What do you need today?'],
+    ['/demo', 'community.json'],
+    ['/explorer', 'Who fixes this?'],
+    ['/library?q=fence', 'Declaration'],
+    ['/map/map.json', 'walks'],
+    ['/desk', 'A-0001'],
+    ['/demo/inbox', 'Emails'],
+  ]) {
+    const { status, text } = await visit(path);
+    check(path, status === 200 && text.includes(words), `answered ${status}`);
+  }
+
+  const signin = await visit('/demo/signin', {});
+  const me = await visit('/me');
+  check('signing in as the sample owner', signin.status === 303 && me.text.includes('Orchard Lane'), `answered ${signin.status}, then ${me.status}`);
+
+  const question = 'Can I build a fence?';
+  const ask = await visit('/ask', { q: question });
+  const answer = /<section class="card answer"[^>]*>([\s\S]*?)<\/section>/.exec(ask.text)?.[1] || '';
+  check('the AI helper', ask.status === 200 && !answer.includes('No answer right now') && answer !== '', `answered ${ask.status}${answer ? ' without an answer' : ''}`);
+  console.log(`\n${question}\n${answer.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}`);
 }
 
-const signin = await visit('/demo/signin', {});
-const me = await visit('/me');
-check('signing in as the sample owner', signin.status === 303 && me.text.includes('Orchard Lane'), `answered ${signin.status}, then ${me.status}`);
-
-const question = 'Can I build a fence?';
-const ask = await visit('/ask', { q: question });
-const answer = /<section class="card answer"[^>]*>([\s\S]*?)<\/section>/.exec(ask.text)?.[1] || '';
-check('the AI helper', ask.status === 200 && !answer.includes('No answer right now') && answer !== '', `answered ${ask.status}${answer ? ' without an answer' : ''}`);
-console.log(`\n${question}\n${answer.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}`);
-
+// For a few seconds after a deploy, some requests still reach the version before it, which
+// doesn't know the copy this visitor just started. So a failed round gets two more tries.
+for (let left = 2; ; left--) {
+  failed = false;
+  jar.clear();
+  await round();
+  if (!failed || !left) break;
+  console.log('\nTrying again in 15 seconds.\n');
+  await sleep(15);
+}
 if (failed) process.exitCode = 1;
