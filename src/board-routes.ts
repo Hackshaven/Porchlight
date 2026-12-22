@@ -12,8 +12,9 @@ import {
   boardSummary, calendarEntries, calendarEvents, isMeeting, type BoardItem, type ItemKind,
 } from './board.ts';
 import { calendarFile } from './ics.ts';
+import { createFeed, feedPath, listFeeds, turnOffFeed } from './feeds.ts';
 import {
-  boardHome, calendarPage, datePage, decisionsPage, feedbackPage, importPage, meetingPage, newItemPage, projectPage, projectsPage,
+  boardHome, calendarPage, datePage, decisionsPage, feedbackPage, feedsPage, importPage, meetingPage, newItemPage, projectPage, projectsPage,
   type BoardContext, type ProjectFilter,
 } from './pages-board.ts';
 
@@ -27,7 +28,15 @@ export interface BoardHttp {
   download(body: string, filename: string, type: string, inline?: boolean): Response;
 }
 
-const ICS_TYPE = 'text/calendar; charset=utf-8';
+export const ICS_TYPE = 'text/calendar; charset=utf-8';
+
+/** The board calendar as a calendar file: every date and open project due on a day with no meeting, or the meetings only. */
+export async function boardCalendarFile(db: Database, pack: Pack, origin: string, meetingsOnly: boolean, now = new Date(), refresh?: string): Promise<string> {
+  let entries = calendarEntries(pack, await listItems(db, 'date'), await listItems(db, 'project'));
+  if (meetingsOnly) entries = entries.filter((x) => x.meeting);
+  const name = `${pack.community.name}: ${meetingsOnly ? 'board meetings' : 'board calendar'}`;
+  return calendarFile(name, calendarEvents(pack, entries, origin), now, refresh);
+}
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 /** A board room address to come back to, or the front page when it isn't one. */
@@ -55,7 +64,7 @@ function lists(projects: BoardItem[], dates: BoardItem[]): Record<string, string
   };
 }
 
-export async function boardRoutes(request: Request, url: URL, path: string, db: Database, pack: Pack, user: DeskUser, http: BoardHttp, now = new Date()): Promise<Response> {
+export async function boardRoutes(request: Request, url: URL, path: string, db: Database, pack: Pack, user: DeskUser, http: BoardHttp, now = new Date(), feeds = false): Promise<Response> {
   const isPost = request.method === 'POST';
   const staff = user.who;
   const ctx: BoardContext = {
@@ -65,6 +74,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     path,
     thanks: url.searchParams.has('thanks'),
     today: today(timeZoneOf(pack), now),
+    feeds,
   };
   const form = isPost ? await http.readForm(request, path === '/desk/board/import' ? IMPORT_LIMIT : undefined) : null;
   if (isPost && !form) return http.refused(400, 'That form could not be read.');
@@ -132,10 +142,25 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
   if (path === '/desk/board/calendar.ics') {
     if (isPost) return http.refused(405, 'Nothing to send here.');
     const meetingsOnly = url.searchParams.get('only') === 'meetings';
-    let entries = calendarEntries(pack, await listItems(db, 'date'), await listItems(db, 'project'));
-    if (meetingsOnly) entries = entries.filter((x) => x.meeting);
-    const name = `${pack.community.name}: ${meetingsOnly ? 'board meetings' : 'board calendar'}`;
-    return http.download(calendarFile(name, calendarEvents(pack, entries, url.origin), now), `${meetingsOnly ? 'board-meetings' : 'board-calendar'}-${ctx.today}.ics`, ICS_TYPE, true);
+    return http.download(await boardCalendarFile(db, pack, url.origin, meetingsOnly, now), `${meetingsOnly ? 'board-meetings' : 'board-calendar'}-${ctx.today}.ics`, ICS_TYPE, true);
+  }
+  // Live calendar links. Also before the item pages, whose pattern would take "links" as an ID.
+  if (path === '/desk/board/calendar/links') {
+    if (!feeds) return http.notFound();
+    if (!isPost) return http.page(feedsPage(pack, ctx, await listFeeds(db), undefined, '', url.searchParams.has('off') ? 'The link is turned off. Calendar apps that follow it stop getting changes.' : ''));
+    const step = String(field('form-action') || '');
+    if (step === 'off') {
+      const id = Number(field('id'));
+      if (Number.isInteger(id) && id > 0) await turnOffFeed(db, id, staff, now);
+      return http.redirect('/desk/board/calendar/links?off=1');
+    }
+    if (step !== 'make') return http.refused(400, 'That form could not be read.');
+    const onlyMeetings = field('only') === 'meetings';
+    const label = String(field('label') || '');
+    const made = await createFeed(db, label, onlyMeetings, staff, now);
+    if ('problem' in made) return http.page(feedsPage(pack, ctx, await listFeeds(db), undefined, made.problem), 422);
+    const shown = { label: label.trim().replace(/\s+/g, ' '), url: `${url.origin}${feedPath(made.token)}`, onlyMeetings };
+    return http.page(feedsPage(pack, ctx, await listFeeds(db), shown));
   }
   const ics = /^\/desk\/board\/calendar\/([^/]+)\.ics$/.exec(path);
   if (ics) {

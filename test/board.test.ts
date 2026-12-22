@@ -509,3 +509,55 @@ test('the calendar shows a month, keeps the list, and downloads calendar files',
   assert.equal((await get(env, '/desk/board/calendar/D-2.ics')).status, 404, 'a date taken off the calendar has no file');
   assert.equal((await post(env, '/desk/board/calendar.ics', {})).status, 405);
 });
+
+test('live calendar links are off unless turned on', async () => {
+  const env = envWithDb();
+  assert.equal((await get(env, '/desk/board/calendar/links')).status, 404);
+  assert.equal((await get(env, '/feed/board/abcdefghijklmnopqrstuvwxyz012345.ics')).status, 404);
+  assert.doesNotMatch(await (await get(env, '/desk/board/calendar')).text(), /live calendar link/);
+});
+
+test('a live calendar link follows the calendar until it is turned off', async () => {
+  const env: Env = { ...envWithDb(), CALENDAR_FEEDS: 'on' };
+  const meeting = day(10);
+  await post(env, '/desk/board/calendar/new', { 'form-action': 'save', date: meeting, title: 'Quarterly board meeting', category: 'Meeting' });
+  assert.match(await (await get(env, '/desk/board/calendar')).text(), /href="\/desk\/board\/calendar\/links">make a live calendar link</);
+  assert.equal((await post(env, '/desk/board/calendar/links', { 'form-action': 'make', label: '  ', only: 'all' })).status, 422);
+
+  const made = await (await post(env, '/desk/board/calendar/links', { 'form-action': 'make', label: 'Casey  Example', only: 'all' })).text();
+  const link = /value="(http:\/\/localhost:8787\/feed\/board\/([A-Za-z0-9_-]+)\.ics)"/.exec(made);
+  assert.ok(link, 'the new link is shown once');
+  assert.match(made, /The link for Casey Example/);
+  assert.match(made, new RegExp(`href="webcal://localhost:8787/feed/board/${link[2]}\\.ics"`));
+  const stored = await env.DB!.prepare('SELECT token_hash FROM calendar_feeds').first<{ token_hash: string }>();
+  assert.notEqual(stored!.token_hash, link[2], 'only a hash of the secret is kept');
+  assert.doesNotMatch(await (await get(env, '/desk/board/calendar/links')).text(), new RegExp(link[2]), 'the link is never shown again');
+
+  // Calendar apps come without any sign-in.
+  const res = await handle(new Request(link[1]), { DB: env.DB, CALENDAR_FEEDS: 'on' }, pack);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'text/calendar; charset=utf-8');
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  const body = await res.text();
+  assert.match(body, /SUMMARY:Quarterly board meeting/);
+  assert.match(body, /REFRESH-INTERVAL;VALUE=DURATION:PT1H\r\n/);
+  await post(env, '/desk/board/calendar/new', { 'form-action': 'save', date: day(12), title: 'Insurance renewal', category: 'Insurance' });
+  assert.match(await (await handle(new Request(link[1]), { DB: env.DB, CALENDAR_FEEDS: 'on' }, pack)).text(), /SUMMARY:Insurance renewal/, 'a change shows the next time the app checks');
+  assert.match(await (await get(env, '/desk/board/calendar/links')).text(), /Last checked/);
+
+  const meetingsPage = await (await post(env, '/desk/board/calendar/links', { 'form-action': 'make', label: 'Riley', only: 'meetings' })).text();
+  const meetingsLink = /value="(http:\/\/localhost:8787\/feed\/board\/[A-Za-z0-9_-]+\.ics)"/.exec(meetingsPage)![1];
+  const meetingsOnly = await (await handle(new Request(meetingsLink), { DB: env.DB, CALENDAR_FEEDS: 'on' }, pack)).text();
+  assert.match(meetingsOnly, /Quarterly board meeting/);
+  assert.doesNotMatch(meetingsOnly, /Insurance renewal/);
+
+  const off = await post(env, '/desk/board/calendar/links', { 'form-action': 'off', id: '1' });
+  assert.equal(off.headers.get('location'), '/desk/board/calendar/links?off=1');
+  assert.equal((await handle(new Request(link[1]), { DB: env.DB, CALENDAR_FEEDS: 'on' }, pack)).status, 404, 'a link turned off stops working');
+  assert.equal((await handle(new Request(meetingsLink), { DB: env.DB, CALENDAR_FEEDS: 'on' }, pack)).status, 200, 'the other link keeps working');
+  assert.match(await (await get(env, '/desk/board/calendar/links')).text(), /Turned off [^<]+ by manager@example\.org/);
+  assert.equal((await handle(new Request(`${origin}/feed/board/abcdefghijklmnopqrstuvwxyz012345.ics`), { DB: env.DB, CALENDAR_FEEDS: 'on' }, pack)).status, 404);
+
+  const viewer = await get(env, '/desk/board/calendar/links', pack, { who: 'service token (read-only)', canAct: false });
+  assert.doesNotMatch(await viewer.text(), /Make a link<\/button>/, 'a read-only sign-in sees the list but no form');
+});

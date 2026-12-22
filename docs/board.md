@@ -21,9 +21,22 @@ Most boards already keep a project tracker and a calendar of deadlines in spread
 - **Bring in** (`/desk/board/import?kind=project` or `?kind=date`): in Google Sheets, choose File, Download, Comma-separated values, then choose that file or paste its text. The page first shows what would be added and what would change, field by field, and changes nothing until someone presses "Make these changes". Projects match by ID, or by name when a row has no ID; dates match by date and item. A project or date on the lists wins over an archived one with the same name. A row that could be two items, or that repeats another row, is left out and named, so nothing is guessed. A row cut short changes only the cells it has. Rows the board room already has but the file doesn't are left as they are. Every change from a file is recorded in the history as coming from the spreadsheet. If anyone changes the list between the preview and the button, nothing is brought in and the page shows the new preview.
 - **Download** (`/desk/board/projects.csv`, `/desk/board/calendar.csv`): the same columns in the same order, ready to open in a spreadsheet. A cell that a spreadsheet would treat as a formula (starting with `=`, `+`, `-` or `@`) gets an apostrophe in front, so it opens as text.
 
-- **Calendar files** (`/desk/board/calendar.ics`, `?only=meetings`, or `/desk/board/calendar/<id>.ics` for one date): an iCalendar file that Apple Calendar, Google Calendar and Outlook open. Every date, and every open project due on a day with no meeting, is an all-day event shown as free time, with the item's other columns in its notes and a link back to its page here (behind the sign-in). A file is a copy as of the day it's downloaded. Each event keeps the same UID every time, so a calendar that already has an event updates it when a newer file is opened, rather than adding it twice, though that depends on the calendar app. Don't import a file into a calendar that already holds the same dates under other IDs: they would show twice. The board room doesn't offer a subscription link, because that address would have to work without the sign-in.
+- **Calendar files** (`/desk/board/calendar.ics`, `?only=meetings`, or `/desk/board/calendar/<id>.ics` for one date): an iCalendar file that Apple Calendar, Google Calendar and Outlook open. Every date, and every open project due on a day with no meeting, is an all-day event shown as free time, with the item's other columns in its notes and a link back to its page here (behind the sign-in). A file is a copy as of the day it's downloaded. Each event keeps the same UID every time, so a calendar that already has an event updates it when a newer file is opened, rather than adding it twice, though that depends on the calendar app. Don't import a file into a calendar that already holds the same dates under other IDs: they would show twice. To keep a calendar app up to date instead, use a live calendar link (below), where the deployment turns them on.
 
 So a board can keep both for a while: edit in the board room and download for whoever still reads the spreadsheet, or keep editing the spreadsheet and bring it in again before a meeting.
+
+## Live calendar links
+
+A live link is a secret address that Apple Calendar, Google Calendar or Outlook subscribes to, so the board calendar stays up to date there. Staff make one per person on `/desk/board/calendar/links` (linked from the calendar's "Add to your calendar" card), choosing everything or board meetings only. The page shows the new link once, with an "Open in Apple Calendar" button (a `webcal:` link) and how to add it to Google Calendar and Outlook. Only a hash of each link's secret is stored, so a lost link is turned off and a new one made. The list shows whose each link is, who made it, when it was last checked and who turned it off.
+
+Calendar apps can't sign in, so the address itself is the key: anyone who has a link sees the calendar's dates and notes until it's turned off. The file is the same as the "Everything" or "Board meetings only" download, with a hint to check every hour. Apple Calendar lets each person choose how often it checks. Google Calendar picks its own schedule, usually within a day.
+
+Live links are off unless the deployment turns them on, in two steps, in this order:
+
+1. In Cloudflare Zero Trust, edit the Access application in front of the site, go to **Destinations**, **Manage public paths**, and add `/feed/board/*`. Requests for that path then skip the sign-in. Everything else stays behind it.
+2. Set the variable `CALENDAR_FEEDS` to `on` in `wrangler.jsonc` (`"vars": { "CALENDAR_FEEDS": "on" }`).
+
+Without the variable, `/feed/board/` and the links page are not found, even if Access lets the request through. Without the public path, calendar apps get the Access sign-in page instead of the calendar.
 
 ## Settings: board.json
 
@@ -82,4 +95,4 @@ The board room is on when the community pack has a `board.json`. Every part of i
 
 Projects, dates, decisions and feedback live in the records database (`migrations/0006_board.sql`), never in the pack or in git, because they hold names, amounts and the board's working notes. `board.json` holds only the column headings and lists of words.
 
-The tables are `board_items` (projects and dates, with columns a community adds kept as JSON in `fields`), `board_changes` (one row per changed field), `board_decisions` and `feedback`.
+The tables are `board_items` (projects and dates, with columns a community adds kept as JSON in `fields`), `board_changes` (one row per changed field), `board_decisions` and `feedback`. Live calendar links are in `calendar_feeds` (`migrations/0007_calendar_feeds.sql`): whose each link is, its settings and a hash of its secret, never the secret.
