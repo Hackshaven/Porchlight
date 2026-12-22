@@ -211,6 +211,19 @@ export function boardProblems(board: BoardPack): string[] {
   for (const list of [board.projects?.waiting, board.projects?.done, board.calendar?.meetings]) {
     if (list !== undefined && (!Array.isArray(list) || !list.every(str))) errors.push('board status and meeting lists must be lists of words');
   }
+  const reports = board.reports;
+  if (reports !== undefined) {
+    if (!reports || typeof reports !== 'object' || Array.isArray(reports)) return [...errors, 'board.reports must be a group of settings, such as {}'];
+    for (const kind of ['financials', 'management'] as const) {
+      const s = reports[kind];
+      if (s === undefined) continue;
+      if (!s || !Number.isInteger(s.due) || s.due < 1 || s.due > 28) errors.push(`board.reports.${kind}.due must be a day of the month from 1 to 28`);
+      if (s?.from !== undefined && !(str(s.from) && /^\d{4}-(0[1-9]|1[0-2])$/.test(s.from))) errors.push(`board.reports.${kind}.from must be a month such as "2027-01"`);
+    }
+    if (reports.reviewer !== undefined && (!str(reports.reviewer) || reports.reviewer.length > 60)) errors.push('board.reports.reviewer must be 60 characters or fewer, such as "the Treasurer"');
+    if (reports.known !== undefined && (!Array.isArray(reports.known) || !reports.known.every(str))) errors.push('board.reports.known must be a list of names');
+    if (reports.insuredLimit !== undefined && !(Number(reports.insuredLimit) > 0)) errors.push('board.reports.insuredLimit must be an amount in dollars');
+  }
   if (board.coming !== undefined && !Array.isArray(board.coming)) {
     errors.push('board.coming must be a list of ideas');
     return errors;

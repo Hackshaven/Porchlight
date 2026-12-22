@@ -67,12 +67,12 @@ export function replyText(result: unknown): string {
   return typeof content === 'string' ? content : '';
 }
 
-function neuronsOf(result: unknown): number {
+export function neuronsOf(result: unknown): number {
   const n = (result as { usage?: { neurons?: unknown } } | null)?.usage?.neurons;
   return typeof n === 'number' && Number.isFinite(n) ? n : 0;
 }
 
-async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
+export async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([work, new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error('timed out')), ms)))]);

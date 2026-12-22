@@ -6,9 +6,11 @@
 
 import type { Database, Statement } from '../src/db.ts';
 import type { Pack } from '../src/types.ts';
+import { today } from '../src/clocks.ts';
 import { handle, type Env } from '../src/index.ts';
 import type { AiBinding } from '../src/ask.ts';
 import type { RateLimiter } from '../src/guard.ts';
+import { timeZoneOf } from '../src/requests.ts';
 import { SESSION_COOKIE, SESSION_DAYS, cookie, createSession, readCookie, SIGNIN_COOKIE, stamp, type OutgoingEmail } from '../src/signin.ts';
 import { loadSamples, RESIDENT } from './samples.ts';
 import { inboxPage, SIDES, withDemoBar, type OutboxRow } from './pages.ts';
@@ -41,7 +43,17 @@ export interface DemoEnv {
   ASK_LIMIT?: RateLimiter;
   /** Most AI answers the whole demo gives in a day, so a busy day can't use up the account's free allowance. */
   ASK_DAILY?: string;
+  /** Every copy, by name. A visitor's copy asks the shared one before it uses the AI. */
+  SANDBOX?: { idFromName(name: string): unknown; get(id: unknown): { fetch(request: Request): Promise<Response> } };
 }
+
+/** The name of the copy everyone who has only looked shares today. */
+export const sharedCopy = (build: DemoBuild, now = new Date()) => `${build.version}/shared/${today(timeZoneOf(build.pack), now)}`;
+
+/** Where a visitor's copy asks the shared one for part of the day's AI. The Worker never sends a visitor here. */
+export const SHARE_PATH = '/demo/ai-share';
+/** Characters that count as one answer: a question with its passages is about this long, and a packet can be many times that. */
+const ONE_ANSWER = 8000;
 
 /** Whose copy this is: the shared one, a visitor's, or a visitor's first. Set by the Worker, never the visitor. */
 export const COPY_HEADER = 'x-demo-copy';
@@ -133,6 +145,9 @@ export class DemoSandbox {
     const path = url.pathname.replace(/\/+$/, '') || '/';
     const { pack } = this.build;
 
+    if (path === SHARE_PATH && copy === 'shared') {
+      return new Response(null, { status: this.takeShare(Math.max(1, Math.min(100, Number(url.searchParams.get('n')) || 1))) ? 204 : 429 });
+    }
     if (path === '/demo/inbox') {
       const rows = this.storage.sql.exec('SELECT at, to_email, subject, body FROM demo_outbox ORDER BY id DESC LIMIT 50').toArray() as unknown as OutboxRow[];
       return this.page(inboxPage(pack, rows));
@@ -144,7 +159,7 @@ export class DemoSandbox {
       return new Response(null, { status: 303, headers: { location: '/me', 'cache-control': 'no-store', 'set-cookie': cookie(SESSION_COOKIE, token, SESSION_DAYS * 86_400) } });
     }
 
-    const response = await handle(request, this.appEnv(), pack, undefined, { who: this.staff, canAct: true });
+    const response = await handle(request, this.appEnv(copy === 'shared'), pack, undefined, { who: this.staff, canAct: true });
 
     // Remember the private link of a new request, so its desk page can point to the resident's side.
     const sent = /^\/r\/([A-Za-z0-9_-]{20,64})\?new=1$/.exec(response.headers.get('location') || '');
@@ -162,7 +177,7 @@ export class DemoSandbox {
   }
 
   /** What the app runs with: this copy's database, and an outbox in place of email. */
-  private appEnv(): Env {
+  private appEnv(shared: boolean): Env {
     const send = async (m: OutgoingEmail) => {
       this.storage.sql.exec('INSERT INTO demo_outbox (at, to_email, subject, body) VALUES (?, ?, ?, ?)', stamp(new Date()), m.to, m.subject, m.text);
       return {};
@@ -175,7 +190,7 @@ export class DemoSandbox {
       EMAIL_FROM: 'signin@example.org',
       NOTICE_FROM: 'requests@example.org',
       NOTICES: 'staff,requester',
-      AI: this.env.AI && this.countedAi(this.env.AI),
+      AI: this.env.AI && this.countedAi(this.env.AI, shared),
       AI_MODEL: this.env.AI_MODEL,
       FORM_LIMIT: this.env.FORM_LIMIT,
       ASK_LIMIT: this.env.ASK_LIMIT,
@@ -183,17 +198,29 @@ export class DemoSandbox {
   }
 
   /** The AI, until the day's share is used. After that a question still shows the matching passages. */
-  private countedAi(ai: AiBinding): AiBinding {
-    const most = Number(this.env.ASK_DAILY) > 0 ? Number(this.env.ASK_DAILY) : DEFAULT_ASK_DAILY;
-    const day = new Date().toISOString().slice(0, 10);
+  private countedAi(ai: AiBinding, shared: boolean): AiBinding {
     let allowed: boolean | null = null;
     const run = async (...args: Parameters<AiBinding['run']>) => {
       // One question makes two calls; count it once.
-      allowed ??= Number(this.storage.sql.exec('INSERT INTO demo_asks (day, asked) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET asked = asked + 1 RETURNING asked', day).toArray()[0].asked) <= most;
+      allowed ??= await this.mayAsk(Math.ceil(JSON.stringify(args[1]).length / ONE_ANSWER), shared);
       if (!allowed) throw new Error("the demo's AI share for today is used up");
       return ai.run(...args);
     };
     return { run } as AiBinding;
+  }
+
+  /** Counts `n` answers against the day's share, which one copy keeps for the whole demo. */
+  private async mayAsk(n: number, shared: boolean): Promise<boolean> {
+    if (shared || !this.env.SANDBOX) return this.takeShare(n);
+    const request = new Request(`https://demo.invalid${SHARE_PATH}?n=${n}`, { method: 'POST', headers: { [COPY_HEADER]: 'shared' } });
+    return (await this.env.SANDBOX.get(this.env.SANDBOX.idFromName(sharedCopy(this.build))).fetch(request)).ok;
+  }
+
+  private takeShare(n: number): boolean {
+    const most = Number(this.env.ASK_DAILY) > 0 ? Number(this.env.ASK_DAILY) : DEFAULT_ASK_DAILY;
+    const day = new Date().toISOString().slice(0, 10);
+    const [{ asked }] = this.storage.sql.exec('INSERT INTO demo_asks (day, asked) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET asked = asked + excluded.asked RETURNING asked', day, n).toArray();
+    return Number(asked) <= most;
   }
 
   /** What the bar says about this page. */

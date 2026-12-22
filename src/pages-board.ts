@@ -32,7 +32,7 @@ const STYLE = `
 .board-nav a{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:0 12px;border-radius:6px;color:var(--ink);text-decoration:none;font-weight:700;font-size:15px}
 .board-nav a:hover{background:var(--tint)}
 .board-nav a[aria-current]{background:var(--brand);color:var(--on-brand)}
-.board-nav .count{background:var(--highlight);color:var(--ink);border-radius:999px;padding:0 8px;font-size:13px}
+.board-nav .count{background:var(--warm);color:var(--ink);border-radius:999px;padding:0 8px;font-size:13px}
 .board-nav .sep{border-top:1px solid var(--line);margin:8px 0}
 @media (max-width:820px){.board{grid-template-columns:minmax(0,1fr);gap:16px}.board-nav{position:static;flex-direction:row;flex-wrap:wrap}.board-nav .sep{display:none}}
 .proto{background:var(--warm);border-radius:6px;padding:8px 20px;margin:8px 0 16px}
@@ -112,21 +112,21 @@ input[type=date]{min-height:48px;padding:10px 12px;border:1px solid var(--muted)
 `;
 
 const DEFAULT_COMING = [
-  { id: 'packets', title: 'Packet digests', text: 'Add the meeting packet and get a one-page summary that points to the pages it came from.' },
   { id: 'minutes', title: 'Minutes drafts', text: 'Turn a meeting recording into draft minutes for the secretary to correct and approve.' },
   { id: 'connectors', title: 'Email and recordings in', text: 'Forward an email or a meeting recording into the board room and file it to a project.' },
-  { id: 'money', title: 'Budget and reserves', text: 'Budget against actual and how long reserves last, from the monthly financial packet.' },
 ];
 
 function coming(pack: Pack) {
   return pack.board?.coming?.length ? pack.board.coming : DEFAULT_COMING;
 }
 
+const REPORTS = '/desk/board/reports';
 const NAV: Array<[string, string]> = [
   ['/desk/board', 'Needs the board'],
   ['/desk/board/projects', 'Projects'],
   ['/desk/board/calendar', 'Calendar'],
   ['/desk/board/decisions', 'Decisions'],
+  [REPORTS, 'Reports'],
   ['/desk/board/feedback', 'Feedback'],
 ];
 
@@ -146,8 +146,8 @@ function prototypeNote(pack: Pack, ctx: BoardContext): string {
   return `<section class="proto" aria-label="About this prototype"><p><span class="badge">Prototype</span> ${e(note)}</p>${thanks}${form}</section>`;
 }
 
-function shell(pack: Pack, ctx: BoardContext, active: string, title: string, inner: string): string {
-  const nav = NAV.map(([href, label]) => {
+export function shell(pack: Pack, ctx: BoardContext, active: string, title: string, inner: string, style = ''): string {
+  const nav = NAV.filter(([href]) => href !== REPORTS || pack.board?.reports).map(([href, label]) => {
     const count = href === '/desk/board/feedback' && ctx.openFeedback ? ` <span class="count" aria-label="${ctx.openFeedback} not done">${ctx.openFeedback}</span>` : '';
     return `<a href="${href}"${href === active ? ' aria-current="page"' : ''}>${e(label)}${count}</a>`;
   }).join('');
@@ -158,10 +158,10 @@ ${prototypeNote(pack, ctx)}
 <nav class="board-nav" aria-label="Board room">${nav}<span class="sep" aria-hidden="true"></span><a href="/desk">Requests</a>${pack.map ? '<a href="/desk/map">Map</a>' : ''}</nav>
 <div class="board-main">${inner}</div>
 </div></div></main>`;
-  return layout(pack, `${title} · Board room`, '/desk', body, undefined, STYLE);
+  return layout(pack, `${title} · Board room`, '/desk', body, undefined, STYLE + style);
 }
 
-function statusBadge(pack: Pack, status: string | null): string {
+export function statusBadge(pack: Pack, status: string | null): string {
   if (!status) return '';
   const group = statusGroup(pack, status);
   return `<span class="badge${group === 'active' ? '' : ` ${group}`}">${e(status)}</span>`;
@@ -177,11 +177,11 @@ function dueCell(item: BoardItem, today: string): string {
   return `${e(text)}${late ? ' <span class="due late">(past)</span>' : ''}`;
 }
 
-function clip(text: string, max: number): string {
+export function clip(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 }
 
-const projectHref = (id: string) => `/desk/board/projects/${encodeURIComponent(id)}`;
+export const projectHref = (id: string) => `/desk/board/projects/${encodeURIComponent(id)}`;
 const dateHref = (id: string) => `/desk/board/calendar/${encodeURIComponent(id)}`;
 
 function projectTable(pack: Pack, items: BoardItem[], today: string, caption: string): string {
@@ -315,7 +315,7 @@ function itemForm(pack: Pack, kind: ItemKind, item: BoardItem | null, values: Re
   return `<form method="post" action="${e(action)}" class="stack"><input type="hidden" name="form-action" value="save">${seen}${fields}<div><button class="btn" type="submit">${e(button)}</button></div></form>`;
 }
 
-function problemsBox(problems: string[]): string {
+export function problemsBox(problems: string[]): string {
   return problems.length ? `<div class="problems" role="alert"><p style="margin-top:0"><strong>Please fix this:</strong></p><ul>${problems.map((p) => `<li>${e(p)}</li>`).join('')}</ul></div>` : '';
 }
 
@@ -342,12 +342,12 @@ function decisionList(decisions: DecisionRow[], withProject = true): string {
   return `<div class="table-wrap"><table><thead><tr><th scope="col">Date</th><th scope="col">Decision</th><th scope="col">Result</th>${withProject ? '<th scope="col">Project</th>' : ''}<th scope="col">Source</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
-export function projectPage(pack: Pack, ctx: BoardContext, item: BoardItem, changes: ChangeRow[], decisions: DecisionRow[], lists: Record<string, string[]>, problems: string[] = [], values: Record<string, string> = {}, saved = false, wholeHistory = false): string {
+export function projectPage(pack: Pack, ctx: BoardContext, item: BoardItem, changes: ChangeRow[], decisions: DecisionRow[], lists: Record<string, string[]>, problems: string[] = [], values: Record<string, string> = {}, saved = false, wholeHistory = false, suggested = ''): string {
   const archive = ctx.canAct
     ? `<form method="post" action="${projectHref(item.id)}"><input type="hidden" name="form-action" value="${item.archived ? 'restore' : 'archive'}"><button class="btn outline" type="submit">${item.archived ? 'Bring back to the list' : 'Archive this project'}</button></form>`
     : '';
   const edit = ctx.canAct
-    ? `<details${problems.length ? ' open' : ''}><summary>Change this project</summary>${problemsBox(problems)}${itemForm(pack, 'project', item, values, projectHref(item.id), lists, 'Save changes')}</details>`
+    ? `<details id="change"${problems.length || suggested ? ' open' : ''}><summary>Change this project</summary>${problemsBox(problems)}${suggested ? `<p class="callout">${e(suggested)}</p>` : ''}${itemForm(pack, 'project', item, values, projectHref(item.id), lists, 'Save changes')}</details>`
     : '';
   const inner = `<p class="label"><a href="/desk/board/projects">Projects</a></p>
 <h1>${e(item.id)}: ${e(item.title)}</h1>
@@ -582,7 +582,7 @@ function decisionForm(ctx: BoardContext, projects: BoardItem[], values: Record<s
 <div><button class="btn" type="submit">Record the decision</button></div></form>`;
 }
 
-export function meetingPage(pack: Pack, ctx: BoardContext, m: Meeting, decisions: DecisionRow[], projects: BoardItem[], others: BoardItem[], problems: string[] = [], values: Record<string, string> = {}): string {
+export function meetingPage(pack: Pack, ctx: BoardContext, m: Meeting, decisions: DecisionRow[], projects: BoardItem[], others: BoardItem[], problems: string[] = [], values: Record<string, string> = {}, packet: { html: string; style: string } = { html: '', style: '' }): string {
   const date = m.item.on_date!;
   const left = daysBetween(ctx.today, date);
   const when = left > 1 ? `in ${left} days` : left === 1 ? 'tomorrow' : left === 0 ? 'today' : `${-left} days ago`;
@@ -600,11 +600,12 @@ export function meetingPage(pack: Pack, ctx: BoardContext, m: Meeting, decisions
 <p class="meta">${e(showDate(date))}${m.item.fields.time ? `, ${e(m.item.fields.time)}` : ''}, ${e(when)}.${m.item.owner ? ` ${e(columnLabel(pack, 'date', 'owner'))}: ${e(m.item.owner)}.` : ''}</p>
 <div class="actions" style="margin-bottom:16px"><a class="btn outline" href="${dateHref(m.item.id)}.ics">Add to your calendar<span class="sr">: ${e(m.item.title)}</span></a></div>
 ${note}
+${packet.html}
 <section aria-labelledby="h-agenda"><h2 id="h-agenda">Projects that come to this meeting (${m.projects.length})</h2>${cards}</section>
 ${sameDay}
 <section aria-labelledby="h-dec"><h2 id="h-dec">Decisions recorded for this date</h2>${decisionList(decisions)}${record}</section>
 ${more ? `<p>Other meetings: ${more}</p>` : ''}`;
-  return shell(pack, ctx, '/desk/board/calendar', m.item.title, inner);
+  return shell(pack, ctx, '/desk/board/calendar', m.item.title, inner, packet.style);
 }
 
 export function decisionsPage(pack: Pack, ctx: BoardContext, decisions: DecisionRow[], projects: BoardItem[], problems: string[] = [], values: Record<string, string> = {}, notice = ''): string {

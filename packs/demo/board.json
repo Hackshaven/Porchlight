@@ -99,5 +99,21 @@
     "meetings": [
       "Meeting"
     ]
+  },
+  "reports": {
+    "financials": {
+      "due": 15
+    },
+    "reviewer": "the Treasurer",
+    "known": [
+      "Maple Commons",
+      "Juniper Property Services",
+      "Green Row Grounds",
+      "Example Tree Care",
+      "Pondside Pumps",
+      "Clearwater Fountains",
+      "Harbor Aquatics",
+      "Brushwork Painting"
+    ]
   }
 }

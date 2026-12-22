@@ -6,22 +6,17 @@
 
 import buildJson from '../src/generated/demo.json' with { type: 'json' };
 import { handle, sameOrigin } from '../src/index.ts';
-import { today } from '../src/clocks.ts';
-import { base64url, timeZoneOf } from '../src/requests.ts';
+import { base64url } from '../src/requests.ts';
 import { cookie, readCookie } from '../src/signin.ts';
 import { underLimit, visitorKey, type RateLimiter } from '../src/guard.ts';
-import { COPY_HEADER, COPY_HOURS, DemoSandbox, GONE_HEADER, PAGE_HEADERS, type Copy, type DemoBuild, type DemoEnv, type SandboxStorage } from './sandbox.ts';
+import { COPY_HEADER, COPY_HOURS, DemoSandbox, GONE_HEADER, PAGE_HEADERS, sharedCopy, type Copy, type DemoBuild, type DemoEnv, type SandboxStorage } from './sandbox.ts';
 import { aboutPage, withDemoBar } from './pages.ts';
 
 const build = buildJson as unknown as DemoBuild;
 const COPY_COOKIE = '__Host-demo';
 
-interface Stub {
-  fetch(request: Request): Promise<Response>;
-}
-
 export interface WorkerEnv extends DemoEnv {
-  SANDBOX: { idFromName(name: string): unknown; get(id: unknown): Stub };
+  SANDBOX: NonNullable<DemoEnv['SANDBOX']>;
   /** Private copies one address may start in a minute. */
   COPY_LIMIT?: RateLimiter;
   /** Forms one address may send in a minute, on top of the app's own limits. The desk has none, because its staff are trusted; here everyone is staff. */
@@ -46,9 +41,9 @@ export async function demo(request: Request, env: WorkerEnv, now = new Date()): 
   const send = (name: string, copy: Copy, from: Request): Promise<Response> => {
     const forwarded = new Request(from);
     forwarded.headers.set(COPY_HEADER, copy);
-    return env.SANDBOX.get(env.SANDBOX.idFromName(`${build.version}/${name}`)).fetch(forwarded);
+    return env.SANDBOX.get(env.SANDBOX.idFromName(name)).fetch(forwarded);
   };
-  const shared = () => send(`shared/${today(timeZoneOf(build.pack), now)}`, 'shared', request);
+  const shared = () => send(sharedCopy(build, now), 'shared', request);
 
   if (SHARED.test(path)) return shared();
   if (!RECORDS.test(path)) {
@@ -62,7 +57,7 @@ export async function demo(request: Request, env: WorkerEnv, now = new Date()): 
   }
   const mine = readCookie(request, COPY_COOKIE);
   if (mine) {
-    const answer = await send(`visitor/${mine}`, 'visitor', reading ? request : request.clone());
+    const answer = await send(`${build.version}/visitor/${mine}`, 'visitor', reading ? request : request.clone());
     if (!answer.headers.has(GONE_HEADER)) return answer;
   }
   if (reading) return shared();
@@ -70,7 +65,7 @@ export async function demo(request: Request, env: WorkerEnv, now = new Date()): 
   // The first form a visitor sends starts their own copy.
   if (!(await underLimit(env.COPY_LIMIT, visitorKey(request)))) return plain(429, 'The demo is busy. Please wait a minute, then try again.');
   const token = base64url(crypto.getRandomValues(new Uint8Array(24)));
-  const answer = await send(`visitor/${token}`, 'new', request);
+  const answer = await send(`${build.version}/visitor/${token}`, 'new', request);
   const headers = new Headers(answer.headers);
   headers.append('set-cookie', cookie(COPY_COOKIE, token, COPY_HOURS * 3600));
   return new Response(answer.body, { status: answer.status, headers });

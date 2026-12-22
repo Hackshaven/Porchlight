@@ -36,7 +36,7 @@ const packFiles = readdirSync(packDir, { recursive: true, withFileTypes: true })
 // A visitor's copy is made by one version. When the tables, documents or samples change,
 // a new version starts fresh copies instead of reading old ones.
 const hash = createHash('sha256');
-for (const part of [...migrations, library, readFileSync(join(root, 'demo', 'samples.ts'), 'utf8'), readFileSync(join(root, 'demo', 'sandbox.ts'), 'utf8')]) hash.update(part).update('\0');
+for (const part of [...migrations, library, readFileSync(join(root, 'demo', 'samples.ts'), 'utf8'), readFileSync(join(root, 'demo', 'reports.ts'), 'utf8'), readFileSync(join(root, 'demo', 'sandbox.ts'), 'utf8')]) hash.update(part).update('\0');
 
 const pack = JSON.parse(readFileSync(join(root, 'src', 'generated', 'pack.json'), 'utf8'));
 writeFileSync(join(root, 'src', 'generated', 'demo.json'), JSON.stringify({ pack, packFiles, migrations, library, version: hash.digest('hex').slice(0, 12) }));

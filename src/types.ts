@@ -300,6 +300,27 @@ export interface BoardColumn {
   skip?: boolean;
 }
 
+/** When a kind of monthly report is due. */
+export interface ReportSchedulePack {
+  /** The day of the next month each month's report is due. */
+  due: number;
+  /** The first month to expect, such as "2027-01". Without it, the month of the first report added. */
+  from?: string;
+}
+
+export interface BoardReportsPack {
+  /** The balance sheet and budget comparison. A month past its due day is flagged. */
+  financials?: ReportSchedulePack;
+  /** The manager's written report. Leave it out when one comes only with meetings. */
+  management?: ReportSchedulePack;
+  /** Who looks over the questions before they go to the manager. Use a role, such as "the Treasurer". */
+  reviewer?: string;
+  /** Names that aren't owners' and stay in what is saved: the manager, vendors, contractors. */
+  known?: string[];
+  /** The most one account should hold, in dollars, before asking whether it's insured. Default 250000. */
+  insuredLimit?: number;
+}
+
 /** The board room: the board's projects, calendar, decisions and feedback, on the staff desk (docs/board.md). */
 export interface BoardPack {
   /** Shows this note, with a feedback box, at the top of every board page while the board tries it out. */
@@ -318,6 +339,8 @@ export interface BoardPack {
     /** Categories that mean a board meeting. Default: "Meeting" and "Meetings". */
     meetings?: string[];
   };
+  /** The manager's monthly reports and packet summaries (docs/reports.md). Without it those pages are off. */
+  reports?: BoardReportsPack;
   /** Ideas that aren't built yet, each shown with a way to say whether it would help. */
   coming?: Array<{ id: string; title: string; text: string }>;
 }
@@ -345,6 +368,8 @@ export interface Pack {
    * The build copies each one to the site's static files under /art/ with a content hash in its name.
    */
   art?: Record<string, ArtFile>;
+  /** The script that reads report PDFs in the browser, when the board room takes reports. */
+  reader?: { js: string; worker: string };
   /** The 3D map, when the pack has a map/map.json (docs/map.md). */
   map?: BuiltMap;
 }
