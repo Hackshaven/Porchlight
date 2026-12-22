@@ -7,7 +7,7 @@ import { layout } from './render.ts';
 import { daysBetween, showDate } from './clocks.ts';
 import { stampText } from './pages-requests.ts';
 import {
-  columnLabel, columnsFor, editableColumns, HISTORY_SHOWN, isMeeting, RESULTS, statusGroup, valueOf,
+  columnLabel, columnsFor, editableColumns, HISTORY_SHOWN, isMeeting, meetingHref, RESULTS, statusGroup, valueOf,
   type BoardItem, type BoardSummary, type ChangeRow, type DecisionRow, type FeedbackRow, type ImportPlan, type ItemKind, type Meeting, type ParsedCsv,
 } from './board.ts';
 
@@ -176,7 +176,7 @@ export function boardHome(pack: Pack, ctx: BoardContext, s: BoardSummary): strin
     ? `<ul>${s.clocks.map((c) => `<li><strong>${e(c.label)}</strong>: ${c.open} open, the soonest due ${e(short(c.soonest))}</li>`).join('')}</ul>`
     : '<p>No request clocks are running.</p>';
   const upcoming = s.upcoming.length
-    ? `<ul>${s.upcoming.map((d) => `<li><strong>${e(short(d.on_date!))}</strong>: <a href="${isMeeting(pack, d) ? `/desk/board/meeting/${d.on_date}` : dateHref(d.id)}">${e(d.title)}</a></li>`).join('')}</ul><p><a href="/desk/board/calendar">The whole calendar</a></p>`
+    ? `<ul>${s.upcoming.map((d) => `<li><strong>${e(short(d.on_date!))}</strong>: <a href="${isMeeting(pack, d) ? meetingHref(d) : dateHref(d.id)}">${e(d.title)}</a></li>`).join('')}</ul><p><a href="/desk/board/calendar">The whole calendar</a></p>`
     : '<p>Nothing on the calendar yet. <a href="/desk/board/calendar">Add dates</a>.</p>';
   const changes = s.changes.length ? `<ul>${s.changes.map((c) => `<li>${e(c)}</li>`).join('')}</ul>` : '<p>Nothing changed in the last week.</p>';
   const ideas = coming(pack)
@@ -345,7 +345,7 @@ function monthName(date: string): string {
 /** One date in a list. A meeting links to its meeting page, unless `details` (already on that page). */
 function dateLine(pack: Pack, d: BoardItem, details = false): string {
   const meeting = isMeeting(pack, d) && !details;
-  const link = meeting ? `<a href="/desk/board/meeting/${d.on_date}">${e(d.title)}</a>` : `<a href="${dateHref(d.id)}">${e(d.title)}</a>`;
+  const link = meeting ? `<a href="${meetingHref(d)}">${e(d.title)}</a>` : `<a href="${dateHref(d.id)}">${e(d.title)}</a>`;
   const cat = d.fields.category ? ` <span class="badge cat">${e(d.fields.category)}</span>` : '';
   const lead = d.owner ? `<small>${e(columnLabel(pack, 'date', 'owner'))}: ${e(d.owner)}</small>` : '';
   return `<li><time datetime="${e(d.on_date || '')}">${e(d.on_date ? short(d.on_date) : '')}</time><div>${link}${cat}${lead}${meeting ? ` <small><a href="${dateHref(d.id)}">Details of this date</a></small>` : ''}</div></li>`;
@@ -387,7 +387,7 @@ export function datePage(pack: Pack, ctx: BoardContext, item: BoardItem, changes
   const edit = ctx.canAct
     ? `<details${problems.length ? ' open' : ''}><summary>Change this date</summary>${problemsBox(problems)}${itemForm(pack, 'date', item, values, dateHref(item.id), lists, 'Save changes')}</details>`
     : '';
-  const meeting = isMeeting(pack, item) && item.on_date ? `<p><a class="btn" href="/desk/board/meeting/${item.on_date}">Get ready for this meeting</a></p>` : '';
+  const meeting = isMeeting(pack, item) && item.on_date ? `<p><a class="btn" href="${meetingHref(item)}">Get ready for this meeting</a></p>` : '';
   const inner = `<p class="label"><a href="/desk/board/calendar">Calendar</a></p>
 <h1>${e(item.title)}</h1>
 ${item.archived ? '<p class="callout">This date is off the calendar.</p>' : ''}${saved ? '<p role="status" class="callout">Saved.</p>' : ''}
@@ -420,10 +420,10 @@ export function meetingPage(pack: Pack, ctx: BoardContext, m: Meeting, decisions
         .map((p) => `<li class="need"><p class="label">${e(p.id)}${p.owner ? ` · ${e(p.owner)}` : ''}</p><h3>${e(p.title)}</h3>${statusBadge(pack, p.status)}${p.fields.next ? `<p>${e(clip(p.fields.next, 280))}</p>` : ''}<a class="btn outline" href="${projectHref(p.id)}">Open project<span class="sr">: ${e(p.title)}</span></a></li>`)
         .join('')}</ul>`
     : `<p>No projects are due on this date. Set a project's ${e(columnLabel(pack, 'project', 'due').toLowerCase())} to a date such as "${e(showDate(date).replace(/^\w+, /, ''))}" to list it here.</p>`;
-  const sameDay = m.sameDay.length ? `<section aria-labelledby="h-same"><h2 id="h-same">Also on the calendar that day</h2><ul class="dates">${m.sameDay.map((d) => dateLine(pack, d, true)).join('')}</ul></section>` : '';
+  const sameDay = m.sameDay.length ? `<section aria-labelledby="h-same"><h2 id="h-same">Also on the calendar that day</h2><ul class="dates">${m.sameDay.map((d) => dateLine(pack, d)).join('')}</ul></section>` : '';
   const note = m.item.fields.note ? `<section class="card" aria-labelledby="h-note"><h2 id="h-note">${e(columnLabel(pack, 'date', 'note'))}</h2><p style="white-space:pre-line;margin:0">${e(m.item.fields.note)}</p></section>` : '';
-  const record = ctx.canAct ? `<details${problems.length ? ' open' : ''}><summary>Record a decision from this meeting</summary>${decisionForm(ctx, projects, { decided_on: date, ...values }, problems, `/desk/board/meeting/${date}`)}</details>` : '';
-  const more = others.filter((o) => o.on_date !== date).map((o) => `<a href="/desk/board/meeting/${o.on_date}">${e(short(o.on_date!))}</a>`).join(' · ');
+  const record = ctx.canAct ? `<details${problems.length ? ' open' : ''}><summary>Record a decision from this meeting</summary>${decisionForm(ctx, projects, { decided_on: date, ...values }, problems, meetingHref(m.item))}</details>` : '';
+  const more = others.filter((o) => o !== m.item && o.id !== m.item.id).map((o) => `<a href="${meetingHref(o)}">${e(short(o.on_date!))}${o.on_date === date ? `: ${e(o.title)}` : ''}</a>`).join(' · ');
   const inner = `<p class="label"><a href="/desk/board/calendar">Calendar</a></p>
 <h1>${e(m.item.title)}</h1>
 <p class="meta">${e(showDate(date))}, ${e(when)}.${m.item.owner ? ` ${e(columnLabel(pack, 'date', 'owner'))}: ${e(m.item.owner)}.` : ''}</p>

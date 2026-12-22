@@ -168,13 +168,19 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     return http.page(calendarPage(pack, ctx, await listItems(db, 'date'), notice));
   }
 
-  const meeting = /^\/desk\/board\/meeting\/(\d{4}-\d{2}-\d{2}|next)$/.exec(path);
+  const meeting = /^\/desk\/board\/meeting\/(\d{4}-\d{2}-\d{2}|next)(?:\/([^/]+))?$/.exec(path);
   if (meeting) {
     if (isPost) return http.refused(405, 'Nothing to send here.');
     const projects = await listItems(db, 'project');
     const dates = await listItems(db, 'date');
     const next = meeting[1] === 'next';
-    const m = meetingOn(pack, projects, dates, next ? ctx.today : meeting[1], !next);
+    let id: string | undefined;
+    try {
+      id = meeting[2] === undefined || next ? undefined : decodeURIComponent(meeting[2]);
+    } catch {
+      return http.notFound();
+    }
+    const m = meetingOn(pack, projects, dates, next ? ctx.today : meeting[1], !next, id);
     if (!m) return http.notFound();
     const choices = await decisionProjects(db, projects);
     return http.page(meetingPage(pack, ctx, m, await listDecisions(db, { on: m.item.on_date! }), choices, dates.filter((d) => isMeeting(pack, d))));
@@ -195,10 +201,10 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
         return http.redirect(back === '/desk/board/decisions' ? '/desk/board/decisions?recorded=1' : back);
       }
       const values = Object.fromEntries(['decided_on', 'text', 'result', 'vote', 'project_id', 'source'].map((k) => [k, String(field(k) || '')]));
-      const m = /^\/desk\/board\/meeting\/(\d{4}-\d{2}-\d{2})$/.exec(back);
+      const m = /^\/desk\/board\/meeting\/(\d{4}-\d{2}-\d{2})(?:\/([A-Za-z0-9._~-]+))?$/.exec(back);
       if (m) {
         const dates = await listItems(db, 'date');
-        const found = meetingOn(pack, live, dates, m[1], true);
+        const found = meetingOn(pack, live, dates, m[1], true, m[2]);
         if (found) return http.page(meetingPage(pack, ctx, found, await listDecisions(db, { on: m[1] }), projects, dates.filter((d) => isMeeting(pack, d)), problems, values), 422);
       }
       return http.page(decisionsPage(pack, ctx, await listDecisions(db), projects, problems, values), 422);

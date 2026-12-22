@@ -366,7 +366,11 @@ test('archived dates have a list, long histories a link to the rest, and meeting
   assert.match(archived, /Old deadline/);
   const page = await (await get(env, `/desk/board/meeting/${meeting}`)).text();
   assert.match(page, /Also on the calendar that day/);
-  assert.match(page, /href="\/desk\/board\/calendar\/D-[12]">(Election setup|Quarterly board meeting)<\/a>/);
+  assert.match(page, /<h1>Quarterly board meeting<\/h1>/);
+  assert.match(page, new RegExp(`href="/desk/board/meeting/${meeting}/D-2">Election setup</a>`));
+  const second = await (await get(env, `/desk/board/meeting/${meeting}/D-2`)).text();
+  assert.match(second, /<h1>Election setup<\/h1>/, 'the second meeting that day has its own page');
+  assert.equal((await get(env, `/desk/board/meeting/${meeting}/D-3`)).status, 404, 'not a meeting');
   const db = env.DB!;
   for (let i = 0; i < 105; i++) await updateItem(db, 'date', 'D-2', { date: meeting, title: 'Election setup', note: `Try ${i}` }, staff, new Date(Date.now() + i * 1000));
   const short = await (await get(env, '/desk/board/calendar/D-2')).text();
@@ -423,4 +427,10 @@ test('past four request deadlines, one more card counts the rest, and a reply af
   assert.equal(more?.text, 'M-0005, M-0006.');
   const waiting = s.needs.find((n) => n.label === 'Waiting for a reply');
   assert.equal(waiting?.text, 'M-0006', 'the requester wrote after it was marked as waiting on them');
+});
+
+test('an apostrophe a cell really starts with survives a download and a bring-in', () => {
+  const cells = ["'-5 is not a formula", "'quoted'", 'plain', '=SUM(A1)'];
+  assert.deepEqual(parseCsv(toCsv([cells])), [cells]);
+  assert.deepEqual(parseCsv("'Tis the season,'x\n"), [["'Tis the season", "'x"]], 'a file from elsewhere keeps its apostrophes');
 });

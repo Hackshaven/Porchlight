@@ -52,15 +52,16 @@ export function parseCsv(text: string): string[][] {
 }
 
 // A spreadsheet treats a cell that starts with one of these as a formula, so exports put an
-// apostrophe in front of them (and imports take it off again).
-const FORMULA = /^[=+\-@\t\r]/;
+// apostrophe in front of them, and imports take it off again. A cell that already starts with an
+// apostrophe gets one more, so it comes back as it was. Any other apostrophe is left alone.
+const GUARDED = /^[=+\-@\t\r']/;
 
 function guard(cell: string): string {
-  return FORMULA.test(cell) ? `'${cell}` : cell;
+  return GUARDED.test(cell) ? `'${cell}` : cell;
 }
 
 function unguard(cell: string): string {
-  return cell.startsWith("'") && FORMULA.test(cell.slice(1)) ? cell.slice(1) : cell;
+  return cell.startsWith("'") && GUARDED.test(cell.slice(1)) ? cell.slice(1) : cell;
 }
 
 /** Writes rows as CSV with Windows line endings, which every spreadsheet reads. */

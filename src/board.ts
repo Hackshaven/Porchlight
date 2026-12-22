@@ -648,8 +648,15 @@ export interface BoardSummary {
 const showShort = (date: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }).format(new Date(`${date}T00:00:00Z`));
 
 /** The next board meeting on or after `day`, with what comes to it. */
-export function meetingOn(pack: Pack, projects: BoardItem[], dates: BoardItem[], day: string, exact = false): Meeting | null {
-  const item = dates.find((d) => d.on_date && (exact ? d.on_date === day : d.on_date >= day) && isMeeting(pack, d));
+/** A meeting's own page. Its date and ID, since a day can hold more than one meeting. */
+export const meetingHref = (item: BoardItem) => `/desk/board/meeting/${item.on_date}/${encodeURIComponent(item.id)}`;
+
+/**
+ * The meeting on `day` (or the first one from `day` on, unless `exact`), with the projects due at it.
+ * With `id`, that meeting and no other.
+ */
+export function meetingOn(pack: Pack, projects: BoardItem[], dates: BoardItem[], day: string, exact = false, id?: string): Meeting | null {
+  const item = dates.find((d) => d.on_date && (exact ? d.on_date === day : d.on_date >= day) && isMeeting(pack, d) && (id === undefined || d.id === id));
   if (!item) return null;
   return {
     item,
@@ -686,7 +693,7 @@ export async function boardSummary(db: Database, pack: Pack, day: string): Promi
       label: `${left === 0 ? 'Today' : left === 1 ? 'Tomorrow' : `In ${left} days`} · ${showShort(m.item.on_date!)}`,
       title: n ? `${n} project${n === 1 ? ' comes' : 's come'} to the ${m.item.title}` : m.item.title,
       text: n ? m.projects.slice(0, 6).map((p) => p.id).join(', ') + (n > 6 ? ' and more' : '') : 'No projects are marked for this meeting yet.',
-      href: `/desk/board/meeting/${m.item.on_date}`,
+      href: meetingHref(m.item),
       action: 'Get ready',
       when: m.item.on_date!,
     });
