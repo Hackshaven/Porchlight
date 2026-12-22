@@ -55,7 +55,9 @@ export async function feedFor(db: Database, token: string, now = new Date()): Pr
   if (!row) return null;
   const hourAgo = stamp(new Date(now.getTime() - 3_600_000));
   if (!row.last_used_at || row.last_used_at < hourAgo) {
-    await db.prepare('UPDATE calendar_feeds SET last_used_at = ? WHERE id = ?').bind(stamp(now), row.id).run();
+    // The condition is repeated in the UPDATE, so two calendars checking at the same moment write once.
+    await db.prepare('UPDATE calendar_feeds SET last_used_at = ? WHERE id = ? AND (last_used_at IS NULL OR last_used_at < ?)')
+      .bind(stamp(now), row.id, hourAgo).run();
   }
   return row;
 }

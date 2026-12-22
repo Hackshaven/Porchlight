@@ -31,10 +31,13 @@ A live link is a secret address that Apple Calendar, Google Calendar or Outlook 
 
 Calendar apps can't sign in, so the address itself is the key: anyone who has a link sees the calendar's dates and notes until it's turned off. The file is the same as the "Everything" or "Board meetings only" download, with a hint to check every hour. Apple Calendar lets each person choose how often it checks. Google Calendar picks its own schedule, usually within a day.
 
-Live links are off unless the deployment turns them on, in two steps, in this order:
+Live links are off unless the deployment turns them on, in three steps:
 
-1. In Cloudflare Zero Trust, edit the Access application in front of the site, go to **Destinations**, **Manage public paths**, and add `/feed/board/*`. Requests for that path then skip the sign-in. Everything else stays behind it.
-2. Set the variable `CALENDAR_FEEDS` to `on` in `wrangler.jsonc` (`"vars": { "CALENDAR_FEEDS": "on" }`).
+1. Keep the secret addresses out of the Worker's logs. With Workers Logs on (`"observability": { "enabled": true }`), Cloudflare writes one invocation log per request with the full URL, and its redaction rules may not catch a secret in the path. Turn those off and keep the app's own logs, which never include the secret: `"observability": { "enabled": true, "logs": { "invocation_logs": false } }` ([Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/#invocation-logs)). Do this in the same change as step 3, or before it.
+2. In Cloudflare Zero Trust, edit the Access application in front of the site, go to **Destinations**, **Manage public paths**, and add `/feed/board/*`. Requests for that path then skip the sign-in. Everything else stays behind it.
+3. Set the variable `CALENDAR_FEEDS` to `on` in `wrangler.jsonc` (`"vars": { "CALENDAR_FEEDS": "on" }`).
+
+Steps 2 and 3 can happen in either order.
 
 Without the variable, `/feed/board/` and the links page are not found, even if Access lets the request through. Without the public path, calendar apps get the Access sign-in page instead of the calendar.
 
