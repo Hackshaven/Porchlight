@@ -214,23 +214,33 @@ ${projectTable(pack, items, ctx.today, 'Projects')}`;
   return shell(pack, ctx, '/desk/board/projects', 'Projects', inner);
 }
 
-function linkList(text: string): string {
-  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
-  const items = lines.map((line) => {
-    const m = /https:\/\/[^\s<>"]+/.exec(line);
-    if (!m) return `<li>${e(line)}</li>`;
-    const before = line.slice(0, m.index).replace(/[:\s]+$/, '').trim();
-    let name = before;
-    if (!name) {
-      try {
-        const u = new URL(m[0]);
-        name = u.hostname === 'drive.google.com' && u.pathname.includes('/folders/') ? 'Project folder' : u.hostname;
-      } catch {
-        name = 'Link';
-      }
+/** A plain name for a link, from its address. */
+function linkName(href: string): string {
+  try {
+    const u = new URL(href);
+    if (u.hostname === 'drive.google.com') return u.pathname.includes('/folders/') ? 'Folder' : 'Drive file';
+    if (u.hostname === 'docs.google.com') {
+      const kind = u.pathname.split('/')[1];
+      return kind === 'spreadsheets' ? 'Spreadsheet' : kind === 'presentation' ? 'Slides' : kind === 'forms' ? 'Form' : 'Document';
     }
-    return `<li><a href="${e(m[0])}" rel="noreferrer">${e(name)}</a></li>`;
-  });
+    return u.hostname.replace(/^www\./, '');
+  } catch {
+    return 'Link';
+  }
+}
+
+/** Each https address in the text as a link, named by the words before it on its line. */
+function linkList(text: string): string {
+  const items: string[] = [];
+  for (const line of text.split('\n').map((l) => l.trim()).filter(Boolean)) {
+    const urls = [...line.matchAll(/https:\/\/[^\s<>"]+/g)];
+    if (!urls.length) {
+      items.push(`<li>${e(line)}</li>`);
+      continue;
+    }
+    const label = line.slice(0, urls[0].index).replace(/[:\s]+$/, '').trim();
+    urls.forEach((m, i) => items.push(`<li><a href="${e(m[0])}" rel="noreferrer">${e(i === 0 && label ? label : linkName(m[0]))}</a></li>`));
+  }
   return `<ul style="margin:0;padding-left:20px">${items.join('')}</ul>`;
 }
 

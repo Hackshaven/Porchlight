@@ -247,3 +247,23 @@ test('the pack check catches board settings the board room cannot use', async ()
     assert.ok(errors.some((e) => want.test(e)), `${want} in ${errors.join(' | ')}`);
   }
 });
+
+test('two meetings in the next weeks each get a card, so the one with projects is not hidden', async () => {
+  const db = testDatabase();
+  await addItem(db, 'date', { date: day(12), title: 'Organizational meeting', category: 'Meeting' }, staff);
+  await addItem(db, 'date', { date: day(41), title: 'First quarter meeting', category: 'Meeting' }, staff);
+  await addItem(db, 'date', { date: day(41), title: 'Tax forms due', category: 'Taxes' }, staff);
+  await addItem(db, 'project', { id: 'T-2', title: 'Pruning bids', status: 'Deferred', due: `${written(day(41))} meeting` }, staff);
+  await addItem(db, 'project', { id: 'E-1', title: 'Meter pedestal', status: 'Tabled', due: `${written(day(41))} meeting` }, staff);
+  await addItem(db, 'project', { id: 'G-1', title: 'Ratify officers', status: 'Open', due: `${written(day(41))} meeting` }, staff);
+  const s = await boardSummary(db, pack, today(timeZoneOf(pack)));
+  assert.deepEqual(s.needs.map((n) => n.title), ['Organizational meeting', '3 projects come to the First quarter meeting']);
+  assert.equal(s.needs[1].text, 'T-2, E-1, G-1', 'paused projects still come to the meeting they are due at');
+});
+
+test('every address in a documents cell becomes a link', async () => {
+  const env = envWithDb();
+  await post(env, '/desk/board/projects/new', { action: 'save', id: 'F-4', title: 'Reserve study', links: 'https://docs.google.com/document/d/abc/edit https://drive.google.com/drive/folders/xyz\nScorecard: https://docs.google.com/spreadsheets/d/def/edit' });
+  const page = await (await get(env, '/desk/board/projects/F-4')).text();
+  for (const name of ['>Document</a>', '>Folder</a>', '>Scorecard</a>']) assert.ok(page.includes(name), name);
+});

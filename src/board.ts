@@ -576,22 +576,32 @@ export async function boardSummary(db: Database, pack: Pack, day: string): Promi
   const dates = await listItems(db, 'date');
   const needs: Need[] = [];
   const meeting = meetingOn(pack, projects, dates, day);
-  if (meeting && daysBetween(day, meeting.item.on_date!) <= 45) {
-    const n = meeting.projects.length;
-    const left = daysBetween(day, meeting.item.on_date!);
+  // Each meeting in the next 45 days gets a card, up to two, so a meeting with projects due at it
+  // isn't hidden behind an earlier one.
+  const meetings: Meeting[] = [];
+  const horizon = dueDate(day, 45, 'calendar');
+  for (const d of dates) {
+    if (meetings.length === 2 || !d.on_date || d.on_date > horizon) continue;
+    if (d.on_date < day || !isMeeting(pack, d) || meetings.some((m) => m.item.on_date === d.on_date)) continue;
+    meetings.push(meetingOn(pack, projects, dates, d.on_date, true)!);
+  }
+  for (const m of meetings) {
+    const n = m.projects.length;
+    const left = daysBetween(day, m.item.on_date!);
     needs.push({
       tone: left <= 14 ? 'soon' : 'info',
-      label: `${left === 0 ? 'Today' : left === 1 ? 'Tomorrow' : `In ${left} days`} · ${showShort(meeting.item.on_date!)}`,
-      title: n ? `${n} project${n === 1 ? ' comes' : 's come'} to the ${meeting.item.title}` : meeting.item.title,
-      text: n ? meeting.projects.slice(0, 6).map((p) => p.id).join(', ') + (n > 6 ? ' and more' : '') : 'No projects are marked for this meeting yet.',
-      href: `/desk/board/meeting/${meeting.item.on_date}`,
+      label: `${left === 0 ? 'Today' : left === 1 ? 'Tomorrow' : `In ${left} days`} · ${showShort(m.item.on_date!)}`,
+      title: n ? `${n} project${n === 1 ? ' comes' : 's come'} to the ${m.item.title}` : m.item.title,
+      text: n ? m.projects.slice(0, 6).map((p) => p.id).join(', ') + (n > 6 ? ' and more' : '') : 'No projects are marked for this meeting yet.',
+      href: `/desk/board/meeting/${m.item.on_date}`,
       action: 'Get ready',
-      when: meeting.item.on_date!,
+      when: m.item.on_date!,
     });
   }
+  const meetingDays = new Set(meetings.map((m) => m.item.on_date));
   const soon = dueDate(day, 14, 'calendar');
   for (const p of projects) {
-    if (!p.on_date || p.on_date > soon || p.on_date === meeting?.item.on_date || statusGroup(pack, p.status) === 'waiting') continue;
+    if (!p.on_date || p.on_date > soon || meetingDays.has(p.on_date) || statusGroup(pack, p.status) === 'waiting') continue;
     const late = p.on_date < day;
     needs.push({
       tone: late ? 'late' : 'soon',
@@ -605,7 +615,7 @@ export async function boardSummary(db: Database, pack: Pack, day: string): Promi
   }
   const month = dueDate(day, 30, 'calendar');
   for (const d of dates) {
-    if (!d.on_date || d.on_date < day || d.on_date > month || isMeeting(pack, d) || d.on_date === meeting?.item.on_date) continue;
+    if (!d.on_date || d.on_date < day || d.on_date > month || isMeeting(pack, d) || meetingDays.has(d.on_date)) continue;
     needs.push({
       tone: daysBetween(day, d.on_date) <= 7 ? 'soon' : 'info',
       label: `Deadline · ${showShort(d.on_date)}`,
