@@ -1,4 +1,4 @@
-import { LIBRARY_KINDS, SPOTS, TEXT_FROM, type LibraryManifest, type Pack, type Who } from './types.ts';
+import { LIBRARY_KINDS, SPOTS, TEXT_FROM, type BoardPack, type LibraryManifest, type Pack, type Who } from './types.ts';
 
 const WHO: Who[] = ['association', 'owner', 'shared', 'ask'];
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -168,10 +168,52 @@ export function validatePack(pack: Pack): string[] {
     if (typeof svg === 'string') errors.push(...svgProblems(`${name}.svg`, svg));
   }
 
+  if (pack.board) errors.push(...boardProblems(pack.board));
+
   if (pack.law) {
     for (const clock of pack.law.clocks || []) {
       if (!(clock.days > 0) || !str(clock.citation)) errors.push(`law clock "${clock.id}" needs days and a citation`);
     }
+  }
+  return errors;
+}
+
+const COLUMN_KEY = /^[a-z][a-z0-9_]{0,29}$/;
+
+/** Checks board.json. */
+export function boardProblems(board: BoardPack): string[] {
+  const errors: string[] = [];
+  if (board.prototype !== undefined && (!str(board.prototype) || board.prototype.length > 400)) errors.push('board.prototype must be a note of 400 characters or fewer');
+  for (const [part, kind] of [['projects', 'project'], ['calendar', 'date']] as const) {
+    const cols = board[part]?.columns;
+    if (cols === undefined) continue;
+    if (!Array.isArray(cols) || cols.length > 30) {
+      errors.push(`board.${part}.columns must be a list of up to 30 columns`);
+      continue;
+    }
+    const keys = new Set<string>();
+    const labels = new Set<string>();
+    for (const col of cols) {
+      if (!col || !str(col.key) || !COLUMN_KEY.test(col.key)) errors.push(`board.${part}.columns: "${col?.key}" needs a key of lowercase letters, digits and _`);
+      else if (keys.has(col.key)) errors.push(`board.${part}.columns has "${col.key}" twice`);
+      if (!col || !str(col.label) || col.label.length > 80) errors.push(`board.${part}.columns: "${col?.key}" needs a label of 80 characters or fewer`);
+      else if (labels.has(col.label.trim().toLowerCase())) errors.push(`board.${part}.columns has the label "${col.label}" twice`);
+      if (col?.key) keys.add(col.key);
+      if (col?.label) labels.add(String(col.label).trim().toLowerCase());
+    }
+    for (const need of kind === 'project' ? ['title'] : ['date', 'title']) {
+      if (!cols.some((c) => c?.key === need && !c.skip)) errors.push(`board.${part}.columns needs a "${need}" column`);
+    }
+    if (kind === 'project' && cols.some((c) => c?.key === 'date')) errors.push('board.projects.columns: use "due" for a project\'s date');
+  }
+  for (const list of [board.projects?.waiting, board.projects?.done, board.calendar?.meetings]) {
+    if (list !== undefined && (!Array.isArray(list) || !list.every(str))) errors.push('board status and meeting lists must be lists of words');
+  }
+  const ids = new Set<string>();
+  for (const idea of board.coming || []) {
+    if (!idea || !SLUG.test(idea.id) || !str(idea.title) || !str(idea.text)) errors.push('board.coming: each idea needs an id, a title and a text');
+    else if (ids.has(idea.id)) errors.push(`board.coming has "${idea.id}" twice`);
+    else ids.add(idea.id);
   }
   return errors;
 }

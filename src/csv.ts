@@ -1,0 +1,60 @@
+// Comma-separated values, as spreadsheets save and open them (RFC 4180): quoted fields may hold
+// commas, quotes and line breaks. Used to bring the board's tracker in and send it back out.
+
+/** Reads CSV text into rows of cells. Blank lines are dropped. */
+export function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let quoted = false;
+  let i = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  const endRow = () => {
+    row.push(cell);
+    if (row.length > 1 || row[0] !== '') rows.push(row);
+    row = [];
+    cell = '';
+  };
+  for (; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          cell += '"';
+          i++;
+        } else quoted = false;
+      } else cell += ch;
+    } else if (ch === '"' && cell === '') quoted = true;
+    else if (ch === ',') {
+      row.push(cell);
+      cell = '';
+    } else if (ch === '\r') {
+      if (text[i + 1] === '\n') i++;
+      endRow();
+    } else if (ch === '\n') endRow();
+    else cell += ch;
+  }
+  if (cell !== '' || row.length) endRow();
+  return rows.map((r) => r.map(unguard));
+}
+
+// A spreadsheet treats a cell that starts with one of these as a formula, so exports put an
+// apostrophe in front of them (and imports take it off again).
+const FORMULA = /^[=+\-@\t\r]/;
+
+function guard(cell: string): string {
+  return FORMULA.test(cell) ? `'${cell}` : cell;
+}
+
+function unguard(cell: string): string {
+  return cell.startsWith("'") && FORMULA.test(cell.slice(1)) ? cell.slice(1) : cell;
+}
+
+/** Writes rows as CSV with Windows line endings, which every spreadsheet reads. */
+export function toCsv(rows: string[][]): string {
+  return rows
+    .map((r) => r.map((c) => {
+      const v = guard(c);
+      return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+    }).join(','))
+    .join('\r\n') + '\r\n';
+}

@@ -1,0 +1,83 @@
+# The board room
+
+The board room is a part of the staff desk, at `/desk/board`, for the board's own work: the projects it is tracking, the dates it must not miss, the decisions it makes, and what directors say about the board room itself. It is a prototype. Turn it on, try it with the board, and use the feedback box on every page to collect what would make it useful.
+
+Only staff signed in through Cloudflare Access can open it, like the rest of the desk. A read-only viewer token sees the pages without their forms.
+
+## What it shows
+
+- **Needs the board** (`/desk/board`): cards for what needs attention, late first. The next board meeting within 45 days and how many projects come to it; projects due in the next two weeks or overdue (paused ones are left out); calendar deadlines in the next 30 days; request clocks due in the next two weeks; and requests that have waited two days or more for a reply. Below them: open projects soonest first, what's coming up, the request clocks that are running, what changed in the last week, and ideas that aren't built yet.
+- **Projects** (`/desk/board/projects`): one row per project, filtered by owner and by active, paused, finished or archived. Each project page shows every column, the decisions that name it, and a history of every change: who, when, the old text and the new. Staff add, edit and archive projects there. Nothing is deleted.
+- **Calendar** (`/desk/board/calendar`): board meetings and deadlines by month. A meeting's page (`/desk/board/meeting/<date>`, or `/desk/board/meeting/next`) lists the projects due that day, other deadlines on the same day and the decisions recorded for it, with a form to record more.
+- **Decisions** (`/desk/board/decisions`): a running log of what the board decided, with the result, the vote, the project and where it's recorded. The minutes stay the official record. Removing a decision keeps the row, marked removed.
+- **Feedback** (`/desk/board/feedback`): notes sent from the box at the top of each board page, with the page each came from. Staff mark them done.
+
+A project shows up on a meeting's page when its due text holds the meeting's date, such as "Mar 4, 2027 meeting". The board room reads dates written as `2027-03-04`, `Mar 4, 2027` or `3/4/2027`; anything else stays as text and puts the project on no date.
+
+## The board's spreadsheets
+
+Most boards already keep a project tracker and a calendar of deadlines in spreadsheets. The board room takes them in and gives them back:
+
+- **Bring in** (`/desk/board/import?kind=project` or `?kind=date`): in Google Sheets, choose File, Download, Comma-separated values, then choose that file or paste its text. The page first shows what would be added and what would change, field by field, and changes nothing until someone presses "Make these changes". Projects match by ID, or by name when a row has no ID; dates match by date and item. Rows the board room already has but the file doesn't are left as they are. Every change from a file is recorded in the history as coming from the spreadsheet.
+- **Download** (`/desk/board/projects.csv`, `/desk/board/calendar.csv`): the same columns in the same order, ready to open in a spreadsheet. A cell that a spreadsheet would treat as a formula (starting with `=`, `+`, `-` or `@`) gets an apostrophe in front, so it opens as text.
+
+So a board can keep both for a while: edit in the board room and download for whoever still reads the spreadsheet, or keep editing the spreadsheet and bring it in again before a meeting.
+
+## Settings: board.json
+
+The board room is on when the community pack has a `board.json`. Every part of it is optional:
+
+```json
+{
+  "prototype": "This board room is a prototype. Tell us what would make it useful.",
+  "projects": {
+    "columns": [
+      { "key": "id", "label": "ID" },
+      { "key": "title", "label": "Project" },
+      { "key": "vendor", "label": "Vendor" },
+      { "key": "owner", "label": "Lead" },
+      { "key": "status", "label": "Status" },
+      { "key": "next", "label": "Next step", "long": true },
+      { "key": "due", "label": "Due" },
+      { "key": "updated", "label": "Updated" },
+      { "key": "links", "label": "Links", "long": true }
+    ],
+    "waiting": ["On hold", "Tabled"],
+    "done": ["Done", "Closed"]
+  },
+  "calendar": {
+    "columns": [
+      { "key": "date", "label": "Date" },
+      { "key": "day", "label": "Weekday" },
+      { "key": "title", "label": "What" },
+      { "key": "category", "label": "Kind" },
+      { "key": "note", "label": "Notes", "long": true },
+      { "key": "owner", "label": "Lead" },
+      { "key": "reminder", "label": "Reminder", "skip": true }
+    ],
+    "meetings": ["Board meeting"]
+  },
+  "coming": [
+    { "id": "minutes", "title": "Minutes drafts", "text": "Turn a meeting recording into draft minutes for the secretary to correct." }
+  ]
+}
+```
+
+- `prototype`: a note shown at the top of every board page, with the feedback box. Leave it out once the board has settled on the board room.
+- `columns`: the spreadsheet's headings, in its order. `label` is the heading as written; imports match it (ignoring case and extra spaces) and downloads write it. `key` says what the column holds:
+  - projects: `id`, `title` (required), `owner`, `status`, `next`, `due`, `links` and `updated` (the date a project last changed, filled in by the board room)
+  - calendar: `date` and `title` (both required), `day` (the weekday, filled in), `category`, `owner`, `note` and `source`
+  - any other key, such as `vendor` or `amount`, is kept as plain text.
+
+  `long` makes a column a paragraph instead of one line. `skip` leaves a column out of imports and downloads, for one a spreadsheet formula fills in. Without `columns`, projects use ID, Project, Owner, Status, Next step, Due, Documents, and the calendar uses Date, Item, Category, Lead, Notes, Source.
+- `waiting` and `done`: statuses that mean a project is paused or finished. Any other status counts as active. Defaults: on hold, paused, waiting, tabled, deferred; done, closed, complete, completed, finished, cancelled, canceled.
+- `meetings`: calendar categories that mean a board meeting. Default: Meeting and Meetings.
+- `coming`: ideas that aren't built yet, each shown on the front page with a link to say whether it would help. Without it, the board room shows four of its own.
+
+`links` turns each `https://` address into a link, named by the words before it on the same line ("Bid sheet: https://…").
+
+## Records
+
+Projects, dates, decisions and feedback live in the records database (`migrations/0006_board.sql`), never in the pack or in git, because they hold names, amounts and the board's working notes. `board.json` holds only the column headings and lists of words.
+
+The tables are `board_items` (projects and dates, with columns a community adds kept as JSON in `fields`), `board_changes` (one row per changed field), `board_decisions` and `feedback`.

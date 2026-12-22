@@ -284,8 +284,48 @@ export interface LibraryManifest {
   documents: LibraryEntry[];
 }
 
+/** A column of the board's project list or calendar, as the spreadsheet it comes from names it. */
+export interface BoardColumn {
+  /**
+   * What the column holds. Projects know id, title, owner, status, next, due, links and updated (the date
+   * a project last changed); the calendar knows date, day (its weekday), title, category, owner, note and
+   * source. Any other key is kept as plain text.
+   */
+  key: string;
+  /** The column's heading in the spreadsheet. Imports match it and exports write it. */
+  label: string;
+  /** Edited as a paragraph rather than one line. */
+  long?: boolean;
+  /** Left out of imports and exports, such as a column a spreadsheet formula fills in. */
+  skip?: boolean;
+}
+
+/** The board room: the board's projects, calendar, decisions and feedback, on the staff desk (docs/board.md). */
+export interface BoardPack {
+  /** Shows this note, with a feedback box, at the top of every board page while the board tries it out. */
+  prototype?: string;
+  projects?: {
+    /** In the spreadsheet's order. Without them: ID, Project, Owner, Status, Next step, Due, Documents. */
+    columns?: BoardColumn[];
+    /** Statuses that mean a project is paused. Others count as active. */
+    waiting?: string[];
+    /** Statuses that mean a project is finished. */
+    done?: string[];
+  };
+  calendar?: {
+    /** In the spreadsheet's order. Without them: Date, Item, Category, Lead, Notes, Source. */
+    columns?: BoardColumn[];
+    /** Categories that mean a board meeting. Default: "Meeting" and "Meetings". */
+    meetings?: string[];
+  };
+  /** Ideas that aren't built yet, each shown with a way to say whether it would help. */
+  coming?: Array<{ id: string; title: string; text: string }>;
+}
+
 export interface Pack {
   community: Community;
+  /** The board room, when the pack has a board.json. */
+  board?: BoardPack;
   theme: Theme;
   maintenance?: Maintenance;
   paint?: Paint;

@@ -230,7 +230,7 @@ ${head.intro ? `<p class="intro">${head.intro}</p>` : ''}
 </div>${strip}</section>`;
 }
 
-export function layout(pack: Pack, title: string, path: string, body: string, head?: PageHead): string {
+export function layout(pack: Pack, title: string, path: string, body: string, head?: PageHead, style = ''): string {
   const c = pack.community;
   const nav: Array<[string, string]> = [['/', 'Home'], ['/request', 'Send a request'], ['/explorer', 'Who fixes this?'], ['/faq', 'Questions']];
   if (pack.library && c.assistant) nav.push(['/ask', `Ask ${c.assistant.name}`]);
@@ -255,7 +255,7 @@ export function layout(pack: Pack, title: string, path: string, body: string, he
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${e(title)} · ${e(c.shortName)}</title>
 ${fonts}
-<style>${css(pack)}</style>
+<style>${css(pack)}${style}</style>
 </head>
 <body>
 <a class="skip" href="#content">Skip to content</a>
