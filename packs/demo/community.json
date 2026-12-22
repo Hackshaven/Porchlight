@@ -4,6 +4,7 @@
   "shortName": "Maple Commons",
   "place": "A made-up neighborhood in Example City, Colorado",
   "lawPack": "us-co",
+  "timeZone": "America/Denver",
   "homeTypes": [
     {
       "id": "rowhome",

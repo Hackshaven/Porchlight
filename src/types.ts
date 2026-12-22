@@ -288,8 +288,8 @@ export interface LibraryManifest {
 export interface BoardColumn {
   /**
    * What the column holds. Projects know id, title, owner, status, next, due, links and updated (the date
-   * a project last changed); the calendar knows date, day (its weekday), title, category, owner, note and
-   * source. Any other key is kept as plain text.
+   * a project last changed); the calendar knows date, day (its weekday), time (a time of day such as 6 PM), title, category, owner,
+   * note and source. Any other key is kept as plain text.
    */
   key: string;
   /** The column's heading in the spreadsheet. Imports match it and exports write it. */
