@@ -171,5 +171,81 @@ export async function loadSamples(db: Database, pack: Pack, staff: string, now =
     events.forEach((ev, i) => event(r.id, at(ev.ago, i + 1), ev.by === 'staff' ? staff : 'requester', ev.kind, ev.text));
   }
   for (const [prefix, value] of counters) add('INSERT INTO counters (prefix, value) VALUES (?, ?)', prefix, value);
+  if (pack.board) boardSamples(add, at, day, staff);
   await db.batch(run);
+}
+
+// The board room's sample projects, dates, decisions and feedback. Days are counted from today
+// (negative is ahead), so a meeting is always coming up. Made-up first names and vendors only.
+
+interface SampleItem {
+  id: string;
+  title: string;
+  status?: string;
+  owner?: string;
+  /** Days from today the project is due (negative is ahead); 'meeting' for the next meeting. */
+  due?: number | 'meeting' | 'later';
+  fields: Record<string, string>;
+  /** Days ago it was added, and the changes since, newest last. */
+  added: number;
+  changed?: Array<{ ago: number; field: string; old: string; new: string }>;
+}
+
+const NEXT_MEETING = -12;
+const SAMPLE_PROJECTS: SampleItem[] = [
+  { id: 'G-1', title: 'Replace the pond fountain pump', status: 'Waiting on bids', owner: 'Casey', due: 'meeting', added: 40,
+    fields: { category: 'Grounds', vendor: 'Pondside Pumps (sample)', amount: '$2,400', next: 'Two of three bids are in. The third is promised this week; then compare them on the bid sheet.' },
+    changed: [{ ago: 3, field: 'status', old: 'Not started', new: 'Waiting on bids' }] },
+  { id: 'E-1', title: 'Repaint the Orchard Lane fences', status: 'In progress', owner: 'Riley', due: 'meeting', added: 60,
+    fields: { category: 'Exterior', vendor: 'Brushwork Painting (sample)', amount: '$8,750', next: 'Half the fence is done. Ask the vendor to finish before the spring watering starts.' } },
+  { id: 'R-1', title: 'Update the parking rules', status: 'Draft ready', owner: 'Morgan', due: 'meeting', added: 30,
+    fields: { category: 'Rules', next: 'The draft is ready for the board to read. Owners get 30 days to comment before a vote.' },
+    changed: [{ ago: 2, field: 'next', old: 'Write a draft.', new: 'The draft is ready for the board to read. Owners get 30 days to comment before a vote.' }] },
+  { id: 'G-2', title: 'Winter tree pruning', status: 'Approved', owner: 'Casey', due: -8, added: 90,
+    fields: { category: 'Grounds', vendor: 'Example Tree Care (sample)', amount: '$5,100', next: 'Pick a dry week with the vendor and tell owners on the affected lanes.' } },
+  { id: 'C-1', title: 'A website for residents', status: 'In progress', owner: 'Riley', due: 3, added: 50,
+    fields: { category: 'Communications', next: 'Finish the welcome page and the request form, then ask two owners to try it.', links: 'Draft pages: https://example.org/draft\nNotes: https://example.org/notes' } },
+  { id: 'A-1', title: 'Fix the pool gate lock', status: 'On hold', owner: 'Morgan', due: 'later', added: 70,
+    fields: { category: 'Amenities', next: 'Waiting until the pool opens in spring.' } },
+  { id: 'F-1', title: 'Renew the snow removal contract', status: 'Done', owner: 'Casey', added: 120,
+    fields: { category: 'Finance', vendor: 'Plow Partners (sample)', amount: '$3,900', next: 'Signed for this winter.' } },
+];
+
+const SAMPLE_DATES: Array<{ id: string; title: string; ago: number; category: string; owner?: string; note: string; source: string }> = [
+  { id: 'D-1', title: 'Quarterly board meeting', ago: 79, category: 'Meeting', owner: 'Riley', note: '6 PM online. Agenda goes out a week ahead.', source: 'Bylaws' },
+  { id: 'D-2', title: 'Quarterly board meeting', ago: NEXT_MEETING, category: 'Meeting', owner: 'Riley', note: '6 PM online. Send the agenda and packet a week ahead.', source: 'Bylaws' },
+  { id: 'D-3', title: 'Send insurance certificates to the lender list', ago: -5, category: 'Insurance', owner: 'Casey', note: 'Ask the agent for this year\'s certificates and send them to anyone who asked.', source: 'Insurance policy' },
+  { id: 'D-4', title: 'Mail the budget summary to owners', ago: -20, category: 'Finance', owner: 'Casey', note: 'Owners get the budget summary at least 14 days before the meeting that ratifies it.', source: 'State law' },
+  { id: 'D-5', title: 'Reserve study update due', ago: -60, category: 'Finance', owner: 'Morgan', note: 'Ask two firms for a price on an update with a site visit.', source: 'Reserve policy' },
+  { id: 'D-6', title: 'Quarterly board meeting', ago: NEXT_MEETING - 91, category: 'Meeting', owner: 'Riley', note: '6 PM online.', source: 'Bylaws' },
+];
+
+type Add = (sql: string, ...values: unknown[]) => void;
+
+function boardSamples(add: Add, at: (ago: number, minutes?: number) => string, day: (ago: number) => string, staff: string): void {
+  const written = (date: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(`${date}T00:00:00Z`));
+  const meeting = day(NEXT_MEETING);
+  const later = day(NEXT_MEETING - 91);
+  SAMPLE_PROJECTS.forEach((p, i) => {
+    const on = p.due === 'meeting' ? meeting : p.due === 'later' ? later : typeof p.due === 'number' ? day(-p.due) : null;
+    const dueText = on ? `${written(on)}${p.due === 'meeting' || p.due === 'later' ? ' meeting' : ''}` : null;
+    const updated = at(Math.min(p.added, ...(p.changed || []).map((c) => c.ago)));
+    add('INSERT INTO board_items (kind, id, title, status, owner, due_text, on_date, fields, sort, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'project', p.id, p.title, p.status ?? null, p.owner ?? null, dueText, on, JSON.stringify(p.fields), i + 1, at(p.added), updated, staff);
+    add("INSERT INTO board_changes (kind, item_id, at, actor, what, via) VALUES ('project', ?, ?, ?, 'added', 'import')", p.id, at(p.added), staff);
+    for (const c of p.changed || []) {
+      add("INSERT INTO board_changes (kind, item_id, at, actor, what, field, old, new) VALUES ('project', ?, ?, ?, 'changed', ?, ?, ?)", p.id, at(c.ago), staff, c.field, c.old, c.new);
+    }
+  });
+  SAMPLE_DATES.forEach((d, i) => {
+    add('INSERT INTO board_items (kind, id, title, owner, on_date, fields, sort, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'date', d.id, d.title, d.owner ?? null, day(d.ago), JSON.stringify({ category: d.category, note: d.note, source: d.source }), i + 1, at(100), at(100), staff);
+  });
+  add("INSERT INTO counters (prefix, value) VALUES ('board-D', ?)", SAMPLE_DATES.length);
+  add('INSERT INTO board_decisions (decided_on, text, result, vote, project_id, source, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    day(79), 'Approved the winter tree pruning proposal for $5,100.', 'Passed', '3 to 0', 'G-2', 'Minutes of the meeting', at(78), staff);
+  add('INSERT INTO board_decisions (decided_on, text, result, vote, project_id, source, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    day(79), 'Asked for a third bid on the fountain pump before deciding.', 'By consensus', null, 'G-1', 'Minutes of the meeting', at(78, 5), staff);
+  add('INSERT INTO feedback (page, about, text, actor, created_at) VALUES (?, ?, ?, ?, ?)',
+    '/desk/board', null, 'Could the meeting page also show what we decided last time?', staff, at(1));
 }

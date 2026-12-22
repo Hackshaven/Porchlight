@@ -8,6 +8,7 @@ import type { Pack } from './types.ts';
 import type { Database } from './db.ts';
 import { customPage, explorer, faq, notFound, paint, porch } from './render.ts';
 import { deskUser, type DeskUser } from './access.ts';
+import { boardRoutes, type BoardHttp } from './board-routes.ts';
 import {
   addRequesterMessage,
   applyStaffAction,
@@ -224,15 +225,44 @@ export function sameOrigin(request: Request, url: URL): boolean {
   return request.headers.get('sec-fetch-site') === 'same-origin';
 }
 
-async function readForm(request: Request): Promise<FormData | null> {
+async function readForm(request: Request, limit = 64_000): Promise<FormData | null> {
   const type = request.headers.get('content-type') || '';
   if (!type.startsWith('application/x-www-form-urlencoded') && !type.startsWith('multipart/form-data')) return null;
-  if (Number(request.headers.get('content-length') || 0) > 64_000) return null;
+  const length = request.headers.get('content-length');
+  if (Number(length || 0) > limit) return null;
   try {
-    return await request.formData();
+    if (length !== null) return await request.formData();
+    // No length given (a chunked upload): read no more than the limit before parsing.
+    const body = await readCapped(request.body, limit);
+    return body ? await new Response(body, { headers: { 'content-type': type } }).formData() : null;
   } catch {
     return null;
   }
+}
+
+/** A request body's bytes, or null once it passes `limit` (it stops reading there). */
+async function readCapped(stream: ReadableStream<Uint8Array> | null, limit: number): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (!stream) return new Uint8Array(0);
+  const reader = stream.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel();
+      return null;
+    }
+    parts.push(value);
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.byteLength;
+  }
+  return out;
 }
 
 // A form that carries files may be this big: the files plus room for the text fields.
@@ -322,6 +352,19 @@ async function addFromSender(request: Request, env: Env, db: Database, req: Requ
 
 function refused(status: number, text: string): Response {
   return new Response(text, { status, headers: { 'content-type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS, ...PRIVATE_HEADERS } });
+}
+
+/** What the board room's pages need from this file to answer. */
+function boardHttp(pack: Pack): BoardHttp {
+  return {
+    page: (body, status = 200) => privateHtml(body, status),
+    redirect: (location) => redirect(location),
+    refused,
+    readForm,
+    notFound: () => privateHtml(notFound(pack), 404),
+    download: (body, filename, type) =>
+      new Response(body, { headers: { 'content-type': type, 'content-disposition': `attachment; filename="${filename.replace(/[^A-Za-z0-9._-]/g, '')}"`, ...SECURITY_HEADERS, ...PRIVATE_HEADERS } }),
+  };
 }
 
 const ACCOUNT_PATH = /^\/(signin(\/(code|link))?|signout|me(\/r\/[A-Z]-\d{4,}(\/f\/f_[A-Za-z0-9_-]{16})?)?)$/;
@@ -653,6 +696,9 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       return mapRoutes(request, path, '/desk/map', 'board', env, pack, pack.map);
     }
     if (!env.DB) return privateHtml(notSetUp(pack));
+    if (pack.board && (path === '/desk/board' || path.startsWith('/desk/board/'))) {
+      return boardRoutes(request, url, path, env.DB, pack, user, boardHttp(pack));
+    }
     if (path === '/desk' && !isPost) {
       const show = url.searchParams.get('show') === 'closed' ? 'closed' : 'open';
       return privateHtml(desk(pack, staff, await listForDesk(env.DB, show), show, Boolean(pack.community.signIn)));

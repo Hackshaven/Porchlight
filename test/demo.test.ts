@@ -242,3 +242,21 @@ test('the About page explains each kind of file in the package', async () => {
   for (const f of build.packFiles) assert.ok(body.includes(`>${f}</a>`), f);
   for (const p of PACKAGE) assert.ok(build.packFiles.some((f) => p.match.test(f)), `${p.name} is no longer in packs/demo`);
 });
+
+test('the board room starts with made-up projects and a meeting coming up', async () => {
+  const { env } = setup();
+  const v = visitor(env);
+  const home = await v.go('/desk/board');
+  assert.equal(home.status, 200);
+  assert.match(home.body, /class="demobar"/);
+  assert.match(home.body, /3 projects come to the Quarterly board meeting/);
+  assert.match(home.body, /Was due/, 'a late project is first');
+  assert.match(home.body, /Prototype/);
+  const meeting = await v.go('/desk/board/meeting/next');
+  for (const id of ['G-1', 'E-1', 'R-1']) assert.match(meeting.body, new RegExp(`>${id} ·`), id);
+  assert.match((await v.go('/desk/board/projects/G-2')).body, /Approved the winter tree pruning/);
+  const sent = await v.go('/desk/board/feedback', { text: 'Useful for the agenda.', page: '/desk/board/meeting/next' });
+  assert.equal(sent.location, '/desk/board/meeting/next?thanks=1');
+  assert.match((await v.go('/desk/board/feedback')).body, /Useful for the agenda/);
+  assert.doesNotMatch((await visitor(env).go('/desk/board/feedback')).body, /Useful for the agenda/);
+});

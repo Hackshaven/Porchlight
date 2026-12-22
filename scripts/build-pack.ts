@@ -73,6 +73,7 @@ const pack: Pack = {
   maintenance: readJson('maintenance.json'),
   paint: readJson('paint.json'),
   timeline: readJson('timeline.json'),
+  board: readJson('board.json'),
   faq: readText(packDir, 'faq.md'),
   pages,
   law,

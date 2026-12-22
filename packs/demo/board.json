@@ -1,0 +1,99 @@
+{
+  "prototype": "This board room is a prototype. Try it with the sample projects and dates, and tell us what would make it useful.",
+  "projects": {
+    "columns": [
+      {
+        "key": "id",
+        "label": "ID"
+      },
+      {
+        "key": "title",
+        "label": "Project"
+      },
+      {
+        "key": "category",
+        "label": "Type"
+      },
+      {
+        "key": "vendor",
+        "label": "Vendor"
+      },
+      {
+        "key": "amount",
+        "label": "Cost"
+      },
+      {
+        "key": "owner",
+        "label": "Lead"
+      },
+      {
+        "key": "status",
+        "label": "Status"
+      },
+      {
+        "key": "next",
+        "label": "Next step",
+        "long": true
+      },
+      {
+        "key": "due",
+        "label": "Due"
+      },
+      {
+        "key": "updated",
+        "label": "Updated"
+      },
+      {
+        "key": "links",
+        "label": "Links",
+        "long": true
+      }
+    ],
+    "waiting": [
+      "On hold",
+      "Tabled",
+      "Deferred"
+    ],
+    "done": [
+      "Done",
+      "Closed",
+      "Cancelled"
+    ]
+  },
+  "calendar": {
+    "columns": [
+      {
+        "key": "date",
+        "label": "Date"
+      },
+      {
+        "key": "day",
+        "label": "Weekday"
+      },
+      {
+        "key": "title",
+        "label": "What"
+      },
+      {
+        "key": "category",
+        "label": "Kind"
+      },
+      {
+        "key": "note",
+        "label": "Notes",
+        "long": true
+      },
+      {
+        "key": "source",
+        "label": "Rule"
+      },
+      {
+        "key": "owner",
+        "label": "Lead"
+      }
+    ],
+    "meetings": [
+      "Meeting"
+    ]
+  }
+}

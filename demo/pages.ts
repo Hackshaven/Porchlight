@@ -83,6 +83,7 @@ export const PACKAGE: PackageFile[] = [
   { match: /^faq\.md$/, name: 'faq.md', does: 'Questions and answers in plain language.', gather: 'The questions the manager answers every week, checked against the documents.', see: [['Questions', '/faq']] },
   { match: /^library(\.json$|\/)/, name: 'library.json, library/', does: 'The searchable documents. The AI helper answers only from these.', gather: 'The text of the public documents: declaration, bylaws, rules, design guidelines and policies. Never owner records.', see: [['Documents', '/library'], ['Ask', '/ask']] },
   { match: /^map\//, name: 'map/', does: 'The 3D map: homes, ground, trees, fences and walks, plus layers that only residents or only the board can see.', gather: 'Public laser scans and aerial photos, the county\'s building outlines, and the association\'s own records of fences, trees and snow routes. Most of the work is here, so leave it for last.', see: [['Map', '/map'], ['The board\'s map', '/desk/map']] },
+  { match: /^board\.json$/, name: 'board.json', does: 'Turns on the board room on the staff desk: the columns of the board\'s project tracker and compliance calendar, which statuses mean paused or finished, and a prototype note asking for feedback.', gather: 'The headings of the spreadsheets the board already keeps. The projects, dates and decisions themselves go in the records database, not in the package.', see: [['Board room', '/desk/board'], ['Next meeting', '/desk/board/meeting/next']] },
   { match: /^timeline\.json$/, name: 'timeline.json', does: 'Dates in the neighborhood\'s history.', gather: 'A few dates, each with a source.', see: [['Home', '/'], ['Our story', '/p/our-story']] },
   { match: /^pages\//, name: 'pages/', does: 'Any extra pages, written in Markdown.', gather: 'Whatever the neighborhood wants to say about itself.', see: [['Our story', '/p/our-story']] },
 ];
@@ -109,6 +110,7 @@ export function aboutPage(pack: Pack, packFiles: string[]): string {
 <li><a href="/desk/people">Link a new owner to their home</a>, the way a manager would after checking the owner list.</li>
 ${helper ? `<li><a href="/ask">Ask ${e(helper)}</a> how tall a fence can be, in any language. The answer shows where it comes from.</li>` : ''}
 <li>Turn <a href="/map">the 3D map</a> around, then open <a href="/desk/map">the board's version</a>, which adds a tree bid and the condition of each fence.</li>
+${pack.board ? '<li>Try <a href="/desk/board">the board room</a>, a prototype: get ready for <a href="/desk/board/meeting/next">the next meeting</a>, record a decision, and leave feedback.</li>' : ''}
 <li>Read <a href="/demo/inbox">the emails</a> all of that would have sent.</li>
 </ul></section>
 <section aria-labelledby="h-pkg" style="margin-top:40px"><h2 id="h-pkg">What's in the package</h2>
