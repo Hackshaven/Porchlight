@@ -6,3 +6,4 @@
 - AI features draft; people decide. Nothing the AI writes is sent, approved or recorded as a decision without a person pressing the button.
 - Run `npm test` before every commit. Run `npm run deny-check -- --list <path to your private list> --history` before pushing.
 - Pages must stay accessible: real links and buttons, labels on inputs, 44 px touch targets, AA contrast.
+- After a change to how pages look, check the Screenshots result on the pull request. Add new pages to `PAGES` in `scripts/screenshots.ts` (docs/demo.md).

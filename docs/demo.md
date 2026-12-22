@@ -20,6 +20,8 @@ npm run demo:deploy   # publishes it to your own Cloudflare account
 
 The AI helper runs on Cloudflare, so Wrangler needs you to be signed in (`npx wrangler login`). To run the demo without an account, take the `"ai"` line out of a copy of `wrangler.demo.jsonc`.
 
+After publishing, `node scripts/check-demo.ts https://your-demo-address` checks the live copy: the main pages, a private copy with a sample owner signed in, and one question to the AI helper.
+
 It fits the Workers Free plan: no D1 database, no email setup and no secrets. Starting a private copy writes a few hundred rows at most, so the free plan's 100,000 a day covers hundreds of visitors who try something. `COPY_LIMIT` slows down anyone starting many.
 
 ## Changing it
@@ -27,3 +29,17 @@ It fits the Workers Free plan: no D1 database, no email setup and no secrets. St
 - **Samples:** `demo/samples.ts`. Ages are in days, so nothing goes stale. Use `example.org` addresses and 555-01xx numbers; a test checks.
 - **The community:** `packs/demo`. When you add a kind of file, describe it in `PACKAGE` in `demo/pages.ts`. Until then the About page lists it under "Also in the package".
 - **New bindings:** if the app starts using one, add it to `wrangler.demo.jsonc` and pass it in `appEnv()` in `demo/sandbox.ts`.
+
+## Screenshots
+
+The Screenshots workflow photographs 20 of the demo's pages at desktop and phone width before and after each pull request. Its summary lists the pages that changed. The **screenshots** file under Artifacts has the pictures, and `report.html` inside it shows before, after and what changed side by side.
+
+A changed page doesn't fail the check, because most design work changes pages on purpose. It fails when a page stops loading, or when it gets wider than the screen.
+
+To run it yourself, with an older checkout in `../before`:
+
+```sh
+npm run screenshots -- --before ../before
+```
+
+Leave out `--before` to only take pictures. It uses the Chrome on your computer, or another with `--browser <path>`. When you add a page to the app, add it to `PAGES` in `scripts/screenshots.ts`. The AI helper is a stand-in here, so the Ask page shows its form only.
