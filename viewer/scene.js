@@ -82,8 +82,9 @@ function placeMarks() {
     const y = ((1 - v.y) * h) / 2;
     const tag = m.classList.contains('tag');
     // a name at the edge of the screen moves in enough to be read
-    if (tag && Math.abs(v.x) < 1) x = Math.min(w - size(m)[0], Math.max(size(m)[0], x));
-    const off = v.z > 1 || v.x < -1.05 || v.x > 1.05 || v.y < -1.05 || v.y > 1.1;
+    const edge = w - covered;
+    if (tag && x > 0 && x < edge + size(m)[0]) x = Math.min(edge - size(m)[0], Math.max(size(m)[0], x));
+    const off = (tag && x > edge) || v.z > 1 || v.x < -1.05 || v.x > 1.05 || v.y < -1.05 || v.y > 1.1;
     m.style.visibility = off || (tag && !fits(m, x, y)) ? 'hidden' : 'visible';
     m.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)${tag ? ' translate(-50%,-50%)' : ''}`;
     m.style.zIndex = Math.round((1 - v.z) * 1e5) + (m.classList.contains('sel') ? 1e5 : 0);
@@ -91,19 +92,66 @@ function placeMarks() {
 }
 
 ctl.addEventListener('change', draw);
-new ResizeObserver(() => {
-  const { clientWidth: w, clientHeight: h } = $('#stage');
-  gl.setSize(w, h, false);
-  cam.aspect = w / h;
-  cam.updateProjectionMatrix();
+
+// ---------- keeping the middle of the view in the middle of what can be seen
+
+const stage = $('#stage');
+/** How many pixels of the picture's right side are behind the layer list. None on a phone, where the list is below. */
+let covered = 0;
+/** How far the picture is moved up, in pixels. */
+let lift = 0;
+/** Set while the whole area is in view and nobody has moved the camera, so a new size can fit it again. */
+let framed = null;
+ctl.addEventListener('start', () => (framed = null));
+
+function setLift(value) {
+  lift = value;
+  const { clientWidth: w, clientHeight: h } = stage;
+  cam.setViewOffset(w, h, covered / 2, lift, w, h);
   draw();
-}).observe($('#stage'));
-scene.background = new T.Color(cssVar('--sky'));
+}
+
+/** Things near the bottom look bigger, so the whole area sits better a little high. */
+const usual = () => stage.clientHeight * 0.045;
+
+new ResizeObserver(() => {
+  const { right, width: w, height: h } = stage.getBoundingClientRect();
+  const side = $('.map .side').getBoundingClientRect();
+  covered = side.width && right - side.left < w / 2 ? right - side.left : 0;
+  gl.setSize(w, h, false);
+  setLift(usual());
+  if (now && framed) frame(framed.top);
+}).observe(stage);
+
+/** Where the picture was last touched, in pixels from its top, until something uses it. */
+let touched = null;
+stage.addEventListener('pointerup', (e) => (touched = e.clientY - stage.getBoundingClientRect().top), true);
+
+/** On a phone the card covers the bottom of the picture. Moves the picture up so what was picked still shows, and back when the card closes. */
+export function makeRoom() {
+  const card = $('#card').getBoundingClientRect();
+  const frame = stage.getBoundingClientRect();
+  const under = card.width > frame.width / 2 ? frame.bottom - card.top : 0;
+  const from = lift;
+  const to = !under ? usual() : touched == null ? under / 2 : from + Math.max(0, touched - (frame.height - under - 50));
+  touched = null;
+  if (Math.abs(to - from) < 1) return;
+  if (calm.matches) return setLift(to);
+  const start = performance.now();
+  const step = (t) => {
+    const k = Math.min(1, Math.max(0, (t - start) / 250));
+    setLift(from + (to - from) * k);
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+scene.background = new T.Color(cssVar('--tint'));
 
 // ---------- moving around
 
 /** Glides to look at a spot from `dist` meters. `from` is the side to look from, as an [x, y, z] direction. */
 export function fly(x, y, dist = 90, from) {
+  framed = null;
   const to = new T.Vector3(x, y, height(now, x, y) + (from ? 0.3 : 4));
   const dir = from ? new T.Vector3(...from).normalize() : cam.position.clone().sub(ctl.target).normalize();
   if (!from && dir.z < 0.5) {
@@ -131,20 +179,20 @@ export function fly(x, y, dist = 90, from) {
 
 /** Shows the whole area, from the south or from straight above. */
 export function frame(top) {
+  framed = { top };
   const [x, y] = now.mid;
   const z = height(now, x, y);
   const half = Math.tan((cam.fov * Math.PI) / 360);
-  // on a narrow screen the buttons take a strip on the right, so the area sits beside them
-  const strip = cam.aspect < 1 ? 70 / canvas.clientWidth : 0;
-  const d = ((now.span * 0.56) / half / Math.min(1, cam.aspect * (1 - strip) * 1.05)) * (top ? 1.16 : 0.97);
-  const right = d * half * cam.aspect * strip;
-  ctl.target.set(x + right, y, z);
-  cam.position.set(x + right + (top ? 0 : d * 0.12), y - (top ? 0.01 : d * 0.66), z + (top ? d : d * 0.74));
+  const wide = cam.aspect * (1 - covered / canvas.clientWidth);
+  const d = ((now.span * 0.56) / half / Math.min(1, wide * 1.05)) * (top ? 1.16 : 0.97);
+  ctl.target.set(x, y, z);
+  cam.position.set(x + (top ? 0 : d * 0.12), y - (top ? 0.01 : d * 0.66), z + (top ? d : d * 0.74));
   ctl.update();
   draw();
 }
 
 const moveCamera = (change) => {
+  framed = null;
   const offset = cam.position.clone().sub(ctl.target);
   change(offset);
   cam.position.copy(ctl.target).add(offset);

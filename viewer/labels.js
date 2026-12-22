@@ -17,7 +17,7 @@ function pin(at, x, y, { color = '#555555', text, label, f, open }) {
   dot.style.background = color;
   const sign = el('span', { textContent: text });
   sign.style.color = inkOn(color);
-  const m = el('button', { className: 'pin', type: 'button' }, dot, sign);
+  const m = el('button', { className: 'dot', type: 'button' }, dot, sign);
   m.setAttribute('aria-label', label);
   m.at = at;
   m.f = f;

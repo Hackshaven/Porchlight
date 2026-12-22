@@ -1,103 +1,130 @@
-/* The 3D map page. Colors and fonts come from the community's theme, set in the page itself. */
-* { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; overflow: hidden; }
-body { background: var(--sky); color: var(--ink); font: 400 16px/1.45 var(--body); }
-h1, h2, h3 { font-family: var(--display); font-weight: 600; margin: 0; line-height: 1.25; text-wrap: balance; }
-h1 { font-size: 20px; }
-h2 { font-size: 18px; padding-right: 44px; }
-h3 { font-size: 16px; margin: 22px 0 4px; }
-a { color: var(--link); }
-button, select, .btn {
-  font: 700 15px/1.2 var(--body); color: var(--ink); background: var(--paper); border: 1px solid var(--line);
-  border-radius: 8px; min-height: 44px; min-width: 44px; padding: 8px 12px; cursor: pointer;
-}
-button:hover, .btn:hover, select:hover { background: var(--tint); }
-:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-button[aria-pressed=true] { background: var(--brand); color: var(--on-brand); border-color: var(--brand); }
-.btn { display: inline-flex; align-items: center; color: var(--ink); text-decoration: none; }
-.small { font-size: 14px; color: var(--soft); }
+/* The map inside the site's page. The site's own styles (src/render.ts) come first: this file
+   uses their colors, buttons, tabs and panels, and adds only what the map needs. */
+.mapmain { padding-top: 0; }
+.map { position: relative; background: var(--tint); border-bottom: 1px solid var(--line); }
+.map [hidden] { display: none; }
+.map :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
-/* the picture */
-#stage { position: fixed; inset: 0 0 0 340px; touch-action: none; }
-#view { display: block; width: 100%; height: 100%; outline-offset: -4px; cursor: grab; }
+/* wide screens: the picture runs edge to edge, with the controls over it in the page's own columns */
+.map {
+  --gutter: max(24px, calc((100% - 1160px) / 2 + 24px));
+  display: grid; height: clamp(520px, 80vh, 860px);
+  grid-template: 24px auto minmax(0, 1fr) 24px / var(--gutter) minmax(0, 1fr) 340px var(--gutter);
+}
+.map .mapview { display: contents; }
+#stage { grid-area: 1 / 1 / -1 / -1; position: relative; z-index: 0; min-width: 0; min-height: 0; overflow: hidden; }
+#view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+.map #view:focus-visible { outline-offset: -4px; }
 #marks { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-#load { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); margin: 0; padding: 12px 18px; background: var(--paper); border-radius: 8px; }
-#top { position: fixed; left: 340px; top: 0; right: 0; padding: 14px 16px; display: flex; gap: 10px 12px; align-items: center; flex-wrap: wrap; pointer-events: none; }
-#top > * { pointer-events: auto; }
-#top h1 { background: var(--paper); border-radius: 8px; padding: 5px 10px; }
-#areas { display: flex; gap: 6px; }
+#load, #hint { position: absolute; left: 50%; transform: translate(-50%, -50%); margin: 0; padding: 10px 20px; background: var(--raised); border-radius: 999px; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); font-weight: 700; font-size: 15px; }
+#load { top: 45%; width: max-content; max-width: calc(100% - 48px); border-radius: 6px; }
+#hint { bottom: 60px; pointer-events: none; }
+#areas { grid-area: 2 / 2; align-self: start; justify-self: start; position: relative; z-index: 1; background: var(--raised); }
 #areas:empty { display: none; }
-#tools { position: fixed; right: 16px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 6px; }
-#tools button { font-size: 20px; padding: 4px; }
-#tools .word { font-size: 14px; padding: 4px 8px; }
+#tools { grid-area: 3 / 2; align-self: end; justify-self: start; position: relative; z-index: 1; }
+#card { grid-area: 2 / 3; position: relative; z-index: 1; margin: 0 0 16px; max-height: 340px; overflow: auto; }
+.map .side { grid-area: 3 / 3; position: relative; z-index: 1; min-height: 0; overflow: auto; }
+.map .mapview:has(#card[hidden]) + .side { grid-row: 2 / 4; }
+
+/* buttons that sit side by side, like the site's tabs */
+.map .seg button, #tools button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 46px; min-height: 46px; padding: 0 20px;
+  border: 0; background: var(--raised); color: var(--brand); font: 700 15px var(--body); cursor: pointer;
+}
+.map .seg button + button, #tools button + button { border-left: 1px solid var(--brand); }
+.map .seg button:hover, #tools button:hover { background: var(--tint); }
+.map .seg button[aria-pressed=true], #tools button[aria-pressed=true] { background: var(--brand); color: var(--on-brand); }
+.map .seg button:focus-visible, #tools button:focus-visible { outline-offset: -4px; }
+#tools { display: inline-flex; border: 1px solid var(--brand); border-radius: 6px; overflow: hidden; }
+#tools button { padding: 0 11px; }
+#tools button:nth-child(n + 5) { padding: 0 16px; }
+
+/* what was picked */
+#card h2 { font-size: 24px; padding-right: 40px; }
+#card .label { padding-right: 40px; }
+#card-close { position: absolute; right: 8px; top: 8px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--brand); cursor: pointer; }
+#card-close:hover { background: var(--tint); }
+#card-body { font-size: 16px; }
+#card-body p { margin: 10px 0 0; }
+#card-body .facts { grid-template-columns: auto minmax(0, 1fr); font-size: 15px; }
+#card-body .facts dt { font-weight: 400; color: var(--muted); }
+#card-body .applies { margin-top: 12px; }
 
 /* the layer list */
-#panel { position: fixed; left: 0; top: 0; bottom: 0; width: 340px; background: var(--paper); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
-#panel-body { flex: 1; min-height: 0; overflow: auto; padding: 0 18px 32px; }
-#bar { display: flex; gap: 8px; padding: 16px 18px 0; }
-#sheet { display: none; }
-.lead { margin: 12px 0 14px; color: var(--soft); }
-.row { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
-label[for=find] { display: block; font-weight: 700; margin-bottom: 4px; }
-#find { width: 100%; }
-.layer { border-bottom: 1px solid var(--line); padding: 2px 0; }
-.layer > label { display: flex; gap: 10px; align-items: center; min-height: 44px; cursor: pointer; }
-.layer input { width: 20px; height: 20px; accent-color: var(--brand); flex: none; margin: 0; }
-.about { padding: 0 0 12px 30px; font-size: 14px; color: var(--soft); }
-.about p { margin: 0 0 6px; }
-.about label { display: block; font-weight: 700; color: var(--ink); margin: 4px 0; }
-.about select { width: 100%; margin-bottom: 8px; }
-.keys { list-style: none; margin: 0 0 6px; padding: 0; color: var(--ink); }
-.keys li { display: flex; gap: 8px; align-items: center; min-height: 24px; }
-.swatch { width: 16px; height: 16px; border-radius: 4px; flex: none; }
-.ramp { height: 12px; border-radius: 4px; margin: 4px 0; }
+.map .side label[for=find], .map .side label[for=file] { display: block; font-weight: 700; margin-bottom: 6px; }
+.map .side select { min-height: 48px; }
+.map .side h2.label { margin: 20px 0 4px; }
+.map .side .meta { margin: 8px 0 12px; font-size: 14px; }
+.group { border-top: 1px solid var(--line); }
+.map summary, .mapmain .below summary { justify-content: space-between; gap: 12px; min-height: 48px; }
+.map summary::after, .mapmain .below summary::after { content: ''; flex: none; width: 9px; height: 9px; margin: 0 5px 4px 0; border: solid var(--brand); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.map [open] > summary::after, .mapmain .below [open] > summary::after { transform: rotate(225deg); margin-bottom: -4px; }
+.group > summary::-webkit-details-marker { display: none; }
+.group .badge { margin-left: auto; white-space: nowrap; }
+.layer > label { display: flex; gap: 12px; align-items: center; min-height: 44px; cursor: pointer; line-height: 1.3; }
+.layer input { width: 22px; height: 22px; accent-color: var(--brand); flex: none; margin: 0; }
+.layer + .layer { border-top: 1px solid var(--tint); }
+.about { padding: 0 0 14px 34px; font-size: 15px; color: var(--muted); }
+.about p { margin: 0 0 8px; }
+.about label { display: block; font-weight: 700; color: var(--ink); margin: 8px 0 6px; }
+.about select { margin-bottom: 10px; font-size: 15px; }
+.keys { list-style: none; margin: 0 0 8px; padding: 0; color: var(--ink); }
+.keys li { display: flex; gap: 10px; align-items: center; min-height: 26px; }
+.map .swatch { width: 18px; height: 18px; margin: 0; flex: none; border-color: rgba(0, 0, 0, .25); }
+.ramp { height: 14px; border-radius: 4px; margin: 4px 0; }
 .ticks { display: flex; justify-content: space-between; color: var(--ink); }
 .items { list-style: none; margin: 6px 0 0; padding: 0; }
-.items button { width: 100%; text-align: left; font-weight: 400; border: 0; border-radius: 6px; padding: 8px; display: flex; gap: 10px; background: transparent; }
+.items button, .items li > div { width: 100%; min-height: 44px; display: flex; gap: 10px; align-items: flex-start; padding: 9px 8px; text-align: left; font: 15px/1.4 var(--body); color: var(--ink); }
+.items button { border: 0; border-radius: 6px; background: transparent; cursor: pointer; }
 .items button:hover { background: var(--tint); }
-.items b { min-width: 24px; }
-.items small { display: block; color: var(--soft); font-size: 14px; }
+.items b { min-width: 24px; color: var(--brand); }
+.items small { display: block; color: var(--muted); font-size: 14px; }
 .items .cost { margin-left: auto; font-variant-numeric: tabular-nums; }
-.items .swatch { margin-top: 3px; }
-.items li > div { padding: 8px; display: flex; gap: 10px; }
-.planned { list-style: none; margin: 0; padding: 0; }
-.planned li { padding: 8px 0; border-bottom: 1px solid var(--line); }
-.planned span { display: block; font-size: 14px; color: var(--soft); }
-#file { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.row:has(#file:focus-visible) .btn { outline: 3px solid var(--focus); outline-offset: 2px; }
+.items .swatch { margin-top: 2px; }
 
-/* the card */
-#card { position: fixed; right: 80px; bottom: 20px; width: min(340px, calc(100vw - 440px)); min-width: 260px; max-height: 46vh; overflow: auto; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
-#card-close { position: absolute; right: 6px; top: 6px; border: 0; background: transparent; font-size: 22px; }
-#card-body p { margin: 6px 0 0; }
-#card-body dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 8px 0 0; }
-#card-body dt { color: var(--soft); }
-#card-body dd { margin: 0; }
+/* under the map */
+.mapcap { font-size: 14px; color: var(--muted); margin: 12px 0 0; max-width: 900px; }
+.mapmain .below { margin-top: 0; align-items: start; }
+.mapmain .below h2 { font-size: 21px; margin: 0; }
+.mapmain .below li { margin-bottom: 8px; }
 
 /* pins, house numbers and names over the picture */
-.pin { position: absolute; left: 0; top: 0; width: 44px; height: 44px; margin: -38px 0 0 -22px; padding: 0; min-width: 0; border: 0; background: none !important; pointer-events: auto; }
-.pin i { position: absolute; left: 8px; top: 6px; width: 28px; height: 28px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); border: 2px solid #fff; box-shadow: 0 1px 4px #0006; }
-.pin span { position: absolute; left: 0; width: 44px; top: 12px; text-align: center; font-size: 12px; line-height: 17px; }
-.pin.sel i { outline: 3px solid var(--focus); }
-.tag { position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 12px; line-height: 16px; font-weight: 700; padding: 1px 5px; border-radius: 4px; background: var(--paper); color: var(--ink); }
-.tag.num { background: var(--brand); color: var(--on-brand); }
-.tag.here { background: #FFE9A8; color: #22221F; font-size: 14px; padding: 3px 8px; }
-.tag.place { background: none; font: 600 15px var(--display); color: var(--ink); text-shadow: 0 0 3px var(--sky), 0 0 3px var(--sky), 0 0 6px var(--sky), 0 0 6px var(--sky); }
+.dot { position: absolute; left: 0; top: 0; width: 44px; height: 44px; margin: -22px 0 0 -22px; padding: 0; display: grid; place-items: center; border: 0; background: none; font: 700 14px var(--body); cursor: pointer; pointer-events: auto; }
+.dot i { position: absolute; inset: 6px; border-radius: 50%; border: 3px solid var(--on-brand); box-shadow: 0 2px 6px rgba(0, 0, 0, .35); }
+.dot span { position: relative; }
+.dot.sel i { outline: 4px solid var(--highlight); }
+.tag { position: absolute; left: 0; top: 0; white-space: nowrap; font: 700 12px/18px var(--body); padding: 1px 8px; border-radius: 999px; background: var(--raised); color: var(--brand); box-shadow: 0 1px 4px rgba(0, 0, 0, .3); }
+.tag.here { background: var(--brand); color: var(--on-brand); font-size: 15px; line-height: 22px; padding: 4px 14px; }
+.tag.place { background: none; box-shadow: none; padding: 1px 4px; font: 600 16px var(--display); color: var(--ink); text-shadow: 0 0 3px var(--tint), 0 0 3px var(--tint), 0 0 6px var(--tint), 0 0 6px var(--tint); }
 
-/* phones: the layer list becomes a sheet along the bottom */
+/* the map on its own, over the whole screen */
+.map.full { position: fixed; inset: 0; z-index: 20; height: auto; --gutter: 24px; }
+html:has(.map.full) { overflow: hidden; }
+
+/* where the buttons are tight, this one shows only its picture */
+@media (max-width: 920px) { #full span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
+
+/* phones: tabs, then the picture, which stays in view while the layers below it scroll */
 @media (max-width: 820px) {
-  #stage { inset: 0 0 64px 0; }
-  #top { left: 0; padding: 10px 12px; gap: 6px 8px; }
-  h1 { font-size: 18px; }
-  #tools { right: 10px; top: 42%; }
-  #panel { top: auto; width: 100%; max-height: 72vh; border-right: 0; border-top: 1px solid var(--line); }
-  /* the links stay in the bar, so they work even if the map can't start */
-  #bar { padding: 10px; flex: none; align-items: center; }
-  #bar .btn { font-size: 14px; padding: 0 10px; }
-  #sheet { display: block; flex: 1; min-width: 0; font-size: 17px; }
-  #panel-body { display: none; }
-  #panel.open #panel-body { display: block; }
-  #card { left: 10px; right: 10px; width: auto; bottom: 74px; max-height: 38vh; }
-  body.sheet #card { display: none; }
+  .map { display: block; height: auto; background: none; border: 0; }
+  #areas { display: flex; margin: 16px 24px; }
+  #areas, #tools, #card, .map .side { align-self: stretch; justify-self: stretch; }
+  .map .seg button { flex: 1; padding: 0 10px; font-size: 14px; line-height: 1.15; min-height: 48px; }
+  .map .mapview { display: block; position: sticky; top: 0; z-index: 3; }
+  #stage { height: 52vh; height: 52svh; min-height: 260px; background: var(--tint); }
+  #tools { display: flex; border-width: 1px 0; border-color: var(--line); border-radius: 0; }
+  #tools button { flex: 1 1 44px; min-width: 44px; padding: 0 2px; font-size: 14px; }
+  #tools button:nth-child(n + 5) { padding: 0 2px; }
+  #tools button + button { border-left: 1px solid var(--line); }
+  #card { position: absolute; left: 10px; right: 10px; bottom: 58px; margin: 0; max-height: 50%; box-shadow: 0 2px 12px rgba(0, 0, 0, .3); }
+  #card h2 { font-size: 20px; }
+  .map .side { margin: 20px 24px 0; overflow: visible; }
+  .map.full { display: flex; flex-direction: column; background: var(--surface); }
+  .map.full .mapview { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+  .map.full #stage { flex: 1; height: auto; min-height: 0; }
+  .map.full .side { display: none; }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+/* the picture is what people came for, so on small screens it comes before the banner */
+@media (max-width: 820px), (max-height: 760px) { .pagehead .strip { display: none; } }
+/* a phone on its side has no room to keep the picture in place */
+@media (max-width: 820px) and (max-height: 520px) { .map:not(.full) .mapview { position: relative; } }

@@ -52,7 +52,11 @@ test('visitors get the map page, with a script policy no other page has', async 
   assert.match((await get('/')).headers.get('content-security-policy')!, /script-src 'none'/);
   const body = await res.text();
   assert.match(body, /<script type="module" src="\/map\/viewer\/viewer-[0-9a-f]{10}\.js">/);
-  assert.match(body, /<a class="btn" href="\/map\/list">View as a list<\/a>/);
+  // the same header, page title, breadcrumbs and footer as every other page
+  assert.match(body, /<header class="site">/);
+  assert.match(body, /<nav class="crumbs" aria-label="Breadcrumb"><a href="\/">Home<\/a> <span aria-hidden="true">\/<\/span> <span aria-current="page">/);
+  assert.match(body, /<footer class="site">/);
+  assert.match(body, /<a href="\/map\/list">in a plain list<\/a>/);
   assert.match(body, /<label for="find">/);
   assert.match(body, /<noscript> It needs JavaScript\. <a href="\/map\/list">The plain list<\/a>/);
   assert.ok(existsSync(new URL(`${files}/map/viewer/${map.viewer.js}`)));
@@ -105,7 +109,9 @@ test('the desk’s map needs a staff sign-in', async () => {
     assert.equal(res.status, 403, path);
     assert.doesNotMatch(await res.text(), /Fence condition|posts leaning/);
   }
-  assert.match(await (await get('/desk/map', staff)).text(), /data-base="\/desk\/map"/);
+  const page = await (await get('/desk/map', staff)).text();
+  assert.match(page, /data-base="\/desk\/map"/);
+  assert.match(page, /<a href="\/">Home<\/a> <span aria-hidden="true">\/<\/span> <a href="\/desk">Staff desk<\/a>/);
 });
 
 test('a board-only map is nowhere on the public site', async () => {
