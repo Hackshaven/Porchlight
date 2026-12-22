@@ -50,8 +50,11 @@ function nextDay(date: string): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** A whole calendar file with these events. */
-export function calendarFile(name: string, events: CalendarEvent[], now = new Date()): string {
+/**
+ * A whole calendar file with these events. `refresh` (an ISO 8601 duration such as PT1H) asks a
+ * calendar app that subscribes to the file how often to check it again. Some apps ignore it.
+ */
+export function calendarFile(name: string, events: CalendarEvent[], now = new Date(), refresh?: string): string {
   const stamp = stampOf(now.toISOString());
   const lines = [
     'BEGIN:VCALENDAR',
@@ -60,6 +63,7 @@ export function calendarFile(name: string, events: CalendarEvent[], now = new Da
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     `X-WR-CALNAME:${text(name)}`,
+    ...(refresh ? [`REFRESH-INTERVAL;VALUE=DURATION:${refresh}`, `X-PUBLISHED-TTL:${refresh}`] : []),
   ];
   for (const ev of events) {
     lines.push(

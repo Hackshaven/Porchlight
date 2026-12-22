@@ -8,7 +8,8 @@ import type { Pack } from './types.ts';
 import type { Database } from './db.ts';
 import { customPage, explorer, faq, notFound, paint, porch } from './render.ts';
 import { deskUser, type DeskUser } from './access.ts';
-import { boardRoutes, type BoardHttp } from './board-routes.ts';
+import { FEED_PATH, feedFor } from './feeds.ts';
+import { boardCalendarFile, boardRoutes, ICS_TYPE, type BoardHttp } from './board-routes.ts';
 import {
   addRequesterMessage,
   applyStaffAction,
@@ -105,6 +106,11 @@ export interface Env {
   DEV_STAFF_EMAIL?: string;
   /** Workers AI, for the Ask page. Without it the page says the helper isn't turned on. */
   AI?: AiBinding;
+  /**
+   * "on" turns on live calendar links (docs/board.md). Calendar apps can't sign in, so the links'
+   * address, /feed/board/, must skip Cloudflare Access: turn this on only once it does.
+   */
+  CALENDAR_FEEDS?: string;
   /** The Workers AI model for the Ask page. Defaults to DEFAULT_MODEL in ask.ts. */
   AI_MODEL?: string;
   /** Optional Workers rate limiter for the Ask page, keyed by visitor address. */
@@ -699,6 +705,21 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     return privateHtml(page, problems.length ? 422 : 200);
   }
 
+  // A live calendar link, for calendar apps that can't sign in. The secret in the address is the key.
+  const feed = FEED_PATH.exec(path);
+  if (feed) {
+    if (env.CALENDAR_FEEDS !== 'on' || !env.DB || !pack.board) return html(notFound(pack), 404);
+    if (isPost) return refused(405, 'Method not allowed');
+    const row = await feedFor(env.DB, feed[1]);
+    if (!row) {
+      log({ event: 'feed', step: 'unknown' });
+      return new Response('This calendar link is turned off or was never made.', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS, ...PRIVATE_HEADERS } });
+    }
+    log({ event: 'feed', step: 'served', meetings: Boolean(row.only_meetings) });
+    const body = await boardCalendarFile(env.DB, pack, url.origin, Boolean(row.only_meetings), new Date(), 'PT1H');
+    return new Response(body, { headers: { 'content-type': ICS_TYPE, 'content-disposition': 'inline; filename="board-calendar.ics"', ...SECURITY_HEADERS, ...PRIVATE_HEADERS } });
+  }
+
   // The staff desk, behind Cloudflare Access.
   if (path === '/desk' || path.startsWith('/desk/')) {
     const user = demoStaff ?? await deskUser(request, {
@@ -718,7 +739,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     }
     if (!env.DB) return privateHtml(notSetUp(pack));
     if (pack.board && (path === '/desk/board' || path.startsWith('/desk/board/'))) {
-      return boardRoutes(request, url, path, env.DB, pack, user, boardHttp(pack));
+      return boardRoutes(request, url, path, env.DB, pack, user, boardHttp(pack), new Date(), env.CALENDAR_FEEDS === 'on');
     }
     if (path === '/desk' && !isPost) {
       const show = url.searchParams.get('show') === 'closed' ? 'closed' : 'open';

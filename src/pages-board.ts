@@ -2,6 +2,7 @@
 // decisions and feedback. Pages run no script: every action is a link or a form.
 
 import type { BoardColumn, Pack } from './types.ts';
+import type { FeedRow } from './feeds.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { layout } from './render.ts';
 import { daysBetween, showDate } from './clocks.ts';
@@ -21,6 +22,8 @@ export interface BoardContext {
   /** Set after feedback was sent from this page. */
   thanks?: boolean;
   today: string;
+  /** Live calendar links are turned on (CALENDAR_FEEDS). */
+  feeds?: boolean;
 }
 
 const STYLE = `
@@ -62,6 +65,7 @@ const STYLE = `
 .dates small{display:block;color:var(--muted)}
 .dates a{display:inline-flex;align-items:center;min-height:44px}
 .dates li:target{background:var(--tint)}
+.feeds{list-style:none;padding:0;margin:0}.feeds li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding:12px 0;border-bottom:1px solid var(--line)}.feeds li small{display:block;color:var(--muted)}.feeds li.off strong{color:var(--muted)}
 .monthbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;margin:20px 0 8px}
 .monthbar h2{margin:0}
 .monthnav{display:flex;flex-wrap:wrap;gap:8px}
@@ -437,11 +441,56 @@ export interface MonthView {
 const VIEW_TABS = (current: 'month' | 'list') =>
   `<ul class="seg" aria-label="How to show the calendar"><li><a href="/desk/board/calendar"${current === 'month' ? ' aria-current="page"' : ''}>Month</a></li><li><a href="/desk/board/calendar?view=list"${current === 'list' ? ' aria-current="page"' : ''}>List</a></li></ul>`;
 
-function exportCard(): string {
+function exportCard(ctx: BoardContext): string {
+  const live = ctx.feeds
+    ? `<p>To keep a calendar app up to date instead, <a href="/desk/board/calendar/links">make a live calendar link</a>.</p>`
+    : '';
   return `<section class="card" aria-labelledby="h-export"><h2 id="h-export">Add to your calendar</h2>
 <p>Download a calendar file, then open it in Apple Calendar, Google Calendar or Outlook. On a phone, tap a link and choose to add the events.</p>
 <div class="actions"><a class="btn outline" href="/desk/board/calendar.ics">Everything (.ics)</a><a class="btn outline" href="/desk/board/calendar.ics?only=meetings">Board meetings only (.ics)</a></div>
-<p class="meta">A file is a copy as of today: changes made here later don't reach it. Each date's page has its own file too.</p></section>`;
+<p class="meta">A file is a copy as of today: changes made here later don't reach it. Each date's page has its own file too.</p>${live}</section>`;
+}
+
+const when = (iso: string | null) => (iso ? short(iso.slice(0, 10)) : '');
+
+/** The live calendar links page. `made` is a link just made, shown this once with its secret address. */
+export function feedsPage(pack: Pack, ctx: BoardContext, feeds: FeedRow[], made?: { label: string; url: string; onlyMeetings: boolean }, problem = '', notice = ''): string {
+  const shown = made
+    ? `<section class="card callout" aria-labelledby="h-made"><h2 id="h-made">The link for ${e(made.label)}</h2>
+<p>This is the only time the link is shown. Send it to ${e(made.label)} privately, or open it on their phone. If it's lost, turn it off and make a new one.</p>
+<div><label for="feed-url">Link${made.onlyMeetings ? ' (board meetings only)' : ''}</label><input id="feed-url" type="text" readonly value="${e(made.url)}"></div>
+<div class="actions" style="margin-top:12px"><a class="btn" href="${e(made.url.replace(/^https?:/, 'webcal:'))}">Open in Apple Calendar</a></div>
+<ul>
+<li><strong>iPhone or Mac:</strong> tap "Open in Apple Calendar" on that device, then Subscribe. Or in Calendar, choose File, New Calendar Subscription, and paste the link.</li>
+<li><strong>Google Calendar:</strong> on a computer, next to "Other calendars" choose the plus sign, then "From URL", and paste the link. Google checks for changes on its own schedule, usually within a day.</li>
+<li><strong>Outlook:</strong> choose Add calendar, then Subscribe from web, and paste the link.</li>
+</ul></section>`
+    : '';
+  const items = feeds
+    .map((f) => {
+      const state = f.turned_off_at ? `Turned off ${e(when(f.turned_off_at))}${f.turned_off_by ? ` by ${e(f.turned_off_by)}` : ''}` : f.last_used_at ? `Last checked ${e(when(f.last_used_at))}` : 'Not used yet';
+      const off = ctx.canAct && !f.turned_off_at
+        ? `<form method="post" action="/desk/board/calendar/links"><input type="hidden" name="form-action" value="off"><input type="hidden" name="id" value="${f.id}"><button class="btn outline" type="submit">Turn off<span class="sr"> the link for ${e(f.label)}</span></button></form>`
+        : '';
+      return `<li${f.turned_off_at ? ' class="off"' : ''}><div><strong>${e(f.label)}</strong> <span class="badge">${f.only_meetings ? 'Board meetings' : 'Everything'}</span><small>Made ${e(when(f.created_at))} by ${e(f.created_by)}. ${state}.</small></div>${off}</li>`;
+    })
+    .join('');
+  const list = feeds.length ? `<ul class="feeds">${items}</ul>` : '<p>No links yet.</p>';
+  const form = ctx.canAct
+    ? `${problem ? problemsBox([problem]) : ''}<form method="post" action="/desk/board/calendar/links" class="stack"><input type="hidden" name="form-action" value="make">
+<div><label for="feed-label">Whose link is it?<span class="hint">Such as a director's name. Only staff see this.</span></label><input id="feed-label" name="label" type="text" maxlength="60" required></div>
+<div><label for="feed-only">What it shows</label><select id="feed-only" name="only"><option value="all">Everything on the calendar</option><option value="meetings">Board meetings only</option></select></div>
+<div><button class="btn" type="submit">Make a link</button></div></form>`
+    : '';
+  const inner = `<p class="label"><a href="/desk/board/calendar">Calendar</a></p><h1>Live calendar links</h1>
+${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}
+<p>A live link keeps the board calendar up to date in Apple Calendar, Google Calendar or Outlook. Calendar apps can't sign in, so each link is a secret address: anyone who has it can see the calendar's dates and notes until the link is turned off. Make one link per person, so one can be turned off without the others.</p>
+${shown}
+<section aria-labelledby="h-make"><h2 id="h-make">Make a link</h2>
+${form || '<p>Only staff who can make changes can make links.</p>'}</section>
+<section aria-labelledby="h-links" style="margin-top:32px"><h2 id="h-links">Links</h2>
+${list}</section>`;
+  return shell(pack, ctx, '/desk/board/calendar', 'Live calendar links', inner);
 }
 
 export function calendarPage(pack: Pack, ctx: BoardContext, dates: BoardItem[], notice = '', archived?: BoardItem[], view?: MonthView): string {
@@ -466,7 +515,7 @@ ${VIEW_TABS('month')}
 ${monthGrid(month, entries, ctx.today)}
 <h3 class="month-list">In ${e(monthName(`${month}-01`))}</h3>
 ${list}
-${exportCard()}
+${exportCard(ctx)}
 <p><a href="/desk/board/calendar?show=archived">Dates taken off the calendar</a></p>`;
     return shell(pack, ctx, '/desk/board/calendar', `Calendar, ${monthName(`${month}-01`)}`, inner);
   }
@@ -493,7 +542,7 @@ ${exportCard()}
 <p>Board meetings and deadlines. A meeting's page lists the projects due that day.</p>
 ${VIEW_TABS('list')}
 ${list}${earlier}
-${exportCard()}
+${exportCard(ctx)}
 <p><a href="/desk/board/calendar?show=archived">Dates taken off the calendar</a></p>`;
   return shell(pack, ctx, '/desk/board/calendar', 'Calendar', inner);
 }
