@@ -84,6 +84,7 @@ table.month .ev .p{background:var(--warm)}
 table.month .ev .more{display:block;background:none;color:var(--muted)}
 table.month .count{display:none}
 .month-list{font-size:20px;margin-top:8px}
+@media (max-width:420px){.month-wrap{margin:0 -24px}table.month th:first-child{padding-left:6px}table.month td:first-child{border-left:0}table.month td:last-child{border-right:0}}
 @media (max-width:640px){table.month th{font-size:11px;letter-spacing:0;padding:4px 2px}table.month td{height:56px}table.month td a{min-height:56px}table.month .ev{display:none}table.month .dn{padding:4px 6px 0}table.month .count{display:inline-block;margin:2px 6px;min-width:22px;padding:0 4px;border-radius:999px;background:var(--tint);color:var(--ink);font-size:12px;font-weight:700;text-align:center;line-height:22px}table.month td.meet .count{background:var(--brand);color:var(--on-brand)}}
 @media (max-width:520px){.dates li{grid-template-columns:1fr}}
 .board-main table td.next{min-width:240px}
@@ -545,7 +546,8 @@ export function meetingPage(pack: Pack, ctx: BoardContext, m: Meeting, decisions
   const more = others.filter((o) => o !== m.item && o.id !== m.item.id).map((o) => `<a href="${meetingHref(o)}">${e(short(o.on_date!))}${o.on_date === date ? `: ${e(o.title)}` : ''}</a>`).join(' · ');
   const inner = `<p class="label"><a href="/desk/board/calendar">Calendar</a></p>
 <h1>${e(m.item.title)}</h1>
-<p class="meta">${e(showDate(date))}, ${e(when)}.${m.item.owner ? ` ${e(columnLabel(pack, 'date', 'owner'))}: ${e(m.item.owner)}.` : ''} <a href="${dateHref(m.item.id)}.ics">Add to your calendar</a></p>
+<p class="meta">${e(showDate(date))}, ${e(when)}.${m.item.owner ? ` ${e(columnLabel(pack, 'date', 'owner'))}: ${e(m.item.owner)}.` : ''}</p>
+<div class="actions" style="margin-bottom:16px"><a class="btn outline" href="${dateHref(m.item.id)}.ics">Add to your calendar<span class="sr">: ${e(m.item.title)}</span></a></div>
 ${note}
 <section aria-labelledby="h-agenda"><h2 id="h-agenda">Projects that come to this meeting (${m.projects.length})</h2>${cards}</section>
 ${sameDay}

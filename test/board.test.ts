@@ -464,7 +464,7 @@ test('the calendar shows a month, keeps the list, and downloads calendar files',
   await post(env, '/desk/board/calendar/new', { 'form-action': 'save', date: meeting, title: 'Quarterly board meeting', category: 'Meeting', note: 'Clubhouse, 7 PM' });
   await post(env, '/desk/board/calendar/new', { 'form-action': 'save', date: day(12), title: 'Insurance renewal', category: 'Insurance' });
   await post(env, '/desk/board/projects/new', { 'form-action': 'save', id: 'T-1', title: 'Prune the trees', status: 'In progress', due: `${written(meeting)} meeting` });
-  await post(env, '/desk/board/projects/new', { 'form-action': 'save', id: 'T-2', title: 'Fix the gate', status: 'In progress', due: written(day(11)) });
+  await post(env, '/desk/board/projects/new', { 'form-action': 'save', id: 'T-2', title: 'Fix the gate', status: 'In progress', due: written(day(11)), category: 'Amenities' });
 
   const page = await (await get(env, `/desk/board/calendar?month=${month}`)).text();
   assert.match(page, /<table class="month">/);
@@ -490,7 +490,9 @@ test('the calendar shows a month, keeps the list, and downloads calendar files',
   assert.equal(text.match(/BEGIN:VEVENT/g)?.length, 3, 'two dates and the project due on a day with no meeting');
   assert.match(text, /UID:board-date-D-1@localhost:8787\r\n/);
   assert.match(text, /SUMMARY:Due: T-2 Fix the gate\r\n/);
-  assert.match(text, /1 project comes to this meeting\.\\n\\nNotes: Clubhouse\\, 7 PM/);
+  assert.match(text, /DESCRIPTION:Type: Amenities\\n\\n/, "a project's category stays in its notes, under the pack's label");
+  assert.match(text, /CATEGORIES:Amenities\r\n/);
+  assert.match(text, /DESCRIPTION:1 project comes to this meeting\.\\n\\n[^\r]*Notes: Clubhouse\\, 7 PM/);
   assert.match(text, new RegExp(`URL:http://localhost:8787/desk/board/meeting/${meeting}/D-1\r\n`));
   const meetings = (await (await get(env, '/desk/board/calendar.ics?only=meetings')).text());
   assert.equal(meetings.match(/BEGIN:VEVENT/g)?.length, 1);

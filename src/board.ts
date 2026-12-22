@@ -679,8 +679,11 @@ export function calendarEntries(pack: Pack, dates: BoardItem[], projects: BoardI
   return out.sort((a, b) => a.date.localeCompare(b.date) || rank(a) - rank(b));
 }
 
-/** Columns already in an event's own title, date or category, so left out of its notes. */
-const IN_EVENT = new Set(['id', 'title', 'date', 'day', 'category', 'updated']);
+/**
+ * Columns already in an event's own title or date, so left out of its notes. The category stays in
+ * the notes too: most calendar apps don't show an event's categories.
+ */
+const IN_EVENT = new Set(['id', 'title', 'date', 'day', 'updated']);
 
 /** An item's other filled-in columns, one "Label: value" paragraph each, in the spreadsheet's order. */
 function eventNotes(pack: Pack, kind: ItemKind, item: BoardItem): string[] {
@@ -703,6 +706,7 @@ export function calendarEvents(pack: Pack, entries: CalendarEntry[], origin: str
         title: `Due: ${i.id} ${i.title}`,
         description: eventNotes(pack, 'project', i).join('\n\n'),
         url: `${origin}/desk/board/projects/${encodeURIComponent(i.id)}`,
+        categories: i.fields.category ? [i.fields.category] : undefined,
         changed: i.updated_at,
       };
     }
