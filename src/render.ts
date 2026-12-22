@@ -113,6 +113,13 @@ fieldset{border:0;margin:0;padding:0}legend{font-weight:700;margin-bottom:6px}
 .events .meta{font-size:14px;color:var(--muted);margin:0 0 4px}
 .facts{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}.facts dt{font-weight:700}.facts dd{margin:0}
 .due{font-weight:700}.due.late{color:var(--accent)}
+input[type=file]{width:100%;min-height:48px;padding:10px 12px;border:1px dashed var(--muted);border-radius:6px;background:var(--raised);color:var(--ink);font:16px/1.4 var(--body)}
+.files{list-style:none;margin:8px 0 24px;padding:0;display:flex;flex-wrap:wrap;gap:12px}
+@media (max-width:520px){.files li{width:calc(50% - 6px)}}
+.files li{width:220px;max-width:100%;font-size:14px}.files li.pdf,.files li.removed{width:auto}
+.files img{display:block;width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;border:1px solid var(--line);border-radius:6px;background:var(--tint)}
+.files li>a{display:block;min-height:44px}.files li.pdf>a{display:inline-flex;align-items:center}.files small{display:block}.files li.pdf small{display:inline}
+.files form{margin-top:6px}
 .linkbox{background:var(--raised);border:2px dashed var(--brand);border-radius:6px;padding:14px 16px;font-size:15px;overflow-wrap:anywhere}
 .inline-form{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.inline-form select{width:auto}
 .meta{font-size:15px;color:var(--muted);margin:0 0 8px}

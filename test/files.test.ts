@@ -1,0 +1,307 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { deflateSync } from 'node:zlib';
+import { handle, type Env } from '../src/index.ts';
+import { cleanJpeg, cleanPng, cleanWebp, pdfProblem, prepareFiles, readCameraDetails, sniff, type FileStore } from '../src/files.ts';
+import type { Pack } from '../src/types.ts';
+import { testDatabase } from './helpers/d1.ts';
+
+const pack = JSON.parse(readFileSync(new URL('../src/generated/pack.json', import.meta.url), 'utf8')) as Pack;
+const origin = 'http://localhost:8787';
+const enc = (s: string) => [...s].map((c) => c.charCodeAt(0));
+const text = (b: Uint8Array) => String.fromCharCode(...b);
+
+/** EXIF (little-endian TIFF) with orientation 6, a time taken and a location. */
+function exif(): Uint8Array {
+  const b = new Uint8Array(190);
+  const v = new DataView(b.buffer);
+  const entry = (at: number, tag: number, type: number, count: number, value: number) => {
+    v.setUint16(at, tag, true);
+    v.setUint16(at + 2, type, true);
+    v.setUint32(at + 4, count, true);
+    v.setUint32(at + 8, value, true);
+  };
+  b.set([0x49, 0x49]);
+  v.setUint16(2, 42, true);
+  v.setUint32(4, 8, true);
+  v.setUint16(8, 3, true);
+  entry(10, 0x0112, 3, 1, 6);
+  entry(22, 0x8769, 4, 1, 50);
+  entry(34, 0x8825, 4, 1, 88);
+  v.setUint16(50, 1, true);
+  entry(52, 0x9003, 2, 20, 68);
+  b.set(enc('2026:12:03 14:05:09\0'), 68);
+  v.setUint16(88, 4, true);
+  entry(90, 1, 2, 2, 'N'.charCodeAt(0));
+  entry(102, 2, 5, 3, 142);
+  entry(114, 3, 2, 2, 'W'.charCodeAt(0));
+  entry(126, 4, 5, 3, 166);
+  const rationals = (at: number, values: number[][]) => values.forEach(([n, d], i) => (v.setUint32(at + i * 8, n, true), v.setUint32(at + i * 8 + 4, d, true)));
+  rationals(142, [[40, 1], [0, 1], [3600, 100]]);
+  rationals(166, [[105, 1], [6, 1], [0, 1]]);
+  return b;
+}
+
+const segment = (marker: number, data: number[]) => [0xff, marker, (data.length + 2) >> 8, (data.length + 2) & 0xff, ...data];
+
+/** A phone-style JPEG: camera details, a comment, IPTC, a second picture after the end. */
+function phoneJpeg(): Uint8Array {
+  return new Uint8Array([
+    0xff, 0xd8,
+    ...segment(0xe0, [...enc('JFIF\0'), 1, 1, 0, 0, 1, 0, 1, 0, 0]),
+    ...segment(0xe1, [...enc('Exif\0\0'), ...exif()]),
+    ...segment(0xe2, [...enc('MPF\0'), 1, 2, 3]),
+    ...segment(0xe2, [...enc('ICC_PROFILE\0'), 1, 1, 9, 9]),
+    ...segment(0xfe, enc('secret comment')),
+    ...segment(0xed, enc('Photoshop 3.0\0IPTC name')),
+    ...segment(0xdb, new Array(65).fill(1)),
+    ...segment(0xc0, [8, 3000 >> 8, 3000 & 0xff, 4000 >> 8, 4000 & 0xff, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]),
+    ...segment(0xc4, new Array(29).fill(0)),
+    ...segment(0xda, [3, 1, 0, 2, 0x11, 3, 0x11, 0, 0x3f, 0]),
+    0x12, 0x34, 0xff, 0x00, 0x56, 0xff, 0xd0, 0x78, 0x9a,
+    0xff, 0xd9,
+    0xff, 0xd8, ...segment(0xe1, [...enc('Exif\0\0'), ...exif()]), 0xff, 0xd9,
+  ]);
+}
+
+function pngChunk(type: string, data: number[]): number[] {
+  const n = data.length;
+  return [n >>> 24, (n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff, ...enc(type), ...data, 0, 0, 0, 0];
+}
+
+function png(): Uint8Array {
+  return new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    ...pngChunk('IHDR', [0, 0, 2, 128, 0, 0, 1, 224, 8, 2, 0, 0, 0]),
+    ...pngChunk('tEXt', enc('Author\0Jane Example')),
+    ...pngChunk('eXIf', [...exif()]),
+    ...pngChunk('IDAT', [1, 2, 3]),
+    ...pngChunk('IEND', []),
+  ]);
+}
+
+function webp(): Uint8Array {
+  const chunk = (type: string, data: number[]) => {
+    const n = data.length;
+    return [...enc(type), n & 0xff, (n >> 8) & 0xff, 0, 0, ...data, ...(n & 1 ? [0] : [])];
+  };
+  const body = [
+    ...enc('WEBP'),
+    ...chunk('VP8X', [0x0c, 0, 0, 0, 639 & 0xff, 639 >> 8, 0, 479 & 0xff, 479 >> 8, 0]),
+    ...chunk('VP8L', [0x2f, 1, 2, 3, 4]),
+    ...chunk('EXIF', [...exif(), 7]),
+    ...chunk('XMP ', enc('<x:xmpmeta>GPS</x:xmpmeta>')),
+  ];
+  const n = body.length;
+  return new Uint8Array([...enc('RIFF'), n & 0xff, (n >> 8) & 0xff, 0, 0, ...body]);
+}
+
+function pdf(...objects: Array<string | Uint8Array>): Uint8Array {
+  const parts = ['%PDF-1.7\n', ...objects, '\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n'].map((p) => (typeof p === 'string' ? new Uint8Array(enc(p)) : p));
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) (out.set(p, at), (at += p.length));
+  return out;
+}
+
+const file = (bytes: Uint8Array, name: string, type = 'application/octet-stream') => new File([bytes], name, { type });
+
+test('files are known by their bytes, not their names', () => {
+  assert.equal(sniff(phoneJpeg()), 'jpeg');
+  assert.equal(sniff(png()), 'png');
+  assert.equal(sniff(webp()), 'webp');
+  assert.equal(sniff(pdf()), 'pdf');
+  assert.equal(sniff(new Uint8Array([0, 0, 0, 24, ...enc('ftypheic'), 0, 0])), 'heic');
+  assert.equal(sniff(new Uint8Array(enc('<html><script>'))), null);
+});
+
+test('camera details are read: orientation, time taken and location', () => {
+  assert.deepEqual(readCameraDetails(exif()), { orientation: 6, takenAt: '2026-12-03 14:05', lat: 40.01, lon: -105.1 });
+  assert.deepEqual(readCameraDetails(new Uint8Array([0x49, 0x49, 42, 0, 255, 255, 255, 255])), { orientation: 1 }, 'damaged details are ignored');
+});
+
+test('a phone JPEG loses its hidden details but keeps its picture, colors and orientation', () => {
+  const cleaned = cleanJpeg(phoneJpeg())!;
+  assert.equal(cleaned.details.lat, 40.01);
+  const out = text(cleaned.bytes);
+  for (const gone of ['MPF', 'secret comment', 'Photoshop', 'IPTC', '2026:12:03']) assert.doesNotMatch(out, new RegExp(gone));
+  assert.match(out, /ICC_PROFILE/);
+  assert.match(out, /JFIF/);
+  assert.equal(cleaned.bytes.filter((b, i) => b === 0xff && cleaned.bytes[i + 1] === 0xd8).length, 1, 'the second picture is gone');
+  assert.deepEqual([...cleaned.bytes.slice(-11)], [0x12, 0x34, 0xff, 0x00, 0x56, 0xff, 0xd0, 0x78, 0x9a, 0xff, 0xd9], 'the compressed picture is untouched');
+  const app1 = out.indexOf('Exif\0\0');
+  assert.ok(app1 > 0, 'an orientation-only EXIF block is added');
+  assert.deepEqual(readCameraDetails(cleaned.bytes.subarray(app1 + 6)), { orientation: 6 });
+  assert.equal(cleanJpeg(phoneJpeg().subarray(0, 300)), null, 'a cut-off JPEG is refused');
+});
+
+test('PNG and WebP lose their text and camera chunks', () => {
+  const p = text(cleanPng(png())!);
+  assert.doesNotMatch(p, /tEXt|Jane|eXIf/);
+  assert.match(p, /IHDR[\s\S]*IDAT[\s\S]*IEND/);
+  const w = cleanWebp(webp())!;
+  assert.equal(w.details.lon, -105.1);
+  const out = text(w.bytes);
+  assert.doesNotMatch(out, /EXIF|XMP|GPS/);
+  assert.equal(w.bytes[20] & 0x0c, 0, 'the header no longer promises EXIF or XMP');
+  assert.equal(new DataView(w.bytes.buffer).getUint32(4, true), w.bytes.length - 8);
+});
+
+test('PDFs with scripts, launch actions, attachments or passwords are refused', async () => {
+  assert.equal(await pdfProblem(pdf('1 0 obj\n<< /Type /Catalog /Pages 2 0 R /OpenAction [3 0 R /FitH null] >>\nendobj\n')), null);
+  assert.equal(await pdfProblem(pdf('1 0 obj\n<< /OpenAction << /S /JavaScript /JS (app.alert(1)) >> >>\nendobj\n')), 'active');
+  assert.equal(await pdfProblem(pdf('1 0 obj\n<< /OpenAction << /S /J#61vaScript >> >>\nendobj\n')), 'active', 'escaped names are caught');
+  assert.equal(await pdfProblem(pdf('1 0 obj\n<< /Names << /EmbeddedFiles 4 0 R >> >>\nendobj\n')), 'active');
+  assert.equal(await pdfProblem(pdf('1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer << /Encrypt 5 0 R >>\n')), 'encrypted');
+  const hidden = deflateSync(Buffer.from('<< /S /Launch /F (cmd.exe) >>'));
+  assert.equal(await pdfProblem(pdf(`3 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Filter /FlateDecode /Length ${hidden.length} >>\nstream\n`, new Uint8Array(hidden), '\nendstream\nendobj\n')), 'active', 'names inside compressed object streams are caught');
+  assert.equal(await pdfProblem(pdf('4 0 obj\n<< /Length 12 >>\nstream\nBT /JS 12 Tf\nendstream\nendobj\n')), null, 'page drawing text is not mistaken for a script');
+});
+
+test('the checks speak plainly and refuse what the site does not take', async () => {
+  const heic = await prepareFiles([file(new Uint8Array([0, 0, 0, 24, ...enc('ftypheic'), 0, 0]), 'IMG_0001.HEIC')]);
+  assert.match(heic.problems[0], /"IMG_0001.HEIC" is an iPhone HEIC photo/);
+  const page = await prepareFiles([file(new Uint8Array(enc('<html><script>alert(1)</script>')), 'photo.jpg', 'image/jpeg')]);
+  assert.match(page.problems[0], /isn't a photo \(JPEG, PNG or WebP\) or a PDF/);
+  const many = await prepareFiles(Array.from({ length: 7 }, (_, i) => file(png(), `p${i}.png`)));
+  assert.match(many.problems[0], /up to 6 files/);
+  const big = await prepareFiles([file(new Uint8Array(10_000_001), 'huge.jpg')]);
+  assert.match(big.problems[0], /over 10 MB/);
+  const ok = await prepareFiles([file(phoneJpeg(), 'IMG_2231.jpg'), file(pdf(), 'plan.pdf')]);
+  assert.deepEqual(ok.problems, []);
+  assert.deepEqual(
+    ok.files.map((f) => [f.kind, f.contentType, f.width, f.height, f.lat, f.takenAt]),
+    [
+      ['photo', 'image/jpeg', 3000, 4000, 40.01, '2026-12-03 14:05'],
+      ['pdf', 'application/pdf', undefined, undefined, undefined, undefined],
+    ],
+    'a sideways phone photo is measured the way it shows',
+  );
+});
+
+// ---------------------------------------------------------------------------
+// The pages
+
+function memoryStore(): FileStore & { items: Map<string, { bytes: Uint8Array; type?: string }> } {
+  const items = new Map<string, { bytes: Uint8Array; type?: string }>();
+  return {
+    items,
+    put: async (key, bytes, options) => void items.set(key, { bytes, type: options?.httpMetadata?.contentType }),
+    get: async (key) => {
+      const item = items.get(key);
+      return item ? { body: new Blob([item.bytes]).stream(), size: item.bytes.length } : null;
+    },
+    delete: async (key) => void items.delete(key),
+  };
+}
+
+function envWithFiles(): Env & { FILES: ReturnType<typeof memoryStore> } {
+  return { DB: testDatabase(), STAFF_EMAILS: 'manager@example.org', DEV_STAFF_EMAIL: 'manager@example.org', FILES: memoryStore() };
+}
+
+/** Posts a multipart form the way a browser does, with its length. */
+async function postFiles(env: Env, path: string, fields: Record<string, string>, files: File[]): Promise<Response> {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) form.append(k, v);
+  for (const f of files) form.append('files', f);
+  if (!files.length) form.append('files', new File([], ''));
+  const encoded = new Response(form);
+  const body = new Uint8Array(await encoded.arrayBuffer());
+  const headers = { origin, 'content-type': encoded.headers.get('content-type')!, 'content-length': String(body.length) };
+  return handle(new Request(`${origin}${path}`, { method: 'POST', headers, body }), env, pack);
+}
+
+const get = (env: Env, path: string) => handle(new Request(`${origin}${path}`), env, pack);
+const fields = { kind: 'maintenance', title: 'Cracked siding', body: 'A board split near the door.', urgency: 'routine' };
+
+test('without a file store the forms take no files', async () => {
+  const body = await (await get({ DB: testDatabase() }, '/request')).text();
+  assert.doesNotMatch(body, /type="file"/);
+  assert.match(body, /<form class="stack" method="post" action="\/request">/);
+});
+
+test('a request can bring photos and a PDF; the sender sees them, cleaned', async () => {
+  const env = envWithFiles();
+  const form = await (await get(env, '/request')).text();
+  assert.match(form, /enctype="multipart\/form-data"/);
+  assert.match(form, /<label for="files">Photos or PDFs/);
+  assert.match(form, /accept="image\/jpeg,image\/png,image\/webp,application\/pdf"/);
+  const res = await postFiles(env, '/request', fields, [file(phoneJpeg(), 'IMG_2231.jpg', 'image/jpeg'), file(pdf(), 'quote.pdf', 'application/pdf')]);
+  assert.equal(res.status, 303);
+  const link = res.headers.get('location')!.replace('?new=1', '');
+  assert.equal(env.FILES.items.size, 2);
+  const stored = [...env.FILES.items.values()];
+  assert.ok(stored.every((s) => !text(s.bytes).includes('2026:12:03')), 'no camera details are stored');
+  const page = await (await get(env, link)).text();
+  assert.doesNotMatch(page, /IMG_2231|quote\.pdf/, 'file names are not kept');
+  assert.doesNotMatch(page, /40\.01|Location in the photo/, 'the location is for staff only');
+  const photo = /<img src="(\/r\/[^"]+\/f\/f_[^"]+)" alt="Photo 1, open full size" width="3000" height="4000"/.exec(page);
+  assert.ok(photo, 'the photo shows on the private page');
+  const pdfLink = /<a href="(\/r\/[^"]+\/f\/f_[^"]+)" download>PDF 1<\/a>/.exec(page);
+  assert.ok(pdfLink);
+  const img = await get(env, photo[1]);
+  assert.equal(img.headers.get('content-type'), 'image/jpeg');
+  assert.equal(img.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(img.headers.get('cache-control'), 'no-store');
+  assert.match(img.headers.get('content-security-policy')!, /sandbox/);
+  assert.match(img.headers.get('content-disposition')!, /^inline; filename="M-0001-photo-/);
+  const doc = await get(env, pdfLink[1]);
+  assert.match(doc.headers.get('content-disposition')!, /^attachment; filename="M-0001-pdf-[A-Za-z0-9_-]{6}\.pdf"$/);
+  assert.equal((await get(env, photo[1].replace(/\/r\/[^/]+/, '/r/AAAAAAAAAAAAAAAAAAAAAAAA'))).status, 404, 'another link cannot open it');
+});
+
+test('a refused file keeps the typed answers and asks for the files again', async () => {
+  const env = envWithFiles();
+  const res = await postFiles(env, '/request', fields, [file(pdf('1 0 obj\n<< /JS (x) >>\nendobj\n'), 'form.pdf')]);
+  assert.equal(res.status, 422);
+  const body = await res.text();
+  assert.match(body, /&quot;form.pdf&quot; has scripts/);
+  assert.match(body, /choose your files again/);
+  assert.match(body, /value="Cracked siding"/);
+  assert.equal(env.FILES.items.size, 0);
+  const tooBig = await handle(
+    new Request(`${origin}/request`, { method: 'POST', headers: { origin, 'content-type': 'multipart/form-data; boundary=x', 'content-length': '40000000' }, body: '--x--' }),
+    env,
+    pack,
+  );
+  assert.equal(tooBig.status, 413);
+  assert.match(await tooBig.text(), /more than 30 MB/);
+});
+
+test('the sender can add photos later, and staff see where they were taken and can remove them', async () => {
+  const env = envWithFiles();
+  const sent = await postFiles(env, '/request', fields, []);
+  const link = sent.headers.get('location')!.replace('?new=1', '');
+  const tracking = await (await get(env, link)).text();
+  assert.match(tracking, /<form class="stack" method="post" action="\/r\/[^"]+" enctype="multipart\/form-data">/);
+  assert.match(tracking, /Optional when you add files/);
+  const added = await postFiles(env, link, { message: '' }, [file(phoneJpeg(), 'later.jpg')]);
+  assert.equal(added.status, 303);
+  assert.match(added.headers.get('location')!, /added=1/);
+  const page = await (await get(env, link)).text();
+  assert.match(page, /<ol class="events">[\s\S]*Photo 1, open full size/, 'the photo shows with its history entry');
+
+  const desk = await (await get(env, '/desk/r/M-0001')).text();
+  assert.match(desk, /Location in the photo: 40\.01000, -105\.10000/);
+  assert.match(desk, /Taken Thu, Dec 3, 2026, 14:05 \(camera clock\)/);
+  const deskPhoto = /<img src="(\/desk\/r\/M-0001\/f\/(f_[^"]+))"/.exec(desk)!;
+  assert.equal((await get(env, deskPhoto[1])).status, 200);
+  const remove = await handle(
+    new Request(`${origin}/desk/r/M-0001`, { method: 'POST', headers: { origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ action: 'remove-file', file: deskPhoto[2] }) }),
+    env,
+    pack,
+  );
+  assert.equal(remove.status, 303);
+  assert.equal(env.FILES.items.size, 0, 'the stored copy is deleted');
+  assert.match(await (await get(env, '/desk/r/M-0001')).text(), /Photo 1 was removed by manager@example.org/);
+  assert.doesNotMatch(await (await get(env, link)).text(), /Photo 1/, 'the sender no longer sees it');
+  assert.equal((await get(env, deskPhoto[1])).status, 404);
+});
+
+test('the daily limit stops files, not the request text', async () => {
+  const env = { ...envWithFiles(), UPLOAD_DAILY_LIMIT: '1' };
+  const res = await postFiles(env, '/request', fields, [file(png(), 'a.png'), file(png(), 'b.png')]);
+  assert.equal(res.status, 422);
+  assert.match(await res.text(), /limit of files for today/);
+});
