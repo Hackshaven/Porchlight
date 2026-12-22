@@ -207,13 +207,24 @@ function stamp(now: Date): string {
   return now.toISOString().slice(0, 19) + 'Z';
 }
 
-/** A message from the person who sent the request, added from the tracking page. */
-export async function addRequesterMessage(db: Database, id: string, text: string, now = new Date()): Promise<void> {
+/**
+ * A message from the person who sent the request, added from the tracking page. The text
+ * may be empty when the message only brings files. Returns the history entry's id.
+ */
+export async function addRequesterMessage(db: Database, id: string, text: string | null, now = new Date()): Promise<number> {
   const at = stamp(now);
-  await db.batch([
-    db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) VALUES (?, ?, 'requester', 'message', 1, ?)`).bind(id, at, text),
-    db.prepare('UPDATE requests SET updated_at = ? WHERE id = ?').bind(at, id),
-  ]);
+  const row = await db
+    .prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) VALUES (?, ?, 'requester', 'message', 1, ?) RETURNING id`)
+    .bind(id, at, text || null)
+    .first<{ id: number }>();
+  await db.prepare('UPDATE requests SET updated_at = ? WHERE id = ?').bind(at, id).run();
+  return row!.id;
+}
+
+/** The history entry for when the request came in. Files sent with the form belong to it. */
+export async function openedEventId(db: Database, id: string): Promise<number | null> {
+  const row = await db.prepare(`SELECT id FROM request_events WHERE request_id = ? AND kind = 'opened' ORDER BY id LIMIT 1`).bind(id).first<{ id: number }>();
+  return row?.id ?? null;
 }
 
 export type StaffAction =
