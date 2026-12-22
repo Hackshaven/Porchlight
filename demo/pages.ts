@@ -1,0 +1,123 @@
+// The demo's own pages and the bar at the top of every page. Everything else a visitor
+// sees is the real app.
+
+import type { Pack } from '../src/types.ts';
+import { escapeHtml as e } from '../src/markdown.ts';
+import { layout, SOURCE_URL } from '../src/render.ts';
+import { stampText } from '../src/pages-requests.ts';
+
+const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
+
+const STYLE = `<style>
+.demobar{background:#22221f;color:#f7f5ef;font-size:15px}
+.demobar .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:0 20px;padding-top:6px;padding-bottom:6px}
+.demobar p{margin:6px 0;flex:1 1 420px}
+.demobar nav{display:flex;flex-wrap:wrap;gap:0 18px}
+.demobar a{color:#fff;display:inline-flex;align-items:center;min-height:44px}
+.demobar .side{background:#f6e7c9;color:#22221f}
+.demobar .side a{color:#22221f;font-weight:700}
+.demobar .side .btn{min-height:44px}
+.demobar form{margin:4px 0}
+.pkg td:first-child,.pkg th[scope=row]{white-space:nowrap}
+@media (max-width:820px){.demobar{font-size:14px}.demobar p{margin:4px 0;line-height:1.4}.demobar .wrap{padding-top:4px;padding-bottom:0}.demobar .side .wrap{padding-bottom:4px}}
+@media (max-width:820px){.pkg td:first-child,.pkg th[scope=row]{white-space:normal}.pkg table{min-width:680px}}
+</style>`;
+
+/** Puts the demo bar at the top of a page. `side` is safe HTML about this page, if there is something to say. */
+export function withDemoBar(html: string, pack: Pack, side = ''): string {
+  const bar = `<aside class="demobar" aria-label="About this demo"><div class="wrap"><p><strong>Demo.</strong> ${e(pack.community.shortName)} is made up. Try anything: only you see your changes, and they're erased after a day.</p>
+<nav aria-label="Demo"><a href="/desk">Staff desk</a><a href="/me">Owner's page</a><a href="/demo/inbox">Emails</a><a href="/demo">About</a></nav></div>${side ? `<div class="side"><div class="wrap">${side}</div></div>` : ''}</aside>`;
+  return html.replace('</head>', `${STYLE}</head>`).replace('<header class="site">', `${bar}<header class="site">`);
+}
+
+export const SIDES = {
+  request: '<p>Please use made-up details. No email is really sent.</p>',
+  desk: '<p>This is what the board and the manager see. On a real site, only people on the staff list can open it.</p>',
+  deskRequest: (link: string) => `<p>This is what the manager sees. Post a reply or change the status, then look at the other side.</p><a href="${e(link)}">See what the resident sees</a>`,
+  tracking: (id: string) => `<p>This is the private page a resident gets for a request.</p><a href="/desk/r/${e(id)}">Open it on the staff desk</a>`,
+  me: '<p>This is what an owner sees after signing in.</p>',
+  signin: '<p>On a real site this emails a code. Here you can sign in as a made-up owner, or type any address and read the code on the Emails page.</p><form method="post" action="/demo/signin"><button class="btn" type="submit">Sign in as Jordan Lee</button></form>',
+  code: (code: string) => `<p>No email is really sent. The code in this one is <strong>${e(code)}</strong>.</p><a href="/demo/inbox">Read the email</a>`,
+} as const;
+
+export interface OutboxRow {
+  at: string;
+  to_email: string;
+  subject: string;
+  body: string;
+}
+
+export function inboxPage(pack: Pack, rows: OutboxRow[]): string {
+  const list = rows.length
+    ? `<ol class="events">${rows
+        .map((r) => `<li><p class="meta">${e(stampText(r.at))} · To ${e(r.to_email)}</p><h2 style="font-size:20px">${e(r.subject)}</h2><div class="pre">${e(r.body)}</div></li>`)
+        .join('')}</ol>`
+    : '<p>Nothing yet. <a href="/request">Send a request</a>, or post a reply from the <a href="/desk">staff desk</a>, and the emails show up here.</p>';
+  return layout(pack, 'Emails', '/demo/inbox', main(list), {
+    title: 'Emails',
+    intro: 'The emails a real site would have sent, newest first. The demo keeps them here and sends nothing.',
+  });
+}
+
+interface PackageFile {
+  /** Matches the start of a path in the pack folder. */
+  match: RegExp;
+  name: string;
+  required?: boolean;
+  /** What it does on the site. */
+  does: string;
+  /** What a real community gathers to write it. */
+  gather: string;
+  /** Where to see it, as [label, path]. */
+  see: Array<[string, string]>;
+}
+
+/** What each file in a community pack does. docs/pack-format.md has every field. */
+export const PACKAGE: PackageFile[] = [
+  { match: /^community\.json$/, name: 'community.json', required: true, does: 'The name, home types, contacts, emergency line, deadlines, disclaimer and home page links.', gather: 'Legal name, the manager\'s contact details, the after-hours number and the days the board has to decide an application.', see: [['Home', '/'], ['Deadlines on the desk', '/desk']] },
+  { match: /^theme\.json$/, name: 'theme.json', required: true, does: 'Colors, fonts and where the artwork goes.', gather: 'A brand sheet, or a handful of colors that read well together.', see: [['Any page', '/']] },
+  { match: /^(logo|hero)\.svg$/, name: 'logo.svg, hero.svg', does: 'The mark in the header and the banner on the home page.', gather: 'A simple logo and a wide drawing of the place.', see: [['Home', '/']] },
+  { match: /^maintenance\.json$/, name: 'maintenance.json', does: 'Who looks after each part of a home, whether a change needs approval, and where that rule is written.', gather: 'The maintenance chart in the governing documents, with a section number for every rule and a column for each kind of home.', see: [['Who fixes this?', '/explorer'], ['An owner\'s page', '/me']] },
+  { match: /^art\//, name: 'art/', does: 'Pictures: buildings with numbered spots, banners and old photos.', gather: 'Photos or drawings of each kind of building that the association may publish.', see: [['Who fixes this?', '/explorer']] },
+  { match: /^paint\.json$/, name: 'paint.json', does: 'The approved colors, and which buildings use which scheme.', gather: 'The paint code sheet, with the addresses each scheme covers.', see: [['Paint colors', '/paint'], ['An owner\'s page', '/me']] },
+  { match: /^faq\.md$/, name: 'faq.md', does: 'Questions and answers in plain language.', gather: 'The questions the manager answers every week, checked against the documents.', see: [['Questions', '/faq']] },
+  { match: /^library(\.json$|\/)/, name: 'library.json, library/', does: 'The searchable documents. The AI helper answers only from these.', gather: 'The text of the public documents: declaration, bylaws, rules, design guidelines and policies. Never owner records.', see: [['Documents', '/library'], ['Ask', '/ask']] },
+  { match: /^timeline\.json$/, name: 'timeline.json', does: 'Dates in the neighborhood\'s history.', gather: 'A few dates, each with a source.', see: [['Home', '/'], ['Our story', '/p/our-story']] },
+  { match: /^pages\//, name: 'pages/', does: 'Any extra pages, written in Markdown.', gather: 'Whatever the neighborhood wants to say about itself.', see: [['Our story', '/p/our-story']] },
+];
+
+const files = (path: string) => `${SOURCE_URL}/tree/main/packs/demo/${path}`;
+
+export function aboutPage(pack: Pack, packFiles: string[]): string {
+  const name = e(pack.community.shortName);
+  const helper = pack.community.assistant?.name;
+  const rows = PACKAGE.filter((p) => packFiles.some((f) => p.match.test(f)))
+    .map((p) => {
+      const own = packFiles.filter((f) => p.match.test(f));
+      const links = own.map((f) => `<a href="${e(files(f))}">${e(f)}</a>`).join('<br>');
+      return `<tr><th scope="row">${links}${p.required ? '<br><span class="badge">Required</span>' : ''}</th><td>${e(p.does)}</td><td>${e(p.gather)}</td><td>${p.see.map(([label, href]) => `<a href="${e(href)}">${e(label)}</a>`).join('<br>')}</td></tr>`;
+    })
+    .join('');
+  const others = packFiles.filter((f) => !PACKAGE.some((p) => p.match.test(f)));
+  const more = others.length ? `<p>Also in the package: ${others.map((f) => `<a href="${e(files(f))}">${e(f)}</a>`).join(', ')}.</p>` : '';
+  const body = main(`<section aria-labelledby="h-try"><h2 id="h-try">Things to try</h2>
+<ul>
+<li><a href="/request?kind=maintenance&amp;part=gutters&amp;title=Loose%20gutter&amp;where=8%20Orchard%20Lane&amp;body=The%20gutter%20over%20the%20garage%20is%20hanging%20loose.">Send a request</a>, then answer it from the <a href="/desk">staff desk</a>. The bar at the top takes you from one side to the other.</li>
+<li>Open <a href="/desk/r/A-0002">a solar panel application</a> and mark it complete. That starts the board's ${pack.community.clocks.architecturalDecisionDays ?? 45}-day clock.</li>
+<li>See <a href="/me">an owner's page</a> as Jordan Lee, with their paint colors and requests.</li>
+<li><a href="/desk/people">Link a new owner to their home</a>, the way a manager would after checking the owner list.</li>
+${helper ? `<li><a href="/ask">Ask ${e(helper)}</a> how tall a fence can be, in any language. The answer shows where it comes from.</li>` : ''}
+<li>Read <a href="/demo/inbox">the emails</a> all of that would have sent.</li>
+</ul></section>
+<section aria-labelledby="h-pkg" style="margin-top:40px"><h2 id="h-pkg">What's in the package</h2>
+<p style="max-width:780px">The app is the same for every neighborhood. Everything about ${name} comes from a folder of small files, called a community pack. A real association keeps its pack in a private place and changes the site by changing these files. Only two are required, so a site can start small.</p>
+<div class="table-wrap pkg"><table><thead><tr><th scope="col">File</th><th scope="col">What it does</th><th scope="col">What to gather for a real one</th><th scope="col">See it</th></tr></thead><tbody>${rows}</tbody></table></div>
+${more}
+<p>Every field is explained in <a href="${SOURCE_URL}/blob/main/docs/pack-format.md">the pack format guide</a>. State deadlines, such as Colorado's 10 business days for a records request, come from <a href="${SOURCE_URL}/tree/main/packs/law">shared law packs</a>.</p></section>
+<section aria-labelledby="h-not" style="margin-top:40px"><h2 id="h-not">What never goes in the package</h2>
+<p style="max-width:780px">Owner names, balances, requests, votes and anything else about a person. Those live in the site's own private database. The people and requests in this demo are invented.</p></section>`);
+  return layout(pack, 'About the demo', '/demo', body, {
+    title: 'About the demo',
+    intro: `${name} is a made-up neighborhood for trying Porchlight, open-source software for neighborhood associations.`,
+  });
+}

@@ -1,0 +1,209 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { COPY_HEADER, GONE_HEADER, DemoSandbox, type DemoBuild, type DemoEnv, type SandboxStorage } from '../demo/sandbox.ts';
+import { demo, type WorkerEnv } from '../demo/worker.ts';
+import { PEOPLE, REQUESTS } from '../demo/samples.ts';
+import { PACKAGE } from '../demo/pages.ts';
+
+const build = JSON.parse(readFileSync(new URL('../src/generated/demo.json', import.meta.url), 'utf8')) as DemoBuild;
+const origin = 'https://demo.example.org';
+
+/** A stand-in for a Durable Object's storage, on Node's own SQLite. */
+function storage(): SandboxStorage & { alarm: number | null } {
+  let db = new DatabaseSync(':memory:');
+  return {
+    alarm: null,
+    sql: {
+      exec(query, ...values) {
+        if (!values.length && !/^\s*SELECT/i.test(query)) {
+          db.exec(query);
+          return { toArray: () => [] };
+        }
+        const rows = db.prepare(query).all(...(values as never[])) as Record<string, unknown>[];
+        return { toArray: () => rows };
+      },
+    },
+    transactionSync(work) {
+      db.exec('BEGIN');
+      try {
+        const out = work();
+        db.exec('COMMIT');
+        return out;
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+    },
+    async setAlarm(at) {
+      this.alarm = at;
+    },
+    async deleteAll() {
+      db = new DatabaseSync(':memory:');
+    },
+  };
+}
+
+function setup(extra: DemoEnv = {}) {
+  const copies = new Map<string, DemoSandbox>();
+  const env: WorkerEnv = {
+    ...extra,
+    SANDBOX: {
+      idFromName: (name) => name,
+      get: (id) => {
+        const name = String(id);
+        if (!copies.has(name)) copies.set(name, new DemoSandbox({ storage: storage() }, extra, build));
+        return copies.get(name)!;
+      },
+    },
+  };
+  return { env, copies };
+}
+
+/** A browser: keeps cookies and follows nothing. */
+function visitor(env: WorkerEnv) {
+  const jar = new Map<string, string>();
+  const go = async (path: string, fields?: Record<string, string>, from = origin) => {
+    const headers: Record<string, string> = { origin: from, cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; ') };
+    const request = fields ? new Request(origin + path, { method: 'POST', headers, body: new URLSearchParams(fields) }) : new Request(origin + path, { headers });
+    const res = await demo(request, env);
+    for (const c of res.headers.getSetCookie()) {
+      const [pair] = c.split(';');
+      jar.set(pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1));
+    }
+    return { status: res.status, location: res.headers.get('location') || '', headers: res.headers, body: await res.text() };
+  };
+  return { go, jar };
+}
+
+test('every page carries the demo bar, and looking around starts no private copy', async () => {
+  const { env, copies } = setup();
+  const v = visitor(env);
+  for (const path of ['/', '/explorer', '/faq', '/paint', '/library', '/ask', '/request', '/desk', '/desk/people', '/signin', '/demo', '/demo/inbox', '/p/our-story']) {
+    const res = await v.go(path);
+    assert.match(res.body, /class="demobar"/, path);
+    assert.match(res.headers.get('content-security-policy') || '', /script-src 'none'/, path);
+  }
+  assert.equal(v.jar.size, 0);
+  assert.deepEqual([...copies.keys()].map((k) => k.split('/')[1]), ['shared']);
+});
+
+test('the desk starts with the made-up requests, with deadlines ahead', async () => {
+  const { env } = setup();
+  const { body } = await visitor(env).go('/desk');
+  for (const r of REQUESTS) assert.equal(body.includes(r.title), r.status !== 'closed', r.id);
+  assert.match(body, /\d+ days left/);
+  assert.doesNotMatch(body, /days? late/);
+});
+
+test("a visitor's changes show on both sides and stay out of everyone else's demo", async () => {
+  const { env } = setup();
+  const v = visitor(env);
+  const first = await v.go('/desk/r/A-0002', { action: 'start-clock' });
+  assert.equal(first.status, 303, first.body);
+  assert.ok(v.jar.has('__Host-demo'));
+  await v.go('/desk/r/A-0002', { action: 'reply', text: 'The drawings are in.' });
+  const desk = await v.go('/desk/r/A-0002');
+  assert.match(desk.body, /Application marked complete/);
+  const link = /href="(\/r\/[^"]+)">See what the resident sees/.exec(desk.body)![1];
+  assert.match((await v.go(link)).body, /The drawings are in/);
+
+  const other = await visitor(env).go('/desk/r/A-0002');
+  assert.doesNotMatch(other.body, /The drawings are in|marked complete/);
+});
+
+test('a new request goes from the form to the desk, and its emails to the pretend inbox', async () => {
+  const { env } = setup();
+  const v = visitor(env);
+  const sent = await v.go('/request', { kind: 'maintenance', title: 'Loose gutter', body: 'It is loose.', urgency: 'routine', email: 'pat@example.org' });
+  assert.match(sent.location, /^\/r\/[\w-]+\?new=1$/);
+  const tracking = await v.go(sent.location);
+  assert.match(tracking.body, /href="\/desk\/r\/M-0004">Open it on the staff desk/);
+  assert.match((await v.go('/desk/r/M-0004')).body, /href="\/r\/[\w-]+">See what the resident sees/);
+  const inbox = await v.go('/demo/inbox');
+  assert.match(inbox.body, /To pat@example\.org/);
+  assert.match(inbox.body, /To manager@example\.org/);
+});
+
+test('sign in as the made-up owner, or with a code from the pretend inbox', async () => {
+  const { env } = setup();
+  const v = visitor(env);
+  assert.equal((await v.go('/demo/signin', {})).location, '/me');
+  const me = await v.go('/me');
+  assert.match(me.body, /4 Orchard Lane/);
+  assert.match(me.body, /Solar panels on the back roof/);
+
+  const w = visitor(env);
+  await w.go('/signin', { email: 'someone@example.org' });
+  const code = /<strong>(\d{6})<\/strong>/.exec((await w.go('/signin/code')).body)![1];
+  assert.equal((await w.go('/signin/code', { code })).location, '/me');
+  assert.match((await w.go('/me')).body, /someone@example\.org/);
+});
+
+test('a copy erases itself after a day, and the visitor starts over', async () => {
+  const { env, copies } = setup();
+  const v = visitor(env);
+  await v.go('/desk/r/M-0003', { action: 'note', text: 'Checked the valve.' });
+  const [name, copy] = [...copies].find(([k]) => k.includes('/visitor/'))!;
+  assert.match((await v.go('/desk/r/M-0003')).body, /Checked the valve/);
+  await copy.alarm();
+  const gone = await copy.fetch(new Request(`${origin}/desk`, { headers: { [COPY_HEADER]: 'visitor' } }));
+  assert.ok(gone.headers.has(GONE_HEADER));
+  assert.doesNotMatch((await v.go('/desk/r/M-0003')).body, /Checked the valve/);
+  await v.go('/desk/r/M-0003', { action: 'note', text: 'Second try.' });
+  assert.match((await v.go('/desk/r/M-0003')).body, /Second try/);
+  assert.ok(![...copies.keys()].filter((k) => k !== name && k.includes('/visitor/')).includes(name));
+});
+
+test('forms from other sites and rushes of new copies are turned away', async () => {
+  const { env, copies } = setup();
+  assert.equal((await visitor(env).go('/request', { kind: 'question' }, 'https://elsewhere.example')).status, 403);
+  env.COPY_LIMIT = { limit: async () => ({ success: false }) };
+  assert.equal((await visitor(env).go('/demo/signin', {})).status, 429);
+  assert.equal([...copies.keys()].filter((k) => k.includes('/visitor/')).length, 0);
+});
+
+test("a made-up cookie or header can't open or start a copy", async () => {
+  const { env, copies } = setup();
+  const res = await demo(new Request(`${origin}/desk`, { headers: { cookie: `__Host-demo=${'a'.repeat(32)}`, [COPY_HEADER]: 'new' } }), env);
+  assert.equal(res.status, 200);
+  const guessed = [...copies].find(([k]) => k.includes('/visitor/'))![1];
+  assert.ok((await guessed.fetch(new Request(`${origin}/desk`, { headers: { [COPY_HEADER]: 'visitor' } }))).headers.has(GONE_HEADER));
+});
+
+test('AI answers stop at the daily share, and the passages still show', async () => {
+  let calls = 0;
+  const AI = {
+    run: async () => {
+      calls += 1;
+      return { choices: [{ message: { content: 'Up to five feet [1].' } }], usage: {} };
+    },
+  };
+  const { env } = setup({ AI, ASK_DAILY: '1' });
+  const v = visitor(env);
+  assert.match((await v.go('/ask', { q: 'How tall can a fence be?' })).body, /Up to five feet/);
+  const before = calls;
+  const second = await v.go('/ask', { q: 'How tall can a fence be?' });
+  assert.match(second.body, /can't write an answer right now/);
+  assert.match(second.body, /cedar/);
+  assert.equal(calls, before);
+});
+
+test('the samples are plainly made up and fit the demo community', () => {
+  const text = readFileSync(new URL('../demo/samples.ts', import.meta.url), 'utf8');
+  for (const email of text.match(/[\w.+-]+@[\w.-]+/g) || []) assert.match(email, /@example\.org$/);
+  for (const phone of text.match(/\b\d{3}-\d{4}\b/g) || []) assert.match(phone, /^555-01\d\d$/);
+  const parts = new Set(build.pack.maintenance!.parts.map((p) => p.id));
+  const types = new Set(build.pack.community.homeTypes.map((t) => t.id));
+  for (const r of REQUESTS) if (r.part) assert.ok(parts.has(r.part), `${r.id}: ${r.part}`);
+  for (const p of PEOPLE) if (p.home) assert.ok(types.has(p.home.type), p.id);
+});
+
+test('the About page explains each kind of file in the package', async () => {
+  assert.equal(build.pack.community.id, 'maple-commons');
+  const { env } = setup();
+  const { body } = await visitor(env).go('/demo');
+  for (const f of build.packFiles) assert.ok(body.includes(`>${f}</a>`), f);
+  for (const p of PACKAGE) assert.ok(build.packFiles.some((f) => p.match.test(f)), `${p.name} is no longer in packs/demo`);
+});

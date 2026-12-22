@@ -1,0 +1,29 @@
+// The public demo: the app with the made-up community in packs/demo, a staff desk anyone
+// can try, and a private copy of the sample records for each visitor (docs/demo.md).
+// Never use this file for a real community: its staff desk is open to everyone.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "porchlight-demo",
+  "main": "demo/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  // Always rebuilds from packs/demo, so no other pack can end up behind the open desk.
+  "build": { "command": "node scripts/build-demo.ts", "watch_dir": ["demo", "packs/demo", "migrations"] },
+  "assets": { "directory": "./src/generated/public" },
+  // Each visitor's copy is a small SQLite database that erases itself after a day.
+  "durable_objects": { "bindings": [{ "name": "SANDBOX", "class_name": "Sandbox" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Sandbox"] }],
+  "ai": { "binding": "AI" },
+  "vars": {
+    "AI_MODEL": "@cf/google/gemma-4-26b-a4b-it",
+    // About 20 neurons an answer, so this stays under a third of the free 10,000 a day.
+    "ASK_DAILY": "150"
+  },
+  "ratelimits": [
+    { "name": "FORM_LIMIT", "namespace_id": "7401", "simple": { "limit": 10, "period": 60 } },
+    { "name": "ASK_LIMIT", "namespace_id": "7402", "simple": { "limit": 5, "period": 60 } },
+    { "name": "COPY_LIMIT", "namespace_id": "7403", "simple": { "limit": 5, "period": 60 } }
+  ]
+}
