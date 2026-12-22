@@ -6,7 +6,7 @@ Phase 1 adds requests from owners and residents, a private tracking page for eac
 
 - **`/request`**: a form with no sign-in. The person picks what it's about (a repair, an exterior change, a records request, a question, a concern, or something else), describes it, and may leave a name, email and phone. A hidden trap field and a same-site check turn away simple spam.
 - **`/r/<link>`**: after sending, the person lands on a private page for that request. The link holds a random secret; the database stores only its SHA-256 hash. The page shows the status, deadlines, replies from staff and the person's own messages, and lets them add details. It never shows contact details or internal notes, is never cached, and sends no referrer.
-- **`/desk`**: open requests, soonest deadline first. Each request page shows everything, including contact details, and lets staff post a reply (shown to the requester), save an internal note, change the status, and start or stop clocks. Every action goes in the audit log with the staff member's email.
+- **`/desk`**: open requests, soonest deadline first. Each request page shows everything, including contact details, and lets staff post a reply (shown to the requester), save an internal note, change the status, and start or stop clocks. Every action goes in the audit log with the staff member's email. When the pack has a [3D map](map.md), staff can also say where a request is, and see the open ones on it.
 
 ## Clocks
 
@@ -50,7 +50,7 @@ Keep the bucket private: no public access and no custom domain. The Worker is th
 | What's accepted | JPEG, PNG and WebP photos, and PDFs. The type is read from the file's own bytes; the name and the browser's type are ignored. iPhone HEIC photos get a message saying how to send them as JPEG. |
 | How much | Up to 6 files and 30 MB a form, 10 MB a file, 50 megapixels a photo, 30 files a request, and `UPLOAD_DAILY_LIMIT` files a day for the whole site (200 if unset). |
 | Hidden details in photos | Removed before saving: camera details (EXIF), XMP, IPTC, comments and the extra pictures phones add. The orientation and the color profile stay so the photo looks right. |
-| Location and time taken | Read from the photo before the details are removed, kept in the database, and shown only on the staff desk, to help find the spot. The sender's pages never show them. |
+| Location and time taken | Read from the photo before the details are removed, kept in the database, and shown only on the staff desk, to help find the spot. The sender's pages never show them. Staff can use the location to put the request on the [map](map.md#what-staff-add), which only staff see. |
 | PDFs | Refused when they hold scripts, launch actions, attached files, XFA forms or a password, including names hidden in compressed object streams. They are only offered as downloads, never shown in the page. |
 | File names | Not kept. Files show as Photo 1, PDF 1 and so on. |
 | Who can open a file | Whoever has the request's private link (for files that came with what the sender can see), the signed-in sender, and staff on the desk. Files are sent with the type they were checked to be, `nosniff`, a sandbox policy and `no-store`. |

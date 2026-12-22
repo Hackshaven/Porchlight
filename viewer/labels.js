@@ -1,6 +1,7 @@
 // Names, house numbers and pins. Most are HTML over the picture, so they stay sharp and
 // the pins are real buttons. Street names lie on the pavement until you are far away.
 import * as T from 'three';
+import { drawDraft, moving } from './added.js';
 import { el } from './dom.js';
 import { linesOf } from './fence.js';
 import { inkOn, local, singles } from './geo.js';
@@ -12,7 +13,7 @@ import { area, isOn, layers, now } from './state.js';
 // ---------- pins
 
 /** A numbered pin, with a thin line from it down to the ground at (x, y). */
-function pin(at, x, y, { color = '#555555', text, label, f, open }) {
+export function pin(at, x, y, { color = '#555555', text, label, f, open }) {
   const dot = el('i');
   dot.style.background = color;
   const sign = el('span', { textContent: text });
@@ -28,13 +29,16 @@ function pin(at, x, y, { color = '#555555', text, label, f, open }) {
   marks.append(m);
   const stem = new T.BufferGeometry().setFromPoints([new T.Vector3(x, y, height(now, x, y)), at]);
   now.stems.add(new T.Line(stem, new T.LineBasicMaterial({ color })));
+  return m;
 }
 
 function pointPin(l, f, i) {
+  if (moving(l, f)) return;
   const p = f.properties || {};
   const [x, y] = local(area, f.geometry.coordinates);
   const at = new T.Vector3(x, y, height(now, x, y) + (l.pinHeight ?? 14));
-  pin(at, x, y, { color: colorOf(l, f), text: String(p.n ?? i + 1).slice(0, 3), label: p.title || p.name || `Point ${i + 1}`, f, open: (m) => show(l, f, m) });
+  const m = pin(at, x, y, { color: colorOf(l, f), text: String(p.n ?? i + 1).slice(0, 3), label: p.title || p.name || `Point ${i + 1}`, f, open: () => show(l, f, m) });
+  m.classList.toggle('square', l.added === 'requests');
 }
 
 /** A route through the air, such as a drone's: a tube at its height, with a pin at the start. */
@@ -54,7 +58,7 @@ function route(l, f) {
 }
 
 /** The middle of a section, on its longest line. */
-function middle(f) {
+export function middle(f) {
   const ends = (line) => Math.hypot(line[0][0] - line.at(-1)[0], line[0][1] - line.at(-1)[1]);
   const line = linesOf(f).sort((a, b) => ends(b) - ends(a))[0];
   if (line.length > 2) return line[line.length >> 1];
@@ -91,6 +95,7 @@ export function points() {
     else if (l.flags) flagged(l).filter(here).forEach((f) => flag(l, f));
     else if (l.kind === 'points' || l.kind === 'shapes') singles(l.geo).filter((f) => f.geometry.type === 'Point' && here(f)).forEach((f, i) => pointPin(l, f, i));
   }
+  drawDraft();
 }
 
 // ---------- names and numbers

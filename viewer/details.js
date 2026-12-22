@@ -1,9 +1,10 @@
 // The card that opens when something is picked, and working out what a tap landed on.
 import * as T from 'three';
-import { $, day, el, feet, money } from './dom.js';
+import { addedCard, leave, sectionTools } from './added.js';
+import { $, day, el, feet, money, since } from './dom.js';
 import { linesOf } from './fence.js';
 import { inside, local, singles, toPath, toSegment } from './geo.js';
-import { here, valueOf } from './layers.js';
+import { flagOf, here, valueOf } from './layers.js';
 import { aim, cam, canvas, draw, drawTwice, fly, makeRoom, marks, reshadow } from './scene.js';
 import { area, layerOf, layers, map, now } from './state.js';
 import { LISTS_DISAGREE, compareKey, listById, nameOn } from './treelists.js';
@@ -34,6 +35,7 @@ function light(f) {
 const unpick = () => marks.querySelectorAll('.sel').forEach((m) => m.classList.remove('sel'));
 
 export function shut() {
+  leave();
   $('#card').hidden = true;
   makeRoom();
   clearTrees();
@@ -41,29 +43,32 @@ export function shut() {
   unpick();
 }
 
-/** Opens the card: a small label saying what kind of thing it is, a title, [name, value] rows (empty values are skipped) and paragraphs. */
-export function card(kind, title, rows = [], ...paragraphs) {
+/** Opens the card: a small label saying what kind of thing it is, a title, [name, value] rows (empty values are skipped), then paragraphs and anything already built. */
+export function card(kind, title, rows = [], ...rest) {
+  leave();
   clearTrees();
   light();
   $('#card-kind').textContent = kind === title ? '' : kind;
   $('#card-title').textContent = title;
   const list = el('dl', { className: 'facts' });
   for (const [name, value] of rows) if (value != null && value !== '') list.append(el('dt', { textContent: name }), el('dd', { textContent: value }));
-  $('#card-body').replaceChildren(...(list.children.length ? [list] : []), ...paragraphs.filter(Boolean).map((p) => el('p', { textContent: p })));
+  $('#card-body').replaceChildren(...(list.children.length ? [list] : []), ...rest.filter(Boolean).map((p) => (p instanceof Node ? p : el('p', { textContent: p }))));
   $('#card').hidden = false;
   $('#card').scrollTop = 0;
   makeRoom();
 }
 
 /** The nearest address to a spot. */
-const nearest = (x, y) => area.addresses.map((a) => [a, Math.hypot(a.x - x, a.y - y)]).sort((p, q) => p[1] - q[1])[0]?.[0];
+export const nearest = (x, y) => area.addresses.map((a) => [a, Math.hypot(a.x - x, a.y - y)]).sort((p, q) => p[1] - q[1])[0]?.[0];
 
 /** A point, a route, or a shape painted on the ground. */
 export function show(l, f, m) {
   unpick();
   m?.classList.add('sel');
   const p = f.properties || {};
-  if (l.opened) {
+  if (l.added) {
+    addedCard(l, f);
+  } else if (l.opened) {
     // a file the visitor opened: show whatever it says
     const rows = Object.entries(p).slice(0, 12).map(([k, v]) => [k, String(v)]);
     card('From your file', p.title || p.name || l.name, rows);
@@ -87,9 +92,11 @@ export function show(l, f, m) {
 export function section(f) {
   const p = f.properties;
   const flags = layers.find((l) => l.flags);
+  const set = flagOf(flags, f);
   unpick();
   const rows = [
     ['Condition', flags && valueOf(flags, f)],
+    ['Set by', set && `${set.actor}, ${since(set.at)}`],
     ['Type', p.what],
     ['Length', p.ft && `${p.ft} ft`],
     ['Height', p.height],
@@ -97,7 +104,12 @@ export function section(f) {
     ['Reserve study replaces it', p.due && `about ${p.due}`],
     ['Placement', p.seen],
   ];
-  card(layerOf('fence')?.name || 'Fence', p.title, rows, p.note, p.past);
+  card(layerOf('fence')?.name || 'Fence', p.title, rows, set?.note, set && p.note ? `Earlier: ${p.note}` : p.note, p.past, sectionTools(f));
+  pickOut(f);
+}
+
+/** Makes one fence section stand out: lit up, with no trees over it. */
+export function pickOut(f) {
   light(f);
   clearTrees(linesOf(f).flat());
 }
@@ -174,6 +186,15 @@ function hit(e) {
   const crowns = now.wood[0].visible ? now.crowns : [];
   const grass = (now.grass || []).filter((g) => g.visible);
   return ray.intersectObjects([now.land, ...now.solid, ...fences, ...routes, ...crowns, ...grass], false).find((h) => h.object !== now.land || inside(now.rim, h.point.x, h.point.y));
+}
+
+/** The spot on the ground under a tap, in the area's own meters. A tree counts as where its trunk stands. */
+export function spotAt(e) {
+  const h = hit(e);
+  if (!h) return null;
+  const { kind, list } = h.object.userData;
+  const { x, y } = kind === 'tree' ? list[h.instanceId] : h.point;
+  return [x, y];
 }
 
 export function tap(e) {

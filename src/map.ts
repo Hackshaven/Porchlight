@@ -158,6 +158,12 @@ export interface AreaItems {
   trees: MapItem[];
 }
 
+/** One section of a layer staff can flag, such as a stretch of fence. */
+export interface MapSection {
+  title: string;
+  near?: string;
+}
+
 /** What the build puts in the pack: the manifest with each file's public name, and who may fetch each file. */
 export interface BuiltMap {
   manifest: MapManifest;
@@ -166,6 +172,8 @@ export interface BuiltMap {
   items: Record<string, MapItem[]>;
   /** The plain list's lines for what is in each area, by area id. */
   inside: Record<string, AreaItems>;
+  /** For each layer staff can flag: its sections by id, so the Worker knows what a flag is about. */
+  sections?: Record<string, Record<string, MapSection>>;
   viewer: { js: string; css: string };
 }
 
@@ -178,6 +186,10 @@ export const plannedFor = (map: BuiltMap, level: MapAudience) => (map.manifest.p
 
 /** Whether a person may fetch a map file. Names the build didn't make are refused too. */
 export const mayFetch = (map: BuiltMap, name: string, level: MapAudience): boolean => Object.hasOwn(map.files, name) && rank(map.files[name]) <= rank(level);
+
+/** The address closest to a spot, for saying where something is in words. */
+export const nearestHome = (a: MapArea, [x, y]: number[]): string | undefined =>
+  a.addresses.map((h) => ({ name: h.name, d: Math.hypot(h.x - x, h.y - y) })).sort((p, q) => p.d - q.d)[0]?.name;
 
 /** Whether every visitor sees the same map, so its pages may be cached. */
 export const sameForAll = ({ manifest }: BuiltMap): boolean =>

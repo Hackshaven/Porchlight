@@ -7,11 +7,13 @@ import { local, rampColor, rgb, singles, startsIn } from './geo.js';
 import { points } from './labels.js';
 import { clump, straw } from './plants.js';
 import { draw, drawTwice, height, reshadow } from './scene.js';
-import { area, layerOf, layers, map, now } from './state.js';
+import { added, area, layerOf, layers, map, now } from './state.js';
 import { treeMode } from './treelists.js';
 
 export const here = (f) => startsIn(area, f, 20);
-export const valueOf = (l, f) => f.properties[l.by] ?? l.quiet;
+/** The newest condition staff gave a section, if they gave one. It counts over what the pack says. */
+export const flagOf = (l, f) => l?.flags && added?.flags[l.id]?.[f.properties.id];
+export const valueOf = (l, f) => flagOf(l, f)?.state ?? f.properties[l.by] ?? l.quiet;
 export const colorOf = (l, f) => (l.by ? l.colors[valueOf(l, f)] || '#555555' : f.properties?.color || l.color);
 
 // ---------- loading

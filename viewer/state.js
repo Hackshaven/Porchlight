@@ -9,12 +9,16 @@ export let now;
 /** The map's layers, plus any file the visitor opens. Each has `on`, and `geo` once its data is loaded. */
 export let layers = [];
 
+/** What staff have added, on the desk's map: { flags, unplaced, kinds }. Null anywhere else. */
+export let added = null;
+
 export const setMap = (value) => {
   map = value;
   layers = [...value.layers];
 };
 export const setArea = (value) => (area = value);
 export const setNow = (value) => (now = value);
+export const setAdded = (value) => (added = value);
 
 /** The one layer of a kind, such as the fences. */
 export const layerOf = (kind) => layers.find((l) => l.kind === kind);

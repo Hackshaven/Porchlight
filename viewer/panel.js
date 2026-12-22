@@ -1,5 +1,6 @@
 // The list of layers: a checkbox for each, and under a layer that is on, its color key,
 // where the information comes from, and its items as buttons that fly to them.
+import { waiting } from './added.js';
 import { $, day, el, money } from './dom.js';
 import { firstPoint, local, shapeProblem, singles, startsIn } from './geo.js';
 import { grassBed, show, visitSection } from './details.js';
@@ -12,14 +13,19 @@ import { open } from './app.js';
 /** Tree layers all recolor the trees, and band layers all stripe the fences, so only one of each shows at a time. */
 const oneAtATime = (l) => l.kind === 'trees' || l.kind === 'band';
 
+export function turnOn(l) {
+  l.on = true;
+  if (oneAtATime(l)) for (const other of layers) if (other !== l && other.kind === l.kind) other.on = false;
+}
+
 /** The groups that are folded open. The first starts that way. */
 const unfolded = new Set();
 
 function row(l) {
   const box = el('input', { type: 'checkbox', checked: Boolean(l.on), id: 'layer-' + l.id });
   box.onchange = async () => {
-    l.on = box.checked;
-    if (l.on && oneAtATime(l)) for (const other of layers) if (other !== l && other.kind === l.kind) other.on = false;
+    if (box.checked) turnOn(l);
+    else l.on = false;
     await refresh();
     panel();
     document.getElementById(box.id)?.focus({ preventScroll: true });
@@ -45,7 +51,7 @@ export function panel() {
   side.scrollTop = scroll;
 }
 
-const say = (text, className = '') => el('p', { textContent: text, className });
+export const say = (text, className = '') => el('p', { textContent: text, className });
 const swatch = (color) => {
   const s = el('span', { className: 'swatch' });
   s.style.background = color;
@@ -60,7 +66,9 @@ function about(l) {
   if (colors.length) box.append(el('ul', { className: 'keys' }, ...colors.map(([label, color]) => el('li', {}, swatch(color), label))));
   if (l.note) box.append(say(l.note));
   if (l.source) box.append(say(`Source: ${l.source}${l.when ? `, ${l.when}` : l.asOf ? `, ${day(l.asOf)}` : ''}.${l.audience === 'board' ? ' Board only.' : ''}`));
-  if (l.geo && l.kind === 'points') box.append(items(l.geo.features.map((f, i) => pointItem(l, f, i)).filter(Boolean)));
+  if (l.geo?.features.length && l.kind === 'points') box.append(items(l.geo.features.map((f, i) => pointItem(l, f, i)).filter(Boolean)));
+  else if (l.added) box.append(say('None on the map yet.'));
+  if (l.added === 'requests') box.append(...waiting());
   if (l.geo && l.kind === 'grass') box.append(items(l.geo.features.map((f) => bedItem(l, f))));
   if (l.geo && l.flags) box.append(...sections(l));
   return box;
@@ -82,10 +90,10 @@ function keyOf(l) {
   return Object.entries(mode.colors).filter(([k]) => counts[k]).map(([k, color]) => [`${k}: ${counts[k]}`, color]);
 }
 
-const items = (list) => el('ul', { className: 'items' }, ...list.map((node) => el('li', {}, node)));
+export const items = (list) => el('ul', { className: 'items' }, ...list.map((node) => el('li', {}, node)));
 
 /** Opens the area a shape is in, if it is not the one showing. Null if another area was chosen meanwhile. */
-async function goTo(f) {
+export async function goTo(f) {
   const a = map.areas.find((q) => startsIn(q, f));
   if (a && a !== area && !(await open(a))) return null;
   return local(area, firstPoint(f));
@@ -95,17 +103,20 @@ function pointItem(l, f, i) {
   const p = f.properties || {};
   // the same item can be drawn in several places; list it once
   const same = (q) => q.properties && q.properties.n != null && q.properties.n === p.n && q.properties.title === p.title;
-  if (l.geo.features.findIndex(same) < i && p.n != null) return null;
+  if (!l.added && l.geo.features.findIndex(same) < i && p.n != null) return null;
   const words = [el('b', { textContent: p.n ?? i + 1 }), el('span', { textContent: (p.title || 'Point') + (f.geometry ? '' : ' (not placed yet)') }), el('span', { className: 'cost', textContent: p.cost ? money(p.cost) : '' })];
   if (!f.geometry) return el('div', {}, ...words);
   const button = el('button', { type: 'button' }, ...words);
-  button.onclick = async () => {
-    const spot = await goTo(f);
-    if (!spot) return;
-    fly(...spot, 110);
-    show(l, f, [...marks.children].find((m) => m.f === f || m.f?.properties === f.properties));
-  };
+  button.onclick = () => visitPoint(l, f);
   return button;
+}
+
+/** Goes to a point and opens its card. */
+export async function visitPoint(l, f) {
+  const spot = await goTo(f);
+  if (!spot) return;
+  fly(...spot, 110);
+  show(l, f, [...marks.children].find((m) => m.f === f || m.f?.properties === f.properties));
 }
 
 function bedItem(l, f) {
@@ -142,7 +153,7 @@ function sections(l) {
   return [el('label', { htmlFor: 'pick-section', textContent: 'Find a section' }), pick, say(`${buttons.length} of ${all.length} sections are flagged:`), items(buttons)];
 }
 
-async function visit(f) {
+export async function visit(f) {
   if (!(await goTo(f))) return;
   layerOf('fence').on = true;
   await refresh();
