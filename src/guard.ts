@@ -25,14 +25,19 @@ export function visitorKey(request: Request): string {
   return request.headers.get('cf-connecting-ip') || 'unknown';
 }
 
-/** True when the visitor may send another form now. A limiter that fails lets the form through. */
-export async function underFormLimit(env: GuardEnv, request: Request, form: string): Promise<boolean> {
-  if (!env.FORM_LIMIT) return true;
+/** True when the limiter lets this key through. A limiter that fails lets it through: the guards slow abuse, and must never break a page. */
+export async function underLimit(limiter: RateLimiter | undefined, key: string): Promise<boolean> {
+  if (!limiter) return true;
   try {
-    return (await env.FORM_LIMIT.limit({ key: `${form}:${visitorKey(request)}` })).success;
+    return (await limiter.limit({ key })).success;
   } catch {
     return true;
   }
+}
+
+/** True when the visitor may send another form now. A limiter that fails lets the form through. */
+export function underFormLimit(env: GuardEnv, request: Request, form: string): Promise<boolean> {
+  return underLimit(env.FORM_LIMIT, `${form}:${visitorKey(request)}`);
 }
 
 /** The Turnstile site key, when the check is turned on. */

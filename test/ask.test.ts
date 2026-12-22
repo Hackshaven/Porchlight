@@ -191,6 +191,8 @@ test('questions are checked: from this site, a few words, not too long, and not 
   const busy = await ask(limited, 'How tall can a fence be?');
   assert.equal(busy.status, 429);
   assert.match(await busy.text(), /a lot of questions/);
+  const broken: Env = { ...env, ASK_LIMIT: { limit: async () => { throw new Error('limiter down'); } } };
+  assert.equal((await ask(broken, 'How tall can a fence be?')).status, 200, 'a failing limiter lets the question through');
 });
 
 test('the request form can be filled in from a link', async () => {

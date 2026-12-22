@@ -112,9 +112,19 @@ ${parts.join('\n')}
   return { subject, text: `${text}\n\n${site}`, html };
 }
 
-async function sentLastHour(db: Database, now: Date): Promise<number> {
+// Staff emails and emails to senders each get their own hourly share, so senders'
+// emails (which fail on the Workers Free plan) can never use up the staff's.
+const STAFF_KINDS: NoticeKind[] = ['staff-new', 'staff-message'];
+const SENDER_KINDS: NoticeKind[] = ['receipt', 'update'];
+
+/** Emails tried in the last hour for the same audience, sent or failed, leaving out ones the limit skipped. */
+async function sentLastHour(db: Database, now: Date, kind: NoticeKind): Promise<number> {
   const since = stamp(new Date(now.getTime() - 3600_000));
-  const row = await db.prepare(`SELECT COUNT(*) AS n FROM email_log WHERE at > ? AND (error IS NULL OR error <> 'hourly-limit')`).bind(since).first<{ n: number }>();
+  const [a, b] = STAFF_KINDS.includes(kind) ? STAFF_KINDS : SENDER_KINDS;
+  const row = await db
+    .prepare(`SELECT COUNT(*) AS n FROM email_log WHERE at > ? AND kind IN (?, ?) AND (error IS NULL OR error <> 'hourly-limit')`)
+    .bind(since, a, b)
+    .first<{ n: number }>();
   return row?.n ?? 0;
 }
 
@@ -125,7 +135,7 @@ async function deliver(db: Database, n: Notices, requestId: string, kind: Notice
     let ok = 0;
     let error: string | null = null;
     try {
-      if ((await sentLastHour(db, now)) >= n.hourly) error = 'hourly-limit';
+      if ((await sentLastHour(db, now, kind)) >= n.hourly) error = 'hourly-limit';
       else {
         await n.mailer.send({ from: { email: n.from, name: n.site }, to: address, ...mail });
         ok = 1;
@@ -143,11 +153,17 @@ async function deliver(db: Database, n: Notices, requestId: string, kind: Notice
   }
 }
 
-async function requesterAddress(db: Database, req: RequestRow): Promise<string | null> {
-  if (req.contact_email && EMAIL_PATTERN.test(req.contact_email)) return req.contact_email;
-  if (!req.opened_by) return null;
-  const person = await db.prepare('SELECT email FROM people WHERE id = ?').bind(req.opened_by).first<{ email: string }>();
-  return person?.email ?? null;
+/**
+ * Where the sender hears from us. A signed-in sender's account address comes first:
+ * signing in proved they get mail there, while an address typed on the form could
+ * hold a typo. Otherwise the typed address, if there is one.
+ */
+export async function requesterAddress(db: Database, req: RequestRow): Promise<string | null> {
+  if (req.opened_by) {
+    const person = await db.prepare('SELECT email FROM people WHERE id = ?').bind(req.opened_by).first<{ email: string }>();
+    if (person?.email) return person.email;
+  }
+  return req.contact_email && EMAIL_PATTERN.test(req.contact_email) ? req.contact_email : null;
 }
 
 const staffFooter = (n: Notices) => `You get these emails because you're on the ${n.site} staff list.`;

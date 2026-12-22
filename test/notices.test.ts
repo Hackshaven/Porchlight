@@ -82,7 +82,7 @@ test('a new request emails staff a desk link and the sender their private link',
   for (const typed of ['Loose gutter', 'hanging loose', '12 Example Lane']) assert.ok(!receipt.text.includes(typed) && !receipt.html.includes(typed), typed);
 
   const page = await (await get(env, link + '?new=1')).text();
-  assert.match(page, /emailing the link to you/);
+  assert.match(page, /emailing the link to owner@example\.org/);
 });
 
 test('subjects stay on one line and urgent requests say so', async () => {
@@ -149,6 +149,27 @@ test('a signed-in sender without a typed address hears at their account address,
   assert.match(mailer.sent[0].text, /\/me\/r\/M-0001/);
 });
 
+test('a signed-in sender hears at their account address, even if they typed another', async () => {
+  const { env, mailer, db } = setup({ NOTICES: 'requester' });
+  await send(env, { ...gutter, email: 'typo@example.org' });
+  await db.prepare(`INSERT INTO people (id, email) VALUES ('p_test01', 'resident@example.org')`).run();
+  await db.prepare(`UPDATE requests SET opened_by = 'p_test01' WHERE id = 'M-0001'`).run();
+  await post(env, '/desk/r/M-0001', { action: 'reply', text: 'We will look at it Tuesday.' });
+  assert.equal(mailer.sent.at(-1)!.to, 'resident@example.org');
+});
+
+test('right after sending, the tracking page says where the link is going', async () => {
+  const { env, db } = setup();
+  const page = await send(env);
+  assert.match(await (await get(env, `${page}?new=1`)).text(), /We&#39;re also emailing the link to owner@example\.org\./);
+  assert.doesNotMatch(await (await get(env, page)).text(), /owner@example\.org/, 'only right after sending');
+  await db.prepare(`UPDATE requests SET created_at = '2026-01-01T00:00:00Z'`).run();
+  assert.doesNotMatch(await (await get(env, `${page}?new=1`)).text(), /owner@example\.org/, 'not on an old link');
+  const quiet = setup({ NOTICES: 'staff' });
+  const other = await send(quiet.env);
+  assert.doesNotMatch(await (await get(quiet.env, `${other}?new=1`)).text(), /emailing the link/);
+});
+
 test('a failed email never blocks the request, and the desk shows what happened', async () => {
   const restricted = Object.assign(new Error('recipient not allowed'), { code: 'E_RECIPIENT_PLAN_RESTRICTED' });
   const { env, mailer } = setup({}, (m) => (m.to === 'owner@example.org' ? restricted : null));
@@ -170,13 +191,25 @@ test('a failed email never blocks the request, and the desk shows what happened'
   assert.match(desk, /Receipt with the private link, to the requester\. <strong>Not sent<\/strong>: the address isn&#39;t on the account&#39;s allowed list\./);
 });
 
-test('the hourly limit stops request emails', async () => {
-  const { env, mailer, db } = setup({ NOTICE_HOURLY_LIMIT: '3' });
+test('the hourly limit stops request emails, and failed emails to senders never use up the staff share', async () => {
+  const restricted = Object.assign(new Error('recipient not allowed'), { code: 'E_RECIPIENT_PLAN_RESTRICTED' });
+  const { env, mailer, db } = setup({ NOTICE_HOURLY_LIMIT: '2' }, (m) => (m.to === 'owner@example.org' ? restricted : null));
   await send(env);
   await send(env);
-  assert.equal(mailer.sent.length, 3);
-  const skipped = await db.prepare(`SELECT kind, error FROM email_log WHERE ok = 0`).all<{ kind: string; error: string }>();
-  assert.deepEqual(skipped.results.map((r) => ({ ...r })), [{ kind: 'receipt', error: 'hourly-limit' }]);
+  await send(env);
+  assert.equal(mailer.sent.length, 2, 'staff got two, then the limit');
+  const log = await db.prepare(`SELECT kind, error FROM email_log ORDER BY id`).all<{ kind: string; error: string | null }>();
+  assert.deepEqual(
+    log.results.map((r) => ({ ...r })),
+    [
+      { kind: 'staff-new', error: null },
+      { kind: 'receipt', error: 'E_RECIPIENT_PLAN_RESTRICTED' },
+      { kind: 'staff-new', error: null },
+      { kind: 'receipt', error: 'E_RECIPIENT_PLAN_RESTRICTED' },
+      { kind: 'staff-new', error: 'hourly-limit' },
+      { kind: 'receipt', error: 'hourly-limit' },
+    ],
+  );
 });
 
 test('emails can finish after the response', async () => {

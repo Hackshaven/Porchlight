@@ -62,8 +62,8 @@ import {
 } from './homes.ts';
 import { SIGNIN_NOTICES, SIGNIN_PROBLEMS, codePage, homePage, linkPage, signinOff, signinPage } from './pages-signin.ts';
 import { peopleList, personPage } from './pages-people.ts';
-import { FORM_LIMIT_PROBLEM, TURNSTILE_ORIGIN, TURNSTILE_PROBLEM, passesTurnstile, turnstileField, turnstileKey, underFormLimit, type RateLimiter } from './guard.ts';
-import { emailsFor, errorCode, noticeNewRequest, noticeRequesterMessage, noticeUpdate, noticesFrom, type Change, type Notices } from './notices.ts';
+import { FORM_LIMIT_PROBLEM, TURNSTILE_ORIGIN, TURNSTILE_PROBLEM, passesTurnstile, turnstileField, turnstileKey, underFormLimit, underLimit, visitorKey, type RateLimiter } from './guard.ts';
+import { emailsFor, errorCode, noticeNewRequest, noticeRequesterMessage, noticeUpdate, noticesFrom, requesterAddress, type Change, type Notices } from './notices.ts';
 
 const builtPack = packJson as unknown as Pack;
 
@@ -423,9 +423,12 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       if (notices) await later(noticeRequesterMessage(env.DB, notices, req));
       return redirect(`/r/${token}?added=1`);
     }
-    const emailed = Boolean(notices?.requester && (req.contact_email || req.opened_by));
+    // Right after sending, show where the link is going, so a typo can be caught.
+    // Only for a few minutes: later, the tracking page shows no contact details.
+    const fresh = url.searchParams.has('new') && Date.now() - Date.parse(req.created_at) < 10 * 60_000;
+    const emailTo = fresh && notices?.requester ? await requesterAddress(env.DB, req) : null;
     const notice = url.searchParams.has('new')
-      ? `Request ${req.id} is in. Bookmark or save this page's address: it's your private link to this request.${emailed ? " We're also emailing the link to you." : ''}`
+      ? `Request ${req.id} is in. Bookmark or save this page's address: it's your private link to this request.${emailTo ? ` We're also emailing the link to ${emailTo}.` : ''}`
       : url.searchParams.has('added')
         ? 'Your message was added.'
         : url.searchParams.has('slow')
@@ -546,10 +549,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     const question = String(form.get('q') || '').replace(/\s+/g, ' ').trim();
     if (question.length > QUESTION_MAX) return answer(question.slice(0, QUESTION_MAX), null, 'long', 422);
     if (question.length < 3 || !/\p{L}/u.test(question)) return answer(question, null, 'short', 422);
-    if (env.ASK_LIMIT) {
-      const { success } = await env.ASK_LIMIT.limit({ key: request.headers.get('cf-connecting-ip') || 'unknown' });
-      if (!success) return answer(question, null, 'busy', 429);
-    }
+    if (!(await underLimit(env.ASK_LIMIT, visitorKey(request)))) return answer(question, null, 'busy', 429);
     if (!(await passesTurnstile(env, request, form))) return answer(question, null, 'check', 422);
     const result = await askLibrary({ db: env.DB, ai: env.AI, model: env.AI_MODEL, assistantName: assistant.name, communityName: pack.community.name, homeTypes: pack.community.homeTypes.map((h) => h.label) }, question);
     // Counts only, for watching the free allowance. Never the question.

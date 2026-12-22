@@ -33,7 +33,7 @@ Deadlines are calendar days in `community.timeZone` (default UTC).
 
 ## Privacy
 
-Requests hold personal details, so they live only in the database, never in files or logs. Staff see contact details; the tracking page doesn't. A signed-in person's requests are tied to them and, once staff link them to a home, to that home ([signin.md](signin.md)). Coming next: file uploads for drawings and photos.
+Requests hold personal details, so they live only in the database, never in files or logs. Staff see contact details; the tracking page doesn't, except that for a few minutes after sending it shows the address the link is being emailed to, so a typo can be caught. A signed-in person's requests are tied to them and, once staff link them to a home, to that home ([signin.md](signin.md)). Coming next: file uploads for drawings and photos.
 
 ## Emails
 
@@ -47,9 +47,9 @@ With Cloudflare Email Service set up (the `EMAIL` binding and `EMAIL_FROM`, as f
 | Update | The sender | A staff reply (quoted), a new status, or a started decision clock |
 
 - **Staff** are `NOTICE_EMAILS` if set, otherwise `STAFF_EMAILS` (up to 10 addresses).
-- **The sender** is the email typed on the form or, if they were signed in, their account's address. Internal notes never send an email.
+- **The sender** is their account's address if they were signed in (signing in proved they get mail there), otherwise the email typed on the form. Internal notes never send an email.
 - **Less is more.** A staff email leaves out the request's text and the sender's contact details: they're on the desk. A receipt never repeats what the sender typed, so the form can't be used to mail strangers someone else's words.
-- **Limits.** `NOTICE_HOURLY_LIMIT` (default 30) caps request emails across the site. Emails go out after the page answers, and a failed email never stops a request.
+- **Limits.** `NOTICE_HOURLY_LIMIT` (default 30) caps request emails per hour across the site, counted separately for staff emails and emails to senders, so senders' emails can never use up the staff's share. Every try counts, sent or failed. Emails go out after the page answers, and a failed email never stops a request.
 - **The desk shows each email** on the request page: sent, or not sent and why. On the Workers Free plan Email Service only sends to verified addresses, so other senders show "not sent" until the account moves to Workers Paid.
 - `NOTICE_FROM` sets a different sender address on the same domain, such as `requests@example.org`. Replies to these emails aren't read, and each email says so.
 - The email log (`email_log`) keeps the time, the request, the kind of email and the result. It keeps no addresses and no text.
@@ -58,7 +58,7 @@ With Cloudflare Email Service set up (the `EMAIL` binding and `EMAIL_FROM`, as f
 
 Two optional guards for the forms anyone can send: the request form, a sender's messages, sign-in and Ask.
 
-- **`FORM_LIMIT`**, a Workers rate limiter keyed by the visitor's address, slows down anyone sending many forms in a minute. Ask has its own limiter, `ASK_LIMIT`. If a limiter fails, forms go through.
+- **`FORM_LIMIT`**, a Workers rate limiter keyed by the visitor's address, slows down anyone sending many forms in a minute. Ask has its own limiter, `ASK_LIMIT`. If a limiter fails, forms and questions go through.
 - **Turnstile**, Cloudflare's check that a visitor is a person, turns on when both `TURNSTILE_SITE_KEY` (a variable) and `TURNSTILE_SECRET` (a secret) are set. It shows on the request form for people who aren't signed in, on sign-in and on Ask. Only those pages may load its one script and frame from `challenges.cloudflare.com`; every other page still runs no scripts. If Cloudflare can't confirm the check, the form isn't accepted and keeps what the visitor typed. To try it locally, use Cloudflare's test keys (site key `1x00000000000000000000AA`, secret `1x0000000000000000000000000000000AA`), which always pass.
 
 ```jsonc
