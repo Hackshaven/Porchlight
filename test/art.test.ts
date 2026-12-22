@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { artPathProblem, artReferences, imageSize } from '../src/art.ts';
 import { handle } from '../src/index.ts';
+import { tipSides } from '../src/render.ts';
 import { validatePack } from '../src/validate.ts';
 import type { Pack } from '../src/types.ts';
 
@@ -76,7 +77,7 @@ const get = (path: string, pack: Pack = built) => handle(new Request(`https://de
 test('"Who fixes this?" shows the building picture with numbered spots', async () => {
   const body = await (await get('/explorer')).text();
   assert.match(body, /<img src="\/art\/rowhomes-[0-9a-f]{10}\.svg" alt="Drawing of a row of three made-up rowhomes[^"]*" width="1200" height="720">/);
-  assert.match(body, /<div class="pins" aria-hidden="true"><a class="pin" style="left:50%;top:25.5%" href="\/explorer\?view=rowhome-front&amp;part=roof#answer" tabindex="-1" aria-current="true"><span class="n">1<\/span><span class="tip">Roof<\/span><\/a>/);
+  assert.match(body, /<div class="pins" aria-hidden="true"><a class="pin w-[a-z]+ n-[a-z]+" style="left:50%;top:25.5%" href="\/explorer\?view=rowhome-front&amp;part=roof#answer" tabindex="-1" aria-current="true"><span class="n">1<\/span><span class="tip">Roof<\/span><\/a>/);
   assert.match(body, /<ol class="parts"><li><a class="chip" href="\/explorer\?view=rowhome-front&amp;part=roof#answer" aria-current="true"><span class="n" aria-hidden="true">1<\/span>Roof<\/a><\/li>/);
   assert.match(body, /The answer is the same for every rowhome\./);
   assert.match(body, /<nav class="crumbs" aria-label="Breadcrumb"><a href="\/">Home<\/a>/);
@@ -88,7 +89,7 @@ test('"Who fixes this?" shows the building picture with numbered spots', async (
 
 test('a picked part is marked on the picture and the answer follows', async () => {
   const body = await (await get('/explorer?view=rowhome-front&part=front-door')).text();
-  assert.match(body, /class="pin" style="left:47%;top:76%" href="[^"]*part=front-door#answer" tabindex="-1" aria-current="true"/);
+  assert.match(body, /class="pin w-[a-z]+ n-[a-z]+" style="left:47%;top:76%" href="[^"]*part=front-door#answer" tabindex="-1" aria-current="true"/);
   assert.match(body, /<section class="panel detail" id="answer" aria-labelledby="h-part">/);
   assert.match(body, /<h2 id="h-part">Front door<\/h2>/);
 });
@@ -134,4 +135,18 @@ test('home page shows picture cards, the banner art and the story', async () => 
   assert.match(faq, /<section class="pagehead art">/);
   assert.match(faq, /class="strip" style="--focus:30% 25%">/);
   assert.match(faq, /<h1>Questions and answers<\/h1>/);
+});
+
+test('each label goes on a side that keeps it in the picture and off the other spots', () => {
+  const spot = (x: number, y: number, label = 'Gutters and downspouts') => ({ x, y, label });
+  // Room on the right: the label goes there.
+  assert.deepEqual(tipSides([spot(20, 50)], 0.6, 600, 44, 15), ['right']);
+  // Near the right edge: it goes left.
+  assert.deepEqual(tipSides([spot(90, 50)], 0.6, 600, 44, 15), ['left']);
+  // Another spot just to the right: it moves off it.
+  const [first] = tipSides([spot(20, 50), spot(40, 50, 'Windows')], 0.6, 600, 44, 15);
+  assert.notEqual(first, 'right');
+  // Hemmed in left and right on a phone: above or below.
+  const [middle] = tipSides([spot(50, 50), spot(20, 50, 'Roof'), spot(80, 50, 'Fence')], 0.6, 360, 34, 14);
+  assert.ok(middle === 'above' || middle === 'below');
 });

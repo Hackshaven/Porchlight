@@ -181,7 +181,7 @@ figure.model{margin:0}
 .pin{position:absolute;transform:translate(-50%,-50%);display:flex;align-items:center;text-decoration:none;z-index:1}
 .pin .n{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:50%;background:var(--brand);color:var(--on-brand);border:3px solid var(--on-brand);font:700 18px var(--body);box-shadow:0 2px 6px rgba(0,0,0,.35)}
 .pin .tip{position:absolute;left:50px;white-space:nowrap;background:var(--raised);color:var(--ink);font:700 15px var(--body);padding:6px 12px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.25);display:none}
-.pin.left .tip{left:auto;right:50px}
+@media (min-width:901px){.pin.w-left .tip{left:auto;right:50px}.pin.w-above .tip,.pin.w-below .tip{left:50%;transform:translateX(-50%)}.pin.w-above .tip,.pin.w-ne .tip,.pin.w-nw .tip{bottom:50px}.pin.w-below .tip,.pin.w-se .tip,.pin.w-sw .tip{top:50px}.pin.w-ne .tip,.pin.w-se .tip{left:0}.pin.w-nw .tip,.pin.w-sw .tip{left:auto;right:0}}
 .pin:hover .tip,.pin[aria-current] .tip{display:block}
 .pin:hover,.pin[aria-current]{z-index:2}
 .pin[aria-current] .n{background:var(--accent);outline:4px solid var(--highlight)}
@@ -192,7 +192,8 @@ figure.model{margin:0}
 .lists h2.label{margin-top:18px}
 .chips.other .chip{border-style:dashed;font-weight:400}
 .applies{background:var(--tint);border-radius:4px;padding:8px 12px;font-size:15px}
-@media (max-width:900px){.explore.model{grid-template-columns:1fr;grid-template-areas:"fig" "detail" "lists";grid-template-rows:auto}.stage-wrap{margin:0 -24px}.stage{border-radius:0}.pin .n{width:34px;height:34px;font-size:15px;border-width:2px}.pin .tip{left:40px;font-size:14px}.pin.left .tip{right:40px}.viewtabs .seg{display:flex}.viewtabs .seg li{flex:1}.viewtabs .seg a{width:100%;justify-content:center;text-align:center;padding:0 10px;font-size:14px;line-height:1.15;min-height:48px}}
+@media (max-width:900px){.explore.model{grid-template-columns:1fr;grid-template-areas:"fig" "detail" "lists";grid-template-rows:auto}.stage-wrap{margin:0 -24px}.stage{border-radius:0}.pin .n{width:34px;height:34px;font-size:15px;border-width:2px}.pin .tip{left:40px;font-size:14px}.pin.n-left .tip{left:auto;right:40px}.pin.n-above .tip,.pin.n-below .tip{left:50%;transform:translateX(-50%)}.pin.n-above .tip,.pin.n-ne .tip,.pin.n-nw .tip{bottom:40px}.pin.n-below .tip,.pin.n-se .tip,.pin.n-sw .tip{top:40px}.pin.n-ne .tip,.pin.n-se .tip{left:0}.pin.n-nw .tip,.pin.n-sw .tip{left:auto;right:0}.viewtabs .seg{display:flex}.viewtabs .seg li{flex:1}.viewtabs .seg a{width:100%;justify-content:center;text-align:center;padding:0 10px;font-size:14px;line-height:1.15;min-height:48px}}
+@media (max-width:520px){.pin:hover .tip,.pin[aria-current] .tip{display:none}}
 `;
 }
 
@@ -386,15 +387,70 @@ function viewHref(view: BuildingView, partId: string): string {
   return `/explorer?view=${e(view.id)}&amp;part=${e(partId)}#answer`;
 }
 
+/** Beside the spot, or above or below it: centered, or running right (ne, se) or left (nw, sw) from it. */
+type TipSide = 'right' | 'left' | 'above' | 'below' | 'ne' | 'nw' | 'se' | 'sw';
+const TIP_SIDES: TipSide[] = ['right', 'left', 'above', 'below', 'ne', 'nw', 'se', 'sw'];
+
+/**
+ * Which side of each numbered spot its label goes on, so the label stays inside the picture and covers as few
+ * other spots as it can. Worked out for a picture `width` px wide with spots `spot` px across; labels are
+ * estimated from their length (`em` px per letter). The first side in TIP_SIDES wins a tie.
+ */
+export function tipSides(spots: { x: number; y: number; label: string }[], aspect: number, width: number, spot: number, em: number): TipSide[] {
+  const height = width * aspect;
+  const gap = spot / 2 + 6;
+  const tipH = em * 2.1;
+  return spots.map((s, i) => {
+    const cx = (s.x / 100) * width;
+    const cy = (s.y / 100) * height;
+    const w = s.label.length * em * 0.52 + 24;
+    const r = spot / 2;
+    const boxes: Record<TipSide, [number, number, number, number]> = {
+      right: [cx + gap, cy - tipH / 2, cx + gap + w, cy + tipH / 2],
+      left: [cx - gap - w, cy - tipH / 2, cx - gap, cy + tipH / 2],
+      above: [cx - w / 2, cy - gap - tipH, cx + w / 2, cy - gap],
+      below: [cx - w / 2, cy + gap, cx + w / 2, cy + gap + tipH],
+      ne: [cx - r, cy - gap - tipH, cx - r + w, cy - gap],
+      nw: [cx + r - w, cy - gap - tipH, cx + r, cy - gap],
+      se: [cx - r, cy + gap, cx - r + w, cy + gap + tipH],
+      sw: [cx + r - w, cy + gap, cx + r, cy + gap + tipH],
+    };
+    let best: TipSide = 'right';
+    let bestScore = Infinity;
+    for (const side of TIP_SIDES) {
+      const [l, t, r, b] = boxes[side];
+      const outside = Math.max(0, -l) + Math.max(0, r - width) + Math.max(0, -t) + Math.max(0, b - height);
+      let covered = 0;
+      spots.forEach((o, j) => {
+        if (j === i) return;
+        const ox = (o.x / 100) * width;
+        const oy = (o.y / 100) * height;
+        const near = Math.max(l - ox, 0, ox - r) ** 2 + Math.max(t - oy, 0, oy - b) ** 2;
+        if (near < (spot / 2 + 2) ** 2) covered++;
+      });
+      const score = (outside > 0 ? 1000 + outside : 0) + covered * 10;
+      if (score < bestScore) [best, bestScore] = [side, score];
+    }
+    return best;
+  });
+}
+
 /** "Who fixes this?" on a picture of a real building, with numbered spots for the parts. */
 function modelExplorer(pack: Pack, view: BuildingView, type: HomeType, part: Part | undefined, tabs: string): string {
   const parts = pack.maintenance?.parts || [];
   const byId = new Map(parts.map((p) => [p.id, p]));
   const pinned = Object.entries(view.pins).filter(([id]) => byId.has(id));
+  const art = pack.art?.[view.file];
+  const spots = pinned.map(([id, [x, y]]) => ({ x, y, label: byId.get(id)!.label }));
+  const aspect = art ? art.height / art.width : 0.62;
+  // Two layouts: the picture beside the answer (wide screens) and full width with smaller spots (tablets).
+  // Phones show no label on the picture: the answer right under it starts with the part's name.
+  const wide = tipSides(spots, aspect, 600, 44, 15);
+  const narrow = tipSides(spots, aspect, 520, 34, 14);
   const pins = pinned
     .map(([id, [x, y]], i) => {
       const cur = part?.id === id ? ' aria-current="true"' : '';
-      return `<a class="pin${x > 72 ? ' left' : ''}" style="left:${x}%;top:${y}%" href="${viewHref(view, id)}" tabindex="-1"${cur}><span class="n">${i + 1}</span><span class="tip">${e(byId.get(id)!.label)}</span></a>`;
+      return `<a class="pin w-${wide[i]} n-${narrow[i]}" style="left:${x}%;top:${y}%" href="${viewHref(view, id)}" tabindex="-1"${cur}><span class="n">${i + 1}</span><span class="tip">${e(byId.get(id)!.label)}</span></a>`;
     })
     .join('');
   const list = pinned
