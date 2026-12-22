@@ -4,7 +4,7 @@ import { $, day, el, feet, money } from './dom.js';
 import { linesOf } from './fence.js';
 import { inside, local, singles, toPath, toSegment } from './geo.js';
 import { here, valueOf } from './layers.js';
-import { cam, canvas, draw, drawTwice, fly, makeRoom, marks, reshadow } from './scene.js';
+import { aim, cam, canvas, draw, drawTwice, fly, makeRoom, marks, reshadow } from './scene.js';
 import { area, layerOf, layers, map, now } from './state.js';
 import { LISTS_DISAGREE, compareKey, listById, nameOn } from './treelists.js';
 
@@ -179,6 +179,7 @@ function hit(e) {
 export function tap(e) {
   const h = hit(e);
   if (!h) return;
+  aim(h.point);
   const { x, y } = h.point;
   const { kind, l, f, t, h: building, list } = h.object.userData;
   if (kind === 'around' || (kind === 'land' && !inside(now.ring, x, y))) return outside(x, y);

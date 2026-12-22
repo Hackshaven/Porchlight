@@ -6,7 +6,7 @@ import { linesOf } from './fence.js';
 import { inkOn, local, singles } from './geo.js';
 import { colorOf, here, valueOf } from './layers.js';
 import { section, show } from './details.js';
-import { cam, ctl, distance, height, marks } from './scene.js';
+import { aim, cam, ctl, distance, height, marks } from './scene.js';
 import { area, isOn, layers, now } from './state.js';
 
 // ---------- pins
@@ -21,7 +21,10 @@ function pin(at, x, y, { color = '#555555', text, label, f, open }) {
   m.setAttribute('aria-label', label);
   m.at = at;
   m.f = f;
-  m.onclick = () => open(m);
+  m.onclick = () => {
+    aim(at);
+    open(m);
+  };
   marks.append(m);
   const stem = new T.BufferGeometry().setFromPoints([new T.Vector3(x, y, height(now, x, y)), at]);
   now.stems.add(new T.Line(stem, new T.LineBasicMaterial({ color })));

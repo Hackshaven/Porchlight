@@ -119,31 +119,51 @@ new ResizeObserver(() => {
   const side = $('.map .side').getBoundingClientRect();
   covered = side.width && right - side.left < w / 2 ? right - side.left : 0;
   gl.setSize(w, h, false);
+  const narrow = Math.min(1, cam.aspect);
+  cancelAnimationFrame(sliding);
   setLift(usual());
   if (now && framed) frame(framed.top);
+  else if (now) zoom(narrow / Math.min(1, cam.aspect)); // a taller, narrower picture shows the same width of ground
+  setLift(clearance());
 }).observe(stage);
 
-/** Where the picture was last touched, in pixels from its top, until something uses it. */
-let touched = null;
-stage.addEventListener('pointerup', (e) => (touched = e.clientY - stage.getBoundingClientRect().top), true);
+/** The spot that was tapped, once a card is open for it. Null when the card is about the middle of the view. */
+let picked = null;
+/** A spot that was just tapped, until the card for it opens. */
+let aimed = null;
+/** The next card is about this spot, so keep it in view. Without this the card is about the middle of the view. */
+export const aim = (spot) => (aimed = spot);
+
+/** How far up the picture has to be so that the open card doesn't hide what it is about. */
+function clearance() {
+  const card = $('#card').getBoundingClientRect();
+  const { width, height: h, bottom } = stage.getBoundingClientRect();
+  const under = card.width > width / 2 ? bottom - card.top : 0;
+  if (!under) return usual();
+  if (!picked) return under / 2;
+  cam.updateMatrixWorld();
+  const y = ((1 - picked.clone().project(cam).y) * h) / 2;
+  return Math.min(h, lift + Math.max(0, y - Math.max(40, h - under - 50)));
+}
+
+let sliding = 0;
 
 /** On a phone the card covers the bottom of the picture. Moves the picture up so what was picked still shows, and back when the card closes. */
 export function makeRoom() {
-  const card = $('#card').getBoundingClientRect();
-  const frame = stage.getBoundingClientRect();
-  const under = card.width > frame.width / 2 ? frame.bottom - card.top : 0;
+  picked = aimed;
+  aimed = null;
+  cancelAnimationFrame(sliding);
   const from = lift;
-  const to = !under ? usual() : touched == null ? under / 2 : from + Math.max(0, touched - (frame.height - under - 50));
-  touched = null;
+  const to = clearance();
   if (Math.abs(to - from) < 1) return;
   if (calm.matches) return setLift(to);
   const start = performance.now();
   const step = (t) => {
     const k = Math.min(1, Math.max(0, (t - start) / 250));
     setLift(from + (to - from) * k);
-    if (k < 1) requestAnimationFrame(step);
+    if (k < 1) sliding = requestAnimationFrame(step);
   };
-  requestAnimationFrame(step);
+  sliding = requestAnimationFrame(step);
 }
 scene.background = new T.Color(cssVar('--tint'));
 
