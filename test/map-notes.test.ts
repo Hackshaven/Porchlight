@@ -129,6 +129,32 @@ test('a pin needs a name, a kind and a spot on the map', async () => {
   assert.deepEqual(await log(env), []);
 });
 
+test('of two changes sent at the same moment from one sign-in, one is saved and the other is told', async () => {
+  const env = newEnv();
+  const flag = (note: string) => ({ do: 'flag', layer: 'fence-condition', section: 'F5', state: 'Watch', note, seen: '0' });
+  const flags = await Promise.all(['One post', 'Two posts'].map((note) => save(env, flag(note))));
+  assert.deepEqual(flags.map((r) => r.status).sort(), [200, 409]);
+  assert.equal(flags.find((r) => r.saved)!.flags['fence-condition'].F5.note, flags[0].saved ? 'One post' : 'Two posts');
+
+  const seen = String(features(await save(env, pin()), 'pins')[0].properties.updated_at);
+  await new Promise((done) => setTimeout(done, 2));
+  const pins = await Promise.all(['Mine', 'Also mine'].map((title) => save(env, pin({ id: '1', seen, title }))));
+  assert.deepEqual(pins.map((r) => r.status).sort(), [200, 409]);
+  assert.equal((await log(env)).length, 3, 'only what was saved is logged');
+});
+
+test('everything saved is shown, however much there is', async () => {
+  const env = newEnv();
+  const many = (n: number, sql: string) => env.DB.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${n}) ${sql} FROM n`);
+  const { lon, lat } = at(40, 60);
+  many(1200, `INSERT INTO map_pins (lon, lat, kind, title, created_at, created_by, updated_at, updated_by) SELECT ${lon}, ${lat}, 'note', 'Pin ' || i, '2026-01-01', 'x', '2026-01-01', 'x'`);
+  many(400, "INSERT INTO requests (id, kind, tracking_hash, where_text, title, body, status) SELECT printf('M-%04d', i), 'maintenance', 'h' || i, '4 Orchard Lane', 'Request ' || i, 'x', 'new'");
+  const now = await added(env);
+  assert.equal(features(now, 'pins').length, 1200);
+  assert.equal(now.unplaced.length, 400);
+  assert.ok(now.unplaced.every((r) => r.at));
+});
+
 test('staff set the condition of a fence section; the newest counts and the older ones are kept', async () => {
   const env = newEnv();
   const flag = (state: string, seen = 0, more = {}) => ({ do: 'flag', layer: 'fence-condition', section: 'F5', state, note: 'Two posts', seen: String(seen), ...more });

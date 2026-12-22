@@ -31,7 +31,7 @@ Don't put records about people in map files. Names, balances, requests and votes
 
 The desk's map (`/desk/map`) is also a place to keep notes. Anything added there is saved in the database, not in the pack, so it needs the `DB` binding and migration `0007_map.sql`:
 
-- **Pins.** "Add a pin", then tap the spot, or use the middle of the picture. A pin is a problem, a proposal, a box, valve or meter, or a note, with a name and a longer text. Anyone on the staff list can change, move or remove one, and put a removed one back right away.
+- **Pins.** "Add a pin", then tap the spot, or use the middle of the picture (with a keyboard: the arrow keys move the map under the mark, and Enter picks). A pin is a problem, a proposal, a box, valve or meter, or a note, with a name and a longer text. Anyone on the staff list can change, move or remove one, and put a removed one back right away.
 - **The condition of a fence section.** Pick a fence, then "Set the condition". It works for a `band` layer with `flags`, and the choices are the layer's own `colors`. The newest condition counts over what the pack's files say, and the older ones stay in the database.
 - **Where a request is.** Open requests can be placed on the map, from the map itself or from the request's own page. That page also works without the 3D picture: choose an address, or use the location of a photo that came with the request. A closed request leaves the map.
 

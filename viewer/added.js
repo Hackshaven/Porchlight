@@ -4,7 +4,7 @@
 import * as T from 'three';
 import { $, base, el, get, since } from './dom.js';
 import { card, nearest, pickOut, section, shut, spotAt } from './details.js';
-import { local, lonlat } from './geo.js';
+import { local, lonlat, startsIn } from './geo.js';
 import { middle, pin, points } from './labels.js';
 import { flagOf, refresh } from './layers.js';
 import { goTo, items, panel, say, turnOn, visit, visitPoint } from './panel.js';
@@ -48,8 +48,8 @@ export function take(data) {
 
 const FAILED = 'Nothing was saved. Check the connection and try again. If that doesn’t help, your sign-in may have run out: open this page in a new tab to sign in, then save here.';
 
-/** Saves one change. Resolves to undefined, or to what went wrong, in words for the person. */
-async function save(fields) {
+/** Sends one change. Resolves to the answer, or to { problem } in words for the person. */
+async function send(fields) {
   let data;
   try {
     const res = await fetch(`${base}/save`, { method: 'POST', body: new URLSearchParams(fields) });
@@ -61,6 +61,7 @@ async function save(fields) {
     return { problem: FAILED };
   }
   take(data);
+  if (!data.problem) tell('');
   // It is saved by now, so a layer that can't be drawn must not say otherwise.
   await refresh().then(panel).catch((err) => console.error(err));
   return data;
@@ -72,8 +73,29 @@ async function save(fields) {
 let taken = null;
 /** The pin being placed or moved: its spot, its color, and its id if it is saved already. */
 let draft = null;
-/** Set while a change is on its way, so a second tap can't send it twice. */
-let sending = false;
+/** What is open: a new object each time a card, a form or a question for a spot opens or closes. */
+let open = {};
+/** What was open when the change that is on its way was sent. */
+let sending = null;
+/** The last change, so they are sent one at a time and an older answer can't replace a newer one. */
+let last = Promise.resolve();
+
+/**
+ * Saves one change for what is open. Resolves to the answer, or to null when there is nothing left
+ * to do with it: a second tap while the first is on its way, or something else is open by now.
+ */
+async function save(fields) {
+  const mine = open;
+  if (sending === mine) return null;
+  sending = mine;
+  const go = () => send(fields);
+  last = last.then(go, go);
+  const result = await last;
+  if (sending === mine) sending = null;
+  if (open === mine) return result;
+  if (result.problem) tell(result.problem);
+  return null;
+}
 
 /** Whether a form is open or a spot is being chosen. Then a tap on the map belongs to that. */
 export const busy = () => Boolean(taken);
@@ -89,12 +111,13 @@ const redraw = () => {
 export function tapped(e) {
   if (!taken) return false;
   const spot = spotAt(e);
-  if (spot && !sending) taken(spot);
+  if (spot && sending !== open) taken(spot);
   return true;
 }
 
-/** Ends choosing a spot or filling in a form, without saving. */
+/** Ends choosing a spot or filling in a form, without saving. Whatever opens or closes a card calls this first. */
 export function leave() {
+  open = {};
   if (!taken) return;
   taken = draft = null;
   $('#placing').hidden = true;
@@ -108,9 +131,22 @@ function begin(onSpot) {
   redraw();
 }
 
-/** Asks for a spot: a tap, or the middle of the picture for anyone who would rather not tap. */
-function ask(what, onSpot) {
+/** Closes the card and goes back to the picture. */
+function dismiss() {
   shut();
+  canvas.focus({ preventScroll: true });
+}
+
+/** What "Cancel" does while a spot is being chosen. */
+let back = dismiss;
+
+/**
+ * Asks for a spot: a tap, or the middle of the picture for anyone who would rather not tap.
+ * `onSpot` resolves to false if the spot was not taken after all.
+ */
+function ask(what, onSpot, onCancel = dismiss) {
+  shut();
+  back = onCancel;
   $('#placing-what').textContent = what;
   $('#placing').hidden = false;
   begin(onSpot);
@@ -122,9 +158,8 @@ ctl.addEventListener('change', () => asking() && center());
 
 /** Picks the spot under the mark in the middle of the picture. */
 export async function useMiddle() {
-  if (!asking() || sending) return;
-  await taken([target.x, target.y]);
-  if (!asking()) ($('#card-body select') || $('#card-title')).focus({ preventScroll: true });
+  if (!asking() || sending === open) return;
+  if ((await taken([target.x, target.y])) !== false) ($('#card-body select') || $('#card-title')).focus({ preventScroll: true });
 }
 
 /** Whether a saved pin is hidden because it is being moved. */
@@ -157,17 +192,15 @@ function problem(text) {
 
 /** Saves something that needs no form, then calls `done`. If it fails, the card says so and stays. */
 async function press(fields, done) {
-  if (sending) return;
-  sending = true;
   const result = await save(fields);
-  sending = false;
+  if (!result) return;
   if (result.problem) return problem(result.problem);
   done(result.saved);
   $('#card-title').focus({ preventScroll: true });
 }
 
 /** Opens a form in the card about a spot. It stays open, with what was typed, until the save has worked. */
-function openForm(kind, title, fields, { spot, hint, send, done, cancel }) {
+function openForm(kind, title, fields, { spot, hint, more = [], send, done, cancel }) {
   const go = el('button', { type: 'submit', className: 'btn', textContent: 'Save' });
   const stop = button('Cancel', () => {
     cancel();
@@ -178,7 +211,7 @@ function openForm(kind, title, fields, { spot, hint, send, done, cancel }) {
     { className: 'stack' },
     ...fields.map(([label, control]) => el('div', {}, el('label', { htmlFor: (control.id = `note-${control.name}`), textContent: label }), control)),
     ...(hint ? [hint] : []),
-    row(go, stop),
+    row(go, ...more, stop),
   );
   form.onsubmit = (e) => {
     e.preventDefault();
@@ -208,6 +241,7 @@ const find = (which, id) => {
 function openItem(which, id) {
   const [l, f] = find(which, id);
   if (!f) return shut();
+  if (!startsIn(area, f)) return visitPoint(l, f);
   if (!l.on) {
     turnOn(l);
     refresh().then(panel);
@@ -225,24 +259,36 @@ export const addedCard = (l, f) => (l.added === 'pins' ? pinCard(f) : requestCar
 
 export const addPin = () => ask('Tap the map where the pin goes.', (spot) => pinForm(spot));
 
-function pinForm(spot, f) {
-  const p = f?.properties || {};
+/** The form for a new pin, or for `f`. `typed` is what was filled in before another spot was picked. */
+function pinForm(spot, f, typed) {
+  const p = { ...f?.properties, ...typed };
   const colors = find('pins')[0].colors;
   const kind = choice('kind', added.kinds, p.value);
   const title = el('input', { type: 'text', name: 'title', maxLength: 120, required: true, value: p.title || '', autocomplete: 'off' });
-  const back = () => (f ? openItem('pins', p.id) : shut());
-  openForm('Pin', f ? 'Change this pin' : 'New pin', [['Kind', kind], ['Name', title], ['Note (optional)', longText(p.note)]], {
+  const note = longText(p.note);
+  const elsewhere = button('Move it', () => {
+    const kept = { value: kind.value, title: title.value, note: note.value };
+    const was = pointAt(Object.values(spotIn(draft.spot)));
+    fly(...draft.spot, distance());
+    ask('Tap the map where the pin goes.', (next) => pinForm(next, f, kept), async () => {
+      const here = await goTo(was); // someone may have looked in the other area meanwhile
+      if (here) pinForm(here, f, kept);
+    });
+    canvas.focus({ preventScroll: true });
+  });
+  openForm('Pin', f ? 'Change this pin' : 'New pin', [['Kind', kind], ['Name', title], ['Note (optional)', note]], {
     spot,
     hint: el('p', { className: 'hint', textContent: 'Tap the map to move the pin.' }),
+    more: [elsewhere],
     send: () => ({ do: 'pin', id: p.id ?? '', seen: p.updated_at ?? '', ...spotIn(draft.spot) }),
     done: ({ id }) => openItem('pins', id),
-    cancel: back,
+    cancel: () => (f ? openItem('pins', p.id) : dismiss()),
   });
   const paint = () => {
     draft.color = colors[kind.selectedOptions[0].textContent];
     redraw();
   };
-  draft = { spot, id: p.id, color: colors[p.kind] };
+  draft = { spot, id: p.id };
   begin((next) => {
     draft.spot = next;
     redraw();
@@ -277,13 +323,14 @@ function requestCard(f) {
 function placeRequest(r) {
   const what = `Tap the map where this is: ${r.title} (${r.id}${r.where ? `, “${r.where}”` : ''}).`;
   ask(what, async (spot) => {
-    sending = true;
     $('#placing-what').textContent = 'Saving…';
     const result = await save({ do: 'place', request: r.id, ...spotIn(spot) });
-    sending = false;
-    if (!asking()) return;
-    if (result.problem) $('#placing-what').textContent = `${result.problem} ${what}`;
-    else openItem('requests', r.id);
+    if (!result) return false;
+    if (result.problem) {
+      $('#placing-what').textContent = `${result.problem} ${what}`;
+      return false;
+    }
+    await openItem('requests', r.id);
   });
 }
 
@@ -370,8 +417,5 @@ export function connectAdded() {
   if (!canEdit()) return;
   $('#add-pin').onclick = addPin;
   $('#placing-here').onclick = useMiddle;
-  $('#placing-stop').onclick = () => {
-    shut();
-    canvas.focus({ preventScroll: true });
-  };
+  $('#placing-stop').onclick = () => back();
 }

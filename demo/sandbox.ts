@@ -73,7 +73,7 @@ export function sandboxDatabase(storage: SandboxStorage): Database {
   return {
     prepare: (sql) => statement(sql),
     // All or nothing, the way D1 runs a batch.
-    batch: async (statements) => storage.transactionSync(() => statements.map((s) => (s as Local).rows())),
+    batch: async <T>(statements: Statement[]) => storage.transactionSync(() => statements.map((s) => ({ results: (s as Local).rows() as T[] }))),
   };
 }
 

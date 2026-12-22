@@ -37,6 +37,7 @@ const unpick = () => marks.querySelectorAll('.sel').forEach((m) => m.classList.r
 export function shut() {
   leave();
   $('#card').hidden = true;
+  $('#card-body').replaceChildren(); // the page is laid out differently while there is a form in the card
   makeRoom();
   clearTrees();
   light();

@@ -68,13 +68,13 @@ export interface MapNotes {
 }
 
 export async function mapNotes(db: Database): Promise<MapNotes> {
-  const pins = db.prepare('SELECT * FROM map_pins WHERE removed_at IS NULL ORDER BY id DESC LIMIT 1000').all<PinRow>();
+  const pins = db.prepare('SELECT * FROM map_pins WHERE removed_at IS NULL ORDER BY id DESC').all<PinRow>();
   const flags = db.prepare('SELECT * FROM map_flags WHERE id IN (SELECT MAX(id) FROM map_flags GROUP BY layer_id, section_id) ORDER BY id DESC').all<FlagRow>();
   const requests = db
     .prepare(
       `SELECT r.id, r.kind, r.title, r.status, r.urgency, r.where_text, r.created_at, h.label AS home, p.lon, p.lat
        FROM requests r LEFT JOIN map_places p ON p.request_id = r.id LEFT JOIN homes h ON h.id = r.home_id
-       WHERE r.status <> 'closed' ORDER BY r.created_at DESC LIMIT 300`,
+       WHERE r.status <> 'closed' ORDER BY r.created_at DESC`,
     )
     .all<OpenRequest>();
   return { pins: (await pins).results, flags: (await flags).results, requests: (await requests).results };
@@ -105,15 +105,27 @@ export function nearWords(map: BuiltMap, lon: number, lat: number): string | und
 export const addressChoices = (map: BuiltMap): Array<{ value: string; name: string }> =>
   map.manifest.areas.flatMap((a) => a.addresses.map((h, i) => ({ value: `${a.id}:${i}`, name: h.name })));
 
+/** Each map's choices by house number and street, so a long list of requests is quick to match. */
+const byAddress = new WeakMap<BuiltMap, Map<string, string>>();
+const addressKey = (text: string) => {
+  const a = splitAddress(text);
+  return a && `${a.number} ${a.street}`;
+};
+
 /** The choice that matches an address someone typed, or '' when none does. */
 export function addressChoice(map: BuiltMap, ...typed: Array<string | null | undefined>): string {
+  let known = byAddress.get(map);
+  if (!known) {
+    known = new Map();
+    for (const { value, name } of addressChoices(map)) {
+      const key = addressKey(name);
+      if (key && !known.has(key)) known.set(key, value);
+    }
+    byAddress.set(map, known);
+  }
   for (const text of typed) {
-    const want = text ? splitAddress(text) : null;
-    const found = want && addressChoices(map).find(({ name }) => {
-      const has = splitAddress(name);
-      return has?.number === want.number && has.street === want.street;
-    });
-    if (found) return found.value;
+    const found = known.get((text && addressKey(text)) || '');
+    if (found) return found;
   }
   return '';
 }
@@ -178,27 +190,24 @@ const seconds = (now: Date) => now.toISOString().slice(0, 19) + 'Z';
 
 async function addPin(db: Database, actor: string, p: Pin, now: Date): Promise<SaveResult> {
   const at = now.toISOString();
-  await db.batch([
+  const [added] = await db.batch<{ id: number }>([
     db
-      .prepare('INSERT INTO map_pins (lon, lat, kind, title, note, created_at, created_by, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .prepare('INSERT INTO map_pins (lon, lat, kind, title, note, created_at, created_by, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id')
       .bind(p.lon, p.lat, p.kind, p.title, p.note || null, at, actor, at, actor),
     db.prepare(`${LOG} SELECT ?, ?, 'map:pin-add', 'pin ' || MAX(id) FROM map_pins`).bind(seconds(now), actor),
   ]);
-  const row = await db.prepare('SELECT MAX(id) AS id FROM map_pins WHERE created_by = ? AND created_at = ?').bind(actor, at).first<{ id: number }>();
-  return { saved: { kind: 'pin', id: String(row?.id) } };
+  return { saved: { kind: 'pin', id: String(added.results[0].id) } };
 }
 
 /** Changes a pin only if it is still as the person saw it. The log goes first, while the old version still matches. */
 async function editPin(db: Database, actor: string, id: number, seen: string, action: string, set: string, values: unknown[], now: Date): Promise<SaveResult> {
   const at = now.toISOString();
   const same = 'WHERE id = ? AND updated_at = ? AND removed_at IS NULL';
-  if (!(await db.prepare(`SELECT id FROM map_pins ${same}`).bind(id, seen).first())) return refuse(CHANGED, 409);
-  await db.batch([
+  const [, changed] = await db.batch([
     db.prepare(`${LOG} SELECT ?, ?, ?, 'pin ' || id FROM map_pins ${same}`).bind(seconds(now), actor, action, id, seen),
-    db.prepare(`UPDATE map_pins SET ${set}, updated_at = ?, updated_by = ? ${same}`).bind(...values, at, actor, id, seen),
+    db.prepare(`UPDATE map_pins SET ${set}, updated_at = ?, updated_by = ? ${same} RETURNING id`).bind(...values, at, actor, id, seen),
   ]);
-  const after = await db.prepare('SELECT updated_at, updated_by FROM map_pins WHERE id = ?').bind(id).first<PinRow>();
-  return after?.updated_at === at && after.updated_by === actor ? { saved: { kind: 'pin', id: String(id) } } : refuse(CHANGED, 409);
+  return changed.results.length ? { saved: { kind: 'pin', id: String(id) } } : refuse(CHANGED, 409);
 }
 
 const changePin = (db: Database, actor: string, id: number, seen: string, p: Pin, now: Date) =>
@@ -234,16 +243,13 @@ export async function flagSection(db: Database, map: BuiltMap, actor: string, f:
   const at = seconds(now);
   const newest = '(SELECT COALESCE(MAX(id), 0) FROM map_flags WHERE layer_id = ? AND section_id = ?)';
   const target = `${layer.id} ${f.section}`;
-  if ((await db.prepare(`SELECT ${newest} AS id`).bind(layer.id, f.section).first<{ id: number }>())?.id !== f.seen) return refuse(CHANGED, 409);
-  await db.batch([
+  const [, added] = await db.batch([
     db.prepare(`${LOG} SELECT ?, ?, ?, ? WHERE ${newest} = ?`).bind(at, actor, `map:flag:${f.state}`, target, layer.id, f.section, f.seen),
     db
-      .prepare(`INSERT INTO map_flags (layer_id, section_id, section_title, state, note, at, actor) SELECT ?, ?, ?, ?, ?, ?, ? WHERE ${newest} = ?`)
+      .prepare(`INSERT INTO map_flags (layer_id, section_id, section_title, state, note, at, actor) SELECT ?, ?, ?, ?, ?, ?, ? WHERE ${newest} = ? RETURNING id`)
       .bind(layer.id, f.section, known[f.section].title, f.state, f.note || null, at, actor, layer.id, f.section, f.seen),
   ]);
-  // The first row after the one they saw is theirs, unless someone got in between.
-  const row = await db.prepare('SELECT actor, at FROM map_flags WHERE layer_id = ? AND section_id = ? AND id > ? ORDER BY id LIMIT 1').bind(layer.id, f.section, f.seen).first<FlagRow>();
-  return row?.actor === actor && row.at === at ? { saved: { kind: 'flag', id: f.section } } : refuse(CHANGED, 409);
+  return added.results.length ? { saved: { kind: 'flag', id: f.section } } : refuse(CHANGED, 409);
 }
 
 /** Puts a request on the map, or moves it. Also used by the desk's own page for the request. */
