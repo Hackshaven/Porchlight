@@ -18,6 +18,8 @@ import {
   listForDesk,
   parseRequestForm,
   createRequest,
+  openedEventId,
+  type RequestRow,
   type StaffAction,
   type Status,
 } from './requests.ts';
@@ -66,6 +68,21 @@ import { manifestFor, mayFetch, mayOpen, sameForAll, type BuiltMap, type MapAudi
 import { mapForResidents, mapList, mapOff, mapPage, type MapBase } from './pages-map.ts';
 import { FORM_LIMIT_PROBLEM, TURNSTILE_ORIGIN, TURNSTILE_PROBLEM, passesTurnstile, turnstileField, turnstileKey, underFormLimit, underLimit, visitorKey, type RateLimiter } from './guard.ts';
 import { emailsFor, errorCode, noticeNewRequest, noticeRequesterMessage, noticeUpdate, noticesFrom, requesterAddress, type Change, type Notices } from './notices.ts';
+import {
+  DEFAULT_DAILY_FILES,
+  FILE_LIMITS,
+  chosenFiles,
+  extensionFor,
+  fileKey,
+  filesFor,
+  findFile,
+  prepareFiles,
+  removeFile,
+  roomFor,
+  saveFiles,
+  type FileStore,
+  type PreparedFile,
+} from './files.ts';
 
 const builtPack = packJson as unknown as Pack;
 
@@ -110,6 +127,10 @@ export interface Env {
   TURNSTILE_SITE_KEY?: string;
   /** Cloudflare Turnstile secret key (a Worker secret, never in git). */
   TURNSTILE_SECRET?: string;
+  /** A private R2 bucket for photos and PDFs sent with requests. Without it the forms take no files. */
+  FILES?: FileStore;
+  /** Most files the site takes in a day. Defaults to DEFAULT_DAILY_FILES in files.ts. */
+  UPLOAD_DAILY_LIMIT?: string;
 }
 
 const SECURITY_HEADERS: Record<string, string> = {
@@ -214,11 +235,96 @@ async function readForm(request: Request): Promise<FormData | null> {
   }
 }
 
+// A form that carries files may be this big: the files plus room for the text fields.
+const UPLOAD_MAX = FILE_LIMITS.totalBytes + 1_000_000;
+const TOO_BIG_PROBLEM = `The files add up to more than ${FILE_LIMITS.totalBytes / 1_000_000} MB. Send fewer or smaller ones.`;
+const CHOOSE_AGAIN = 'Please choose your files again. Browsers let go of them when a form comes back with a problem.';
+const SAVE_FAILED = "The files couldn't be saved just now. Please try adding them again.";
+
+/** Reads a form that may carry files. `tooBig` says it was over the limit, so the page can explain. */
+async function readUploadForm(request: Request): Promise<{ form: FormData | null; tooBig: boolean }> {
+  const type = request.headers.get('content-type') || '';
+  if (!type.startsWith('multipart/form-data')) return { form: await readForm(request), tooBig: false };
+  const length = Number(request.headers.get('content-length'));
+  if (!length) return { form: null, tooBig: false };
+  if (length > UPLOAD_MAX) return { form: null, tooBig: true };
+  try {
+    return { form: await request.formData(), tooBig: false };
+  } catch {
+    return { form: null, tooBig: false };
+  }
+}
+
+function dailyFiles(env: Env): number {
+  return Number(env.UPLOAD_DAILY_LIMIT) > 0 ? Number(env.UPLOAD_DAILY_LIMIT) : DEFAULT_DAILY_FILES;
+}
+
+// A stored file is sent as exactly the type its bytes were checked to be, in a sandbox,
+// never cached. Photos show in the page; PDFs only download.
+const FILE_HEADERS: Record<string, string> = {
+  'x-content-type-options': 'nosniff',
+  'content-security-policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
+  'cross-origin-resource-policy': 'same-origin',
+  ...PRIVATE_HEADERS,
+};
+
+async function serveFile(env: Env, db: Database, req: RequestRow, fileId: string, forStaff: boolean): Promise<Response> {
+  const row = env.FILES ? await findFile(db, req.id, fileId) : null;
+  if (!row || (!forStaff && row.public !== 1)) return refused(404, 'File not found.');
+  const object = await env.FILES!.get(fileKey(req.id, row.id));
+  if (!object) return refused(404, 'File not found.');
+  const name = `${req.id}-${row.kind}-${row.id.slice(2, 8)}.${extensionFor(row.content_type)}`;
+  return new Response(object.body, {
+    headers: {
+      ...FILE_HEADERS,
+      'content-type': row.content_type,
+      'content-length': String(object.size),
+      'content-disposition': `${row.kind === 'pdf' ? 'attachment' : 'inline'}; filename="${name}"`,
+    },
+  });
+}
+
+/**
+ * The sender's "add details" form: a message, files, or both. Returns what happened, or
+ * the problems to show beside the form.
+ */
+async function addFromSender(request: Request, env: Env, db: Database, req: RequestRow, form: FormData | null, tooBig: boolean, notices: Notices | null, later: Later): Promise<'added' | 'slow' | 'empty' | string[]> {
+  if (tooBig) return [TOO_BIG_PROBLEM];
+  if (!form || req.status === 'closed') return 'empty';
+  const text = String(form.get('message') || '').trim();
+  const chosen = env.FILES ? chosenFiles(form) : [];
+  if ((!text && !chosen.length) || text.length > 5000) return 'empty';
+  if (!(await underFormLimit(env, request, 'message'))) return 'slow';
+  let prepared: PreparedFile[] = [];
+  if (chosen.length) {
+    const checked = await prepareFiles(chosen);
+    const room = checked.problems.length ? null : await roomFor(db, req.id, checked.files.length, dailyFiles(env));
+    if (checked.problems.length || room) {
+      log({ event: 'files', step: 'refused', count: chosen.length });
+      return [...checked.problems, ...(room ? [room] : []), CHOOSE_AGAIN];
+    }
+    prepared = checked.files;
+  }
+  const eventId = await addRequesterMessage(db, req.id, text || null);
+  let problems: string[] = [];
+  if (prepared.length) {
+    try {
+      await saveFiles(db, env.FILES!, req.id, eventId, 'requester', prepared);
+      log({ event: 'files', step: 'saved', count: prepared.length });
+    } catch (err) {
+      log({ event: 'files', step: 'save-failed', reason: errorCode(err) });
+      problems = [text ? `Your message was added. ${SAVE_FAILED}` : SAVE_FAILED];
+    }
+  }
+  if (notices) await later(noticeRequesterMessage(db, notices, req));
+  return problems.length ? problems : 'added';
+}
+
 function refused(status: number, text: string): Response {
   return new Response(text, { status, headers: { 'content-type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS, ...PRIVATE_HEADERS } });
 }
 
-const ACCOUNT_PATH = /^\/(signin(\/(code|link))?|signout|me(\/r\/[A-Z]-\d{4,})?)$/;
+const ACCOUNT_PATH = /^\/(signin(\/(code|link))?|signout|me(\/r\/[A-Z]-\d{4,}(\/f\/f_[A-Za-z0-9_-]{16})?)?)$/;
 
 /** Sign the person in: start a session and go to their home page. */
 async function signedIn(db: Database, email: string, now: Date): Promise<Response> {
@@ -324,25 +430,28 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
     return privateHtml(homePage(pack, person, await homesFor(db, person.id), await requestsFor(db, person.id), notice));
   }
 
-  const id = path.slice('/me/r/'.length);
-  const req = await ownRequest(db, person.id, id);
+  const [, id, fileId] = /^\/me\/r\/([A-Z]-\d{4,})(?:\/f\/(.+))?$/.exec(path) || [];
+  const req = id ? await ownRequest(db, person.id, id) : null;
   if (!req) return privateHtml(notFound(pack), 404);
+  if (fileId) return isPost ? refused(405, 'Method not allowed') : serveFile(env, db, req, fileId, false);
   const action = `/me/r/${req.id}`;
+  let problems: string[] = [];
   if (isPost) {
-    const form = await readForm(request);
-    const text = String(form?.get('message') || '').trim();
-    if (!text || text.length > 5000 || req.status === 'closed') return redirect(action);
-    if (!(await underFormLimit(env, request, 'message'))) return redirect(`${action}?slow=1`);
-    await addRequesterMessage(db, req.id, text);
-    if (notices) await later(noticeRequesterMessage(db, notices, req));
-    return redirect(`${action}?added=1`);
+    const { form, tooBig } = env.FILES ? await readUploadForm(request) : { form: await readForm(request), tooBig: false };
+    const result = await addFromSender(request, env, db, req, form, tooBig, notices, later);
+    if (result === 'added') return redirect(`${action}?added=1`);
+    if (result === 'slow') return redirect(`${action}?slow=1`);
+    if (result === 'empty') return redirect(action);
+    problems = result;
   }
   const notice = url.searchParams.has('added')
     ? 'Your message was added.'
     : url.searchParams.has('slow')
       ? "You've sent several messages in the last minute. Please wait a minute, then send yours again."
       : '';
-  return privateHtml(trackingPage(pack, action, req, await eventsFor(db, req.id, true), await clocksFor(db, req.id), notice, '<p><a href="/me">Back to your home page</a></p>'));
+  const attach = { files: await filesFor(db, req.id), base: `${action}/f/`, uploads: Boolean(env.FILES), problems };
+  const page = trackingPage(pack, action, req, await eventsFor(db, req.id, true), await clocksFor(db, req.id), notice, '<p><a href="/me">Back to your home page</a></p>', attach);
+  return privateHtml(page, problems.length ? 422 : 200);
 }
 
 /** Who is asking for the public map: a signed-in person with a home here is a resident. */
@@ -421,8 +530,9 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     // Signed-in people have already proved their email, so only anonymous senders get the check.
     const siteKey = turnstileKey(env);
     const check = siteKey && !person ? turnstileField(siteKey) : '';
+    const uploads = Boolean(env.FILES);
     const formPage = (values: Record<string, string>, problems: string[], status = 200) =>
-      privateHtml(requestForm(pack, values, problems, person?.email, Boolean(notices?.requester), check), status, Boolean(check));
+      privateHtml(requestForm(pack, values, problems, person?.email, Boolean(notices?.requester), check, uploads), status, Boolean(check));
     if (!isPost) {
       // Links can fill in the form, such as the Ask page's "send your question".
       const values: Record<string, string> = {};
@@ -433,53 +543,77 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       if (person) Object.assign(values, { name: person.display_name || '', email: person.email, phone: person.phone || '' });
       return formPage(values, []);
     }
-    const form = await readForm(request);
+    const { form, tooBig } = uploads ? await readUploadForm(request) : { form: await readForm(request), tooBig: false };
+    if (tooBig) return formPage({}, [TOO_BIG_PROBLEM, 'Please fill in the form again.'], 413);
     if (!form) return refused(400, 'That form could not be read.');
     if (String(form.get('website') || '')) return refused(400, 'That form could not be read.');
-    const typed = Object.fromEntries([...form.entries()].map(([k, v]) => [k, String(v)]));
-    if (!(await underFormLimit(env, request, 'request'))) return formPage(typed, [FORM_LIMIT_PROBLEM], 429);
+    const typed = Object.fromEntries([...form.entries()].filter(([, v]) => typeof v === 'string').map(([k, v]) => [k, String(v)]));
+    const chosen = uploads ? chosenFiles(form) : [];
+    const again = chosen.length ? [CHOOSE_AGAIN] : [];
+    if (!(await underFormLimit(env, request, 'request'))) return formPage(typed, [FORM_LIMIT_PROBLEM, ...again], 429);
     const { request: parsed, problems } = parseRequestForm(form, pack);
     if (parsed && check && !(await passesTurnstile(env, request, form))) problems.push(TURNSTILE_PROBLEM);
-    if (!parsed || problems.length) return formPage(typed, problems, 422);
+    let prepared: PreparedFile[] = [];
+    if (chosen.length) {
+      const checked = await prepareFiles(chosen);
+      problems.push(...checked.problems);
+      const room = checked.problems.length ? null : await roomFor(env.DB, null, checked.files.length, dailyFiles(env));
+      if (room) problems.push(room);
+      if (checked.problems.length || room) log({ event: 'files', step: 'refused', count: chosen.length });
+      prepared = checked.files;
+    }
+    if (!parsed || problems.length) return formPage(typed, [...problems, ...again], 422);
     if (person) {
       parsed.openedBy = person.id;
       const homeIds = new Set((await homesFor(env.DB, person.id)).map((h) => h.id));
       if (homeIds.size === 1) parsed.homeId = [...homeIds][0];
     }
     const { id, token } = await createRequest(env.DB, pack, parsed);
+    let filesFailed = false;
+    if (prepared.length) {
+      try {
+        await saveFiles(env.DB, env.FILES!, id, await openedEventId(env.DB, id), 'requester', prepared);
+        log({ event: 'files', step: 'saved', count: prepared.length });
+      } catch (err) {
+        filesFailed = true;
+        log({ event: 'files', step: 'save-failed', reason: errorCode(err) });
+      }
+    }
     if (notices) {
       const saved = await findById(env.DB, id);
       if (saved) await later(noticeNewRequest(env.DB, notices, saved, token));
     }
-    return redirect(`/r/${token}?new=1`);
+    return redirect(`/r/${token}?new=1${filesFailed ? '&files=failed' : ''}`);
   }
 
-  const track = /^\/r\/([A-Za-z0-9_-]{20,64})$/.exec(path);
+  const track = /^\/r\/([A-Za-z0-9_-]{20,64})(?:\/f\/([^/]+))?$/.exec(path);
   if (track) {
     if (!env.DB) return privateHtml(notSetUp(pack));
     const token = track[1];
     const req = await findByToken(env.DB, token);
     if (!req) return privateHtml(trackingMissing(pack), 404);
+    if (track[2]) return isPost ? refused(405, 'Method not allowed') : serveFile(env, env.DB, req, track[2], false);
     const person = signinOn ? await currentPerson(env.DB, request) : null;
+    let problems: string[] = [];
     if (isPost) {
-      const form = await readForm(request);
+      const { form, tooBig } = env.FILES ? await readUploadForm(request) : { form: await readForm(request), tooBig: false };
       if (String(form?.get('action') || '') === 'claim') {
         if (person) await claimRequest(env.DB, req.id, person.id);
         return redirect(`/r/${token}?claimed=1`);
       }
-      const text = String(form?.get('message') || '').trim();
-      if (!text || text.length > 5000 || req.status === 'closed') return redirect(`/r/${token}`);
-      if (!(await underFormLimit(env, request, 'message'))) return redirect(`/r/${token}?slow=1`);
-      await addRequesterMessage(env.DB, req.id, text);
-      if (notices) await later(noticeRequesterMessage(env.DB, notices, req));
-      return redirect(`/r/${token}?added=1`);
+      const result = await addFromSender(request, env, env.DB, req, form, tooBig, notices, later);
+      if (result === 'added') return redirect(`/r/${token}?added=1`);
+      if (result === 'slow') return redirect(`/r/${token}?slow=1`);
+      if (result === 'empty') return redirect(`/r/${token}`);
+      problems = result;
     }
     // Right after sending, show where the link is going, so a typo can be caught.
     // Only for a few minutes: later, the tracking page shows no contact details.
     const fresh = url.searchParams.has('new') && Date.now() - Date.parse(req.created_at) < 10 * 60_000;
     const emailTo = fresh && notices?.requester ? await requesterAddress(env.DB, req) : null;
+    const filesFailed = url.searchParams.get('files') === 'failed' ? ` The files couldn't be saved, though. Please add them again under "Add details".` : '';
     const notice = url.searchParams.has('new')
-      ? `Request ${req.id} is in. Bookmark or save this page's address: it's your private link to this request.${emailTo ? ` We're also emailing the link to ${emailTo}.` : ''}`
+      ? `Request ${req.id} is in. Bookmark or save this page's address: it's your private link to this request.${emailTo ? ` We're also emailing the link to ${emailTo}.` : ''}${filesFailed}`
       : url.searchParams.has('added')
         ? 'Your message was added.'
         : url.searchParams.has('slow')
@@ -497,7 +631,9 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
             ? ''
             : `<form class="card" method="post" action="/r/${token}"><input type="hidden" name="action" value="claim"><p style="margin-top:0">You're signed in. Add this request to your home page to find it there without this link.</p><button class="btn outline" type="submit">Add to my home page</button></form>`
         : '<p><small><a href="/signin">Sign in</a> to keep your requests together on one page.</small></p>';
-    return privateHtml(trackingPage(pack, `/r/${token}`, req, await eventsFor(env.DB, req.id, true), await clocksFor(env.DB, req.id), notice, extra));
+    const attach = { files: await filesFor(env.DB, req.id), base: `/r/${token}/f/`, uploads: Boolean(env.FILES), problems };
+    const page = trackingPage(pack, `/r/${token}`, req, await eventsFor(env.DB, req.id, true), await clocksFor(env.DB, req.id), notice, extra, attach);
+    return privateHtml(page, problems.length ? 422 : 200);
   }
 
   // The staff desk, behind Cloudflare Access.
@@ -552,6 +688,11 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       const page = personPage(pack, staff, person, await homesFor(env.DB, person.id), await requestsFor(env.DB, person.id), await homeLabels(env.DB), user.canAct, problems, values, notice);
       return privateHtml(page, problems.length ? 422 : 200);
     }
+    const file = /^\/desk\/r\/([A-Z]-\d{4,})\/f\/([^/]+)$/.exec(path);
+    if (file) {
+      const req = isPost ? null : await findById(env.DB, file[1]);
+      return req ? serveFile(env, env.DB, req, file[2], true) : refused(404, 'File not found.');
+    }
     const one = /^\/desk\/r\/([A-Z]-\d{4,})$/.exec(path);
     if (one) {
       const id = one[1];
@@ -560,6 +701,11 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
         const form = await readForm(request);
         if (!form) return refused(400, 'That form could not be read.');
         const action = String(form.get('action') || '');
+        if (action === 'remove-file') {
+          // Removing a file that's already gone changes nothing, so a second click is harmless.
+          if (env.FILES) await removeFile(env.DB, env.FILES, id, String(form.get('file') || ''), staff);
+          return redirect(`/desk/r/${id}`);
+        }
         let a: StaffAction | null = null;
         if (action === 'reply' || action === 'note') a = { action, text: String(form.get('text') || '') };
         else if (action === 'status') a = { action, status: String(form.get('status') || '') as Status };
@@ -582,7 +728,8 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       if (!req) return privateHtml(notFound(pack), 404);
       const requester = req.opened_by ? await requesterSummary(env.DB, req.opened_by) : null;
       const emails = await emailsFor(env.DB, id);
-      return privateHtml(deskRequest(pack, staff, req, await eventsFor(env.DB, id, false), await clocksFor(env.DB, id), problem, user.canAct, requester, emails), problem ? 422 : 200);
+      const files = await filesFor(env.DB, id);
+      return privateHtml(deskRequest(pack, staff, req, await eventsFor(env.DB, id, false), await clocksFor(env.DB, id), problem, user.canAct, requester, emails, files), problem ? 422 : 200);
     }
     return privateHtml(notFound(pack), 404);
   }

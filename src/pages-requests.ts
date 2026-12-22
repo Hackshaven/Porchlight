@@ -17,6 +17,7 @@ import {
   type RequestRow,
 } from './requests.ts';
 import type { EmailLogRow, NoticeKind } from './notices.ts';
+import { FILE_ACCEPT, FILE_LIMITS, type FileRow } from './files.ts';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
 
@@ -35,7 +36,12 @@ export function notSetUp(pack: Pack): string {
   return layout(pack, 'Requests', '/request', main(`<h1>Requests</h1><p>Requests aren't turned on for this site yet.${contact}</p>`));
 }
 
-export function requestForm(pack: Pack, values: Record<string, string>, problems: string[] = [], signedInAs = '', emailsSender = false, check = ''): string {
+/** The file field on the request form and the "add details" form. */
+function fileField(): string {
+  return `<div><label for="files">Photos or PDFs <span class="hint">Optional. Up to ${FILE_LIMITS.perSend} files, ${FILE_LIMITS.eachBytes / 1_000_000} MB each: photos (JPEG, PNG or WebP) or PDFs. Before a photo is saved, the hidden details phones add to it, such as the camera and where it was taken, are removed. If a photo has a location, the board and manager can see it, to help find the spot.</span></label><input id="files" name="files" type="file" multiple accept="${FILE_ACCEPT}"></div>`;
+}
+
+export function requestForm(pack: Pack, values: Record<string, string>, problems: string[] = [], signedInAs = '', emailsSender = false, check = '', uploads = false): string {
   const v = (k: string) => e(values[k] || '');
   const kindChoice = (values.kind || '') as Kind | '';
   const kinds = (Object.keys(KINDS) as Kind[])
@@ -53,18 +59,19 @@ export function requestForm(pack: Pack, values: Record<string, string>, problems
     .join('');
   const days = pack.community.clocks?.architecturalDecisionDays;
   const archNote = days
-    ? `<p>For an exterior change, the board has ${days} days to decide once the application is complete. Describe the change, the materials and colors, and where on the home it goes. File uploads come later; for now the manager will tell you where to send drawings or photos.</p>`
+    ? `<p>For an exterior change, the board has ${days} days to decide once the application is complete. Describe the change, the materials and colors, and where on the home it goes. ${uploads ? 'Add drawings, photos or a PDF below.' : 'The manager will tell you where to send drawings or photos.'}</p>`
     : '';
   const body = main(`${signedInAs ? `<p class="card">You're signed in as <strong>${e(signedInAs)}</strong>. This request will also be on <a href="/me">your home page</a>.</p>` : ''}
 ${emergencyNote(pack)}
 ${problemsBox(problems)}
-<form class="stack" method="post" action="/request">
+<form class="stack" method="post" action="/request"${uploads ? ' enctype="multipart/form-data"' : ''}>
 <fieldset><legend>What is it about?</legend>${kinds}</fieldset>
 ${archNote}
 <div><label for="title">Short title</label><input id="title" name="title" type="text" maxlength="140" required value="${v('title')}"></div>
 <div><label for="body">What do you need? <span class="hint">Say what, where and since when. Please don't include anyone else's private details.</span></label><textarea id="body" name="body" maxlength="5000" required>${v('body')}</textarea></div>
 <div><label for="where">Address or place <span class="hint">Your address, or where in the neighborhood.</span></label><input id="where" name="where" type="text" maxlength="200" value="${v('where')}" autocomplete="street-address"></div>
 ${partOptions}
+${uploads ? fileField() : ''}
 <fieldset><legend>How soon?</legend>${urg}</fieldset>
 <div><label for="name">Your name <span class="hint">Optional, but the manager may need it to help.</span></label><input id="name" name="name" type="text" maxlength="120" value="${v('name')}" autocomplete="name"></div>
 <div><label for="email">Email <span class="hint">${emailsSender ? "Optional. We'll email you the private link and any updates. Only the board and manager see your address." : 'Optional. Only the board and manager see it.'}</span></label><input id="email" name="email" type="email" maxlength="200" value="${v('email')}" autocomplete="email"></div>
@@ -110,7 +117,7 @@ function eventText(ev: EventRow, forStaff: boolean): string {
     case 'reply':
       return `<div class="pre">${e(ev.detail || '')}</div>`;
     case 'message':
-      return `<div class="pre">${e(ev.detail || '')}</div>`;
+      return ev.detail ? `<div class="pre">${e(ev.detail)}</div>` : '';
     case 'note':
       return forStaff ? `<div class="pre">${e(ev.detail || '')}</div>` : '';
     case 'clock':
@@ -124,10 +131,59 @@ function eventWho(ev: EventRow, forStaff: boolean): string {
   return forStaff ? `${e(ev.actor)}${ev.kind === 'note' ? ' · internal note' : ev.public ? '' : ' · staff only'}` : role;
 }
 
-function eventList(events: EventRow[], forStaff: boolean): string {
+function eventList(events: EventRow[], forStaff: boolean, attached: (ev: EventRow) => string = () => ''): string {
   return `<ol class="events">${events
-    .map((ev) => `<li class="${ev.kind === 'note' ? 'note' : ''}"><p class="meta">${e(stampText(ev.at))} · ${eventWho(ev, forStaff)}</p>${eventText(ev, forStaff)}</li>`)
+    .map((ev) => `<li class="${ev.kind === 'note' ? 'note' : ''}"><p class="meta">${e(stampText(ev.at))} · ${eventWho(ev, forStaff)}</p>${eventText(ev, forStaff)}${attached(ev)}</li>`)
     .join('')}</ol>`;
+}
+
+function sizeText(bytes: number): string {
+  return bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1000))} KB`;
+}
+
+/**
+ * Files grouped by the history entry they came with, numbered in the order they came in
+ * (Photo 1, Photo 2, PDF 1). Files sent with the form are under the "opened" entry.
+ * `base` is where a file opens: the private link, the signed-in page or the desk.
+ */
+export function fileGroups(files: FileRow[], events: EventRow[], base: string, staff: { requestId: string; canAct: boolean } | null = null) {
+  const opened = events.find((ev) => ev.kind === 'opened')?.id ?? null;
+  const count = { photo: 0, pdf: 0 };
+  const names = new Map(files.map((f) => [f.id, f.kind === 'pdf' ? `PDF ${++count.pdf}` : `Photo ${++count.photo}`]));
+  const item = (f: FileRow) => {
+    const name = names.get(f.id)!;
+    if (f.removed_at) return `<li class="removed"><small>${e(name)} was removed${staff ? ` by ${e(f.removed_by || 'staff')}` : ''} on ${e(stampText(f.removed_at))}.</small></li>`;
+    const href = e(`${base}${f.id}`);
+    const facts: string[] = [];
+    if (staff) {
+      if (f.added_by !== 'requester') facts.push(`Added by ${e(f.added_by)}`);
+      if (f.taken_at) facts.push(`Taken ${e(showDate(f.taken_at.slice(0, 10)))}, ${e(f.taken_at.slice(11, 16))} (camera clock)`);
+      if (f.lat !== null && f.lon !== null) {
+        const [lat, lon] = [Number(f.lat).toFixed(5), Number(f.lon).toFixed(5)];
+        facts.push(`Location in the photo: ${lat}, ${lon} (<a href="https://www.openstreetmap.org/?mlat=${lat}&amp;mlon=${lon}#map=19/${lat}/${lon}">map</a>)`);
+      }
+    }
+    const meta = facts.length ? `<br><small>${facts.join('<br>')}</small>` : '';
+    const remove = staff?.canAct
+      ? `<form method="post" action="/desk/r/${e(staff.requestId)}"><input type="hidden" name="action" value="remove-file"><input type="hidden" name="file" value="${e(f.id)}"><button class="btn outline" type="submit">Remove ${e(name.replace(/^Photo/, 'photo'))}</button></form>`
+      : '';
+    if (f.kind === 'pdf') return `<li class="pdf"><a href="${href}" download>${e(name)}</a> <small>(${sizeText(f.bytes)}, opens as a download)</small>${meta}${remove}</li>`;
+    const size = f.width && f.height ? ` width="${f.width}" height="${f.height}"` : '';
+    return `<li><a href="${href}"><img src="${href}" alt="${e(name)}, open full size"${size} loading="lazy"></a><small>${e(name)} · ${sizeText(f.bytes)}</small>${meta}${remove}</li>`;
+  };
+  const list = (group: FileRow[]) => (group.length ? `<ul class="files">${group.map(item).join('')}</ul>` : '');
+  return {
+    sent: list(files.filter((f) => f.event_id === null || f.event_id === opened)),
+    forEvent: (ev: EventRow) => (ev.kind === 'opened' ? '' : list(files.filter((f) => f.event_id === ev.id))),
+  };
+}
+
+/** Files on the sender's pages: the add-details form takes files, and these are already attached. */
+export interface Attachments {
+  files: FileRow[];
+  base: string;
+  uploads: boolean;
+  problems?: string[];
 }
 
 function clockList(pack: Pack, clocks: ClockRow[]): string {
@@ -142,18 +198,22 @@ function clockList(pack: Pack, clocks: ClockRow[]): string {
  * private link (/r/<token>) or the signed-in page (/me/r/<id>). `extra` is safe HTML shown
  * under the notice.
  */
-export function trackingPage(pack: Pack, action: string, req: RequestRow, events: EventRow[], clocks: ClockRow[], notice = '', extra = ''): string {
+export function trackingPage(pack: Pack, action: string, req: RequestRow, events: EventRow[], clocks: ClockRow[], notice = '', extra = '', attach: Attachments = { files: [], base: '', uploads: false }): string {
   const running = clocks.filter((c) => !c.stopped_on);
+  // The sender sees files that came with what they can see, and never removed ones.
+  const files = fileGroups(attach.files.filter((f) => !f.removed_at && f.public === 1), events, attach.base);
+  const up = attach.uploads;
   const body = main(`<p class="label">Request ${e(req.id)} · ${e(KINDS[req.kind].label)}</p>
 <h1>${e(req.title)}</h1>
 <p>${statusBadge(req.status)} · Sent ${e(stampText(req.created_at))}</p>
 ${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}
 ${extra}
 ${running.length ? `<section aria-labelledby="h-dl"><h2 id="h-dl" style="font-size:21px">Deadlines</h2>${clockList(pack, running)}</section>` : ''}
-<section aria-labelledby="h-what"><h2 id="h-what" style="font-size:21px">What you sent</h2><div class="card pre">${e(req.body)}</div></section>
-<section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(events, false)}</section>
+<section aria-labelledby="h-what"><h2 id="h-what" style="font-size:21px">What you sent</h2><div class="card pre">${e(req.body)}</div>${files.sent}</section>
+<section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(events, false, files.forEvent)}</section>
 ${req.status === 'closed' ? '<p>This request is closed. To follow up, send a new request.</p>' : `<section aria-labelledby="h-add"><h2 id="h-add" style="font-size:21px">Add details</h2>
-<form class="stack" method="post" action="${e(action)}"><div><label for="msg">Message to the board and manager</label><textarea id="msg" name="message" maxlength="5000" required></textarea></div><div><button class="btn" type="submit">Add to my request</button></div></form></section>`}
+${problemsBox(attach.problems || [])}
+<form class="stack" method="post" action="${e(action)}"${up ? ' enctype="multipart/form-data"' : ''}><div><label for="msg">Message to the board and manager${up ? ' <span class="hint">Optional when you add files.</span>' : ''}</label><textarea id="msg" name="message" maxlength="5000"${up ? '' : ' required'}></textarea></div>${up ? fileField() : ''}<div><button class="btn" type="submit">Add to my request</button></div></form></section>`}
 <p style="margin-top:32px"><small>${action.startsWith('/me/') ? 'Only you can see this page while signed in. Anyone with the request\'s private link can see it too.' : 'This page is private to whoever has its link.'}</small></p>`);
   return layout(pack, `Request ${req.id}`, '', body);
 }
@@ -208,7 +268,8 @@ function emailList(rows: EmailLogRow[]): string {
   return `<section class="card" aria-labelledby="h-emails"><h2 id="h-emails" style="font-size:21px">Emails</h2><ul style="margin:0;padding-left:20px">${items}</ul></section>`;
 }
 
-export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: EventRow[], clocks: ClockRow[], problem = '', canAct = true, requester: Requester | null = null, emails: EmailLogRow[] = []): string {
+export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: EventRow[], clocks: ClockRow[], problem = '', canAct = true, requester: Requester | null = null, emails: EmailLogRow[] = [], fileRows: FileRow[] = []): string {
+  const files = fileGroups(fileRows, events, `/desk/r/${req.id}/f/`, { requestId: req.id, canAct });
   const part = req.part_id ? pack.maintenance?.parts.find((p) => p.id === req.part_id) : undefined;
   // Each piece is already safe HTML: the name escaped, the links built from escaped values.
   const contact = [
@@ -230,8 +291,8 @@ export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: 
 <h1>${e(req.title)}</h1>
 ${problem ? `<div class="problems" role="alert">${e(problem)}</div>` : ''}
 <div class="cols" style="margin-top:16px"><div>
-<section aria-labelledby="h-req"><h2 id="h-req" style="font-size:21px">Request</h2><div class="card pre">${e(req.body)}</div></section>
-<section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(events, true)}</section>
+<section aria-labelledby="h-req"><h2 id="h-req" style="font-size:21px">Request</h2><div class="card pre">${e(req.body)}</div>${files.sent}</section>
+<section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(events, true, files.forEvent)}</section>
 ${canAct ? `<section aria-labelledby="h-reply"><h2 id="h-reply" style="font-size:21px">Reply or note</h2>
 <form class="stack" method="post" action="/desk/r/${e(req.id)}"><div><label for="text">Message <span class="hint">A reply shows on the requester's tracking page. A note stays with staff.</span></label><textarea id="text" name="text" maxlength="5000" required></textarea></div>
 <div class="inline-form"><button class="btn" type="submit" name="action" value="reply">Post reply to requester</button><button class="btn outline" type="submit" name="action" value="note">Save internal note</button></div></form></section>` : '<p class="card"><strong>Read-only view.</strong> This sign-in can look at requests but not reply, add notes or change anything.</p>'}

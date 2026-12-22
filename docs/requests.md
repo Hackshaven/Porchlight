@@ -33,7 +33,31 @@ Deadlines are calendar days in `community.timeZone` (default UTC).
 
 ## Privacy
 
-Requests hold personal details, so they live only in the database, never in files or logs. Staff see contact details; the tracking page doesn't, except that for a few minutes after sending it shows the address the link is being emailed to, so a typo can be caught. A signed-in person's requests are tied to them and, once staff link them to a home, to that home ([signin.md](signin.md)). Coming next: file uploads for drawings and photos.
+Requests hold personal details, so they live only in the database, never in files or logs. Staff see contact details; the tracking page doesn't, except that for a few minutes after sending it shows the address the link is being emailed to, so a typo can be caught. A signed-in person's requests are tied to them and, once staff link them to a home, to that home ([signin.md](signin.md)). Photos and PDFs are kept in a private bucket and follow the rules below.
+
+## Photos and PDFs
+
+With an R2 bucket bound as `FILES`, the request form and the "Add details" form on the private link take photos and PDFs. Without the binding the forms take no files.
+
+```jsonc
+"r2_buckets": [{ "binding": "FILES", "bucket_name": "<your bucket>" }]
+```
+
+Keep the bucket private: no public access and no custom domain. The Worker is the only way in.
+
+| Rule | What happens |
+| --- | --- |
+| What's accepted | JPEG, PNG and WebP photos, and PDFs. The type is read from the file's own bytes; the name and the browser's type are ignored. iPhone HEIC photos get a message saying how to send them as JPEG. |
+| How much | Up to 6 files and 30 MB a form, 10 MB a file, 50 megapixels a photo, 30 files a request, and `UPLOAD_DAILY_LIMIT` files a day for the whole site (200 if unset). |
+| Hidden details in photos | Removed before saving: camera details (EXIF), XMP, IPTC, comments and the extra pictures phones add. The orientation and the color profile stay so the photo looks right. |
+| Location and time taken | Read from the photo before the details are removed, kept in the database, and shown only on the staff desk, to help find the spot. The sender's pages never show them. |
+| PDFs | Refused when they hold scripts, launch actions, attached files, XFA forms or a password, including names hidden in compressed object streams. They are only offered as downloads, never shown in the page. |
+| File names | Not kept. Files show as Photo 1, PDF 1 and so on. |
+| Who can open a file | Whoever has the request's private link (for files that came with what the sender can see), the signed-in sender, and staff on the desk. Files are sent with the type they were checked to be, `nosniff`, a sandbox policy and `no-store`. |
+| Removing | Staff can remove a file from the desk. The stored copy is deleted, and the desk notes who removed it and when. |
+| Logs | Counts only, such as "2 files saved". Never names, sizes per person or contents. |
+
+The checks are careful, not perfect: a determined attacker could still craft a harmful PDF. That is why PDFs only download, and why staff should open them with an up-to-date viewer.
 
 ## Emails
 
