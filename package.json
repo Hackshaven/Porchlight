@@ -11,13 +11,17 @@
     "dev": "npm run pack && wrangler dev",
     "build": "npm run pack && wrangler deploy --dry-run --outdir dist",
     "deploy": "npm run pack && wrangler deploy",
-    "test": "npm run pack && node --disable-warning=ExperimentalWarning --test \"test/*.test.ts\"",
+    "demo": "wrangler dev --config wrangler.demo.jsonc",
+    "demo:deploy": "wrangler deploy --config wrangler.demo.jsonc",
+    "screenshots": "node scripts/screenshots.ts",
+    "test": "node scripts/build-demo.ts && node --disable-warning=ExperimentalWarning --test \"test/*.test.ts\"",
     "db:local": "wrangler d1 migrations apply DB --local",
     "library": "node scripts/build-library.ts",
     "deny-check": "node scripts/check-deny-list.ts"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
+    "playwright-core": "^1.63.0",
     "three": "0.188.0",
     "wrangler": "^4.0.0"
   }

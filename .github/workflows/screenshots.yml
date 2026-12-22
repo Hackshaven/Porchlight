@@ -1,0 +1,43 @@
+name: Screenshots
+
+# Photographs the demo's pages before and after a pull request (docs/demo.md#screenshots).
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The pull request merged into its base, and the base itself as the first parent.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Get the version before this pull request
+        run: |
+          git worktree add ../before HEAD^1
+          if [ -f ../before/wrangler.demo.jsonc ]; then
+            (cd ../before && npm ci)
+            echo 'BEFORE=--before ../before' >> "$GITHUB_ENV"
+          fi
+      - run: npm run screenshots -- $BEFORE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: dist/screenshots
+          if-no-files-found: ignore
+          retention-days: 30

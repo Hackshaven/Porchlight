@@ -1,0 +1,256 @@
+// Takes pictures of the demo's main pages at desktop and phone width and, when given an
+// older checkout, shows what changed. The Screenshots workflow runs it on pull requests.
+//
+//   node scripts/screenshots.ts [--before <older checkout>] [--out <folder>] [--browser <path>]
+//
+// Both checkouts need `npm ci` first. Open report.html in the output folder. A changed
+// picture is something to look at, not a failure: the script fails only when a page
+// doesn't load, or gets wider than the screen when it wasn't before.
+
+import { spawn, type ChildProcess } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright-core';
+
+/** The pages to photograph. `signedIn` pages use the demo's made-up owner. */
+const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boolean }> = [
+  { name: 'home', title: 'Home', path: '/' },
+  { name: 'explorer', title: 'Who fixes this?', path: '/explorer' },
+  { name: 'explorer-part', title: 'Who fixes this? (gutters)', path: '/explorer?part=gutters' },
+  { name: 'faq', title: 'Questions', path: '/faq' },
+  { name: 'paint', title: 'Paint colors', path: '/paint' },
+  { name: 'our-story', title: 'Our story', path: '/p/our-story' },
+  { name: 'map', title: 'Map', path: '/map' },
+  { name: 'map-list', title: 'Map as a list', path: '/map/list' },
+  { name: 'library', title: 'Documents', path: '/library' },
+  { name: 'library-search', title: 'Documents (search)', path: '/library?q=fence' },
+  { name: 'library-page', title: 'A document page', path: '/library/declaration/2' },
+  { name: 'ask', title: 'Ask', path: '/ask' },
+  { name: 'request', title: 'Send a request', path: '/request' },
+  { name: 'tracking', title: "A request, the resident's side", path: '/r/sample-link-for-request-A-0001' },
+  { name: 'signin', title: 'Sign in', path: '/signin' },
+  { name: 'desk', title: 'Staff desk', path: '/desk' },
+  { name: 'desk-request', title: 'A request on the desk', path: '/desk/r/A-0001' },
+  { name: 'desk-people', title: 'People on the desk', path: '/desk/people' },
+  { name: 'desk-map', title: 'The board\'s map', path: '/desk/map' },
+  { name: 'not-found', title: 'Page not found', path: '/no-such-page' },
+  { name: 'about', title: 'About the demo', path: '/demo' },
+  { name: 'me', title: 'Your home', path: '/me', signedIn: true },
+  { name: 'inbox', title: "The demo's emails", path: '/demo/inbox', signedIn: true },
+];
+
+const SIZES = [
+  { name: 'desktop', title: 'Desktop', width: 1280, height: 900 },
+  { name: 'phone', title: 'Phone', width: 390, height: 844 },
+];
+
+interface Shot {
+  status: number;
+  png: Buffer;
+  tooWide: boolean;
+}
+
+interface Result {
+  key: string;
+  title: string;
+  state: 'same' | 'changed' | 'new' | 'gone';
+  /** Share of the picture that changed, 0 to 1. */
+  share: number;
+  problems: string[];
+}
+
+const args = process.argv.slice(2);
+const option = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
+const root = resolve(import.meta.dirname, '..');
+const before = option('--before') && resolve(option('--before')!);
+const out = resolve(option('--out') || join(root, 'dist', 'screenshots'));
+
+/** The demo with a stand-in AI, because the real one needs a Cloudflare account. */
+const STAND_IN = `import worker, { Sandbox as Demo } from './demo/worker.ts';
+const AI = { run: () => Promise.reject(new Error('no AI in screenshots')) };
+export class Sandbox extends Demo {
+  constructor(state, env) {
+    super(state, { ...env, AI });
+  }
+}
+export default worker;
+`;
+
+/** Starts a checkout's demo on this computer. */
+async function serve(dir: string, port: number): Promise<{ url: string; stop: () => void }> {
+  const settings = JSON.parse(readFileSync(join(dir, 'wrangler.demo.jsonc'), 'utf8').replace(/^\s*\/\/.*$/gm, ''));
+  delete settings.ai;
+  // Beside the originals, because their paths are relative to the file.
+  const main = join(dir, `.screenshots-${port}.js`);
+  const config = join(dir, `.screenshots-${port}.json`);
+  writeFileSync(main, STAND_IN);
+  writeFileSync(config, JSON.stringify({ ...settings, main }));
+  const child: ChildProcess = spawn(join(dir, 'node_modules', '.bin', 'wrangler'), ['dev', '--config', config, '--port', String(port), '--inspector-port', String(port + 100), '--persist-to', join(out, `.state-${port}`), '--show-interactive-dev-session=false'], {
+    cwd: dir,
+    detached: true,
+    env: { ...process.env, WRANGLER_SEND_METRICS: 'false' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let log = '';
+  child.stdout!.on('data', (d) => (log += d));
+  child.stderr!.on('data', (d) => (log += d));
+  const stop = () => {
+    // The whole group, because wrangler runs the Worker in a process of its own.
+    if (child.exitCode === null) process.kill(-child.pid!, 'SIGTERM');
+    for (const file of [main, config]) rmSync(file, { force: true });
+  };
+  const url = `http://localhost:${port}`;
+  for (let i = 0; i < 120 && child.exitCode === null; i++) {
+    const up = await fetch(`${url}/healthz`).then((r) => r.ok, () => false);
+    if (up) return { url, stop };
+    await new Promise((done) => setTimeout(done, 500));
+  }
+  stop();
+  throw new Error(`The demo in ${dir} didn't start.\n${log}`);
+}
+
+/** Every page at every size, keyed like "home-desktop". */
+async function photograph(browser: Browser, url: string): Promise<Map<string, Shot>> {
+  const shots = new Map<string, Shot>();
+  for (const size of SIZES) {
+    const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, isMobile: size.name === 'phone', reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    let signedIn = false;
+    for (const p of PAGES) {
+      if (p.signedIn && !signedIn) {
+        await page.goto(`${url}/signin`);
+        await page.click('form[action="/demo/signin"] button');
+        await page.waitForURL(`${url}/me`);
+        signedIn = true;
+      }
+      const response = await page.goto(url + p.path, { waitUntil: 'load' });
+      // Pictures further down load only when they are near the screen.
+      await page.evaluate(() => Promise.all([...document.images].map((img) => ((img.loading = 'eager'), img.decode().catch(() => undefined)))));
+      // The 3D map draws after the page loads. Its message goes away when it is ready.
+      if (await page.$('canvas#view')) await page.waitForSelector('#load', { state: 'hidden', timeout: 60_000 });
+      shots.set(`${p.name}-${size.name}`, {
+        status: response?.status() ?? 0,
+        png: await page.screenshot({ fullPage: true, animations: 'disabled' }),
+        tooWide: await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth),
+      });
+    }
+    await context.close();
+  }
+  return shots;
+}
+
+/** Compares two pictures in the browser. Changed spots come back in red on a faded copy. */
+async function compare(page: Page, a: Buffer, b: Buffer): Promise<{ share: number; diff: Buffer }> {
+  const answer = await page.evaluate(
+    async ([one, two]) => {
+      const load = async (data: string) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${data}`;
+        await img.decode();
+        return img;
+      };
+      const [x, y] = [await load(one), await load(two)];
+      const width = Math.max(x.width, y.width);
+      const height = Math.max(x.height, y.height);
+      const pixels = (img: HTMLImageElement) => {
+        const c = Object.assign(document.createElement('canvas'), { width, height }).getContext('2d')!;
+        c.drawImage(img, 0, 0);
+        return c.getImageData(0, 0, width, height);
+      };
+      const [p, q] = [pixels(x).data, pixels(y).data];
+      const canvas = Object.assign(document.createElement('canvas'), { width, height });
+      const picture = new ImageData(width, height);
+      let changed = 0;
+      for (let i = 0; i < p.length; i += 4) {
+        const far = Math.max(Math.abs(p[i] - q[i]), Math.abs(p[i + 1] - q[i + 1]), Math.abs(p[i + 2] - q[i + 2]), Math.abs(p[i + 3] - q[i + 3]));
+        const differs = far > 8;
+        if (differs) changed++;
+        const grey = 255 - (255 - (q[i] + q[i + 1] + q[i + 2]) / 3) * 0.25;
+        picture.data.set(differs ? [214, 0, 40, 255] : [grey, grey, grey, 255], i);
+      }
+      canvas.getContext('2d')!.putImageData(picture, 0, 0);
+      return { share: changed / (width * height), diff: canvas.toDataURL('image/png').split(',')[1] };
+    },
+    [a.toString('base64'), b.toString('base64')],
+  );
+  return { share: answer.share, diff: Buffer.from(answer.diff, 'base64') };
+}
+
+const percent = (share: number) => (share < 0.001 ? 'under 0.1%' : `${(share * 100).toFixed(1)}%`);
+const describe = (r: Result) => ({ same: 'No change', changed: `Changed (${percent(r.share)} of the picture)`, new: before ? 'New page' : 'Photographed', gone: 'Page is gone' })[r.state];
+
+function report(results: Result[]): string {
+  const looked = results.filter((r) => r.state !== 'same' || r.problems.length);
+  const rest = results.filter((r) => !looked.includes(r));
+  const picture = (file: string, caption: string) => (existsSync(join(out, file)) ? `<figure><figcaption>${caption}</figcaption><a href="${file}"><img src="${file}" alt="${caption}" loading="lazy"></a></figure>` : '');
+  const section = (r: Result) => `<section id="${r.key}"><h2>${r.title}</h2><p>${[describe(r), ...r.problems].join('. ')}.</p><div class="row">${picture(`${r.key}.before.png`, 'Before')}${picture(`${r.key}.after.png`, before ? 'After' : 'Now')}${picture(`${r.key}.diff.png`, 'What changed, in red')}</div></section>`;
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Screenshots</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;margin:24px;color:#222;background:#fff}section{border-top:1px solid #ccc;padding:16px 0}h2{margin:0}.row{display:flex;gap:16px;align-items:flex-start}figure{margin:0;flex:0 1 420px;min-width:0}img{max-width:100%;border:1px solid #ccc}</style>
+<h1>Screenshots</h1><p>${headline(results)}</p>
+${looked.map(section).join('\n')}
+${rest.length ? `<details><summary>${rest.length} pictures with no change</summary>${rest.map(section).join('\n')}</details>` : ''}
+</html>`;
+}
+
+function headline(results: Result[]): string {
+  if (!before) return `${results.length} pictures taken, with nothing older to compare them with.`;
+  const count = results.filter((r) => r.state !== 'same').length;
+  return count ? `${count} of ${results.length} pictures changed.` : `None of the ${results.length} pictures changed.`;
+}
+
+rmSync(out, { recursive: true, force: true });
+mkdirSync(out, { recursive: true });
+
+const servers: Array<{ url: string; stop: () => void }> = [];
+const browserPath = option('--browser') || process.env.BROWSER_PATH;
+const browser = await chromium.launch(browserPath ? { executablePath: browserPath } : { channel: 'chrome' });
+const results: Result[] = [];
+try {
+  const visit = async (dir: string, port: number) => {
+    const server = await serve(dir, port);
+    servers.push(server);
+    return photograph(browser, server.url);
+  };
+  const [after, older] = await Promise.all([visit(root, 8801), before ? visit(before, 8802) : new Map<string, Shot>()]);
+
+  const table = await (await browser.newContext()).newPage();
+  for (const size of SIZES) {
+    for (const p of PAGES) {
+      const key = `${p.name}-${size.name}`;
+      const expected = p.name === 'not-found' ? 404 : 200;
+      const [b, a] = [older.get(key), after.get(key)!];
+      const [was, is] = [b?.status === expected, a.status === expected];
+      const result: Result = { key, title: `${p.title}, ${size.title.toLowerCase()}`, state: was ? (is ? 'same' : 'gone') : 'new', share: 0, problems: [] };
+      if (!is) result.problems.push(`The page answered ${a.status} instead of ${expected}`);
+      if (a.tooWide && !(was && b!.tooWide)) result.problems.push('The page is wider than the screen');
+      writeFileSync(join(out, `${key}.after.png`), a.png);
+      if (was) {
+        const { share, diff } = await compare(table, b!.png, a.png);
+        if (is && share > 0) result.state = 'changed';
+        if (share > 0) {
+          result.share = share;
+          writeFileSync(join(out, `${key}.before.png`), b!.png);
+          writeFileSync(join(out, `${key}.diff.png`), diff);
+        }
+      }
+      results.push(result);
+    }
+  }
+} finally {
+  await browser.close();
+  for (const s of servers) s.stop();
+  for (const port of [8801, 8802]) rmSync(join(out, `.state-${port}`), { recursive: true, force: true });
+}
+
+writeFileSync(join(out, 'report.html'), report(results));
+const notable = results.filter((r) => (before && r.state !== 'same') || r.problems.length);
+const lines = [
+  `### Screenshots`,
+  '',
+  headline(results),
+  ...(notable.length ? ['', '| Page | Result |', '| --- | --- |', ...notable.map((r) => `| ${r.title} | ${[describe(r), ...r.problems].join('. ')} |`)] : []),
+  '',
+];
+console.log(lines.join('\n'));
+if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join('\n')}\nDownload **screenshots** under Artifacts and open \`report.html\` to see them side by side.\n`);
+if (results.some((r) => r.problems.length)) process.exitCode = 1;

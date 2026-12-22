@@ -3,7 +3,7 @@
 // in a private settings repo. Never put a real community's details here.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "porchlight-demo",
+  "name": "porchlight-local",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },

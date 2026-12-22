@@ -10,7 +10,9 @@ The code is the same for every community. Everything that makes a site about one
 
 ## Try it
 
-Needs Node 22.18 or later.
+**[Open the live demo](https://porchlight-demo.erichackathorn.workers.dev)**: Maple Commons with everything open to try, including the staff desk. Each visitor gets a private copy that erases itself after a day. [About the demo](https://porchlight-demo.erichackathorn.workers.dev/demo) shows what goes into a community's package, and [docs/demo.md](docs/demo.md) explains how it works.
+
+To run it yourself, you need Node 22.18 or later.
 
 ```sh
 npm install
@@ -38,6 +40,7 @@ Cloudflare D1 and R2        records: owners, requests, votes, files (never in an
 | Path | What it is |
 | --- | --- |
 | `src/` | The Worker: routing, pages, safe Markdown, pack validation |
+| `demo/` | The public demo: sample records, a private copy for each visitor and a page about the package |
 | `viewer/` | The 3D map's browser script, built on three.js (the only script a page runs) |
 | `packs/demo/` | Maple Commons, a made-up community used for development and tests |
 | `packs/law/` | Clocks and notes from public law, shared by every community in a state (CC BY 4.0) |

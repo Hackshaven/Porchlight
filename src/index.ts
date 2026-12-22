@@ -7,7 +7,7 @@ import packJson from './generated/pack.json' with { type: 'json' };
 import type { Pack } from './types.ts';
 import type { Database } from './db.ts';
 import { customPage, explorer, faq, notFound, paint, porch } from './render.ts';
-import { deskUser } from './access.ts';
+import { deskUser, type DeskUser } from './access.ts';
 import {
   addRequesterMessage,
   applyStaffAction,
@@ -218,7 +218,7 @@ function publicPack(p: Pack) {
  * (strict referrer settings, privacy features); then Sec-Fetch-Site, which a page
  * can't set, decides.
  */
-function sameOrigin(request: Request, url: URL): boolean {
+export function sameOrigin(request: Request, url: URL): boolean {
   const origin = request.headers.get('origin');
   if (origin && origin !== 'null') return origin === url.origin;
   return request.headers.get('sec-fetch-site') === 'same-origin';
@@ -498,9 +498,10 @@ async function mapRoutes(request: Request, path: string, base: MapBase, level: M
 
 /**
  * Answers one request. `waitUntil` lets emails finish after the response is sent; without
- * it (in tests) they are sent before the response returns.
+ * it (in tests) they are sent before the response returns. `demoStaff` skips the desk's
+ * sign-in. Only the demo in demo/ passes it, over made-up records; no setting turns it on.
  */
-export async function handle(request: Request, env: Env = {}, pack: Pack = builtPack, waitUntil?: (work: Promise<unknown>) => void): Promise<Response> {
+export async function handle(request: Request, env: Env = {}, pack: Pack = builtPack, waitUntil?: (work: Promise<unknown>) => void, demoStaff?: DeskUser): Promise<Response> {
   const url = new URL(request.url);
   const method = request.method;
   const path = url.pathname.replace(/\/+$/, '') || '/';
@@ -638,7 +639,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
 
   // The staff desk, behind Cloudflare Access.
   if (path === '/desk' || path.startsWith('/desk/')) {
-    const user = await deskUser(request, {
+    const user = demoStaff ?? await deskUser(request, {
       teamDomain: env.ACCESS_TEAM_DOMAIN,
       audience: env.ACCESS_AUD,
       staffEmails: env.STAFF_EMAILS,
