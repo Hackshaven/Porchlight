@@ -362,8 +362,8 @@ function boardHttp(pack: Pack): BoardHttp {
     refused,
     readForm,
     notFound: () => privateHtml(notFound(pack), 404),
-    download: (body, filename, type) =>
-      new Response(body, { headers: { 'content-type': type, 'content-disposition': `attachment; filename="${filename.replace(/[^A-Za-z0-9._-]/g, '')}"`, ...SECURITY_HEADERS, ...PRIVATE_HEADERS } }),
+    download: (body, filename, type, inline = false) =>
+      new Response(body, { headers: { 'content-type': type, 'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${filename.replace(/[^A-Za-z0-9._-]/g, '')}"`, ...SECURITY_HEADERS, ...PRIVATE_HEADERS } }),
   };
 }
 

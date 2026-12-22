@@ -5,6 +5,7 @@ import type { Database, Statement } from './db.ts';
 import type { BoardColumn, Pack } from './types.ts';
 import { daysBetween, dueDate } from './clocks.ts';
 import { CsvError, parseCsv, toCsv } from './csv.ts';
+import type { CalendarEvent } from './ics.ts';
 
 export type ItemKind = 'project' | 'date';
 
@@ -648,6 +649,76 @@ export interface BoardSummary {
 const showShort = (date: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }).format(new Date(`${date}T00:00:00Z`));
 
 /** The next board meeting on or after `day`, with what comes to it. */
+/** One thing on a day of the calendar: a calendar date, or an open project due on a day with no meeting. */
+export interface CalendarEntry {
+  date: string;
+  kind: ItemKind;
+  item: BoardItem;
+  meeting: boolean;
+  /** For a meeting: how many open projects are due at it. */
+  projects: number;
+}
+
+/**
+ * Everything with a day, soonest first and meetings first within a day. A project due on a meeting
+ * day is counted on the meeting rather than listed on its own, since the meeting page lists it.
+ */
+export function calendarEntries(pack: Pack, dates: BoardItem[], projects: BoardItem[]): CalendarEntry[] {
+  const open = projects.filter((p) => p.on_date && statusGroup(pack, p.status) !== 'done');
+  const meetingDays = new Set(dates.filter((d) => d.on_date && isMeeting(pack, d)).map((d) => d.on_date));
+  const out: CalendarEntry[] = [];
+  for (const d of dates) {
+    if (!d.on_date) continue;
+    const meeting = isMeeting(pack, d);
+    out.push({ date: d.on_date, kind: 'date', item: d, meeting, projects: meeting ? open.filter((p) => p.on_date === d.on_date).length : 0 });
+  }
+  for (const p of open) {
+    if (!meetingDays.has(p.on_date)) out.push({ date: p.on_date!, kind: 'project', item: p, meeting: false, projects: 0 });
+  }
+  const rank = (e: CalendarEntry) => (e.meeting ? 0 : e.kind === 'date' ? 1 : 2);
+  return out.sort((a, b) => a.date.localeCompare(b.date) || rank(a) - rank(b));
+}
+
+/** Columns already in an event's own title, date or category, so left out of its notes. */
+const IN_EVENT = new Set(['id', 'title', 'date', 'day', 'category', 'updated']);
+
+/** An item's other filled-in columns, one "Label: value" paragraph each, in the spreadsheet's order. */
+function eventNotes(pack: Pack, kind: ItemKind, item: BoardItem): string[] {
+  return columnsFor(pack, kind)
+    .filter((c) => !c.skip && !IN_EVENT.has(c.key))
+    .map((c) => [c.label, valueOf(item, c.key).trim()])
+    .filter(([, v]) => v)
+    .map(([label, v]) => `${label}: ${v}`);
+}
+
+/** The entries as events for a calendar file, each linking back to its page here. */
+export function calendarEvents(pack: Pack, entries: CalendarEntry[], origin: string): CalendarEvent[] {
+  const host = new URL(origin).host;
+  return entries.map((x) => {
+    const i = x.item;
+    if (x.kind === 'project') {
+      return {
+        uid: `board-project-${i.id}@${host}`,
+        date: x.date,
+        title: `Due: ${i.id} ${i.title}`,
+        description: eventNotes(pack, 'project', i).join('\n\n'),
+        url: `${origin}/desk/board/projects/${encodeURIComponent(i.id)}`,
+        changed: i.updated_at,
+      };
+    }
+    const due = x.projects ? [`${x.projects} project${x.projects === 1 ? ' comes' : 's come'} to this meeting.`] : [];
+    return {
+      uid: `board-date-${i.id}@${host}`,
+      date: x.date,
+      title: i.title,
+      description: [...due, ...eventNotes(pack, 'date', i)].join('\n\n'),
+      url: `${origin}${x.meeting ? meetingHref(i) : `/desk/board/calendar/${encodeURIComponent(i.id)}`}`,
+      categories: i.fields.category ? [i.fields.category] : undefined,
+      changed: i.updated_at,
+    };
+  });
+}
+
 /** A meeting's own page. Its date and ID, since a day can hold more than one meeting. */
 export const meetingHref = (item: BoardItem) => `/desk/board/meeting/${item.on_date}/${encodeURIComponent(item.id)}`;
 
