@@ -597,7 +597,7 @@ export function meetingPage(pack: Pack, ctx: BoardContext, m: Meeting, decisions
   const more = others.filter((o) => o !== m.item && o.id !== m.item.id).map((o) => `<a href="${meetingHref(o)}">${e(short(o.on_date!))}${o.on_date === date ? `: ${e(o.title)}` : ''}</a>`).join(' · ');
   const inner = `<p class="label"><a href="/desk/board/calendar">Calendar</a></p>
 <h1>${e(m.item.title)}</h1>
-<p class="meta">${e(showDate(date))}, ${e(when)}.${m.item.owner ? ` ${e(columnLabel(pack, 'date', 'owner'))}: ${e(m.item.owner)}.` : ''}</p>
+<p class="meta">${e(showDate(date))}${m.item.fields.time ? `, ${e(m.item.fields.time)}` : ''}, ${e(when)}.${m.item.owner ? ` ${e(columnLabel(pack, 'date', 'owner'))}: ${e(m.item.owner)}.` : ''}</p>
 <div class="actions" style="margin-bottom:16px"><a class="btn outline" href="${dateHref(m.item.id)}.ics">Add to your calendar<span class="sr">: ${e(m.item.title)}</span></a></div>
 ${note}
 <section aria-labelledby="h-agenda"><h2 id="h-agenda">Projects that come to this meeting (${m.projects.length})</h2>${cards}</section>

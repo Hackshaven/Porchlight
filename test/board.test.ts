@@ -459,16 +459,20 @@ test('calendar files escape text, fold long lines and end all-day events the nex
 
 test('times of day are read from plain words', () => {
   const t = (text: string) => readTime(text);
-  assert.deepEqual(t('Q1 board meeting (6 PM, Zoom)'), { start: 18 * 60, end: 19 * 60 }, 'a time with no end lasts an hour');
-  assert.deepEqual(t('6:30 pm'), { start: 18 * 60 + 30, end: 19 * 60 + 30 });
-  assert.deepEqual(t('Due by 5 p.m.'), { start: 17 * 60, end: 18 * 60 });
-  assert.deepEqual(t('18:00'), { start: 18 * 60, end: 19 * 60 });
-  assert.deepEqual(t('noon'), { start: 12 * 60, end: 13 * 60 });
+  assert.deepEqual(t('Q1 board meeting (6 PM, Zoom)'), { start: 18 * 60, end: null }, 'no end written');
+  assert.deepEqual(t('6:30 pm'), { start: 18 * 60 + 30, end: null });
+  assert.deepEqual(t('Due by 5 p.m.'), { start: 17 * 60, end: null });
+  assert.deepEqual(t('18:00'), { start: 18 * 60, end: null });
+  assert.deepEqual(t('noon'), { start: 12 * 60, end: null });
   assert.deepEqual(t('6 to 7:30 PM'), { start: 18 * 60, end: 19 * 60 + 30 });
   assert.deepEqual(t('9am-5pm'), { start: 9 * 60, end: 17 * 60 });
   assert.deepEqual(t('11-1 PM'), { start: 11 * 60, end: 13 * 60 }, 'a range across noon starts in the morning');
   assert.deepEqual(t('10 AM to noon'), { start: 10 * 60, end: 12 * 60 });
   assert.deepEqual(t('22:00-01:00'), { start: 22 * 60, end: 25 * 60 }, 'a range past midnight ends the next day');
+  assert.deepEqual(t('6 PM to 8'), { start: 18 * 60, end: 20 * 60 }, 'the end takes the start\'s PM');
+  assert.deepEqual(t('11 AM to 1'), { start: 11 * 60, end: 13 * 60 }, 'a range across noon ends in the afternoon');
+  assert.deepEqual(t('Meeting 2027-02-01 (6 to 8 PM)'), { start: 18 * 60, end: 20 * 60 }, 'a date in the text is passed over');
+  assert.equal(t('6 PM to 25 PM'), null, 'a range with an end that is not a time is refused, not cut short');
   for (const none of ['Bylaws §3.6', '1099-NEC forms for 2026', '2027 annual meeting', 'Deadline: Dec 31', 'Takes 2 to 3 weeks', '13 PM', 'Section 3.13']) {
     assert.equal(t(none), null, none);
   }
@@ -479,6 +483,15 @@ test('a wall-clock time follows summer time in the community\'s zone', () => {
   assert.equal(wallTime('2027-08-02', 18 * 60, 'America/Denver').toISOString(), '2027-08-03T00:00:00.000Z', 'summer: 6 hours behind UTC');
   assert.equal(wallTime('2027-02-01', 25 * 60, 'America/Denver').toISOString(), '2027-02-02T08:00:00.000Z', 'past midnight runs into the next day');
   assert.equal(wallTime('2027-02-01', 18 * 60, 'UTC').toISOString(), '2027-02-01T18:00:00.000Z');
+});
+
+test('a time with no end lasts an hour of real time, even when the clocks change', async () => {
+  const env = envWithDb();
+  const denver = { ...pack, community: { ...pack.community, timeZone: 'America/Denver' } };
+  await post(env, '/desk/board/calendar/new', { 'form-action': 'save', date: '2027-03-14', time: '1:30 AM', title: 'Night check' });
+  const text = (await (await get(env, '/desk/board/calendar.ics', denver)).text()).replace(/\r\n /g, '');
+  // 1:30 AM is 08:30 UTC; clocks jump from 2 to 3 AM that night, so 2:30 AM on the clock would be the same moment.
+  assert.match(text, /DTSTART:20270314T083000Z\r\nDTEND:20270314T093000Z\r\n/);
 });
 
 test('calendar files write a timed event in UTC and name the calendar\'s zone', () => {
@@ -505,6 +518,7 @@ test('a date with a time is a timed event in calendar files', async () => {
   assert.match(await bad.text(), /&quot;after dinner&quot; isn&#39;t a time this can read/);
   assert.match(await (await get(env, '/desk/board/calendar/D-1')).text(), /6:30 to 8 PM/, "the date's page shows its time");
   assert.match(await (await get(env, '/desk/board/calendar?view=list')).text(), /<small>Time: 6:30 to 8 PM<\/small>/, 'the list shows it too');
+  assert.match(await (await get(env, `/desk/board/meeting/${meeting}`)).text(), /, 6:30 to 8 PM, in \d+ days\./, "the meeting's page shows it too");
 
   const text = (await (await get(env, '/desk/board/calendar.ics')).text()).replace(/\r\n /g, '');
   const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');

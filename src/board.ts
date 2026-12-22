@@ -85,17 +85,20 @@ export function isMeeting(pack: Pack, item: BoardItem): boolean {
   return names.includes((item.fields.category || '').trim().toLowerCase());
 }
 
-/** A time of day, as minutes after midnight. `end` can pass 24 hours, for something that runs past midnight. */
+/**
+ * A time of day, as minutes after midnight. `end` can pass 24 hours, for something that runs past
+ * midnight. A null `end` means none was written: it lasts an hour from the start.
+ */
 export interface TimeOfDay {
   start: number;
-  end: number;
+  end: number | null;
 }
 
 /** How long something with a start time and no end lasts. */
 const DEFAULT_MINUTES = 60;
 
 const CLOCK = String.raw`(\d{1,2})(?::([0-5]\d))?\s*(a\.?m\.?|p\.?m\.?)?`;
-const TIME_RANGE = new RegExp(String.raw`(?<![\d:.])${CLOCK}\s*(?:-|–|—|to|until)\s*${CLOCK}(?![a-z\d])`, 'i');
+const TIME_RANGE = new RegExp(String.raw`(?<![\d:.])${CLOCK}\s*(?:-|–|—|to|until)\s*${CLOCK}(?![a-z\d])`, 'gi');
 const TIME_HALF = /(?<![\d:.])(\d{1,2})(?::([0-5]\d))?\s*(a\.?m\.?|p\.?m\.?)(?![a-z\d])/i;
 const TIME_24 = /(?<![\d:.])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])/;
 
@@ -110,25 +113,27 @@ function minutesOf(hour: string, minute: string | undefined, half: string | unde
 
 /**
  * The time of day written in some text: "6 PM", "6:30 pm", "18:00", "noon", or a range such as
- * "6 to 7:30 PM" or "11-1 PM". Null when it has none. A time with no end lasts an hour.
+ * "6 to 7:30 PM", "6 PM to 8" or "11-1 PM". Null when it has none, or when a range has an end that
+ * isn't a time. A time with no end lasts an hour.
  */
 export function readTime(text: string): TimeOfDay | null {
   const t = text.replace(/\bnoon\b/gi, '12 PM').replace(/\bmidnight\b/gi, '12 AM');
-  const r = TIME_RANGE.exec(t);
-  // A range needs AM or PM on at least one end, or 24-hour times with minutes on both.
-  if (r && (r[3] || r[6] || (r[2] && r[5]))) {
-    const end = minutesOf(r[4], r[5], r[6]);
-    let start = minutesOf(r[1], r[2], r[3] || r[6]);
-    if (start !== null && end !== null) {
-      // "11-1 PM" starts in the morning.
-      if (!r[3] && r[6] && start > end && start >= 720) start -= 720;
-      return { start, end: end > start ? end : end + 1440 };
-    }
+  for (const [, h1, m1, half1, h2, m2, half2] of t.matchAll(TIME_RANGE)) {
+    // A range needs AM or PM on at least one end, or 24-hour times with minutes on both. Anything
+    // else, such as the "02-01" in a date, isn't a time: look further along.
+    if (!half1 && !half2 && !(m1 && m2)) continue;
+    let start = minutesOf(h1, m1, half1 || half2);
+    let end = minutesOf(h2, m2, half2 || half1);
+    if (start === null || end === null) return null;
+    // "11-1 PM" starts in the morning, and "11 AM to 1" ends in the afternoon.
+    if (!half1 && half2 && start > end && start >= 720) start -= 720;
+    else if (half1 && !half2 && end <= start && end < 720) end += 720;
+    return { start, end: end > start ? end : end + 1440 };
   }
   const one = TIME_HALF.exec(t) || TIME_24.exec(t);
   if (!one) return null;
   const start = minutesOf(one[1], one[2], one[3]);
-  return start === null ? null : { start, end: start + DEFAULT_MINUTES };
+  return start === null ? null : { start, end: null };
 }
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -773,10 +778,14 @@ export function calendarEvents(pack: Pack, entries: CalendarEntry[], origin: str
     }
     const due = x.projects ? [`${x.projects} project${x.projects === 1 ? ' comes' : 's come'} to this meeting.`] : [];
     const when = dateTime(i);
+    const start = when ? wallTime(x.date, when.time.start, zone) : null;
+    let end = when?.time.end != null ? wallTime(x.date, when.time.end, zone) : null;
+    // With no end, or one that summer time turns around, it lasts an hour of real time.
+    if (start && (!end || end <= start)) end = new Date(start.getTime() + DEFAULT_MINUTES * 60_000);
     return {
       uid: `board-date-${i.id}@${host}`,
       date: x.date,
-      ...(when ? { start: wallTime(x.date, when.time.start, zone), end: wallTime(x.date, when.time.end, zone), busy: x.meeting } : {}),
+      ...(start && end ? { start, end, busy: x.meeting } : {}),
       title: i.title,
       description: [...due, ...eventNotes(pack, 'date', i, when?.typed ? ['time'] : [])].join('\n\n'),
       url: `${origin}${x.meeting ? meetingHref(i) : `/desk/board/calendar/${encodeURIComponent(i.id)}`}`,
