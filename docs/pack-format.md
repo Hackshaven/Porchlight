@@ -14,6 +14,7 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 | `library.json` | no | Public documents for the Documents page and its cited search (text goes to the records database, see below) |
 | `logo.svg` | no | Square mark shown beside the name in the header (served at `/logo.svg`) |
 | `hero.svg` | no | Wide artwork along the bottom of the home page banner (served at `/hero.svg`) |
+| `art/` | no | Pictures named in `theme.json`, `maintenance.json`, `timeline.json` or `community.json` (see [Pictures](#pictures)) |
 
 ## community.json
 
@@ -54,6 +55,26 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 
 Ten colors as `#rrggbb` (`brand`, `onBrand`, `surface`, `raised`, `ink`, `inkMuted`, `accent`, `line`, `tint`, `warmTint`) and two font stacks (`display`, `body`). `googleFontsCss` may point at a `https://fonts.googleapis.com/` stylesheet. Check that text colors meet WCAG AA contrast on their backgrounds.
 
+Two more colors are optional. `header` is the background of the site header and the page headings; match it to the top edge of your banner art (it defaults to `brand`). `highlight` marks the chosen spot on a building picture; it is never used for text, so it can be a light color such as a gold (it defaults to `accent`).
+
+`divider` set to `"rails"` separates page sections with two thin lines in the `line` color, like a two-rail fence. Leave it out for plain space.
+
+`art` names optional pictures from the pack folder:
+
+```json
+"art": {
+  "logoLarge": { "file": "art/logo-with-name.png", "alt": "Maple Commons" },
+  "homeBanner": { "file": "art/banner.png", "focus": "25% 50%" },
+  "pageBanner": { "file": "art/banner.png", "focus": "30% 25%" },
+  "footer": { "file": "art/skyline.png" }
+}
+```
+
+- `logoLarge`: the full logo with the name, shown large at the top of the home page. Use a transparent background and make it at least 64 px tall on a phone (about 350 px wide for a 4:1 logo).
+- `homeBanner`: wide art along the bottom of the home page banner, in place of `hero.svg`. Its top edge should be the `header` color so it blends in. On phones it is cropped to 190 px tall; `focus` (a CSS `object-position`) says which part stays in view.
+- `pageBanner`: a strip along the bottom of the heading on the inner pages, cropped to 150 px (96 px on phones). It can be the same file as `homeBanner` with a different `focus`.
+- `footer`: art that rises into the footer, such as a skyline. Its bottom edge should be the `brand` color.
+
 ## maintenance.json
 
 ```json
@@ -84,6 +105,27 @@ Ten colors as `#rrggbb` (`brand`, `onBrand`, `surface`, `raised`, `ink`, `inkMut
 "Who fixes this?" shows one built-in drawing of a home with a garage. Each place on it is a link to a part. A part lands on the place named by its `spot`, or by its `id` when that is a place name. Places: `roof`, `siding`, `trim`, `windows`, `front-door`, `garage-door`, `porch-light`, `gutters`, `fence`, `yard`, `heat-pump`, `common-areas`. Places with no part are drawn but not linked, and `trim` opens the `siding` part when there is no trim part. Parts with no place still appear in the list under the drawing, which is also what keyboard and screen reader users get.
 
 `look` colors the drawing for each home type. Any color left out uses a neutral default.
+
+### Building pictures
+
+`views` replaces the drawing with pictures of the community's own buildings, such as photos or renders of a 3D model, each with numbered spots that link to parts:
+
+```json
+"views": [
+  {
+    "id": "rowhome-front",
+    "label": "Rowhome front",
+    "homeType": "rowhome",
+    "file": "art/rowhome-front.jpg",
+    "alt": "A row of three rowhomes from the street",
+    "caption": "Where the picture came from, and any credit it needs.",
+    "pins": { "roof": [50, 25.5], "front-door": [47, 76] }
+  }
+]
+```
+
+Each pin is `[left, top]` in percent of the picture's width and height, at the middle of the part. Spots are numbered in the order listed, and the same numbers label the list under the picture, which is what keyboard and screen reader users get. Keep spots at least 110 px apart in a 1600 px wide picture so they don't overlap on a laptop; on phones they shrink to 34 px. Parts with no spot in a picture are listed under it, linked to another picture of the same home type that shows them. A home type with no picture keeps the drawing. Tabs above the picture switch between the pictures. Old links such as `/explorer?type=rowhome&part=gutters` still work: they open the first picture of that type that shows the part.
+
 
 ```json
 "look": {
@@ -133,6 +175,22 @@ Only put public documents here. Anyone who can open the site can read and search
 ## Pages and blocks
 
 Pages are Markdown. A line holding only `{{timeline}}` inserts the timeline block. More blocks (map, gallery, people, document list) come in later phases. A block a community needs that others don't can live in its settings repo until it is general enough to add here.
+
+## Pictures
+
+Pictures live in the pack folder, usually under `art/`, and can be PNG, JPEG, WebP or SVG, up to 1.5 MB each. Besides `theme.art` and maintenance `views`:
+
+- `community.assistant.avatar`: a picture of the AI helper, shown on its home page card.
+- `timeline.picture` (`file`, `alt`, `caption`): shown beside the timeline on the home page.
+- `timeline.panorama`: a wide picture under the timeline, such as a labeled view. It scrolls sideways on phones.
+
+`npm run pack` checks each picture, reads its size from the file, and copies it to `src/generated/public/art/` with a content hash in its name, so a changed picture gets a new address and browsers can keep the old one for a year. The Worker serves that folder as [static assets](https://developers.cloudflare.com/workers/static-assets/), so a deployment's `wrangler.jsonc` needs the same block as this repo's (with the path from that file):
+
+```jsonc
+"assets": { "directory": "./src/generated/public" }
+```
+
+The build also writes a `_headers` file there: pictures are sent with `nosniff`, a long cache time and a sandbox policy, so an SVG can't run script even when opened directly. SVG pictures get the same checks as `logo.svg`. Give every picture that shows something an `alt` text; leave it out only for decoration.
 
 ## Artwork
 

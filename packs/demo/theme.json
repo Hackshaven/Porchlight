@@ -14,5 +14,6 @@
   "fonts": {
     "display": "Georgia, 'Times New Roman', serif",
     "body": "system-ui, -apple-system, 'Segoe UI', sans-serif"
-  }
+  },
+  "divider": "rails"
 }

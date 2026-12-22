@@ -5,15 +5,19 @@
 // With no PACK_DIR it builds the made-up demo community in packs/demo.
 // Law packs come from packs/law/<community.lawPack>.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { LibraryManifest, Pack } from '../src/types.ts';
-import { validateLibrary, validatePack } from '../src/validate.ts';
+import { svgProblems, validateLibrary, validatePack } from '../src/validate.ts';
+import { ART_HEADERS, ART_MAX_BYTES, artPathProblem, artReferences, extension, imageSize } from '../src/art.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const packDir = resolve(process.env.PACK_DIR || join(root, 'packs', 'demo'));
 const outFile = join(root, 'src', 'generated', 'pack.json');
+// Static files the Worker serves without running (wrangler.jsonc "assets"). Rebuilt each time.
+const publicDir = join(root, 'src', 'generated', 'public');
 
 function readJson<T>(file: string, required = false): T | undefined {
   const path = join(packDir, file);
@@ -73,7 +77,46 @@ const pack: Pack = {
   assets: logo || hero ? { logo, hero } : undefined,
 };
 
-const errors = [...validatePack(pack), ...libraryErrors];
+// Pictures (theme.art, building views, timeline pictures, the assistant's avatar) are copied to
+// the static files with a content hash in the name, so a changed picture gets a new address.
+rmSync(publicDir, { recursive: true, force: true });
+mkdirSync(join(publicDir, 'art'), { recursive: true });
+writeFileSync(join(publicDir, '_headers'), ART_HEADERS);
+const artErrors: string[] = [];
+const art: NonNullable<Pack['art']> = {};
+for (const { file, where } of artReferences(pack)) {
+  if (art[file]) continue;
+  const problem = artPathProblem(file);
+  if (problem) {
+    artErrors.push(`${where}: "${file}" ${problem}`);
+    continue;
+  }
+  const path = join(packDir, file);
+  if (!existsSync(path)) {
+    artErrors.push(`${where}: ${file} is missing`);
+    continue;
+  }
+  if (statSync(path).size > ART_MAX_BYTES) {
+    artErrors.push(`${where}: ${file} is over ${ART_MAX_BYTES / 1_000_000} MB; make it smaller`);
+    continue;
+  }
+  const bytes = readFileSync(path);
+  const size = imageSize(bytes, file);
+  if (!size) {
+    artErrors.push(`${where}: ${file} isn't a readable ${extension(file).slice(1).toUpperCase()} picture`);
+    continue;
+  }
+  if (extension(file) === '.svg') artErrors.push(...svgProblems(file, bytes.toString('utf8')));
+  const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 10);
+  const ext = extension(file);
+  const stem = basename(file, extname(file)).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'art';
+  const name = `${stem}-${hash}${ext === '.jpeg' ? '.jpg' : ext}`;
+  writeFileSync(join(publicDir, 'art', name), bytes);
+  art[file] = { src: `/art/${name}`, ...size };
+}
+if (Object.keys(art).length) pack.art = art;
+
+const errors = [...artErrors, ...validatePack(pack), ...libraryErrors];
 if (errors.length) {
   console.error(`The pack in ${packDir} has ${errors.length} problem(s):`);
   for (const e of errors) console.error(`  - ${e}`);
@@ -82,4 +125,4 @@ if (errors.length) {
 
 mkdirSync(dirname(outFile), { recursive: true });
 writeFileSync(outFile, JSON.stringify(pack, null, 2));
-console.log(`Built the "${community.shortName}" pack: ${pack.maintenance?.parts.length ?? 0} house parts, ${Object.keys(pages).length} page(s), ${pack.library?.documents ?? 0} library document(s), law pack ${law?.id ?? 'none'}.`);
+console.log(`Built the "${community.shortName}" pack: ${pack.maintenance?.parts.length ?? 0} house parts, ${Object.keys(art).length} picture(s), ${Object.keys(pages).length} page(s), ${pack.library?.documents ?? 0} library document(s), law pack ${law?.id ?? 'none'}.`);

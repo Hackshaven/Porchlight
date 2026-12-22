@@ -54,6 +54,8 @@ export interface Community {
     name: string;
     /** One or two sentences at the top of the Ask page. */
     intro?: string;
+    /** A picture of the helper (a file in the pack's art folder), shown on its home page card and the Ask page. */
+    avatar?: string;
   };
   /**
    * Resident sign-in by emailed code. Leave it out and there is no sign-in or "Your home" page.
@@ -71,6 +73,22 @@ export interface Community {
   };
 }
 
+/** A picture from the pack folder, usually under art/. */
+export interface Picture {
+  /** Path inside the pack folder, such as "art/barn.png". PNG, JPEG, WebP or SVG. */
+  file: string;
+  /** What the picture shows, for screen readers. Leave out for decoration. */
+  alt?: string;
+  caption?: string;
+}
+
+/** Wide artwork that is cropped to fit, with the part to keep in view. */
+export interface Banner {
+  file: string;
+  /** CSS object-position for narrow screens and short strips, such as "25% 40%". Defaults to the center. */
+  focus?: string;
+}
+
 export interface Theme {
   colors: {
     brand: string;
@@ -83,12 +101,29 @@ export interface Theme {
     line: string;
     tint: string;
     warmTint: string;
+    /** Background of the site header and page headings. Match the top edge of your banner art. Defaults to brand. */
+    header?: string;
+    /** A bright color for marks only, never text: the ring on the chosen spot of a building picture. Defaults to accent. */
+    highlight?: string;
   };
   fonts: {
     display: string;
     body: string;
     googleFontsCss?: string;
   };
+  /** Optional artwork from the pack folder. */
+  art?: {
+    /** The full logo with the name, shown large at the top of the home page. Use a transparent background. */
+    logoLarge?: Picture;
+    /** Wide art along the bottom of the home page banner. Its top edge should be the header color. Replaces hero.svg. */
+    homeBanner?: Banner;
+    /** A strip along the bottom of each page heading, cropped to about 150 px tall. */
+    pageBanner?: Banner;
+    /** Art that rises into the footer, such as a skyline. Its bottom edge should be the brand color. */
+    footer?: Picture;
+  };
+  /** How page sections are divided: "rails" draws two thin lines in the line color, like a two-rail fence. */
+  divider?: 'rails';
 }
 
 export interface PartRule {
@@ -133,10 +168,29 @@ export interface HouseLook {
   fence?: string;
 }
 
+/**
+ * A picture of a real building for "Who fixes this?", with numbered spots that link to parts.
+ * With views, the explorer shows these instead of the built-in drawing.
+ */
+export interface BuildingView {
+  id: string;
+  /** Tab label, such as "Townhome front". */
+  label: string;
+  /** The home type whose rules this picture answers. */
+  homeType: string;
+  file: string;
+  alt: string;
+  /** Shown under the picture, such as where the model came from. */
+  caption?: string;
+  /** Spots by part id: [left, top] as percentages of the picture's width and height. Numbered in this order. */
+  pins: Record<string, [number, number]>;
+}
+
 export interface Maintenance {
   source: string;
   parts: Part[];
   look?: Record<string, HouseLook>;
+  views?: BuildingView[];
 }
 
 export interface PaintColor {
@@ -176,6 +230,10 @@ export interface TimelineEntry {
 export interface Timeline {
   title: string;
   entries: TimelineEntry[];
+  /** A picture beside the timeline on the home page. */
+  picture?: Picture;
+  /** A wide picture under the timeline, such as a labeled view. Scrolls sideways on phones. */
+  panorama?: Picture;
 }
 
 export interface LawClock {
@@ -240,4 +298,16 @@ export interface Pack {
     logo?: string;
     hero?: string;
   };
+  /**
+   * Pictures the pack uses (theme.art, views, timeline, assistant avatar), by their path in the pack folder.
+   * The build copies each one to the site's static files under /art/ with a content hash in its name.
+   */
+  art?: Record<string, ArtFile>;
+}
+
+export interface ArtFile {
+  /** Where the site serves it, such as "/art/barn-1a2b3c4d.png". */
+  src: string;
+  width: number;
+  height: number;
 }

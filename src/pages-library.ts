@@ -115,12 +115,13 @@ function resultsBlock(q: string, results: LibraryResults, docs: LibraryDocument[
 /** The Documents page: search box, then results or the list of documents. */
 export function libraryHome(pack: Pack, docs: LibraryDocument[], q: string, results: LibraryResults | null, docId: string | null): string {
   const scoped = docId ? docs.find((d) => d.id === docId) : undefined;
-  const body = `<h1>Documents</h1>
-<p style="max-width:720px">Search the neighborhood's public documents. Every result shows where it came from: the document, the page and the section.</p>
-${searchForm(q, scoped)}
+  const body = `${searchForm(q, scoped)}
 ${results ? `<section aria-labelledby="h-results" style="margin-top:24px"><h2 id="h-results" class="sr">Search results</h2>${resultsBlock(q, results, docs, docId)}</section>` : `<div style="margin-top:32px">${documentList(docs)}</div>`}
 <p class="label" style="text-transform:none;letter-spacing:0;margin-top:32px">${CHECK_ORIGINAL} ${e(pack.community.disclaimer)}</p>`;
-  return layout(pack, q ? `“${q}” in the documents` : 'Documents', '/library', main(body));
+  return layout(pack, q ? `“${q}” in the documents` : 'Documents', '/library', main(body), {
+    title: 'Documents',
+    intro: "Search the neighborhood's public documents. Every result shows where it came from: the document, the page and the section.",
+  });
 }
 
 function passagesHtml(passages: PagePassage[]): string {

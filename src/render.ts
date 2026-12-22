@@ -1,4 +1,4 @@
-import type { Pack, Part, PartRule, Who } from './types.ts';
+import type { BuildingView, HomeType, Pack, Part, PartRule, Who } from './types.ts';
 import { escapeHtml as e, inline, renderMarkdown } from './markdown.ts';
 import { houseDrawing } from './house.ts';
 import { icon, type IconName } from './icons.ts';
@@ -16,7 +16,7 @@ function css(pack: Pack): string {
   const c = pack.theme.colors;
   const f = pack.theme.fonts;
   return `
-:root{--brand:${c.brand};--on-brand:${c.onBrand};--surface:${c.surface};--raised:${c.raised};--ink:${c.ink};--muted:${c.inkMuted};--accent:${c.accent};--line:${c.line};--tint:${c.tint};--warm:${c.warmTint};
+:root{--brand:${c.brand};--on-brand:${c.onBrand};--surface:${c.surface};--raised:${c.raised};--ink:${c.ink};--muted:${c.inkMuted};--accent:${c.accent};--line:${c.line};--tint:${c.tint};--warm:${c.warmTint};--header:${c.header || c.brand};--highlight:${c.highlight || c.accent};
 --display:${f.display};--body:${f.body}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--surface);color:var(--ink);font:17px/1.55 var(--body)}
@@ -26,15 +26,18 @@ h1{font-size:clamp(32px,5vw,48px)}h2{font-size:28px}h3{font-size:21px}
 .wrap{max-width:1160px;margin:0 auto;padding:0 24px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .skip{position:absolute;left:-999px}.skip:focus{left:8px;top:8px;background:#fff;padding:8px;z-index:9}
-header.site{background:var(--brand);color:var(--on-brand)}
-header.site .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;padding-top:12px;padding-bottom:12px}
+header.site{background:var(--header);color:var(--on-brand);border-bottom:1px solid rgba(255,255,255,.14)}
+header.site .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:0 24px;padding-top:12px}
 header.site a{color:var(--on-brand);text-decoration:none;font-weight:700}
 header.site a:hover,header.site a[aria-current]{text-decoration:underline;text-underline-offset:6px}
 .brandname{display:flex;align-items:center;gap:12px;font-family:var(--display);font-size:20px;margin-right:auto}
 .brandname img{width:40px;height:40px;border-radius:8px}
-nav.main{display:flex;flex-wrap:wrap;gap:4px 20px;font-size:15px}
+nav.main{order:3;flex-basis:100%;display:flex;flex-wrap:wrap;gap:0 28px;margin-top:12px;padding:2px 0;border-top:1px solid rgba(255,255,255,.14);font-size:15px}
+nav.main a{display:inline-flex;align-items:center;min-height:44px}
+header.site a.pill{order:2}
+@media (max-width:820px){header.site .wrap{gap:8px 16px}nav.main{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;gap:0 18px;margin-top:4px}}
 header.site a.pill,.hero a.pill{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--tint);border-radius:999px;font-weight:400;font-size:15px}
-.hero{position:relative;overflow:hidden;background:var(--brand);color:var(--on-brand);padding:48px 0 150px}
+.hero{position:relative;overflow:hidden;background:var(--header);color:var(--on-brand);padding:48px 0 150px}
 .hero.plain{padding-bottom:64px}
 .hero h1{color:var(--on-brand)}.hero p{color:var(--tint);max-width:640px}
 .hero-art{position:absolute;left:0;right:0;bottom:0;width:100%;height:150px;display:block}
@@ -123,10 +126,103 @@ nav[aria-label="Filter by document"]{margin:12px 0}
 a.cite{font-size:.75em;font-weight:700;vertical-align:super;line-height:0;padding:0 2px;text-decoration:none}
 .hits li:target{outline:3px solid var(--accent);outline-offset:2px}
 details>summary{display:flex;align-items:center;min-height:44px;font-weight:700;color:var(--brand);cursor:pointer}
+.hero.brand{padding:40px 0 0}
+.hero.brand .wrap{position:relative;z-index:1}
+.lockup{display:block;width:min(400px,78vw);height:auto;margin:0 0 28px}
+.hero-banner{display:block;width:100%;height:auto;margin-top:-48px}
+@media (max-width:820px){.lockup{margin-bottom:20px}.hero-banner{height:190px;object-fit:cover;object-position:var(--focus,center);margin-top:-20px}}
+.features{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;list-style:none;margin:0 0 20px;padding:0}
+.feature{display:flex;flex-direction:column;height:100%;background:var(--raised);border:1px solid var(--line);border-radius:8px;overflow:hidden;color:var(--ink);text-decoration:none}
+.feature:hover{border-color:var(--muted)}
+.feature .media{height:190px;display:flex;align-items:center;justify-content:center;overflow:hidden;background:var(--tint);color:var(--brand)}
+.feature .media.warm{background:var(--warm);color:var(--accent)}
+.feature .media img.photo{width:100%;height:100%;object-fit:cover}
+.feature .media img.avatar{width:150px;height:150px}
+.feature .body{padding:20px 22px 24px;display:flex;flex-direction:column;gap:6px}
+.feature strong{font-family:var(--display);color:var(--brand);font-size:22px}
+.feature span{color:var(--muted);font-size:15px}
+.feature .go{margin-top:6px;color:var(--accent);font-weight:700}
+.tiles.small{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.tiles.small .tile{padding:18px}.tiles.small .tile strong{font-size:18px}
+.swatches{display:flex;flex-wrap:wrap;gap:3px}
+.swatches i{width:20px;height:20px;border-radius:50%;border:1px solid rgba(0,0,0,.25)}
+@media (max-width:820px){.features{grid-template-columns:1fr}.feature{flex-direction:row}.feature .media{width:120px;height:auto;min-height:150px;flex:none}.feature .media img.avatar{width:84px;height:84px}.feature .media svg{width:44px;height:44px}.feature .body{padding:16px}.feature strong{font-size:19px}.feature.photo{flex-direction:column}.feature.photo .media{width:100%;height:180px;min-height:0}}
+hr.rails{border:0;height:10px;border-top:2px solid var(--line);border-bottom:2px solid var(--line);margin:48px 0 40px}
+hr.space{border:0;margin:40px 0 0}
+.story{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:32px;align-items:center}
+.story.single{display:block}
+.story figure{margin:0}.story img{width:100%;height:auto;border-radius:8px;display:block}
+.story .timeline{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+figcaption{font-size:14px;color:var(--muted);margin-top:8px}
+.view{margin:40px 0 0}.view img{width:100%;height:auto;display:block}
+.below{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:40px}.below>*{margin:0}
+@media (max-width:820px){.story{grid-template-columns:1fr;gap:20px}.below{grid-template-columns:1fr}.view .scroll{overflow-x:auto;margin:0 -24px;padding:0 24px}.view .scroll img{width:1100px;max-width:none}}
+.footer-sky{display:block;width:100%;height:auto;margin-bottom:-1px}
+.pagehead{background:var(--header);color:var(--on-brand);padding:28px 0 0;overflow:hidden}
+.pagehead .wrap{padding-bottom:28px}.pagehead.art .wrap{padding-bottom:22px}
+.crumbs{font-size:15px;color:var(--tint);margin:0 0 10px}.crumbs a{color:var(--on-brand)}
+.pagehead h1{color:var(--on-brand);margin:0 0 8px}
+.pagehead .intro{color:var(--tint);max-width:780px;margin:0}
+.pagehead .strip{display:block;width:100%;height:150px;object-fit:cover;object-position:var(--focus,center)}
+@media (max-width:820px){.pagehead .strip{height:96px}}
+.viewtabs{margin:0 0 24px}.viewtabs+.explore{margin-top:0}
+.explore.model{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);grid-template-areas:"fig detail" "lists detail";grid-template-rows:auto 1fr;margin-top:0}
+.explore.model .figwrap{grid-area:fig}.explore.model .detail{grid-area:detail;align-self:start}.explore.model .lists{grid-area:lists;align-self:start}
+figure.model{margin:0}
+.stage{position:relative;border-radius:6px;overflow:hidden;background:var(--tint)}
+.stage img{display:block;width:100%;height:auto}
+.pin{position:absolute;transform:translate(-50%,-50%);display:flex;align-items:center;text-decoration:none;z-index:1}
+.pin .n{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:50%;background:var(--brand);color:var(--on-brand);border:3px solid var(--on-brand);font:700 18px var(--body);box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.pin .tip{position:absolute;left:50px;white-space:nowrap;background:var(--raised);color:var(--ink);font:700 15px var(--body);padding:6px 12px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.25);display:none}
+.pin.left .tip{left:auto;right:50px}
+.pin:hover .tip,.pin[aria-current] .tip{display:block}
+.pin:hover,.pin[aria-current]{z-index:2}
+.pin[aria-current] .n{background:var(--accent);outline:4px solid var(--highlight)}
+.parts{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+.parts .chip{gap:10px;padding-left:6px}
+.parts .chip .n{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;background:var(--brand);color:var(--on-brand);font-size:14px}
+.parts .chip[aria-current] .n{background:var(--on-brand);color:var(--brand)}
+.lists h2.label{margin-top:18px}
+.chips.other .chip{border-style:dashed;font-weight:400}
+.applies{background:var(--tint);border-radius:4px;padding:8px 12px;font-size:15px}
+@media (max-width:900px){.explore.model{grid-template-columns:1fr;grid-template-areas:"fig" "detail" "lists";grid-template-rows:auto}.stage-wrap{margin:0 -24px}.stage{border-radius:0}.pin .n{width:34px;height:34px;font-size:15px;border-width:2px}.pin .tip{left:40px;font-size:14px}.pin.left .tip{right:40px}.viewtabs .seg{display:flex}.viewtabs .seg li{flex:1}.viewtabs .seg a{width:100%;justify-content:center;text-align:center;padding:0 10px;font-size:14px;line-height:1.15;min-height:48px}}
 `;
 }
 
-export function layout(pack: Pack, title: string, path: string, body: string): string {
+/** A heading band at the top of a page: breadcrumb, title, a short intro and the pack's page banner. */
+export interface PageHead {
+  title: string;
+  /** HTML, already escaped. */
+  intro?: string;
+}
+
+/** An <img> for a pack picture, or '' when the pack has no such picture. */
+export function picture(pack: Pack, file: string | undefined, alt = '', attrs = ''): string {
+  const art = file ? pack.art?.[file] : undefined;
+  if (!art) return '';
+  return `<img src="${e(art.src)}" alt="${e(alt)}" width="${art.width}" height="${art.height}"${attrs ? ` ${attrs}` : ''}>`;
+}
+
+/** The style attribute that keeps a banner's chosen part in view when it is cropped. */
+function focusStyle(focus: string | undefined): string {
+  return focus ? `style="--focus:${e(focus)}"` : '';
+}
+
+function divider(pack: Pack): string {
+  return pack.theme.divider === 'rails' ? '<hr class="rails">' : '<hr class="space">';
+}
+
+function pageHead(pack: Pack, head: PageHead): string {
+  const banner = pack.theme.art?.pageBanner;
+  const strip = banner ? picture(pack, banner.file, '', `class="strip" ${focusStyle(banner.focus)}`.trim()) : '';
+  return `<section class="pagehead${strip ? ' art' : ''}"><div class="wrap">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a> <span aria-hidden="true">/</span> <span aria-current="page">${e(head.title)}</span></nav>
+<h1>${e(head.title)}</h1>
+${head.intro ? `<p class="intro">${head.intro}</p>` : ''}
+</div>${strip}</section>`;
+}
+
+export function layout(pack: Pack, title: string, path: string, body: string, head?: PageHead): string {
   const c = pack.community;
   const nav: Array<[string, string]> = [['/', 'Home'], ['/request', 'Send a request'], ['/explorer', 'Who fixes this?'], ['/faq', 'Questions']];
   if (pack.library && c.assistant) nav.push(['/ask', `Ask ${c.assistant.name}`]);
@@ -155,13 +251,13 @@ ${fonts}
 <body>
 <a class="skip" href="#content">Skip to content</a>
 <header class="site"><div class="wrap"><a class="brandname" href="/">${logo}<span>${e(c.name)}</span></a><nav class="main" aria-label="Main">${navHtml}</nav>${portalPill}${homePill}</div></header>
-${body}
-<footer class="site"><div class="wrap"><p>${e(c.disclaimer)}${portal}</p><p>Runs on <a href="${SOURCE_URL}">Porchlight</a>, open-source software for neighborhood associations.</p></div></footer>
+${head ? pageHead(pack, head) : ''}${body}
+${pack.theme.art?.footer ? picture(pack, pack.theme.art.footer.file, '', 'class="footer-sky" loading="lazy"') : ''}<footer class="site"><div class="wrap"><p>${e(c.disclaimer)}${portal}</p><p>Runs on <a href="${SOURCE_URL}">Porchlight</a>, open-source software for neighborhood associations.</p></div></footer>
 </body>
 </html>`;
 }
 
-function contactsAside(pack: Pack): string {
+function contactSections(pack: Pack): string {
   const m = pack.community.contacts.manager;
   const manager = m
     ? `<section class="contact" aria-labelledby="h-contact"><h2 id="h-contact" style="font-size:21px">Questions?</h2>
@@ -169,39 +265,81 @@ function contactsAside(pack: Pack): string {
 <p>${m.email ? `<a href="mailto:${e(m.email)}">${e(m.email)}</a>` : ''}${m.phone ? `<br><a href="tel:${e(m.phone.replace(/[^0-9+]/g, ''))}">${e(m.phone)}</a>` : ''}</p>
 ${m.note ? `<p class="label" style="text-transform:none;letter-spacing:0">${e(m.note)}</p>` : ''}</section>`
     : '';
-  return `<aside><section class="callout" aria-labelledby="h-emerg"><p class="label">Emergency</p><h2 id="h-emerg" style="font-size:21px;color:var(--ink)">Fire, gas or injury? Call 911 first.</h2><p>${e(pack.community.contacts.emergency)}</p></section>${manager}</aside>`;
+  return `<section class="callout" aria-labelledby="h-emerg"><p class="label">Emergency</p><h2 id="h-emerg" style="font-size:21px;color:var(--ink)">Fire, gas or injury? Call 911 first.</h2><p>${e(pack.community.contacts.emergency)}</p></section>${manager}`;
 }
 
-export function timelineBlock(pack: Pack): string {
+function timelineInner(pack: Pack): string {
   if (!pack.timeline) return '';
   const items = pack.timeline.entries
     .map((t) => `<li><b>${e(t.year)}</b>${inline(t.text)}${t.source ? `<small>Source: ${e(t.source)}</small>` : ''}</li>`)
     .join('');
-  return `<section aria-labelledby="h-timeline"><h2 id="h-timeline">${e(pack.timeline.title)}</h2><ol class="timeline">${items}</ol></section>`;
+  return `<h2 id="h-timeline">${e(pack.timeline.title)}</h2><ol class="timeline">${items}</ol>`;
+}
+
+export function timelineBlock(pack: Pack): string {
+  if (!pack.timeline) return '';
+  return `<section aria-labelledby="h-timeline">${timelineInner(pack)}</section>`;
+}
+
+/** The timeline with its picture beside it and its panorama below, for the home page. */
+function storyBlock(pack: Pack): string {
+  const t = pack.timeline;
+  if (!t) return '';
+  const pic = t.picture ? picture(pack, t.picture.file, t.picture.alt, 'loading="lazy"') : '';
+  const fig = pic ? `<figure>${pic}${t.picture?.caption ? `<figcaption>${e(t.picture.caption)}</figcaption>` : ''}</figure>` : '';
+  const pano = t.panorama ? picture(pack, t.panorama.file, t.panorama.alt, 'loading="lazy"') : '';
+  const label = t.panorama?.alt || t.panorama?.caption || 'Panorama';
+  return `<section class="story${fig ? '' : ' single'}" aria-labelledby="h-timeline">${fig}<div>${timelineInner(pack)}</div></section>
+${pano ? `<figure class="view"><div class="scroll" tabindex="0" role="region" aria-label="${e(label)}">${pano}</div>${t.panorama?.caption ? `<figcaption>${e(t.panorama.caption)}</figcaption>` : ''}</figure>` : ''}`;
 }
 
 export function porch(pack: Pack): string {
   const c = pack.community;
-  const tiles: Array<[string, string, string, IconName]> = [
-    ['/request', 'Send a request', 'A repair, an exterior change, a records request or a question. You get a private link to follow it.', 'send'],
-    ['/explorer', 'Who fixes this?', 'Pick a part of your home to see who looks after it and whether a change needs approval.', 'house'],
-    ['/faq', 'Questions and answers', 'Rules, requests, meetings and dues, in plain language with sources.', 'question'],
-  ];
-  if (pack.library && c.assistant) tiles.push(['/ask', `Ask ${c.assistant.name}`, 'Type a question and get a short answer from the documents, with the page each point comes from.', 'chat']);
-  if (pack.library) tiles.push(['/library', 'Documents', 'Search the governing documents, policies and forms. Every result names its page.', 'book']);
-  if (pack.paint) tiles.push(['/paint', 'Paint colors', 'The approved colors for each building, with paint codes.', 'brush']);
+  const views = pack.maintenance?.views || [];
+  const hasAsk = Boolean(pack.library && c.assistant);
+  // Three picture cards for the main tasks, then smaller tiles for the rest.
+  const feature = (href: string, title: string, text: string, go: string, media: string, cls = '') =>
+    `<li><a class="feature${cls}" href="${e(href)}">${media}<div class="body"><strong>${e(title)}</strong><span>${e(text)}</span><span class="go">${e(go)}</span></div></a></li>`;
+  const viewPic = views[0] ? picture(pack, views[0].file, '', 'class="photo"') : '';
+  const avatar = c.assistant?.avatar ? picture(pack, c.assistant.avatar, '', 'class="avatar"') : '';
+  const features = [
+    feature('/request', 'Send a request', 'A repair, an exterior change, a records request or a question. You get a private link to follow it.', 'Start a request', `<div class="media warm">${icon('send', 64)}</div>`),
+    feature(
+      '/explorer',
+      'Who fixes this?',
+      viewPic ? 'Tap a part of a real building to see who looks after it and whether a change needs approval.' : 'Pick a part of your home to see who looks after it and whether a change needs approval.',
+      viewPic ? 'Explore a building' : 'Pick a part',
+      `<div class="media">${viewPic || icon('house', 64)}</div>`,
+      viewPic ? ' photo' : '',
+    ),
+    hasAsk
+      ? feature('/ask', `Ask ${c.assistant!.name}`, 'Type a question and get a short answer from the documents, with the page each point comes from.', 'Ask a question', `<div class="media">${avatar || icon('chat', 64)}</div>`)
+      : feature('/faq', 'Questions and answers', 'Rules, requests, meetings and dues, in plain language with sources.', 'Read the answers', `<div class="media">${icon('question', 64)}</div>`),
+  ].join('');
+  const tiles: Array<[string, string, string, IconName | string]> = [];
+  if (hasAsk) tiles.push(['/faq', 'Questions and answers', 'Rules, meetings and dues in plain language.', 'question']);
+  if (pack.library) tiles.push(['/library', 'Documents', 'Search the governing documents. Every result names its page.', 'book']);
+  if (pack.paint) {
+    const chips = pack.paint.colors.filter((p) => p.hex && /^#[0-9A-Fa-f]{6}$/.test(p.hex)).slice(0, 8);
+    const art = chips.length ? `<span class="swatches" aria-hidden="true">${chips.map((p) => `<i style="background:${p.hex}"></i>`).join('')}</span>` : 'brush';
+    tiles.push(['/paint', 'Paint colors', 'The approved colors for each building.', art]);
+  }
   for (const p of c.pages || []) tiles.push([`/p/${p.slug}`, p.title, 'More about the neighborhood.', 'book']);
   const portal = c.contacts.portal;
   if (portal?.url) tiles.push([portal.url, portal.name || 'Owner portal', portal.note || 'Dues, statements and official notices.', 'key']);
   const tileHtml = tiles
-    .map(([href, t, d, i]) => `<li><a class="tile" href="${e(href)}">${icon(i)}<strong>${e(t)}</strong><span>${e(d)}</span></a></li>`)
+    .map(([href, t, d, i]) => `<li><a class="tile" href="${e(href)}">${i.startsWith('<') ? i : icon(i as IconName)}<strong>${e(t)}</strong><span>${e(d)}</span></a></li>`)
     .join('');
   const quick = (c.porch?.quickLinks || [])
     .map((q) => `<li><a class="pill" href="${e(q.href)}">${e(q.label)}</a></li>`)
     .join('');
-  const art = pack.assets?.hero ? '<img class="hero-art" src="/hero.svg" alt="">' : '';
-  const body = `<section class="hero${art ? '' : ' plain'}"><div class="wrap">
-<p class="label" style="color:var(--tint)">${e(c.porch?.tagline || c.place)}</p>
+  const ta = pack.theme.art;
+  const banner = ta?.homeBanner ? picture(pack, ta.homeBanner.file, '', `class="hero-banner" ${focusStyle(ta.homeBanner.focus)}`.trim()) : '';
+  const art = banner || (pack.assets?.hero ? '<img class="hero-art" src="/hero.svg" alt="">' : '');
+  const lockup = ta?.logoLarge ? picture(pack, ta.logoLarge.file, ta.logoLarge.alt ?? c.name, 'class="lockup"') : '';
+  const story = storyBlock(pack);
+  const body = `<section class="hero${banner ? ' brand' : art ? '' : ' plain'}"><div class="wrap">
+${lockup}<p class="label" style="color:var(--tint)">${e(c.porch?.tagline || c.place)}</p>
 <h1>What do you need today?</h1>
 <p>Answers come from the neighborhood's own documents. No sign-in needed.</p>
 <form class="ask" action="/faq" method="get" role="search"><label class="sr" for="q">Search the questions</label><input id="q" name="q" type="search" placeholder="Search rules, repairs, meetings or dues"><button class="btn light" type="submit">Search</button></form>
@@ -209,36 +347,110 @@ ${quick ? `<ul class="quick" aria-label="Common questions">${quick}</ul>` : ''}
 </div>${art}</section>
 <main id="content"><div class="wrap">
 <h2>Start with a task</h2>
-<ul class="tiles">${tileHtml}</ul>
-<div class="cols"><div>${timelineBlock(pack)}</div>${contactsAside(pack)}</div>
+<ul class="features">${features}</ul>
+${tileHtml ? `<ul class="tiles small">${tileHtml}</ul>` : ''}
+${story ? `${divider(pack)}${story}` : ''}
+<div class="below">${contactSections(pack)}</div>
 </div></main>`;
   return layout(pack, 'Home', '/', body);
 }
 
-function ruleDetail(pack: Pack, part: Part, rule: PartRule, typeLabel: string): string {
+function ruleDetail(pack: Pack, part: Part, rule: PartRule, typeLabel: string, note = ''): string {
   const m = pack.community.contacts.manager;
   const ask = m?.email ? `<p><a href="mailto:${e(m.email)}?subject=${encodeURIComponent(`Question about: ${part.label}`)}">Not sure? Email ${e(m.name || 'the manager')}</a></p>` : '';
-  return `<section class="panel detail" aria-labelledby="h-part">
+  return `<section class="panel detail" id="answer" aria-labelledby="h-part">
 <p class="label">${e(typeLabel)}</p>
 <h2 id="h-part">${e(part.label)}</h2>
 <p><span class="badge ${rule.who}">${e(WHO_LABEL[rule.who])}</span></p>
 <h3 class="label">Who looks after it</h3><p>${inline(rule.what)}</p>
 ${rule.material ? `<div class="material"><h3 class="label" style="margin-top:4px">Color or material</h3><p style="margin-top:0">${inline(rule.material)}</p></div>` : ''}
 <h3 class="label">Does a change need approval?</h3><p>${inline(rule.approval)}</p>
+${note}
 ${rule.source ? `<p class="label" style="text-transform:none;letter-spacing:0">Source: ${e(rule.source)}</p>` : ''}
 <p><a class="btn" href="/request?kind=maintenance&amp;part=${e(part.id)}">Report a problem with this</a></p>
 ${ask}
 </section>`;
 }
 
+/** Where a building view's spots link: the view, the part, and a jump to the answer. */
+function viewHref(view: BuildingView, partId: string): string {
+  return `/explorer?view=${e(view.id)}&amp;part=${e(partId)}#answer`;
+}
+
+/** "Who fixes this?" on a picture of a real building, with numbered spots for the parts. */
+function modelExplorer(pack: Pack, view: BuildingView, type: HomeType, part: Part | undefined, tabs: string): string {
+  const parts = pack.maintenance?.parts || [];
+  const byId = new Map(parts.map((p) => [p.id, p]));
+  const pinned = Object.entries(view.pins).filter(([id]) => byId.has(id));
+  const pins = pinned
+    .map(([id, [x, y]], i) => {
+      const cur = part?.id === id ? ' aria-current="true"' : '';
+      return `<a class="pin${x > 72 ? ' left' : ''}" style="left:${x}%;top:${y}%" href="${viewHref(view, id)}" tabindex="-1"${cur}><span class="n">${i + 1}</span><span class="tip">${e(byId.get(id)!.label)}</span></a>`;
+    })
+    .join('');
+  const list = pinned
+    .map(([id], i) => `<li><a class="chip" href="${viewHref(view, id)}"${part?.id === id ? ' aria-current="true"' : ''}><span class="n" aria-hidden="true">${i + 1}</span>${e(byId.get(id)!.label)}</a></li>`)
+    .join('');
+  // Parts this picture doesn't show: link to another picture of the same home type that does.
+  const views = pack.maintenance?.views || [];
+  const others = parts
+    .filter((p) => !(p.id in view.pins))
+    .map((p) => {
+      const elsewhere = views.find((v) => v.id !== view.id && v.homeType === view.homeType && p.id in v.pins);
+      const href = viewHref(elsewhere || view, p.id);
+      return `<li><a class="chip" href="${href}"${part?.id === p.id ? ' aria-current="true"' : ''}>${e(p.label)}${elsewhere ? ` (${e(elsewhere.label)})` : ''}</a></li>`;
+    })
+    .join('');
+  const rule = part ? part.byHomeType[type.id] : undefined;
+  const note = `<p class="applies">The picture shows one building. The answer is the same for every ${e(type.label.toLowerCase())}.</p>`;
+  const detail = part && rule
+    ? ruleDetail(pack, part, rule, type.label, note)
+    : `<section class="panel detail" id="answer"><p>No rule is recorded for this part and home type yet. Ask the manager.</p></section>`;
+  const img = picture(pack, view.file, view.alt);
+  return `<main id="content"><div class="wrap">
+${tabs}
+<div class="explore model">
+<div class="figwrap"><figure class="model"><div class="stage-wrap"><div class="stage">${img}<div class="pins" aria-hidden="true">${pins}</div></div></div>${view.caption ? `<figcaption>${e(view.caption)}</figcaption>` : ''}</figure></div>
+${detail}
+<section class="lists" aria-labelledby="h-parts"><h2 class="label" id="h-parts">Parts in this picture</h2><ol class="parts">${list}</ol>
+${others ? `<h2 class="label">Not in this picture</h2><ul class="chips other">${others}</ul>` : ''}</section>
+</div>
+${divider(pack)}<p class="label" style="text-transform:none;letter-spacing:0">${e(pack.community.disclaimer)}</p>
+</div></main>`;
+}
+
 export function explorer(pack: Pack, url: URL): string {
   const types = pack.community.homeTypes;
   const parts = pack.maintenance?.parts || [];
-  const type = types.find((t) => t.id === url.searchParams.get('type')) || types[0];
-  const part = parts.find((p) => p.id === url.searchParams.get('part')) || parts[0];
-  const typeLinks = types
-    .map((t) => `<li><a href="/explorer?type=${e(t.id)}${part ? `&amp;part=${e(part.id)}` : ''}"${t.id === type.id ? ' aria-current="true"' : ''}>${e(t.label)}</a></li>`)
-    .join('');
+  const views = (pack.maintenance?.views || []).filter((v) => pack.art?.[v.file] && types.some((t) => t.id === v.homeType));
+  const partParam = url.searchParams.get('part');
+  // Pick the building picture: by ?view=, else the first one for ?type= (preferring one that shows ?part=).
+  let view = views.find((v) => v.id === url.searchParams.get('view'));
+  let type = view ? types.find((t) => t.id === view!.homeType)! : types.find((t) => t.id === url.searchParams.get('type')) || types.find((t) => t.id === views[0]?.homeType) || types[0];
+  if (!view) {
+    const forType = views.filter((v) => v.homeType === type.id);
+    view = forType.find((v) => partParam !== null && partParam in v.pins) || forType[0];
+  }
+  const firstPin = view ? Object.keys(view.pins).find((id) => parts.some((p) => p.id === id)) : undefined;
+  const part = parts.find((p) => p.id === partParam) || parts.find((p) => p.id === firstPin) || parts[0];
+  // Tabs: every building picture, then any home type that has no picture (shown on the drawing).
+  const tabLinks = [
+    ...views.map((v) => {
+      const p = part && part.id in v.pins ? part.id : Object.keys(v.pins)[0];
+      return `<li><a href="/explorer?view=${e(v.id)}&amp;part=${e(p)}"${view && v.id === view.id ? ' aria-current="true"' : ''}>${e(v.label)}</a></li>`;
+    }),
+    ...types
+      .filter((t) => !views.some((v) => v.homeType === t.id))
+      .map((t) => `<li><a href="/explorer?type=${e(t.id)}${part ? `&amp;part=${e(part.id)}` : ''}"${!view && t.id === type.id ? ' aria-current="true"' : ''}>${e(t.label)}</a></li>`),
+  ].join('');
+  const tabs = `<nav class="viewtabs" aria-label="${views.length ? 'Building view' : 'Home type'}"><ul class="seg">${tabLinks}</ul></nav>`;
+  const source = pack.maintenance ? ` From ${e(pack.maintenance.source)}.` : '';
+  const head = {
+    title: 'Who fixes this?',
+    intro: `${view ? 'Tap a numbered spot on the building' : 'Tap a part of the house'} to see who looks after it and whether a change needs approval.${source}`,
+  };
+  if (view) return layout(pack, 'Who fixes this?', '/explorer', modelExplorer(pack, view, type, part, tabs), head);
+
   const partChips = parts
     .map((p) => `<li><a class="chip" href="/explorer?type=${e(type.id)}&amp;part=${e(p.id)}"${part && p.id === part.id ? ' aria-current="true"' : ''}>${e(p.label)}</a></li>`)
     .join('');
@@ -247,16 +459,14 @@ export function explorer(pack: Pack, url: URL): string {
     ? ruleDetail(pack, part, rule, type.label)
     : `<section class="panel detail"><p>No rule is recorded for this part and home type yet. Ask the manager.</p></section>`;
   const body = `<main id="content"><div class="wrap">
-<div class="titlebar"><div><h1 style="margin:0">Who fixes this?</h1>
-<p style="margin:.4em 0 0;color:var(--muted);max-width:640px">Tap a part of the house to see who looks after it and whether a change needs approval.${pack.maintenance ? ` From ${e(pack.maintenance.source)}.` : ''}</p></div>
-<nav aria-label="Home type"><ul class="seg">${typeLinks}</ul></nav></div>
+${tabs}
 <div class="explore${url.searchParams.has('part') ? ' picked' : ''}"><section class="panel" aria-labelledby="h-parts">
 ${parts.length ? houseDrawing(pack, type.id, part) : ''}
 <h2 class="label" id="h-parts" style="margin-top:16px">${parts.length ? '<span aria-hidden="true">Or pick from the list</span><span class="sr">Parts of the house</span>' : 'Parts of the house'}</h2><ul class="chips">${partChips}</ul>
 </section>${detail}</div>
-<p class="label" style="text-transform:none;letter-spacing:0;margin-top:24px">${e(pack.community.disclaimer)}</p>
+${divider(pack)}<p class="label" style="text-transform:none;letter-spacing:0">${e(pack.community.disclaimer)}</p>
 </div></main>`;
-  return layout(pack, 'Who fixes this?', '/explorer', body);
+  return layout(pack, 'Who fixes this?', '/explorer', body, head);
 }
 
 export function faq(pack: Pack, url: URL): string {
@@ -274,12 +484,11 @@ export function faq(pack: Pack, url: URL): string {
   }
   const toc = sections.map((s) => `<li><a href="#${e(s.id)}">${inline(s.title)}</a></li>`).join('');
   const body = `<main id="content"><div class="wrap">
-<h1>Questions and answers</h1>
 <form class="ask" action="/faq" method="get" role="search"><label class="sr" for="q">Search the questions</label><input id="q" name="q" type="search" value="${e(q)}" placeholder="Search"><button class="btn" type="submit">Search</button></form>
 ${summary}
 <div class="cols"><article class="prose">${content}</article><nav aria-label="Sections" class="card"><p class="label">Sections</p><ul>${toc}</ul></nav></div>
 </div></main>`;
-  return layout(pack, 'Questions', '/faq', body);
+  return layout(pack, 'Questions', '/faq', body, { title: 'Questions and answers', intro: 'Rules, requests, meetings and dues, in plain language. Each answer names its source.' });
 }
 
 /** A small color chip beside a color's name. Decorative: the name and code carry the meaning. */
@@ -310,13 +519,12 @@ export function paint(pack: Pack): string | null {
     .map(([type, note]) => `<p class="callout" style="max-width:780px"><strong>${e(pack.community.homeTypes.find((t) => t.id === type)?.label || type)}:</strong> ${e(note)}</p>`)
     .join('');
   const body = `<main id="content"><div class="wrap">
-<h1>Paint colors</h1><p>From ${e(pack.paint.source)}. Give the painter or store the code; screen colors are not exact.</p>
 <div class="table-wrap"><table><thead>${head}</thead><tbody>${rows}</tbody></table></div>
 ${typeNotes}
 <h2>Color key</h2><ul class="paint-key">${key}</ul>
 ${chipNote}
 </div></main>`;
-  return layout(pack, 'Paint colors', '/paint', body);
+  return layout(pack, 'Paint colors', '/paint', body, { title: 'Paint colors', intro: `From ${e(pack.paint.source)}. Give the painter or store the code; screen colors are not exact.` });
 }
 
 export function customPage(pack: Pack, slug: string): string | null {

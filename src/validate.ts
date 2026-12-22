@@ -3,6 +3,8 @@ import { LIBRARY_KINDS, SPOTS, TEXT_FROM, type LibraryManifest, type Pack, type 
 const WHO: Who[] = ['association', 'owner', 'shared', 'ask'];
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const POS = '(?:\\d{1,3}(?:\\.\\d+)?%|left|center|right|top|bottom)';
+const FOCUS = new RegExp(`^${POS}(?: ${POS})?$`);
 
 function str(v: unknown): v is string {
   return typeof v === 'string' && v.trim().length > 0;
@@ -70,6 +72,15 @@ export function validatePack(pack: Pack): string[] {
     if (t.fonts?.googleFontsCss && !t.fonts.googleFontsCss.startsWith('https://fonts.googleapis.com/')) {
       errors.push('theme.fonts.googleFontsCss must be a fonts.googleapis.com address');
     }
+    if (t.divider !== undefined && t.divider !== 'rails') errors.push('theme.divider must be "rails" or left out');
+    for (const [key, banner] of Object.entries(t.art || {})) {
+      if (!['logoLarge', 'homeBanner', 'pageBanner', 'footer'].includes(key)) errors.push(`theme.art.${key} isn't a known picture; use logoLarge, homeBanner, pageBanner or footer`);
+      if (!banner || !str(banner.file)) errors.push(`theme.art.${key} needs a file`);
+      const focus = (banner as { focus?: unknown })?.focus;
+      if (focus !== undefined && !FOCUS.test(String(focus))) errors.push(`theme.art.${key}.focus must look like "25% 40%" or "center"`);
+      const alt = (banner as { alt?: unknown })?.alt;
+      if (alt !== undefined && (typeof alt !== 'string' || alt.length > 200)) errors.push(`theme.art.${key}.alt must be text of 200 characters or fewer`);
+    }
   }
 
   if (pack.maintenance) {
@@ -85,6 +96,31 @@ export function validatePack(pack: Pack): string[] {
         if (!homeTypeIds.has(type)) errors.push(`maintenance part "${p.id}" names unknown home type "${type}"`);
         if (!WHO.includes(rule.who)) errors.push(`maintenance part "${p.id}" (${type}) has who "${rule.who}"; use ${WHO.join(', ')}`);
         if (!str(rule.what) || !str(rule.approval)) errors.push(`maintenance part "${p.id}" (${type}) needs what and approval`);
+      }
+    }
+  }
+
+  const partIds = new Set((pack.maintenance?.parts || []).map((p) => p.id));
+  const viewIds = new Set<string>();
+  for (const v of pack.maintenance?.views || []) {
+    const name = `maintenance view "${v?.id}"`;
+    if (!str(v?.id) || !SLUG.test(v.id)) {
+      errors.push(`${name} needs an id of lower case letters, digits and dashes`);
+      continue;
+    }
+    if (viewIds.has(v.id)) errors.push(`${name} is listed twice`);
+    viewIds.add(v.id);
+    if (!str(v.label) || v.label.length > 40) errors.push(`${name} needs a label of 40 characters or fewer`);
+    if (!homeTypeIds.has(v.homeType)) errors.push(`${name} names unknown home type "${v.homeType}"`);
+    if (!str(v.file)) errors.push(`${name} needs a file`);
+    if (!str(v.alt) || v.alt.length > 300) errors.push(`${name} needs alt text (what the picture shows) of 300 characters or fewer`);
+    if (v.caption !== undefined && (!str(v.caption) || v.caption.length > 300)) errors.push(`${name}: caption must be 300 characters or fewer`);
+    const pins = Object.entries(v.pins || {});
+    if (pins.length === 0 || pins.length > 20) errors.push(`${name} needs between 1 and 20 pins`);
+    for (const [part, at] of pins) {
+      if (!partIds.has(part)) errors.push(`${name} pins unknown part "${part}"`);
+      if (!Array.isArray(at) || at.length !== 2 || !at.every((n) => typeof n === 'number' && n >= 0 && n <= 100)) {
+        errors.push(`${name}: the pin for "${part}" must be [left, top] in percent, each 0 to 100`);
       }
     }
   }
@@ -113,6 +149,15 @@ export function validatePack(pack: Pack): string[] {
       if (!str(note) || note.length > 400) errors.push(`paint.typeNotes.${type} must be text of 400 characters or fewer`);
     }
   }
+
+  for (const key of ['picture', 'panorama'] as const) {
+    const pic = pack.timeline?.[key];
+    if (pic === undefined) continue;
+    if (!str(pic.file)) errors.push(`timeline.${key} needs a file`);
+    if (pic.alt !== undefined && (typeof pic.alt !== 'string' || pic.alt.length > 300)) errors.push(`timeline.${key}.alt must be 300 characters or fewer`);
+    if (pic.caption !== undefined && (!str(pic.caption) || pic.caption.length > 300)) errors.push(`timeline.${key}.caption must be 300 characters or fewer`);
+  }
+  if (c.assistant?.avatar !== undefined && !str(c.assistant.avatar)) errors.push('community.assistant.avatar must be a file path, such as art/helper.png');
 
   for (const ref of c.pages || []) {
     if (!SLUG.test(ref.slug)) errors.push(`page "${ref.slug}" needs a slug`);

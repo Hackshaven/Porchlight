@@ -128,5 +128,41 @@
       "garage": "#f7f5ef",
       "fence": "#f7f5ef"
     }
-  }
+  },
+  "views": [
+    {
+      "id": "rowhome-front",
+      "label": "Rowhome front",
+      "homeType": "rowhome",
+      "file": "art/rowhomes.svg",
+      "alt": "Drawing of a row of three made-up rowhomes with a lawn in front",
+      "caption": "A made-up drawing for the demo. A real pack can use photos or 3D renders of its own buildings.",
+      "pins": {
+        "roof": [
+          50,
+          25.5
+        ],
+        "windows": [
+          44.3,
+          49.4
+        ],
+        "siding": [
+          61,
+          60
+        ],
+        "front-door": [
+          47,
+          76
+        ],
+        "gutters": [
+          20,
+          38.5
+        ],
+        "common-landscaping": [
+          80,
+          93
+        ]
+      }
+    }
+  ]
 }

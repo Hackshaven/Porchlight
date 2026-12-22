@@ -55,9 +55,7 @@ export function requestForm(pack: Pack, values: Record<string, string>, problems
   const archNote = days
     ? `<p>For an exterior change, the board has ${days} days to decide once the application is complete. Describe the change, the materials and colors, and where on the home it goes. File uploads come later; for now the manager will tell you where to send drawings or photos.</p>`
     : '';
-  const body = main(`<h1>Send a request</h1>
-<p>Your request goes to the board and the manager. You'll get a private link to follow it and add details. Keep that link: anyone who has it can read the request.</p>
-${signedInAs ? `<p class="card">You're signed in as <strong>${e(signedInAs)}</strong>. This request will also be on <a href="/me">your home page</a>.</p>` : ''}
+  const body = main(`${signedInAs ? `<p class="card">You're signed in as <strong>${e(signedInAs)}</strong>. This request will also be on <a href="/me">your home page</a>.</p>` : ''}
 ${emergencyNote(pack)}
 ${problemsBox(problems)}
 <form class="stack" method="post" action="/request">
@@ -75,7 +73,10 @@ ${partOptions}
 ${check}
 <div><button class="btn" type="submit">Send the request</button></div>
 </form>`);
-  return layout(pack, 'Send a request', '/request', body);
+  return layout(pack, 'Send a request', '/request', body, {
+    title: 'Send a request',
+    intro: "Your request goes to the board and the manager. You'll get a private link to follow it and add details. Keep that link: anyone who has it can read the request.",
+  });
 }
 
 export function requestSent(pack: Pack, id: string, trackingUrl: string): string {
