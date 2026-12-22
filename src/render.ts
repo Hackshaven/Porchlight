@@ -169,7 +169,7 @@ figcaption{font-size:14px;color:var(--muted);margin-top:8px}
 .pagehead .wrap{padding-bottom:28px}.pagehead.art .wrap{padding-bottom:22px}
 .crumbs{font-size:15px;color:var(--tint);margin:0 0 10px}.crumbs a{color:var(--on-brand)}
 .pagehead h1{color:var(--on-brand);margin:0 0 8px}
-.pagehead .intro{color:var(--tint);max-width:780px;margin:0}
+.pagehead .intro{color:var(--tint);max-width:780px;margin:0}.pagehead .intro a{color:var(--on-brand)}
 .pagehead .strip{display:block;width:100%;height:150px;object-fit:cover;object-position:var(--focus,center)}
 @media (max-width:820px){.pagehead .strip{height:96px}}
 .viewtabs{margin:0 0 24px}.viewtabs+.explore{margin-top:0}
@@ -202,6 +202,8 @@ export interface PageHead {
   title: string;
   /** HTML, already escaped. */
   intro?: string;
+  /** Pages between Home and this one, as [address, name]. */
+  up?: Array<[string, string]>;
 }
 
 /** An <img> for a pack picture, or '' when the pack has no such picture. */
@@ -216,15 +218,16 @@ function focusStyle(focus: string | undefined): string {
   return focus ? `style="--focus:${e(focus)}"` : '';
 }
 
-function divider(pack: Pack): string {
+export function divider(pack: Pack): string {
   return pack.theme.divider === 'rails' ? '<hr class="rails">' : '<hr class="space">';
 }
 
 function pageHead(pack: Pack, head: PageHead): string {
   const banner = pack.theme.art?.pageBanner;
+  const up = (head.up || []).map(([href, name]) => ` <span aria-hidden="true">/</span> <a href="${e(href)}">${e(name)}</a>`).join('');
   const strip = banner ? picture(pack, banner.file, '', `class="strip" ${focusStyle(banner.focus)}`.trim()) : '';
   return `<section class="pagehead${strip ? ' art' : ''}"><div class="wrap">
-<nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a> <span aria-hidden="true">/</span> <span aria-current="page">${e(head.title)}</span></nav>
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a>${up} <span aria-hidden="true">/</span> <span aria-current="page">${e(head.title)}</span></nav>
 <h1>${e(head.title)}</h1>
 ${head.intro ? `<p class="intro">${head.intro}</p>` : ''}
 </div>${strip}</section>`;

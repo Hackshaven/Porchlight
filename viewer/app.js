@@ -6,7 +6,7 @@ import { home, place, shut, tap } from './details.js';
 import { points } from './labels.js';
 import { refresh } from './layers.js';
 import { build, discard } from './model.js';
-import { openFile, panel, sheet } from './panel.js';
+import { openFile, panel } from './panel.js';
 import { cam, canvas, ctl, draw, fly, frame, height, marks, reshadow, scene, spin, sun, zoom } from './scene.js';
 import { area, layers, map, now, setArea, setMap, setNow } from './state.js';
 
@@ -77,10 +77,42 @@ const standBack = (top) => {
 const actions = { in: () => zoom(0.75), out: () => zoom(1.33), left: () => spin(0.35), right: () => spin(-0.35), top: () => standBack(true), home: () => standBack(false) };
 const keys = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'in', ArrowDown: 'out', '+': 'in', '=': 'in', '-': 'out' };
 
+const box = $('#map');
+
+/** Lets the map cover the whole screen, or puts it back in the page. What is behind it can't be reached meanwhile. */
+function fill(on) {
+  box.classList.toggle('full', on);
+  $('#full').setAttribute('aria-pressed', on);
+  $('#full span').textContent = on ? 'Exit full screen' : 'Full screen';
+  for (let node = box; node !== document.body; node = node.parentElement) for (const other of node.parentElement.children) if (other !== node) other.inert = on;
+}
+const full = () => box.classList.contains('full');
+
+/** Scrolling moves the page until someone starts using the map; from then on it zooms, until the pointer leaves. */
+function shareWheel() {
+  let using = false;
+  let timer;
+  box.addEventListener('pointerdown', () => (using = true));
+  box.addEventListener('pointerleave', () => (using = false));
+  $('#stage').addEventListener('wheel', (e) => {
+    if (using || full() || e.ctrlKey || e.metaKey) return;
+    e.stopPropagation();
+    $('#hint').hidden = false;
+    clearTimeout(timer);
+    timer = setTimeout(() => ($('#hint').hidden = true), 1500);
+  }, { capture: true, passive: true });
+}
+
 function connect() {
+  shareWheel();
   $('#tools').onclick = (e) => actions[e.target.closest('button')?.dataset.do]?.();
+  $('#full').onclick = () => fill(!full());
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if ($('#card').hidden) fill(false);
+    else shut();
+  });
   canvas.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') shut();
     if (!keys[e.key] || e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault();
     actions[keys[e.key]]();
@@ -95,7 +127,6 @@ function connect() {
     shut();
     canvas.focus({ preventScroll: true });
   };
-  $('#sheet').onclick = () => sheet(!$('#panel').classList.contains('open'));
   $('#file').onchange = async (e) => {
     if (e.target.files[0]) await openFile(e.target.files[0]);
     e.target.value = '';
@@ -115,7 +146,6 @@ async function find(value) {
   const a = map.areas[i];
   const spot = a[list][j];
   if (a !== area && !(await open(a))) return;
-  sheet(false);
   points();
   if (list === 'places') return place(spot);
   const m = el('div', { className: 'tag here', textContent: spot.name });

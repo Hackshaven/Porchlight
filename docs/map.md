@@ -4,6 +4,8 @@ A community pack can hold a 3D map of the community's own land: the homes, the g
 
 The code that draws it (`viewer/`) is the same for every community. Everything about a place is data in the pack's `map/` folder. Maple Commons has a made-up one in `packs/demo/map/`; `npm run dev` shows it at `/map`, and at `/desk/map` with the board's layers. Communities with no `map/` folder have no map page and no links to one.
 
+The map page is a page of the site like any other: the same header, page title, banner and footer, and the community's own colors and fonts from `theme` on every button, tab, pin and label. On a phone the picture stays in view while the layers scroll below it. "Full screen" gives the map the whole window.
+
 ## Who sees what
 
 The map as a whole has an `audience`, and so does every layer:
@@ -54,7 +56,7 @@ The map page's Content Security Policy allows the site's own script and requests
 | Field | What it holds |
 | --- | --- |
 | `version` | `1` |
-| `title`, `lead` | The heading, and a sentence above the layers |
+| `title`, `lead` | The heading, and a sentence under the map about how it was made |
 | `audience` | Who may open the map |
 | `areas` | One entry per separate piece of land (below). Two or more get a switch at the top |
 | `layers` | In the order they are listed, under their `group` headings (below) |

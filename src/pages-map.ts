@@ -1,76 +1,78 @@
-// The 3D map page and the plain list beside it. The map page is the only page on the site
-// that runs a script (viewer/, bundled by the pack build). The list says the same things in
-// words, for anyone who can't use a 3D picture or would rather read.
+// The 3D map page and the plain list beside it, inside the site's own header and footer. The
+// map page is the only page on the site that runs a script (viewer/, bundled by the pack
+// build). The list says the same things in words, for anyone who can't use a 3D picture or
+// would rather read.
 
 import { escapeHtml as e } from './markdown.ts';
-import { layout } from './render.ts';
+import { icon } from './icons.ts';
+import { divider, layout } from './render.ts';
 import { layersFor, plannedFor, type BuiltMap, type MapAudience, type MapItem, type MapLayer } from './map.ts';
 import type { Pack } from './types.ts';
 
 /** /map for residents and visitors, /desk/map for staff. The page's files sit under the same path. */
 export type MapBase = '/map' | '/desk/map';
 
-const back = (base: MapBase): [string, string] => (base === '/desk/map' ? ['/desk', 'Staff desk'] : ['/', 'Home']);
+/** Breadcrumbs: the staff map sits under the desk. */
+const above = (base: MapBase): Array<[string, string]> => (base === '/desk/map' ? [['/desk', 'Staff desk']] : []);
 
 export function mapPage(pack: Pack, map: BuiltMap, level: MapAudience, base: MapBase): string {
   const m = map.manifest;
-  const { colors: c, fonts: f } = pack.theme;
-  const [backHref, backLabel] = back(base);
   const planned = plannedFor(map, level);
   const places = m.areas.some((a) => a.places?.length);
-  const fonts = f.googleFontsCss ? `<link rel="stylesheet" href="${e(f.googleFontsCss)}">` : '';
-  return `<!doctype html>
-<html lang="en" data-base="${base}">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>${e(m.title)} · ${e(pack.community.shortName)}</title>
-${fonts}
-<style>:root{color-scheme:light;--sky:${c.tint};--paper:${c.surface};--ink:${c.ink};--soft:${c.inkMuted};--line:${c.line};--brand:${c.brand};--on-brand:${c.onBrand};--tint:${c.tint};--link:${c.accent};--focus:${c.accent};--display:${f.display};--body:${f.body}}</style>
-<link rel="stylesheet" href="/map/viewer/${e(map.viewer.css)}">
-</head>
-<body>
+  const tool = (name: string, label: string, inner: string) => `<button type="button" data-do="${name}" aria-label="${label}" title="${label}">${inner}</button>`;
+  const body = `<link rel="stylesheet" href="/map/viewer/${e(map.viewer.css)}">
+<main id="content" class="mapmain">
+<section class="map" id="map" data-base="${base}" aria-label="3D map">
+<div id="areas" class="seg" role="group" aria-label="Choose an area"></div>
+<div class="mapview">
 <div id="stage">
 <canvas id="view" tabindex="0" role="application" aria-label="3D model of the neighborhood. Arrow keys turn it and zoom, plus and minus zoom. The plain list has the same information in words."></canvas>
 <div id="marks"></div>
 <p id="load" role="status">Loading the map…<noscript> It needs JavaScript. <a href="${base}/list">The plain list</a> has the same information.</noscript></p>
+<p id="hint" aria-hidden="true" hidden>Click the map first, then scroll to zoom</p>
 </div>
-<header id="top">
-<h1>${e(m.title)}</h1>
-<div id="areas" role="group" aria-label="Choose an area"></div>
-</header>
 <div id="tools" role="group" aria-label="Move the map">
-<button type="button" data-do="in" aria-label="Zoom in">+</button>
-<button type="button" data-do="out" aria-label="Zoom out">−</button>
-<button type="button" data-do="left" aria-label="Turn left">↺</button>
-<button type="button" data-do="right" aria-label="Turn right">↻</button>
-<button type="button" data-do="top" class="word">Top</button>
-<button type="button" data-do="home" class="word">Reset</button>
+${tool('in', 'Zoom in', icon('plus', 22))}
+${tool('out', 'Zoom out', icon('minus', 22))}
+${tool('left', 'Turn left', icon('turnLeft', 22))}
+${tool('right', 'Turn right', icon('turnRight', 22))}
+${tool('top', 'Look from above', 'Above')}
+${tool('home', 'Show the whole area again', 'Reset')}
+<button type="button" id="full" aria-pressed="false" title="Fill the screen">${icon('expand', 22)}<span>Full screen</span></button>
 </div>
-<section id="card" aria-live="polite" aria-labelledby="card-title" hidden>
-<button type="button" id="card-close" aria-label="Close details">×</button>
+<section id="card" class="panel detail" aria-live="polite" aria-labelledby="card-title" hidden>
+<button type="button" id="card-close" aria-label="Close details">${icon('close', 22)}</button>
+<p class="label" id="card-kind"></p>
 <h2 id="card-title"></h2>
 <div id="card-body"></div>
 </section>
-<aside id="panel" aria-label="Map layers">
-<div id="bar"><button type="button" id="sheet" aria-expanded="false" aria-controls="panel-body">Layers</button><a class="btn" href="${backHref}">${backLabel}</a><a class="btn" href="${base}/list">View as a list</a></div>
-<div id="panel-body">
-${m.lead ? `<p class="lead">${e(m.lead)}</p>` : ''}
+</div>
+<div class="side panel">
 <label for="find">Find a home${places ? ' or place' : ''}</label>
 <select id="find"><option value="">Choose an address</option></select>
+<h2 class="label">Layers</h2>
 <div id="layers"></div>
-<h3>Your own layer</h3>
-<div class="row"><label class="btn" for="file">Open a layer file</label><input id="file" type="file" accept=".geojson,.json"></div>
-<p class="small" id="file-note" role="status">Opens a GeoJSON file, the format most mapping tools export. It stays in this window and is sent nowhere.</p>
-${planned.length ? `<h3>Room for later</h3>\n<ul class="planned">${planned.map((p) => `<li>${e(p.name)}<span>${e(p.needs)}</span></li>`).join('')}</ul>` : ''}
-${m.trust?.length ? `<h3>What to trust</h3>\n<ul class="small">${m.trust.map((t) => `<li>${e(t)}</li>`).join('')}</ul>` : ''}
-${m.credits ? `<p class="small">${e(m.credits)}</p>` : ''}
-<p class="small">${e(pack.community.disclaimer)}</p>
+<details class="group"><summary>Your own layer</summary>
+<label for="file">Open a layer file</label>
+<input id="file" type="file" accept=".geojson,.json">
+<p class="meta" id="file-note" role="status">Opens a GeoJSON file, the format most mapping tools export. It stays in this window and is sent nowhere.</p>
+</details>
 </div>
-</aside>
-<script type="module" src="/map/viewer/${e(map.viewer.js)}"></script>
-</body>
-</html>`;
+</section>
+<div class="wrap">
+<p class="mapcap">${m.lead ? `${e(m.lead)} ` : ''}${m.credits ? e(m.credits) : ''}</p>
+${m.trust?.length || planned.length ? `${divider(pack)}
+<div class="below">
+${m.trust?.length ? `<section class="callout" aria-labelledby="h-trust"><h2 id="h-trust">How accurate is it?</h2><details><summary>How each part was made</summary><ul>${m.trust.map((t) => `<li>${e(t)}</li>`).join('')}</ul></details></section>` : ''}
+${planned.length ? `<section class="contact" aria-labelledby="h-later"><h2 id="h-later">Layers we could add</h2><details><summary>What each one needs</summary><ul>${planned.map((p) => `<li><strong>${e(p.name)}.</strong> ${e(p.needs)}</li>`).join('')}</ul></details></section>` : ''}
+</div>` : ''}
+</div></main>
+<script type="module" src="/map/viewer/${e(map.viewer.js)}"></script>`;
+  return layout(pack, m.title, base, body, {
+    title: m.title,
+    intro: `Turn the map, pick layers, and tap anything to see what it is. The same information is also <a href="${base}/list">in a plain list</a>.`,
+    up: above(base),
+  });
 }
 
 /** Says who a layer is for when that is fewer people than can open the map. */
@@ -81,7 +83,6 @@ const day = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en
 
 export function mapList(pack: Pack, map: BuiltMap, level: MapAudience, base: MapBase): string {
   const m = map.manifest;
-  const [backHref, backLabel] = back(base);
   const layers = layersFor(map, level);
   const planned = plannedFor(map, level);
   const areas = m.areas
@@ -96,18 +97,19 @@ ${fold('Homes', map.inside[a.id].homes)}${fold('Small structures', map.inside[a.
   const kinds = Object.entries(m.buildingNotes || {});
   const groups = [...new Set(layers.map((l) => l.group))];
   const body = `<main id="content"><div class="wrap">
-<p><a href="${base}">Back to the 3D map</a> · <a href="${backHref}">${backLabel}</a></p>
-<h1>${e(m.title)}, as a list</h1>
-<p style="max-width:780px">Everything on the map, in words.${m.lead ? ` ${e(m.lead)}` : ''}</p>
 <h2>Areas</h2>${areas}
 ${kinds.length ? `<h3>How the homes are drawn</h3><ul style="max-width:780px">${kinds.map(([kind, note]) => `<li><strong>${e(kind)}:</strong> ${e(note)}</li>`).join('')}</ul>` : ''}
 ${m.trees?.source ? `<p style="max-width:780px">Trees: ${e(m.trees.source)}</p>` : ''}
 ${groups.map((g) => `<h2>${e(g)}</h2>${layers.filter((l) => l.group === g).map((l) => layerCard(map, l)).join('')}`).join('\n')}
-${planned.length ? `<h2>Room for later</h2><ul>${planned.map((p) => `<li><strong>${e(p.name)}.</strong> ${e(p.needs)}</li>`).join('')}</ul>` : ''}
-${m.trust?.length ? `<h2>What to trust</h2><ul style="max-width:780px">${m.trust.map((t) => `<li>${e(t)}</li>`).join('')}</ul>` : ''}
+${planned.length ? `<h2>Layers we could add</h2><ul>${planned.map((p) => `<li><strong>${e(p.name)}.</strong> ${e(p.needs)}</li>`).join('')}</ul>` : ''}
+${m.trust?.length ? `<h2>How accurate is it?</h2><ul style="max-width:780px">${m.trust.map((t) => `<li>${e(t)}</li>`).join('')}</ul>` : ''}
 ${m.credits ? `<p><small>${e(m.credits)}</small></p>` : ''}
 </div></main>`;
-  return layout(pack, `${m.title}, as a list`, base, body);
+  return layout(pack, `${m.title}, as a list`, base, body, {
+    title: `${m.title}, as a list`,
+    intro: `Everything <a href="${base}">on the map</a>, in words.${m.lead ? ` ${e(m.lead)}` : ''}`,
+    up: [...above(base), [base, m.title]],
+  });
 }
 
 const line = (i: MapItem) => {
