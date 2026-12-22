@@ -32,7 +32,7 @@ It fits the Workers Free plan: no D1 database, no email setup and no secrets. St
 
 ## Screenshots
 
-The Screenshots workflow photographs 20 of the demo's pages at desktop and phone width before and after each pull request. Its summary lists the pages that changed. The **screenshots** file under Artifacts has the pictures, and `report.html` inside it shows before, after and what changed side by side.
+The Screenshots workflow photographs 23 of the demo's pages at desktop and phone width before and after each pull request. Its summary lists the pages that changed. The **screenshots** file under Artifacts has the pictures, and `report.html` inside it shows before, after and what changed side by side.
 
 A changed page doesn't fail the check, because most design work changes pages on purpose. It fails when a page stops loading, or when it gets wider than the screen.
 

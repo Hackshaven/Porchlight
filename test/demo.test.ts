@@ -141,6 +141,21 @@ test('sign in as the made-up owner, or with a code from the pretend inbox', asyn
   assert.match((await w.go('/me')).body, /someone@example\.org/);
 });
 
+test("the map shows residents' layers after signing in, and the board's on the desk", async () => {
+  const ASSETS = { fetch: async (request: Request) => new Response(new URL(request.url).pathname) };
+  const v = visitor(setup({ ASSETS }).env);
+  const layers = async (base: string) => (JSON.parse((await v.go(`${base}/map.json`)).body) as { layers: Array<{ id: string }> }).layers.map((l) => l.id);
+  assert.ok(!(await layers('/map')).includes('shutoffs'));
+  assert.ok((await layers('/desk/map')).includes('tree-bid'));
+  assert.equal(v.jar.size, 0, 'looking at the map starts no private copy');
+  await v.go('/demo/signin', {});
+  const mine = await layers('/map');
+  assert.ok(mine.includes('shutoffs'));
+  assert.ok(!mine.includes('tree-bid'));
+  const page = await v.go('/map');
+  assert.match(page.headers.get('content-security-policy')!, /script-src 'self'/);
+});
+
 test('a copy erases itself after a day, and the visitor starts over', async () => {
   const { env, copies } = setup();
   const v = visitor(env);

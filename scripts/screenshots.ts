@@ -20,6 +20,8 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'faq', title: 'Questions', path: '/faq' },
   { name: 'paint', title: 'Paint colors', path: '/paint' },
   { name: 'our-story', title: 'Our story', path: '/p/our-story' },
+  { name: 'map', title: 'Map', path: '/map' },
+  { name: 'map-list', title: 'Map as a list', path: '/map/list' },
   { name: 'library', title: 'Documents', path: '/library' },
   { name: 'library-search', title: 'Documents (search)', path: '/library?q=fence' },
   { name: 'library-page', title: 'A document page', path: '/library/declaration/2' },
@@ -30,6 +32,7 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'desk', title: 'Staff desk', path: '/desk' },
   { name: 'desk-request', title: 'A request on the desk', path: '/desk/r/A-0001' },
   { name: 'desk-people', title: 'People on the desk', path: '/desk/people' },
+  { name: 'desk-map', title: 'The board\'s map', path: '/desk/map' },
   { name: 'not-found', title: 'Page not found', path: '/no-such-page' },
   { name: 'about', title: 'About the demo', path: '/demo' },
   { name: 'me', title: 'Your home', path: '/me', signedIn: true },
@@ -123,6 +126,8 @@ async function photograph(browser: Browser, url: string): Promise<Map<string, Sh
       const response = await page.goto(url + p.path, { waitUntil: 'load' });
       // Pictures further down load only when they are near the screen.
       await page.evaluate(() => Promise.all([...document.images].map((img) => ((img.loading = 'eager'), img.decode().catch(() => undefined)))));
+      // The 3D map draws after the page loads. Its message goes away when it is ready.
+      if (await page.$('canvas#view')) await page.waitForSelector('#load', { state: 'hidden', timeout: 60_000 });
       shots.set(`${p.name}-${size.name}`, {
         status: response?.status() ?? 0,
         png: await page.screenshot({ fullPage: true, animations: 'disabled' }),

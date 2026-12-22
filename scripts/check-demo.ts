@@ -39,6 +39,7 @@ for (const [path, words] of [
   ['/demo', 'community.json'],
   ['/explorer', 'Who fixes this?'],
   ['/library?q=fence', 'Declaration'],
+  ['/map/map.json', 'walks'],
   ['/desk', 'A-0001'],
   ['/demo/inbox', 'Emails'],
 ]) {

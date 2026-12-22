@@ -11,7 +11,8 @@
   "observability": { "enabled": true },
   // Always rebuilds from packs/demo, so no other pack can end up behind the open desk.
   "build": { "command": "node scripts/build-demo.ts", "watch_dir": ["demo", "packs/demo", "migrations"] },
-  "assets": { "directory": "./src/generated/public" },
+  // The Worker answers for the 3D map's files, so it can check who may see each one (docs/map.md).
+  "assets": { "directory": "./src/generated/public", "binding": "ASSETS", "run_worker_first": ["/map/*", "/desk/*", "!/map/viewer/*"] },
   // Each visitor's copy is a small SQLite database that erases itself after a day.
   "durable_objects": { "bindings": [{ "name": "SANDBOX", "class_name": "Sandbox" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Sandbox"] }],

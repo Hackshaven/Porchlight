@@ -34,6 +34,7 @@ export interface SandboxStorage {
 }
 
 export interface DemoEnv {
+  ASSETS?: Env['ASSETS'];
   AI?: AiBinding;
   AI_MODEL?: string;
   FORM_LIMIT?: RateLimiter;
@@ -165,6 +166,7 @@ export class DemoSandbox {
       return {};
     };
     return {
+      ASSETS: this.env.ASSETS,
       DB: this.db,
       STAFF_EMAILS: this.staff,
       EMAIL: { send },

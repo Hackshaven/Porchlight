@@ -82,6 +82,7 @@ export const PACKAGE: PackageFile[] = [
   { match: /^paint\.json$/, name: 'paint.json', does: 'The approved colors, and which buildings use which scheme.', gather: 'The paint code sheet, with the addresses each scheme covers.', see: [['Paint colors', '/paint'], ['An owner\'s page', '/me']] },
   { match: /^faq\.md$/, name: 'faq.md', does: 'Questions and answers in plain language.', gather: 'The questions the manager answers every week, checked against the documents.', see: [['Questions', '/faq']] },
   { match: /^library(\.json$|\/)/, name: 'library.json, library/', does: 'The searchable documents. The AI helper answers only from these.', gather: 'The text of the public documents: declaration, bylaws, rules, design guidelines and policies. Never owner records.', see: [['Documents', '/library'], ['Ask', '/ask']] },
+  { match: /^map\//, name: 'map/', does: 'The 3D map: homes, ground, trees, fences and walks, plus layers that only residents or only the board can see.', gather: 'Public laser scans and aerial photos, the county\'s building outlines, and the association\'s own records of fences, trees and snow routes. Most of the work is here, so leave it for last.', see: [['Map', '/map'], ['The board\'s map', '/desk/map']] },
   { match: /^timeline\.json$/, name: 'timeline.json', does: 'Dates in the neighborhood\'s history.', gather: 'A few dates, each with a source.', see: [['Home', '/'], ['Our story', '/p/our-story']] },
   { match: /^pages\//, name: 'pages/', does: 'Any extra pages, written in Markdown.', gather: 'Whatever the neighborhood wants to say about itself.', see: [['Our story', '/p/our-story']] },
 ];
@@ -107,6 +108,7 @@ export function aboutPage(pack: Pack, packFiles: string[]): string {
 <li>See <a href="/me">an owner's page</a> as Jordan Lee, with their paint colors and requests.</li>
 <li><a href="/desk/people">Link a new owner to their home</a>, the way a manager would after checking the owner list.</li>
 ${helper ? `<li><a href="/ask">Ask ${e(helper)}</a> how tall a fence can be, in any language. The answer shows where it comes from.</li>` : ''}
+<li>Turn <a href="/map">the 3D map</a> around, then open <a href="/desk/map">the board's version</a>, which adds a tree bid and the condition of each fence.</li>
 <li>Read <a href="/demo/inbox">the emails</a> all of that would have sent.</li>
 </ul></section>
 <section aria-labelledby="h-pkg" style="margin-top:40px"><h2 id="h-pkg">What's in the package</h2>

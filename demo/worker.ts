@@ -34,7 +34,7 @@ export class Sandbox extends DemoSandbox {
 }
 
 const SHARED = /^\/(library(\/.*)?|ask)$/;
-const RECORDS = /^\/(request|r\/.*|desk(\/.*)?|me(\/.*)?|signin(\/.*)?|signout|demo\/(inbox|signin))$/;
+const RECORDS = /^\/(request|r\/.*|desk(\/.*)?|map(\/.*)?|me(\/.*)?|signin(\/.*)?|signout|demo\/(inbox|signin))$/;
 
 export async function demo(request: Request, env: WorkerEnv, now = new Date()): Promise<Response> {
   const url = new URL(request.url);
