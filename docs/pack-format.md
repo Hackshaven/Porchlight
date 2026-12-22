@@ -15,6 +15,7 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 | `logo.svg` | no | Square mark shown beside the name in the header (served at `/logo.svg`) |
 | `hero.svg` | no | Wide artwork along the bottom of the home page banner (served at `/hero.svg`) |
 | `art/` | no | Pictures named in `theme.json`, `maintenance.json`, `timeline.json` or `community.json` (see [Pictures](#pictures)) |
+| `map/` | no | A 3D map of the community's land, homes, trees and more, with layers that can be for everyone, residents or the board (see [map.md](map.md)) |
 
 ## community.json
 
@@ -174,7 +175,7 @@ Only put public documents here. Anyone who can open the site can read and search
 
 ## Pages and blocks
 
-Pages are Markdown. A line holding only `{{timeline}}` inserts the timeline block. More blocks (map, gallery, people, document list) come in later phases. A block a community needs that others don't can live in its settings repo until it is general enough to add here.
+Pages are Markdown. A line holding only `{{timeline}}` inserts the timeline block. More blocks (gallery, people, document list) come in later phases. A block a community needs that others don't can live in its settings repo until it is general enough to add here.
 
 ## Pictures
 
@@ -198,4 +199,4 @@ The build also writes a `_headers` file there: pictures are sent with `nosniff`,
 
 ## Safety
 
-All pack text is escaped before it reaches the page. Links may only point at `https:`, `mailto:`, `tel:` or the site itself. Pages run with a Content Security Policy that allows no scripts.
+All pack text is escaped before it reaches the page. Links may only point at `https:`, `mailto:`, `tel:` or the site itself. Pages run with a Content Security Policy that allows no scripts. The [3D map](map.md) is the one page that runs the site's own script.

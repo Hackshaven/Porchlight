@@ -2,6 +2,8 @@
 // The app reads only this shape, so the same code serves any community.
 // docs/pack-format.md explains each field.
 
+import type { BuiltMap } from './map.ts';
+
 export type Who = 'association' | 'owner' | 'shared' | 'ask';
 
 export interface Contact {
@@ -303,6 +305,8 @@ export interface Pack {
    * The build copies each one to the site's static files under /art/ with a content hash in its name.
    */
   art?: Record<string, ArtFile>;
+  /** The 3D map, when the pack has a map/map.json (docs/map.md). */
+  map?: BuiltMap;
 }
 
 export interface ArtFile {

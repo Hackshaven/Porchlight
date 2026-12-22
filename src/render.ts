@@ -228,6 +228,7 @@ export function layout(pack: Pack, title: string, path: string, body: string, he
   if (pack.library && c.assistant) nav.push(['/ask', `Ask ${c.assistant.name}`]);
   if (pack.library) nav.push(['/library', 'Documents']);
   if (pack.paint) nav.push(['/paint', 'Paint colors']);
+  if (pack.map?.manifest.audience === 'everyone') nav.push(['/map', 'Map']);
   for (const p of c.pages || []) nav.push([`/p/${p.slug}`, p.title]);
   const navHtml = nav
     .map(([href, label]) => `<a href="${href}"${href === path ? ' aria-current="page"' : ''}>${e(label)}</a>`)
@@ -324,6 +325,7 @@ export function porch(pack: Pack): string {
     const art = chips.length ? `<span class="swatches" aria-hidden="true">${chips.map((p) => `<i style="background:${p.hex}"></i>`).join('')}</span>` : 'brush';
     tiles.push(['/paint', 'Paint colors', 'The approved colors for each building.', art]);
   }
+  if (pack.map?.manifest.audience === 'everyone') tiles.push(['/map', 'Neighborhood map', 'A 3D map of the homes, trees, walks and more.', 'map']);
   for (const p of c.pages || []) tiles.push([`/p/${p.slug}`, p.title, 'More about the neighborhood.', 'book']);
   const portal = c.contacts.portal;
   if (portal?.url) tiles.push([portal.url, portal.name || 'Owner portal', portal.note || 'Dues, statements and official notices.', 'key']);

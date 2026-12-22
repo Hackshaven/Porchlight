@@ -10,7 +10,14 @@
   // Pictures from the community pack (theme.art, building views, timeline pictures), copied
   // here by `npm run pack` with a content hash in each name and served at /art/ without
   // running the Worker. The rules for them are in the generated _headers file.
-  "assets": { "directory": "./src/generated/public" },
+  // The 3D map's files are in the same folder, but the Worker answers for them, so it can
+  // check who may see each one (docs/map.md). ASSETS is how it reads them. The map's script
+  // is the same for everyone and is served directly.
+  "assets": {
+    "directory": "./src/generated/public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/map/*", "/desk/*", "!/map/viewer/*"]
+  },
   // The records database. Locally this is a SQLite file under .wrangler/; run
   // `npm run db:local` once to create the tables. A real deployment puts its own
   // database id in its settings repo.

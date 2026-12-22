@@ -1,0 +1,164 @@
+// The list of layers: a checkbox for each, and under a layer that is on, its color key,
+// where the information comes from, and its items as buttons that fly to them.
+import { $, day, el, money } from './dom.js';
+import { firstPoint, local, singles, startsIn } from './geo.js';
+import { grassBed, show, visitSection } from './details.js';
+import { flagged } from './labels.js';
+import { colorOf, here, modeOf, refresh, valueOf } from './layers.js';
+import { fly, marks } from './scene.js';
+import { area, layerOf, layers, map, now } from './state.js';
+import { open } from './main.js';
+
+/** On a phone the panel is a sheet that slides over the map. */
+export function sheet(on) {
+  $('#panel').classList.toggle('open', on);
+  document.body.classList.toggle('sheet', on);
+  $('#sheet').setAttribute('aria-expanded', on);
+  $('#sheet').textContent = on ? 'Close layers' : 'Layers';
+}
+
+/** Tree layers all recolor the trees, and band layers all stripe the fences, so only one of each shows at a time. */
+const oneAtATime = (l) => l.kind === 'trees' || l.kind === 'band';
+
+export function panel() {
+  const scroll = $('#panel-body').scrollTop;
+  const rows = [];
+  let group;
+  for (const l of layers) {
+    if (l.group !== group) rows.push(el('h3', { textContent: (group = l.group) }));
+    const box = el('input', { type: 'checkbox', checked: Boolean(l.on), id: 'layer-' + l.id });
+    box.onchange = async () => {
+      l.on = box.checked;
+      if (l.on && oneAtATime(l)) for (const other of layers) if (other !== l && other.kind === l.kind) other.on = false;
+      await refresh();
+      panel();
+      document.getElementById(box.id)?.focus({ preventScroll: true });
+    };
+    const row = el('div', { className: 'layer' }, el('label', {}, box, l.name));
+    if (l.on) row.append(about(l));
+    rows.push(row);
+  }
+  $('#layers').replaceChildren(...rows);
+  $('#panel-body').scrollTop = scroll;
+}
+
+const say = (text, className = '') => el('p', { textContent: text, className });
+const swatch = (color) => {
+  const s = el('span', { className: 'swatch' });
+  s.style.background = color;
+  return s;
+};
+
+/** What shows under a layer that is on. */
+function about(l) {
+  const box = el('div', { className: 'about' });
+  if (l.legend) box.append(...scale(l));
+  const colors = keyOf(l);
+  if (colors.length) box.append(el('ul', { className: 'keys' }, ...colors.map(([label, color]) => el('li', {}, swatch(color), label))));
+  if (l.note) box.append(say(l.note));
+  if (l.source) box.append(say(`Source: ${l.source}${l.when ? `, ${l.when}` : l.asOf ? `, ${day(l.asOf)}` : ''}.${l.audience === 'board' ? ' Board only.' : ''}`));
+  if (l.geo && l.kind === 'points') box.append(items(l.geo.features.map((f, i) => pointItem(l, f, i)).filter(Boolean)));
+  if (l.geo && l.kind === 'grass') box.append(items(l.geo.features.map((f) => bedItem(l, f))));
+  if (l.geo && l.flags) box.append(...sections(l));
+  return box;
+}
+
+function scale(l) {
+  const end = l.ramp.at(-1)[0];
+  const bar = el('div', { className: 'ramp' });
+  bar.style.background = `linear-gradient(90deg,${l.ramp.map(([v, c]) => `${c} ${(v / end) * 100}%`)})`;
+  return [say(l.legend.title), bar, el('div', { className: 'ticks' }, ...l.legend.ticks.map((t) => el('span', { textContent: t })))];
+}
+
+function keyOf(l) {
+  if (l.colors) return Object.entries(l.colors);
+  const mode = l.kind === 'trees' && modeOf(l);
+  if (!mode) return [];
+  const counts = {};
+  now.trees.forEach((t, i) => (counts[mode.keyOf(t, i)] = (counts[mode.keyOf(t, i)] || 0) + 1));
+  return Object.entries(mode.colors).filter(([k]) => counts[k]).map(([k, color]) => [`${k}: ${counts[k]}`, color]);
+}
+
+const items = (list) => el('ul', { className: 'items' }, ...list.map((node) => el('li', {}, node)));
+
+/** Opens the area a shape is in, if it is not the one showing, and tucks the sheet away. */
+async function goTo(f) {
+  const a = map.areas.find((q) => startsIn(q, f));
+  if (a && a !== area) await open(a);
+  sheet(false);
+  return local(area, firstPoint(f));
+}
+
+function pointItem(l, f, i) {
+  const p = f.properties || {};
+  // the same item can be drawn in several places; list it once
+  const same = (q) => q.properties && q.properties.n != null && q.properties.n === p.n && q.properties.title === p.title;
+  if (l.geo.features.findIndex(same) < i && p.n != null) return null;
+  const words = [el('b', { textContent: p.n ?? i + 1 }), el('span', { textContent: (p.title || 'Point') + (f.geometry ? '' : ' (not placed yet)') }), el('span', { className: 'cost', textContent: p.cost ? money(p.cost) : '' })];
+  if (!f.geometry) return el('div', {}, ...words);
+  const button = el('button', { type: 'button' }, ...words);
+  button.onclick = async () => {
+    const [x, y] = await goTo(f);
+    fly(x, y, 110);
+    show(l, f, [...marks.children].find((m) => m.f === f || m.f?.properties === f.properties));
+  };
+  return button;
+}
+
+function bedItem(l, f) {
+  const p = f.properties;
+  const button = el('button', { type: 'button' }, swatch(colorOf(l, f)), el('span', {}, p.title, el('small', { textContent: `${p.count} clumps` })));
+  button.onclick = async () => {
+    const clumps = singles({ features: [f] });
+    const [x, y] = await goTo(clumps[clumps.length >> 1]);
+    grassBed(l, f);
+    fly(x, y, 34, [-0.75, 0.55, 0.55]);
+  };
+  return button;
+}
+
+/** For a fence layer that carries flags: a picker for every section, then the ones to look at, worst first. */
+function sections(l) {
+  const all = l.geo.features;
+  const worst = Object.keys(l.colors);
+  const pick = el(
+    'select',
+    { id: 'pick-section' },
+    el('option', { value: '', textContent: 'Choose a section' }),
+    ...map.areas.map((a) => el('optgroup', { label: a.name }, ...all.map((f, i) => [f, i]).filter(([f]) => startsIn(a, f)).map(([f, i]) => el('option', { value: i, textContent: f.properties.title })))),
+  );
+  pick.onchange = () => pick.value && visit(all[pick.value]);
+  const buttons = flagged(l)
+    .sort((p, q) => worst.indexOf(valueOf(l, q)) - worst.indexOf(valueOf(l, p)))
+    .map((f) => {
+      const b = el('button', { type: 'button' }, swatch(colorOf(l, f)), el('span', {}, f.properties.title, el('small', { textContent: valueOf(l, f) })));
+      b.onclick = () => visit(f);
+      return b;
+    });
+  return [el('label', { htmlFor: 'pick-section', textContent: 'Find a section' }), pick, say(`${buttons.length} of ${all.length} sections are flagged:`), items(buttons)];
+}
+
+async function visit(f) {
+  await goTo(f);
+  layerOf('fence').on = true;
+  await refresh();
+  panel();
+  visitSection(f);
+}
+
+/** Opens a GeoJSON file from the visitor's own device. It is drawn here and sent nowhere. */
+export async function openFile(f) {
+  const said = $('#file-note');
+  try {
+    const geo = JSON.parse(await f.text());
+    if (geo.type !== 'FeatureCollection' || !Array.isArray(geo.features)) throw new Error('not a FeatureCollection');
+    const l = { id: 'file-' + layers.length, group: 'Opened files', name: f.name.replace(/\.(geo)?json$/i, ''), kind: 'shapes', opened: true, color: '#B0327A', opacity: 0.85, on: true, geo, source: 'a file you opened' };
+    const n = singles(geo).filter(here).length;
+    layers.push(l);
+    await refresh();
+    panel();
+    said.textContent = n ? `${n} item${n > 1 ? 's' : ''} from ${f.name} ${n > 1 ? 'are' : 'is'} on the map.` : `${f.name} opened, but nothing in it falls inside this area.`;
+  } catch {
+    said.textContent = `${f.name} could not be read as GeoJSON.`;
+  }
+}

@@ -6,7 +6,7 @@ Porchlight gives an owners association one place for the things neighbors actual
 
 The code is the same for every community. Everything that makes a site about one particular neighborhood (its name, history, rules in plain language, colors, contacts and settings) comes from a **community pack** that each deployment keeps in its own private repo. This repo ships a made-up demo community, Maple Commons, so you can run it right away.
 
-> Status: phase 1 in progress. The public "porch" works (home page, house explorer, questions with search, paint colors, custom pages), requests with private tracking links and a staff desk behind Cloudflare Access ([docs/requests.md](docs/requests.md)), a document library whose search quotes each passage with its document, page and section ([docs/pack-format.md](docs/pack-format.md#libraryjson)), an Ask page where an AI helper answers from those documents and cites them ([docs/ask.md](docs/ask.md)), resident sign-in by emailed code with a "Your home" page ([docs/signin.md](docs/signin.md)), and request emails with optional spam guards ([docs/requests.md](docs/requests.md#emails)).
+> Status: phase 1 in progress. The public "porch" works (home page, house explorer, questions with search, paint colors, custom pages), requests with private tracking links and a staff desk behind Cloudflare Access ([docs/requests.md](docs/requests.md)), a document library whose search quotes each passage with its document, page and section ([docs/pack-format.md](docs/pack-format.md#libraryjson)), an Ask page where an AI helper answers from those documents and cites them ([docs/ask.md](docs/ask.md)), resident sign-in by emailed code with a "Your home" page ([docs/signin.md](docs/signin.md)), request emails with optional spam guards ([docs/requests.md](docs/requests.md#emails)), and a 3D map of the neighborhood with layers for everyone, residents or the board ([docs/map.md](docs/map.md)).
 
 ## Try it
 
@@ -38,10 +38,12 @@ Cloudflare D1 and R2        records: owners, requests, votes, files (never in an
 | Path | What it is |
 | --- | --- |
 | `src/` | The Worker: routing, pages, safe Markdown, pack validation |
+| `viewer/` | The 3D map's browser script, built on three.js (the only script a page runs) |
 | `packs/demo/` | Maple Commons, a made-up community used for development and tests |
 | `packs/law/` | Clocks and notes from public law, shared by every community in a state (CC BY 4.0) |
 | `migrations/` | The D1 records schema |
 | `scripts/build-pack.ts` | Validates a pack folder and bundles it for the Worker |
+| `scripts/demo-map.ts` | Draws the demo community's made-up 3D map |
 | `scripts/check-deny-list.ts` | Fails if a private deny list matches anything in the repo or its history |
 
 ## Keeping communities out of the code
@@ -57,7 +59,7 @@ This repo must never hold a real community's name, streets, people, domains or d
 | Phase | What it adds |
 | --- | --- |
 | 0 | Public porch from a community pack (done) |
-| 1 | Requests with private tracking pages and clocks, a staff desk behind Cloudflare Access (done); document library with cited search (done); Ask page that answers from the documents with citations (done); resident sign-in by emailed code, with a "Your home" page (done; passkeys later); request emails, rate limits and an optional Turnstile check (done) |
+| 1 | Requests with private tracking pages and clocks, a staff desk behind Cloudflare Access (done); document library with cited search (done); Ask page that answers from the documents with citations (done); resident sign-in by emailed code, with a "Your home" page (done; passkeys later); request emails, rate limits and an optional Turnstile check (done); 3D map from the community pack (done; pins and flags saved from the map later) |
 | 2 | Board room: needs-you queue, projects, finance view, meeting packet digest |
 | 3 | More AI helpers: request triage, draft replies and minutes (drafts only) |
 | 4 | Connectors and plugins: email forwarding, recordings, document stores |
