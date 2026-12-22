@@ -19,15 +19,15 @@ Each level sees what the levels before it see. The rules are enforced by the Wor
 - The browser is sent a list of only the layers that person may see.
 - Every map file has a public name made from a hash of its content, and the Worker checks each request for one. A file is as open as the most open layer that uses it, and never more open than the map.
 - The home page, the header and "Your home" link to the map only when the person could open it.
-- The build refuses a layer whose private values sit in a file that a more open layer also uses. Put those values in a `facts` file instead (below).
+- The build refuses a layer whose private values sit in a file that a more open layer also uses. Put those values in a `facts` file instead (below). Shapes can be shared; `facts`, `mask` and `near` files, and `grid` pictures, can't.
 
-**Tree names are part of the area's trees file**, so everyone who can open the map can read them. A tree list layer can't be stricter than the map.
+**House numbers, street names and tree names are part of the area**, so everyone who can open the map can read them. The build refuses an `addresses`, `streets` or tree list layer that is stricter than the map, and a stricter `compare` layer unless each list it compares is also a layer everyone with the map can see. To keep names from people, leave them out of the area.
 
 Don't put records about people in map files. Names, balances, requests and votes belong in the database.
 
 ## The plain list
 
-`/map/list` and `/desk/map/list` say everything on the map in words, under the same rules. The build writes the list from the same files, so it can't fall behind. It is for anyone who can't use a 3D picture, or would rather read.
+`/map/list` and `/desk/map/list` say everything on the map in words, under the same rules: each layer's items with what their cards say, and under each area its homes, small structures and trees. The build writes the list from the same files, so it can't fall behind. It is for anyone who can't use a 3D picture, or would rather read.
 
 ## Turning it on
 
@@ -83,7 +83,7 @@ Each area names these `files`:
 | `trees` | A list of trees: `x`, `y`, height `h`, crown radius `r`, lowest branches `lo`, shape `pt` (under 0.3 is drawn as a conifer when no list names the tree), color `c`, and `names` by tree list |
 | `things` | Optional small structures, such as a mail shelter, made of bars (`beams`) and flat `sheets` in centimeters |
 
-A building has its `addresses`, `paint` group, `height`, `body` and `trim` colors, and a `mesh` of triangles in centimeters: corners `v`, picture positions `uv` in 8192nds, a direction `n` per triangle in hundredths, and a `kind` per triangle (0 roof, 1 wall, 2 trim, 4 metal roof). It can also have drawn walls: `walls` are strips along the ground with a surface (metal, siding, stone), `parts` are doors, windows and rails placed on them, `boxes` are light boxes on the roof, and `tones` are the ten colors they use. `scripts/demo-map.ts` builds simple gable houses with all of these in about a hundred lines, and says what each number is.
+A building has its `addresses`, `paint` group, `height`, `body` and `trim` colors, and a `mesh` of triangles in centimeters: corners `v`, picture positions `uv` in 8192nds, a direction `n` per triangle in hundredths, and a `kind` per triangle (0 roof, 1 wall, 2 trim, 4 metal roof). It can also have drawn walls: `walls` are strips along the ground with a surface (metal, siding, stone), `parts` are doors, windows and rails placed on them, `boxes` are light boxes on the roof, and `tones` are the ten colors they use, numbered 0 to 9. A building with `walls` needs all ten. `scripts/demo-map.ts` builds simple gable houses with all of these in about a hundred lines, and says what each number is.
 
 ### Layers
 
@@ -102,7 +102,7 @@ Every layer has an `id`, `group`, `name`, `kind` and `audience`. `on` turns it o
 | `trees` | Colors the trees | `mode`: `list` (one list), `compare` (where two lists disagree) or `close` (branches near a building) |
 | `show-trees` | A switch for hiding the trees | |
 
-`data` is the name of a GeoJSON file. A feature's `title`, `what`, `detail`, `status`, `cost` and similar properties fill its card. A feature with no shape is listed as not placed yet, so nothing from a bid goes missing.
+`data` is the name of a GeoJSON file. A feature's `title`, `what`, `detail`, `status`, `cost` and similar properties fill its card. A feature with no shape is listed as not placed yet, so nothing from a bid goes missing. The build checks that each shape is one its kind of layer can draw: a `Point` for `points`, a `LineString` for `path`, and lines for `fence` and `band`.
 
 `facts` keeps the private part of a layer in its own file: `{ "F5": { "state": "Needs repair", "note": "..." } }`, joined to the items in `data` by their `id`. That way everyone can see a fence, and only the board sees its condition.
 

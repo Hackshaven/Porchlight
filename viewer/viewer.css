@@ -32,8 +32,9 @@ button[aria-pressed=true] { background: var(--brand); color: var(--on-brand); bo
 #tools .word { font-size: 14px; padding: 4px 8px; }
 
 /* the layer list */
-#panel { position: fixed; left: 0; top: 0; bottom: 0; width: 340px; background: var(--paper); border-right: 1px solid var(--line); }
-#panel-body { height: 100%; overflow: auto; padding: 16px 18px 32px; }
+#panel { position: fixed; left: 0; top: 0; bottom: 0; width: 340px; background: var(--paper); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+#panel-body { flex: 1; min-height: 0; overflow: auto; padding: 0 18px 32px; }
+#bar { display: flex; gap: 8px; padding: 16px 18px 0; }
 #sheet { display: none; }
 .lead { margin: 12px 0 14px; color: var(--soft); }
 .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
@@ -76,7 +77,7 @@ label[for=find] { display: block; font-weight: 700; margin-bottom: 4px; }
 /* pins, house numbers and names over the picture */
 .pin { position: absolute; left: 0; top: 0; width: 44px; height: 44px; margin: -38px 0 0 -22px; padding: 0; min-width: 0; border: 0; background: none !important; pointer-events: auto; }
 .pin i { position: absolute; left: 8px; top: 6px; width: 28px; height: 28px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); border: 2px solid #fff; box-shadow: 0 1px 4px #0006; }
-.pin span { position: absolute; left: 0; width: 44px; top: 12px; text-align: center; color: #fff; font-size: 12px; line-height: 17px; }
+.pin span { position: absolute; left: 0; width: 44px; top: 12px; text-align: center; font-size: 12px; line-height: 17px; }
 .pin.sel i { outline: 3px solid var(--focus); }
 .tag { position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 12px; line-height: 16px; font-weight: 700; padding: 1px 5px; border-radius: 4px; background: var(--paper); color: var(--ink); }
 .tag.num { background: var(--brand); color: var(--on-brand); }
@@ -89,9 +90,12 @@ label[for=find] { display: block; font-weight: 700; margin-bottom: 4px; }
   #top { left: 0; padding: 10px 12px; gap: 6px 8px; }
   h1 { font-size: 18px; }
   #tools { right: 10px; top: 42%; }
-  #panel { top: auto; width: 100%; max-height: 72vh; border-right: 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; }
-  #sheet { display: block; width: 100%; border: 0; border-radius: 0; min-height: 64px; font-size: 17px; flex: none; }
-  #panel-body { display: none; height: auto; padding-top: 6px; }
+  #panel { top: auto; width: 100%; max-height: 72vh; border-right: 0; border-top: 1px solid var(--line); }
+  /* the links stay in the bar, so they work even if the map can't start */
+  #bar { padding: 10px; flex: none; align-items: center; }
+  #bar .btn { font-size: 14px; padding: 0 10px; }
+  #sheet { display: block; flex: 1; min-width: 0; font-size: 17px; }
+  #panel-body { display: none; }
   #panel.open #panel-body { display: block; }
   #card { left: 10px; right: 10px; width: auto; bottom: 74px; max-height: 38vh; }
   body.sheet #card { display: none; }

@@ -15,7 +15,7 @@ export const feet = (meters) => Math.round(meters * 3.28084);
 export const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 /** Where this page lives: /map for everyone, /desk/map for staff. The files sit under it. */
-const base = document.documentElement.dataset.base || '/map';
+export const base = document.documentElement.dataset.base || '/map';
 
 export async function get(path, as = 'json') {
   const res = await fetch(`${base}/${path}`);

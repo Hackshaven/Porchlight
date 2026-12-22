@@ -3,7 +3,7 @@
 import * as T from 'three';
 import { el } from './dom.js';
 import { linesOf } from './fence.js';
-import { local, singles } from './geo.js';
+import { inkOn, local, singles } from './geo.js';
 import { colorOf, here, valueOf } from './layers.js';
 import { section, show } from './details.js';
 import { cam, ctl, distance, height, marks } from './scene.js';
@@ -15,7 +15,9 @@ import { area, isOn, layers, now } from './state.js';
 function pin(at, x, y, { color = '#555555', text, label, f, open }) {
   const dot = el('i');
   dot.style.background = color;
-  const m = el('button', { className: 'pin', type: 'button' }, dot, el('span', { textContent: text }));
+  const sign = el('span', { textContent: text });
+  sign.style.color = inkOn(color);
+  const m = el('button', { className: 'pin', type: 'button' }, dot, sign);
   m.setAttribute('aria-label', label);
   m.at = at;
   m.f = f;
@@ -29,7 +31,7 @@ function pointPin(l, f, i) {
   const p = f.properties || {};
   const [x, y] = local(area, f.geometry.coordinates);
   const at = new T.Vector3(x, y, height(now, x, y) + (l.pinHeight ?? 14));
-  pin(at, x, y, { color: l.color, text: String(p.n ?? i + 1).slice(0, 3), label: p.title || p.name || `Point ${i + 1}`, f, open: (m) => show(l, f, m) });
+  pin(at, x, y, { color: colorOf(l, f), text: String(p.n ?? i + 1).slice(0, 3), label: p.title || p.name || `Point ${i + 1}`, f, open: (m) => show(l, f, m) });
 }
 
 /** A route through the air, such as a drone's: a tube at its height, with a pin at the start. */

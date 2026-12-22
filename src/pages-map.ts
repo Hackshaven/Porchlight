@@ -33,7 +33,7 @@ ${fonts}
 <div id="stage">
 <canvas id="view" tabindex="0" role="application" aria-label="3D model of the neighborhood. Arrow keys turn it and zoom, plus and minus zoom. The plain list has the same information in words."></canvas>
 <div id="marks"></div>
-<p id="load" role="status">Loading the map…</p>
+<p id="load" role="status">Loading the map…<noscript> It needs JavaScript. <a href="${base}/list">The plain list</a> has the same information.</noscript></p>
 </div>
 <header id="top">
 <h1>${e(m.title)}</h1>
@@ -53,10 +53,8 @@ ${fonts}
 <div id="card-body"></div>
 </section>
 <aside id="panel" aria-label="Map layers">
-<button type="button" id="sheet" aria-expanded="false" aria-controls="panel-body">Layers</button>
+<div id="bar"><button type="button" id="sheet" aria-expanded="false" aria-controls="panel-body">Layers</button><a class="btn" href="${backHref}">${backLabel}</a><a class="btn" href="${base}/list">View as a list</a></div>
 <div id="panel-body">
-<div class="row"><a class="btn" href="${backHref}">${backLabel}</a><a class="btn" href="${base}/list">View as a list</a></div>
-<noscript><p class="lead">The 3D map needs JavaScript. <a href="${base}/list">The plain list</a> has the same information.</p></noscript>
 ${m.lead ? `<p class="lead">${e(m.lead)}</p>` : ''}
 <label for="find">Find a home${places ? ' or place' : ''}</label>
 <select id="find"><option value="">Choose an address</option></select>
@@ -91,15 +89,19 @@ export function mapList(pack: Pack, map: BuiltMap, level: MapAudience, base: Map
       const streets = layers.some((l) => l.kind === 'streets') ? [...new Set((a.streets || []).map((s) => s.name))] : [];
       return `<section class="card" aria-labelledby="area-${e(a.id)}"><h3 id="area-${e(a.id)}">${e(a.name)}</h3>
 <p>${a.addresses.length} ${a.addresses.length === 1 ? 'address' : 'addresses'}: ${e(a.addresses.map((h) => h.name).join(', '))}.</p>
-${streets.length ? `<p>Streets: ${e(streets.join(', '))}.</p>` : ''}${a.places?.length ? `<p>Also here: ${e(a.places.map((p) => p.name).join(', '))}.</p>` : ''}</section>`;
+${streets.length ? `<p>Streets: ${e(streets.join(', '))}.</p>` : ''}
+${fold('Homes', map.inside[a.id].homes)}${fold('Small structures', map.inside[a.id].things)}${fold('Trees', map.inside[a.id].trees)}</section>`;
     })
     .join('');
+  const kinds = Object.entries(m.buildingNotes || {});
   const groups = [...new Set(layers.map((l) => l.group))];
   const body = `<main id="content"><div class="wrap">
 <p><a href="${base}">Back to the 3D map</a> · <a href="${backHref}">${backLabel}</a></p>
 <h1>${e(m.title)}, as a list</h1>
 <p style="max-width:780px">Everything on the map, in words.${m.lead ? ` ${e(m.lead)}` : ''}</p>
 <h2>Areas</h2>${areas}
+${kinds.length ? `<h3>How the homes are drawn</h3><ul style="max-width:780px">${kinds.map(([kind, note]) => `<li><strong>${e(kind)}:</strong> ${e(note)}</li>`).join('')}</ul>` : ''}
+${m.trees?.source ? `<p style="max-width:780px">Trees: ${e(m.trees.source)}</p>` : ''}
 ${groups.map((g) => `<h2>${e(g)}</h2>${layers.filter((l) => l.group === g).map((l) => layerCard(map, l)).join('')}`).join('\n')}
 ${planned.length ? `<h2>Room for later</h2><ul>${planned.map((p) => `<li><strong>${e(p.name)}.</strong> ${e(p.needs)}</li>`).join('')}</ul>` : ''}
 ${m.trust?.length ? `<h2>What to trust</h2><ul style="max-width:780px">${m.trust.map((t) => `<li>${e(t)}</li>`).join('')}</ul>` : ''}
@@ -108,15 +110,18 @@ ${m.credits ? `<p><small>${e(m.credits)}</small></p>` : ''}
   return layout(pack, `${m.title}, as a list`, base, body);
 }
 
+const line = (i: MapItem) => {
+  const near = i.near && !i.title.includes(i.near) ? `near ${i.near}` : '';
+  const facts = [...i.facts, near].filter(Boolean).join('; ');
+  return `<li><strong>${e(i.title)}</strong>${i.count > 1 ? ` (${i.count})` : ''}${facts ? `: ${e(facts)}` : ''}</li>`;
+};
+
+const fold = (name: string, items: MapItem[]) => (items.length ? `<details><summary>${e(name)} (${items.length})</summary><ul>${items.map(line).join('')}</ul></details>` : '');
+
 function layerCard(map: BuiltMap, l: MapLayer): string {
   const items = map.items[l.id] || [];
   const when = l.when || (l.asOf ? day(l.asOf) : '');
   const source = [l.source ? `Source: ${l.source}${when ? `, ${when}` : ''}.` : '', audienceNote(map, l)].filter(Boolean).join(' ');
-  const line = (i: MapItem) => {
-    const near = i.near && !i.title.includes(i.near) ? `near ${i.near}` : '';
-    const facts = [...i.facts, near].filter(Boolean).join('; ');
-    return `<li><strong>${e(i.title)}</strong>${i.count > 1 ? ` (${i.count})` : ''}${facts ? `: ${e(facts)}` : ''}</li>`;
-  };
   const lists = map.manifest.areas
     .map((a) => ({ name: a.name, items: items.filter((i) => i.area === a.id) }))
     .concat({ name: 'Not placed', items: items.filter((i) => !i.area) })
@@ -125,7 +130,7 @@ function layerCard(map: BuiltMap, l: MapLayer): string {
     .join('');
   const count = items.length;
   return `<section class="card" aria-labelledby="layer-${e(l.id)}"><h3 id="layer-${e(l.id)}">${e(l.name)}</h3>
-${l.note ? `<p>${e(l.note)}</p>` : ''}${source ? `<p><small>${e(source)}</small></p>` : ''}
+${l.note ? `<p>${e(l.note)}</p>` : ''}${l.cardNote ? `<p>${e(l.cardNote)}</p>` : ''}${source ? `<p><small>${e(source)}</small></p>` : ''}
 ${count > 12 ? `<details><summary>Show the ${count} lines</summary>${lists}</details>` : lists}</section>`;
 }
 

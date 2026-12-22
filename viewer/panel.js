@@ -1,13 +1,13 @@
 // The list of layers: a checkbox for each, and under a layer that is on, its color key,
 // where the information comes from, and its items as buttons that fly to them.
 import { $, day, el, money } from './dom.js';
-import { firstPoint, local, singles, startsIn } from './geo.js';
+import { firstPoint, local, shapeProblem, singles, startsIn } from './geo.js';
 import { grassBed, show, visitSection } from './details.js';
 import { flagged } from './labels.js';
 import { colorOf, here, modeOf, refresh, valueOf } from './layers.js';
 import { fly, marks } from './scene.js';
 import { area, layerOf, layers, map, now } from './state.js';
-import { open } from './main.js';
+import { open } from './app.js';
 
 /** On a phone the panel is a sheet that slides over the map. */
 export function sheet(on) {
@@ -81,10 +81,10 @@ function keyOf(l) {
 
 const items = (list) => el('ul', { className: 'items' }, ...list.map((node) => el('li', {}, node)));
 
-/** Opens the area a shape is in, if it is not the one showing, and tucks the sheet away. */
+/** Opens the area a shape is in, if it is not the one showing, and tucks the sheet away. Null if another area was chosen meanwhile. */
 async function goTo(f) {
   const a = map.areas.find((q) => startsIn(q, f));
-  if (a && a !== area) await open(a);
+  if (a && a !== area && !(await open(a))) return null;
   sheet(false);
   return local(area, firstPoint(f));
 }
@@ -98,8 +98,9 @@ function pointItem(l, f, i) {
   if (!f.geometry) return el('div', {}, ...words);
   const button = el('button', { type: 'button' }, ...words);
   button.onclick = async () => {
-    const [x, y] = await goTo(f);
-    fly(x, y, 110);
+    const spot = await goTo(f);
+    if (!spot) return;
+    fly(...spot, 110);
     show(l, f, [...marks.children].find((m) => m.f === f || m.f?.properties === f.properties));
   };
   return button;
@@ -110,9 +111,10 @@ function bedItem(l, f) {
   const button = el('button', { type: 'button' }, swatch(colorOf(l, f)), el('span', {}, p.title, el('small', { textContent: `${p.count} clumps` })));
   button.onclick = async () => {
     const clumps = singles({ features: [f] });
-    const [x, y] = await goTo(clumps[clumps.length >> 1]);
+    const spot = await goTo(clumps[clumps.length >> 1]);
+    if (!spot) return;
     grassBed(l, f);
-    fly(x, y, 34, [-0.75, 0.55, 0.55]);
+    fly(...spot, 34, [-0.75, 0.55, 0.55]);
   };
   return button;
 }
@@ -139,7 +141,7 @@ function sections(l) {
 }
 
 async function visit(f) {
-  await goTo(f);
+  if (!(await goTo(f))) return;
   layerOf('fence').on = true;
   await refresh();
   panel();
@@ -149,16 +151,25 @@ async function visit(f) {
 /** Opens a GeoJSON file from the visitor's own device. It is drawn here and sent nowhere. */
 export async function openFile(f) {
   const said = $('#file-note');
+  let l;
   try {
     const geo = JSON.parse(await f.text());
     if (geo.type !== 'FeatureCollection' || !Array.isArray(geo.features)) throw new Error('not a FeatureCollection');
-    const l = { id: 'file-' + layers.length, group: 'Opened files', name: f.name.replace(/\.(geo)?json$/i, ''), kind: 'shapes', opened: true, color: '#B0327A', opacity: 0.85, on: true, geo, source: 'a file you opened' };
+    const bad = geo.features.map((q) => q?.geometry && shapeProblem(q.geometry)).find(Boolean);
+    if (bad) throw new Error(bad);
+    l = { id: 'file-' + layers.length, group: 'Opened files', name: f.name.replace(/\.(geo)?json$/i, ''), kind: 'shapes', opened: true, color: '#B0327A', opacity: 0.85, on: true, geo, source: 'a file you opened' };
     const n = singles(geo).filter(here).length;
     layers.push(l);
     await refresh();
     panel();
     said.textContent = n ? `${n} item${n > 1 ? 's' : ''} from ${f.name} ${n > 1 ? 'are' : 'is'} on the map.` : `${f.name} opened, but nothing in it falls inside this area.`;
-  } catch {
+  } catch (err) {
+    console.error(err);
     said.textContent = `${f.name} could not be read as GeoJSON.`;
+    // if it got as far as being drawn, take it off again so the rest of the map keeps working
+    if (layers.includes(l)) {
+      layers.splice(layers.indexOf(l), 1);
+      await refresh();
+    }
   }
 }

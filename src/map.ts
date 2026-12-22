@@ -151,11 +151,21 @@ export interface MapItem {
   count: number;
 }
 
+/** What stands in an area, in words: the homes and small structures, and every tree. Everyone who can open the map gets these. */
+export interface AreaItems {
+  homes: MapItem[];
+  things: MapItem[];
+  trees: MapItem[];
+}
+
 /** What the build puts in the pack: the manifest with each file's public name, and who may fetch each file. */
 export interface BuiltMap {
   manifest: MapManifest;
   files: Record<string, MapAudience>;
+  /** The plain list's lines, by layer id. */
   items: Record<string, MapItem[]>;
+  /** The plain list's lines for what is in each area, by area id. */
+  inside: Record<string, AreaItems>;
   viewer: { js: string; css: string };
 }
 

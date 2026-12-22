@@ -4,6 +4,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
 import { linkHome } from '../src/homes.ts';
 import { buildMap } from '../src/map-build.ts';
+import { inkOn, shapeProblem } from '../viewer/geo.js';
 import { mayFetch, sameForAll, type BuiltMap, type MapAudience, type MapManifest } from '../src/map.ts';
 import type { OutgoingEmail } from '../src/signin.ts';
 import type { Pack } from '../src/types.ts';
@@ -53,6 +54,7 @@ test('visitors get the map page, with a script policy no other page has', async 
   assert.match(body, /<script type="module" src="\/map\/viewer\/viewer-[0-9a-f]{10}\.js">/);
   assert.match(body, /<a class="btn" href="\/map\/list">View as a list<\/a>/);
   assert.match(body, /<label for="find">/);
+  assert.match(body, /<noscript> It needs JavaScript\. <a href="\/map\/list">The plain list<\/a>/);
   assert.ok(existsSync(new URL(`${files}/map/viewer/${map.viewer.js}`)));
 });
 
@@ -180,6 +182,14 @@ test('the list says what the map shows', async () => {
   assert.match(body, /4\. Deep water the new trees<\/strong>: \$300; Waiting for the board; The bid does not say which trees\.; not placed on the map yet/);
   assert.match(body, /Association<\/strong> \(6\): Lane, court or parking<\/li>/);
   assert.match(body, /13 addresses: 2 Orchard Lane, 4 Orchard Lane/);
+  // what a tap on the map says is here too
+  assert.match(body, /2 Orchard Lane, 4 Orchard Lane, 6 Orchard Lane, 8 Orchard Lane<\/strong>: 31 ft tall; paint group: Building A; Body: River Stone/);
+  assert.match(body, /Mail kiosk<\/strong>: Height: 10\.4 ft; Boxes: 3 cluster units, 13 homes/);
+  assert.match(body, /Trees \(5\d\)<\/summary>/);
+  assert.match(body, /<strong>Crabapple<\/strong>: \d+ ft tall; \d+ ft wide; Arborist’s visit, 2026: Crabapple, Orchard Lane row; Inventory, 2019: Crabapple, no\. 1; near/);
+  assert.match(body, /1\. Roof photo loop<\/strong>: High; Height: 100 ft above takeoff/);
+  assert.match(body, /Rain garden<\/strong>: Holds water for a day after a storm/);
+  assert.match(body, /Cut back once a year, in late winter\./);
   assert.match(body, /Hackberry or [A-Z]/, 'a tree the two lists disagree about');
 });
 
@@ -216,8 +226,13 @@ test('a file is as open as its most open layer, but never more open than the map
 });
 
 test('the build refuses layers that would leak a stricter layer’s facts', () => {
-  assert.match(problems((m) => (of(m, 'fence-who').audience = 'board')), /"fence-who" is for the board, but its "who" values are in fences\.json/);
-  assert.match(problems((m) => (of(m, 'inventory').audience = 'board')), /"inventory" is for the board, but its tree names/);
+  assert.match(problems((m) => (of(m, 'fence-who').audience = 'board')), /"fence-who" is for the board, but a more open layer uses fences\.json too/);
+  assert.match(problems((m) => (of(m, 'fence-condition').by = 'who')), /"fence-condition" is for the board, but its "who" values are in fences\.json/);
+  assert.match(problems((m) => (of(m, 'fence-who').facts = 'fence-condition.json')), /"fence-condition" is for the board, but a more open layer uses one of its files too/);
+  assert.match(problems((m) => (of(m, 'inventory').audience = 'board')), /"inventory" is for the board, but its tree names \(inventory-2019\)/);
+  assert.match(problems((m) => (m.layers = m.layers.filter((l) => l.id !== 'visit'))), /"tree-check" is for the board, but its tree names \(visit-2026\)/);
+  assert.match(problems((m) => (of(m, 'streets').audience = 'board')), /"streets" is for the board, but everyone with the map gets the streets/);
+  assert.match(problems((m) => (of(m, 'numbers').audience = 'residents')), /"numbers" is for the residents, but everyone with the map gets the addresses/);
   assert.match(problems(() => {}, {}), /community\.signIn is needed/);
 });
 
@@ -233,4 +248,46 @@ test('the build explains bad paths, files and settings', () => {
   assert.match(problems((m) => (of(m, 'visit').list = 'lost')), /unknown tree list "lost"/);
   assert.match(problems((m) => m.layers.push({ ...of(m, 'walks') })), /listed twice/);
   assert.match(problems((m) => (m.areas = [])), /at least one area/);
+});
+
+/** The demo map with one of its JSON files changed. */
+const changed = (file: string, change: (data: any) => void) =>
+  problems(() => {}, { signIn: {} }, (p) => {
+    if (p !== file) return read(p);
+    const data = JSON.parse(new TextDecoder().decode(read(p)));
+    change(data);
+    return new TextEncoder().encode(JSON.stringify(data));
+  });
+
+test('the build refuses what the viewer could not draw', () => {
+  assert.match(changed('buildings.json', (b) => b[0].tones.pop()), /building 1 has walls, so it needs parts, boxes and ten tones/);
+  assert.match(changed('buildings.json', (b) => (b[1].parts[0][1] = 10)), /building 2 uses a tone it doesn't have/);
+  assert.match(changed('walks.json', (g) => (g.features[0].geometry.coordinates = [0, 0])), /Orchard Lane walk, north side has a LineString whose coordinates don't fit/);
+  assert.match(changed('fences.json', (g) => (g.features[0].geometry = { type: 'Point', coordinates: [0, 0] })), /West rail fence, part 1 of 2 is a Point, which a "fence" layer can't draw/);
+});
+
+test('shapes are checked before they are drawn', () => {
+  const fine: Array<[string, unknown]> = [
+    ['Point', [1, 2]],
+    ['MultiPoint', [[1, 2]]],
+    ['LineString', [[1, 2], [3, 4]]],
+    ['MultiLineString', [[[1, 2], [3, 4]]]],
+    ['Polygon', [[[0, 0], [1, 0], [1, 1], [0, 0]]]],
+    ['MultiPolygon', [[[[0, 0], [1, 0], [1, 1], [0, 0]]]]],
+  ];
+  for (const [type, coordinates] of fine) assert.equal(shapeProblem({ type, coordinates }), null, type);
+  for (const [type, coordinates] of [['LineString', [0, 0]], ['LineString', [[0, 0]]], ['Point', ['a', 'b']], ['Polygon', [[0, 0], [1, 1]]], ['GeometryCollection', undefined]] as const) {
+    assert.ok(shapeProblem({ type, coordinates }), type);
+  }
+});
+
+test('the sign on a pin can be read on any color', () => {
+  const light = (hex: string) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const contrast = (a: string, b: string) => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05);
+  assert.equal(inkOn('#E2A400'), '#000000');
+  assert.equal(inkOn('#2B62C9'), '#ffffff');
+  for (let v = 0; v < 256; v += 5) {
+    const gray = `#${v.toString(16).padStart(2, '0').repeat(3)}`;
+    assert.ok(contrast(gray, inkOn(gray)) >= 4.5, gray);
+  }
 });

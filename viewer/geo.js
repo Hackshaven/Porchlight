@@ -80,3 +80,26 @@ export const startsIn = (area, f, slack = 0) => {
   const [x, y] = local(area, firstPoint(f));
   return x > -slack && y > -slack && x < area.size[0] + slack && y < area.size[1] + slack;
 };
+
+const isSpot = (c) => Array.isArray(c) && Number.isFinite(c[0]) && Number.isFinite(c[1]);
+const isLine = (c, least) => Array.isArray(c) && c.length >= least && c.every(isSpot);
+const isPolygon = (c) => Array.isArray(c) && c.length > 0 && c.every((ring) => isLine(ring, 4));
+const isMany = (each) => (c) => Array.isArray(c) && c.length > 0 && c.every(each);
+const SHAPES = {
+  Point: isSpot,
+  LineString: (c) => isLine(c, 2),
+  Polygon: isPolygon,
+  MultiPoint: isMany(isSpot),
+  MultiLineString: isMany((c) => isLine(c, 2)),
+  MultiPolygon: isMany(isPolygon),
+};
+
+/** What keeps a GeoJSON shape from being drawn, or null when it is fine. */
+export const shapeProblem = ({ type, coordinates }) =>
+  !Object.hasOwn(SHAPES, type) ? `has a shape of type "${type}"` : SHAPES[type](coordinates) ? null : `has a ${type} whose coordinates don't fit that type`;
+
+/** Black or white, whichever is easier to read on a color. One of them always meets WCAG AA. */
+export const inkOn = (hex) => {
+  const [r, g, b] = rgb(hex).map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#000000' : '#ffffff';
+};

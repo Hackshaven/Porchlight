@@ -4,11 +4,11 @@
 
 import { createHash } from 'node:crypto';
 import { imageSize } from './art.ts';
-import { LAYER_KINDS, MAP_AUDIENCES, rank, type BuiltMap, type MapArea, type MapAudience, type MapItem, type MapLayer, type MapManifest } from './map.ts';
+import { LAYER_KINDS, MAP_AUDIENCES, rank, type AreaItems, type BuiltMap, type MapArea, type MapAudience, type MapItem, type MapLayer, type MapManifest } from './map.ts';
 import type { Pack } from './types.ts';
 // The viewer's own plain functions, so the list and the picture always agree.
 import { FENCE_KINDS } from '../viewer/fence-kinds.js';
-import { local, startsIn } from '../viewer/geo.js';
+import { local, shapeProblem, startsIn } from '../viewer/geo.js';
 import { LISTS_DISAGREE, compareKey, listById, nameOn, treeMode } from '../viewer/treelists.js';
 
 /** Cloudflare's limit for one static file is 25 MiB. Keep well under it: phones have to load these. */
@@ -34,7 +34,7 @@ export interface MapBuild {
   errors: string[];
 }
 
-export function buildMap(source: MapManifest, pack: Pick<Pack, 'community'>, read: ReadMapFile): MapBuild {
+export function buildMap(source: MapManifest, pack: Pick<Pack, 'community' | 'paint'>, read: ReadMapFile): MapBuild {
   const manifest = structuredClone(source);
   const errors = checkManifest(manifest, pack);
   const output = new Map<string, Uint8Array>();
@@ -74,10 +74,10 @@ export function buildMap(source: MapManifest, pack: Pick<Pack, 'community'>, rea
   const listing: Listing = { manifest, areas: {}, layers: {} };
   for (const a of manifest.areas) {
     const buildings = a.files.buildings;
-    const trees = a.files.trees;
+    const { trees, things } = a.files;
     for (const [key, path] of Object.entries(a.files)) a.files[key as 'ground'] = use(path, `map area "${a.id}"`, manifest.audience);
     if (a.around?.models) a.around.models = use(a.around.models, `map area "${a.id}"`, manifest.audience);
-    listing.areas[a.id] = { trees: parsed.get(trees) || [] };
+    listing.areas[a.id] = { trees: parsed.get(trees) || [], buildings: parsed.get(buildings) || [], things: (things && parsed.get(things)?.items) || [] };
     if (parsed.has(buildings)) errors.push(...buildingProblems(a, parsed.get(buildings), manifest));
   }
   for (const l of manifest.layers) {
@@ -112,7 +112,8 @@ export function buildMap(source: MapManifest, pack: Pick<Pack, 'community'>, rea
     const list = itemsOf(l, listing);
     if (list.length) items[l.id] = list;
   }
-  return { map: { manifest, files, items }, output, errors };
+  const inside = Object.fromEntries(manifest.areas.map((a) => [a.id, areaItems(a, listing, pack)]));
+  return { map: { manifest, files, items, inside }, output, errors };
 }
 
 // ---------- checks
@@ -214,40 +215,75 @@ function buildingProblems(a: MapArea, buildings: any[], m: MapManifest): string[
     const n = b?.mesh?.kind?.length;
     if (!n || b.mesh.v?.length !== n * 9 || b.mesh.n?.length !== n * 3 || b.mesh.uv?.length !== n * 6) errors.push(`${where}: building ${i + 1} has a mesh whose lists don't match`);
     for (const value of [b?.body, b?.trim, ...(b?.tones || [])]) if (!HEX.test(String(value))) errors.push(`${where}: building ${i + 1} has a color that is not #rrggbb`);
-    if (b?.walls && !(Array.isArray(b.parts) && Array.isArray(b.boxes) && b.tones?.length >= 9)) errors.push(`${where}: building ${i + 1} has walls, so it needs parts, boxes and nine tones`);
+    if (b?.walls) {
+      if (!(Array.isArray(b.parts) && Array.isArray(b.boxes) && b.tones?.length === 10)) errors.push(`${where}: building ${i + 1} has walls, so it needs parts, boxes and ten tones`);
+      // a part's casing may be -1, for none
+      else if ([...b.walls.map((w: number[]) => w[1]), ...b.parts.flatMap((p: number[]) => [p[1], Math.max(0, p[2])])].some((tone) => !b.tones[tone])) errors.push(`${where}: building ${i + 1} uses a tone it doesn't have; tones are numbered 0 to 9`);
+    }
     if (b?.note && !m.buildingNotes?.[b.note]) errors.push(`${where}: building ${i + 1} has note "${b.note}", which is not in buildingNotes`);
   });
   return errors;
 }
 
+/** The shapes each kind of layer can draw. Kinds not listed can draw any. */
+const SHAPES: Partial<Record<MapLayer['kind'], string[]>> = {
+  points: ['Point'],
+  path: ['LineString'],
+  fence: ['LineString', 'MultiLineString'],
+  band: ['LineString', 'MultiLineString'],
+  grass: ['MultiPoint'],
+};
+
 /** Problems in a layer's own data, and anything that would show a stricter layer's facts to more people. */
-function layerDataProblems(l: MapLayer, { manifest, layers }: Listing, files: Record<string, MapAudience>): string[] {
-  const errors: string[] = [];
+function layerDataProblems(l: MapLayer, listing: Listing, files: Record<string, MapAudience>): string[] {
+  const errors = audienceProblems(l, listing, files);
   const where = `map layer "${l.id}"`;
-  const { geo, facts, file } = layers[l.id];
-  if (l.kind === 'trees' && l.mode !== 'close' && rank(l.audience) > rank(manifest.audience)) {
-    // names are in the area's trees file, which everyone who can open the map gets
-    if (l.mode === 'list') errors.push(`${where} is for the ${l.audience}, but its tree names are in a file everyone with the map can read; open the layer up or leave the list out`);
-  }
+  const { geo, facts, file } = listing.layers[l.id];
   if (typeof l.data !== 'string') return errors;
-  if (geo?.type !== 'FeatureCollection' || !Array.isArray(geo.features)) return [`${where}: ${file} is not a GeoJSON FeatureCollection`];
+  if (geo?.type !== 'FeatureCollection' || !Array.isArray(geo.features)) return [...errors, `${where}: ${file} is not a GeoJSON FeatureCollection`];
   const features = geo.features as Feature[];
-  const shared = rank(files[l.data]) < rank(l.audience);
-  if (l.by && shared && features.some((f) => f.properties && l.by! in f.properties)) {
-    errors.push(`${where} is for the ${l.audience}, but its "${l.by}" values are in ${file}, which a more open layer uses too; move them to a facts file`);
-  }
   if (facts) {
     const ids = new Set(features.map((f) => f.properties?.id));
     for (const id of Object.keys(facts)) if (!ids.has(id)) errors.push(`${where}: ${id} in its facts file is not in ${file}`);
   }
   features.forEach((f, i) => {
     const name = f?.properties?.title || `item ${i + 1}`;
-    if (!f?.properties || (f.geometry && !Array.isArray(f.geometry.coordinates))) return errors.push(`${where}: ${name} is not a GeoJSON feature`);
+    if (!f?.properties) return errors.push(`${where}: ${name} is not a GeoJSON feature`);
+    const shape = f.geometry && (shapeProblem(f.geometry) || (SHAPES[l.kind]?.includes(f.geometry.type) === false && `is a ${f.geometry.type}, which a "${l.kind}" layer can't draw`));
+    if (shape) return errors.push(`${where}: ${name} ${shape}`);
     if (l.kind === 'fence' && !Object.hasOwn(FENCE_KINDS, f.properties.k)) errors.push(`${where}: ${name} has k "${f.properties.k}"; use one of ${Object.keys(FENCE_KINDS).join(', ')}`);
     if (l.kind === 'path' && !Array.isArray(f.properties.rows)) errors.push(`${where}: ${name} needs rows`);
     const value = l.by && ({ ...f.properties, ...facts?.[f.properties.id] }[l.by] ?? l.quiet);
     if (l.by && l.colors && !Object.hasOwn(l.colors, String(value))) errors.push(`${where}: ${name} has ${l.by} "${value}", which has no color`);
   });
+  return errors;
+}
+
+/**
+ * Whether everything a layer shows is really kept to its audience. A layer's name is only
+ * in the manifest of people who may see it, but a file, or a part of map.json, that more
+ * people get would still give its content away.
+ */
+function audienceProblems(l: MapLayer, { manifest, layers }: Listing, files: Record<string, MapAudience>): string[] {
+  const errors: string[] = [];
+  const where = `map layer "${l.id}" is for the ${l.audience}, but`;
+  if (rank(l.audience) <= rank(manifest.audience)) return errors;
+  // names in map.json and in each area's trees file go to everyone who can open the map
+  if (l.kind === 'addresses' || l.kind === 'streets') errors.push(`${where} everyone with the map gets the ${l.kind}; open the layer up, or leave the names out of the area`);
+  if (l.kind === 'trees' && l.mode !== 'close') {
+    const open = (list?: string) => manifest.layers.some((q) => q.mode === 'list' && q.list === list && rank(q.audience) <= rank(manifest.audience));
+    const kept = (l.mode === 'list' ? [l.list] : l.lists || []).filter((list) => !open(list));
+    if (kept.length) errors.push(`${where} its tree names (${kept.join(', ')}) are in a file everyone with the map can read; open the layer up or leave the list out`);
+  }
+  const more = (name: string) => rank(files[name]) < rank(l.audience);
+  const own = [l.facts, ...[l.mask, l.near, typeof l.data === 'object' ? l.data : undefined].flatMap((group) => Object.values(group || {}))];
+  if (own.some((name) => name && more(name))) errors.push(`${where} a more open layer uses one of its files too; give each its own`);
+  if (typeof l.data === 'string' && more(l.data)) {
+    const { geo, file } = layers[l.id];
+    // sharing the shapes is fine when what is private about them is in a facts file
+    if (!l.facts) errors.push(`${where} a more open layer uses ${file} too; move what is private to a facts file`);
+    else if (l.by && geo?.features?.some((f) => f.properties && l.by! in f.properties)) errors.push(`${where} its "${l.by}" values are in ${file}, which a more open layer uses too; move them to the facts file`);
+  }
   return errors;
 }
 
@@ -261,7 +297,7 @@ interface LayerFiles {
 }
 interface Listing {
   manifest: MapManifest;
-  areas: Record<string, { trees: any[] }>;
+  areas: Record<string, { trees: any[]; buildings: any[]; things: any[] }>;
   layers: Record<string, LayerFiles>;
 }
 
@@ -278,37 +314,69 @@ function middle(a: MapArea, coordinates: any): number[] {
   return [0, 1].map((i) => spots.reduce((s, p) => s + p[i], 0) / spots.length);
 }
 
+/** "Name: value" for each row of a card. */
+const spoken = (rows: unknown): string[] => (Array.isArray(rows) ? rows : []).filter((r) => isText(String(r?.[1] ?? ''))).map(([k, v]) => `${k}: ${v}`);
+
+/** A layer's lines. They say what the item's card says on the map (viewer/details.js). */
 function itemsOf(l: MapLayer, listing: Listing): MapItem[] {
   if (l.kind === 'trees') return treeItems(l, listing);
   const { geo, facts } = listing.layers[l.id];
   if (!geo) return [];
   const { areas } = listing.manifest;
+  const fence = l.kind === 'fence' || l.kind === 'band';
   const lines = geo.features.map((f): MapItem & { length: number } => {
     const p = { ...f.properties, ...facts?.[f.properties.id] };
     const a = f.geometry ? areas.find((q) => startsIn(q, f)) : undefined;
     const value = l.by ? String(p[l.by] ?? l.quiet) : '';
+    // a long fence is drawn as "East fence, part 1 of 4" and so on; the list names it once
+    const title = (fence ? String(p.title || '').replace(/, part \d+ of \d+$/, '') : p.title) || p.who || p.what || value || l.name;
     const said = [
-      p.title && value !== p.title ? value : '',
-      p.title || !p.who || value === p.what ? '' : p.what,
-      l.kind === 'fence' ? p.what : '',
+      value !== title ? value : '',
+      p.what !== title && p.what !== value ? p.what : '',
       p.height && `height: ${p.height}`,
-      l.kind === 'fence' && p.who ? `maintained by: ${p.who}` : '',
-      l.kind === 'fence' && p.due ? `the reserve study replaces it about ${p.due}` : '',
+      p.length && p.width && `about ${Math.round(p.width * 6.56168) / 2} ft wide`,
+      fence && p.who && l.by !== 'who' ? `maintained by: ${p.who}` : '',
+      fence && p.due ? `the reserve study replaces it about ${p.due}` : '',
       p.count && `${p.count} clumps`,
       p.cost && `$${Number(p.cost).toLocaleString('en-US')}`,
       p.status,
       p.detail,
-      facts && p.note,
-      facts && p.past,
+      p.note,
+      p.past,
+      p.seen,
+      ...spoken(p.rows),
       f.geometry ? '' : 'not placed on the map yet',
     ];
-    // a long fence is drawn as "East fence, part 1 of 4" and so on; the list names it once
-    const title = l.kind === 'fence' || l.kind === 'band' ? String(p.title || '').replace(/, part \d+ of \d+$/, '') : p.title;
     const numbered = p.n !== undefined && p.title ? `${p.n}. ` : '';
     const length = Number(p.length) || Number(p.ft) / 3.28084 || 0;
-    return { area: a?.id, title: numbered + (title || p.who || p.what || value || l.name), facts: said.filter(isText), near: a && f.geometry ? nearest(a, middle(a, f.geometry.coordinates)) : undefined, count: 1, length };
+    return { area: a?.id, title: numbered + title, facts: said.filter(isText), near: a && f.geometry ? nearest(a, middle(a, f.geometry.coordinates)) : undefined, count: 1, length };
   });
   return together(lines);
+}
+
+/** What stands in an area whichever layers are on: the homes, the small structures and the trees. */
+function areaItems(a: MapArea, { manifest, areas }: Listing, { paint }: Pick<Pack, 'paint'>): AreaItems {
+  const { buildings, things, trees } = areas[a.id];
+  const lists = manifest.trees?.lists || [];
+  return {
+    homes: buildings.map((b) => {
+      const group = paint?.groups.find((g) => g.id === String(b.paint));
+      const facts = [`${feet(b.height)} ft tall`, group && `paint group: ${group.label || group.id}`, ...spoken(Object.entries(group?.parts || {})), b.note && `drawn as: ${b.note}`];
+      return { title: b.addresses.join(', '), facts: facts.filter(isText), count: 1 };
+    }),
+    things: things.map((t) => ({ title: t.title, facts: [...spoken(t.rows), t.detail].filter(isText), near: nearest(a, t.at), count: 1 })),
+    trees: together(
+      trees.map((t) => {
+        const named = lists.filter((l) => nameOn(t, l.id));
+        const where = named.map((l) => {
+          const { name, no, likely, where: place } = t.names[l.id];
+          return `${l.name}: ${name}${no ? `, no. ${no}` : ''}${likely ? ' (likely match)' : ''}${place ? `, ${place}` : ''}`;
+        });
+        const names = [...new Set(named.map((l) => nameOn(t, l.id)))];
+        return { title: names.join(' or ') || 'Tree', facts: [`${feet(t.h)} ft tall`, `${feet(t.r * 2)} ft wide`, ...where], near: nearest(a, [t.x, t.y]), count: 1, length: 0 };
+      }),
+    ),
+  };
 }
 
 /** Joins lines that would read the same, adding up their lengths. */
@@ -327,7 +395,7 @@ function together(lines: Array<MapItem & { length: number }>): MapItem[] {
   return [...found.values()].map(({ length, ...item }) => ({ ...item, facts: length ? [`${feet(length)} ft`, ...item.facts] : item.facts }));
 }
 
-/** Tree layers: how many trees fall on each line of the key, and each tree two lists disagree about. */
+/** Tree layers: how many trees fall on each line of the key, then each tree to look at: the ones two lists disagree about, or the ones too close. */
 function treeItems(l: MapLayer, { manifest, areas, layers }: Listing): MapItem[] {
   const lines: MapItem[] = [];
   for (const a of manifest.areas) {
@@ -336,10 +404,16 @@ function treeItems(l: MapLayer, { manifest, areas, layers }: Listing): MapItem[]
     const counts = new Map<string, number>();
     trees.forEach((t, i) => counts.set(mode!.keyOf(t, i), (counts.get(mode!.keyOf(t, i)) || 0) + 1));
     for (const name of Object.keys(mode!.colors)) if (counts.has(name)) lines.push({ area: a.id, title: name, facts: [`${counts.get(name)} ${counts.get(name) === 1 ? 'tree' : 'trees'}`], count: 1 });
+    if (l.mode === 'close') {
+      const near = layers[l.id].near?.[a.id] || [];
+      const close = Object.keys(mode!.colors)[0];
+      const names = (t: any) => [...new Set((manifest.trees?.lists || []).map((q) => nameOn(t, q.id)).filter(Boolean))].join(' or ') || 'Tree';
+      trees.forEach((t, i) => mode!.keyOf(t, i) === close && lines.push({ area: a.id, title: names(t), facts: [near[i] < 0.5 ? 'touching a building or over it' : `${feet(near[i])} ft from a building`], near: nearest(a, [t.x, t.y]), count: 1 }));
+    }
     if (l.mode !== 'compare') continue;
     const [one, two] = l.lists!.map((id) => listById(manifest.trees, id)!);
     const odd = trees.filter((t) => compareKey(manifest.trees, [one, two], t) === LISTS_DISAGREE);
-    lines.push(...together(odd.map((t) => ({ area: a.id, title: `${nameOn(t, one.id)} or ${nameOn(t, two.id)}?`, facts: [`near ${nearest(a, [t.x, t.y])}`], count: 1, length: 0 }))));
+    lines.push(...together(odd.map((t) => ({ area: a.id, title: `${nameOn(t, one.id)} or ${nameOn(t, two.id)}?`, facts: [], near: nearest(a, [t.x, t.y]), count: 1, length: 0 }))));
   }
   return lines;
 }
