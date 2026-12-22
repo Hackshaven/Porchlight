@@ -1,12 +1,17 @@
 // Comma-separated values, as spreadsheets save and open them (RFC 4180): quoted fields may hold
 // commas, quotes and line breaks. Used to bring the board's tracker in and send it back out.
 
-/** Reads CSV text into rows of cells. Blank lines are dropped. */
+/** Thrown when a quoted cell never closes, which would swallow every row after it. */
+export class CsvError extends Error {}
+
+/** Reads CSV text into rows of cells. Blank lines are dropped. Throws CsvError on an unclosed quote. */
 export function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = '';
   let quoted = false;
+  let line = 1;
+  let quoteLine = 0;
   let i = text.charCodeAt(0) === 0xfeff ? 1 : 0;
   const endRow = () => {
     row.push(cell);
@@ -22,17 +27,26 @@ export function parseCsv(text: string): string[][] {
           cell += '"';
           i++;
         } else quoted = false;
-      } else cell += ch;
-    } else if (ch === '"' && cell === '') quoted = true;
-    else if (ch === ',') {
+      } else {
+        if (ch === '\n') line++;
+        cell += ch;
+      }
+    } else if (ch === '"' && cell === '') {
+      quoted = true;
+      quoteLine = line;
+    } else if (ch === ',') {
       row.push(cell);
       cell = '';
     } else if (ch === '\r') {
       if (text[i + 1] === '\n') i++;
+      line++;
       endRow();
-    } else if (ch === '\n') endRow();
-    else cell += ch;
+    } else if (ch === '\n') {
+      line++;
+      endRow();
+    } else cell += ch;
   }
+  if (quoted) throw new CsvError(`A quoted cell that starts on line ${quoteLine} never closes, so the file can't be read safely. Check that cell in the spreadsheet and save the file again.`);
   if (cell !== '' || row.length) endRow();
   return rows.map((r) => r.map(unguard));
 }

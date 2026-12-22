@@ -4,7 +4,7 @@
 import type { Database, Statement } from './db.ts';
 import type { BoardColumn, Pack } from './types.ts';
 import { daysBetween, dueDate } from './clocks.ts';
-import { parseCsv, toCsv } from './csv.ts';
+import { CsvError, parseCsv, toCsv } from './csv.ts';
 
 export type ItemKind = 'project' | 'date';
 
@@ -155,13 +155,30 @@ function stamp(now: Date): string {
   return now.toISOString().slice(0, 19) + 'Z';
 }
 
-async function nextId(db: Database, kind: ItemKind): Promise<string> {
+/**
+ * Makes up `count` new IDs (P-7, D-12) in one or two queries, skipping any already `taken`, so a
+ * made-up ID never collides with one a spreadsheet brought in.
+ */
+async function newIds(db: Database, kind: ItemKind, count: number, taken: Set<string>): Promise<string[]> {
   const prefix = kind === 'project' ? 'P' : 'D';
-  const row = await db
-    .prepare('INSERT INTO counters (prefix, value) VALUES (?, 1) ON CONFLICT(prefix) DO UPDATE SET value = value + 1 RETURNING value')
-    .bind(`board-${prefix}`)
-    .first<{ value: number }>();
-  return `${prefix}-${row!.value}`;
+  const out: string[] = [];
+  while (out.length < count) {
+    const want = count - out.length;
+    const row = await db
+      .prepare('INSERT INTO counters (prefix, value) VALUES (?, ?) ON CONFLICT(prefix) DO UPDATE SET value = value + excluded.value RETURNING value')
+      .bind(`board-${prefix}`, want)
+      .first<{ value: number }>();
+    for (let n = row!.value - want + 1; n <= row!.value; n++) {
+      const id = `${prefix}-${n}`;
+      if (!taken.has(id)) out.push(id);
+    }
+  }
+  return out;
+}
+
+async function takenIds(db: Database, kind: ItemKind): Promise<Set<string>> {
+  const rows = await db.prepare('SELECT id FROM board_items WHERE kind = ?').bind(kind).all<{ id: string }>();
+  return new Set(rows.results.map((r) => r.id));
 }
 
 /** The values a form or a spreadsheet row gives, tidied, by column key. Keys not given are left out. */
@@ -180,6 +197,7 @@ export function checkValues(kind: ItemKind, values: Record<string, string>, crea
   const problems: string[] = [];
   if ((creating || 'title' in values) && !values.title) problems.push(kind === 'project' ? 'Give the project a name.' : 'Say what the date is for.');
   if (kind === 'project' && values.id && !PROJECT_ID.test(values.id)) problems.push('An ID can have up to 20 letters, digits, dots and dashes, such as T-2.');
+  else if (kind === 'project' && values.id?.toLowerCase() === 'new') problems.push('"new" can\'t be an ID. Choose another.');
   if (kind === 'date' && (creating || 'date' in values)) {
     if (!values.date) problems.push('Choose the date.');
     else if (!readDate(values.date)) problems.push(`"${values.date}" isn't a date this can read. Use a form like 2027-03-04 or Mar 4, 2027.`);
@@ -239,13 +257,19 @@ function saveStatements(db: Database, kind: ItemKind, id: string, item: BoardIte
   const row = rowFrom(item, values);
   const out: Statement[] = [];
   if (item) {
-    out.push(
-      db.prepare('UPDATE board_items SET title = ?, status = ?, owner = ?, due_text = ?, on_date = ?, fields = ?, sort = ?, updated_at = ?, updated_by = ? WHERE kind = ? AND id = ?')
-        .bind(row.title, row.status, row.owner, row.due_text, row.on_date, row.fields, sort ?? item.sort, at, actor, kind, id),
-    );
+    // Only if the row is still as it was read, so a save made in the meantime is never undone
+    // without a trace. The history goes first, while the old time still matches.
     for (const c of changes) {
-      out.push(db.prepare("INSERT INTO board_changes (kind, item_id, at, actor, what, field, old, new, via) VALUES (?, ?, ?, ?, 'changed', ?, ?, ?, ?)").bind(kind, id, at, actor, c.key, c.old || null, c.new || null, via));
+      out.push(
+        db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what, field, old, new, via)
+            SELECT ?, ?, ?, ?, 'changed', ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM board_items WHERE kind = ? AND id = ? AND updated_at = ?)`)
+          .bind(kind, id, at, actor, c.key, c.old || null, c.new || null, via, kind, id, item.updated_at),
+      );
     }
+    out.push(
+      db.prepare('UPDATE board_items SET title = ?, status = ?, owner = ?, due_text = ?, on_date = ?, fields = ?, sort = ?, updated_at = ?, updated_by = ? WHERE kind = ? AND id = ? AND updated_at = ?')
+        .bind(row.title, row.status, row.owner, row.due_text, row.on_date, row.fields, sort ?? item.sort, at, actor, kind, id, item.updated_at),
+    );
   } else {
     out.push(
       db.prepare('INSERT INTO board_items (kind, id, title, status, owner, due_text, on_date, fields, sort, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -266,20 +290,31 @@ export async function addItem(db: Database, kind: ItemKind, values: Record<strin
   const problems = checkValues(kind, values, true);
   if (kind === 'project' && values.id && (await getItem(db, kind, values.id))) problems.push(`Another project already has the ID ${values.id}.`);
   if (problems.length) return { problems };
-  const id = kind === 'project' && values.id ? values.id : await nextId(db, kind);
+  const id = kind === 'project' && values.id ? values.id : (await newIds(db, kind, 1, await takenIds(db, kind)))[0];
   await db.batch(saveStatements(db, kind, id, null, values, actor, stamp(now), await nextSort(db, kind), null));
   return { id, problems: [] };
 }
 
+/** Said when a form was opened before someone else saved the same item. */
+export const STALE_EDIT = 'Someone saved a change to this while you had it open, so nothing was saved. The page now shows the latest version, with what you typed in the form. Check it and save again.';
+
 /** Saves changes to an item from a form. Returns the problems to show, if any. */
-export async function updateItem(db: Database, kind: ItemKind, id: string, values: Record<string, string>, actor: string, now = new Date()): Promise<string[]> {
+/**
+ * Saves changes to an item from a form. `seen` is the item's last-changed time when the form was
+ * opened; if it has changed since, nothing is saved. Returns the problems to show, if any.
+ */
+export async function updateItem(db: Database, kind: ItemKind, id: string, values: Record<string, string>, actor: string, now = new Date(), seen?: string): Promise<string[]> {
   const item = await getItem(db, kind, id);
   if (!item) return ['That item no longer exists.'];
+  if (seen !== undefined && seen !== item.updated_at) return [STALE_EDIT];
   const problems = checkValues(kind, values, false);
   if (problems.length) return problems;
-  const statements = saveStatements(db, kind, id, item, values, actor, stamp(now), null, null);
-  if (statements.length) await db.batch(statements);
-  return [];
+  const at = stamp(now);
+  const statements = saveStatements(db, kind, id, item, values, actor, at, null, null);
+  if (!statements.length) return [];
+  await db.batch(statements);
+  const after = await getItem(db, kind, id);
+  return after && after.updated_at === at && after.updated_by === actor ? [] : [STALE_EDIT];
 }
 
 /** Moves an item out of the lists, or back. Archiving keeps everything. */
@@ -306,9 +341,15 @@ export interface ChangeRow {
   via: string | null;
 }
 
-export async function changesFor(db: Database, kind: ItemKind, id: string): Promise<ChangeRow[]> {
-  return (await db.prepare('SELECT * FROM board_changes WHERE kind = ? AND item_id = ? ORDER BY at DESC, id DESC LIMIT 200').bind(kind, id).all<ChangeRow>()).results;
+/** An item's changes, newest first: the latest `limit`, or all of them when `limit` is 0. */
+export async function changesFor(db: Database, kind: ItemKind, id: string, limit = HISTORY_SHOWN + 1): Promise<ChangeRow[]> {
+  const sql = `SELECT * FROM board_changes WHERE kind = ? AND item_id = ? ORDER BY at DESC, id DESC${limit ? ' LIMIT ?' : ''}`;
+  const q = db.prepare(sql);
+  return (await (limit ? q.bind(kind, id, limit) : q.bind(kind, id)).all<ChangeRow>()).results;
 }
+
+/** How many changes an item's page shows before offering the rest. */
+export const HISTORY_SHOWN = 100;
 
 // Spreadsheets in and out.
 
@@ -328,15 +369,31 @@ export interface ParsedCsv {
 const normal = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
 export const IMPORT_MAX_ROWS = 500;
 
+/** The key a row is matched by when it has no ID: a project's name, or a date and what it's for. */
+function matchKey(kind: ItemKind, title: string, date: string | null): string {
+  return kind === 'date' ? `${date || ''}|${normal(title)}` : `|${normal(title)}`;
+}
+
 /** Reads a spreadsheet saved as CSV, matching its headings to the columns. */
 export function readCsv(pack: Pack, kind: ItemKind, text: string): ParsedCsv {
-  const table = parseCsv(text);
+  let table: string[][];
+  try {
+    table = parseCsv(text);
+  } catch (err) {
+    if (err instanceof CsvError) return { rows: [], problems: [err.message], ignored: [] };
+    throw err;
+  }
   if (table.length < 2) return { rows: [], problems: ['That file has no rows under its headings.'], ignored: [] };
   const cols = editableColumns(pack, kind);
   const skipped = new Set(columnsFor(pack, kind).filter((c) => c.skip || COMPUTED.has(c.key)).flatMap((c) => [normal(c.label), c.key]));
+  // A heading matches a column's label first, then its key; each column takes only the first heading.
+  const used = new Set<string>();
   const keys: Array<string | null> = table[0].map((h) => {
     const n = normal(h);
-    return cols.find((c) => normal(c.label) === n || c.key === n)?.key ?? null;
+    const col = cols.find((c) => normal(c.label) === n) ?? cols.find((c) => c.key === n);
+    if (!col || used.has(col.key)) return null;
+    used.add(col.key);
+    return col.key;
   });
   const ignored = table[0].filter((h, i) => keys[i] === null && h.trim() && !skipped.has(normal(h)));
   const problems: string[] = [];
@@ -347,19 +404,22 @@ export function readCsv(pack: Pack, kind: ItemKind, text: string): ParsedCsv {
   if (problems.length) return { rows: [], problems, ignored };
   if (table.length - 1 > IMPORT_MAX_ROWS) problems.push(`Only the first ${IMPORT_MAX_ROWS} rows were read.`);
   const rows: CsvRow[] = [];
-  const ids = new Set<string>();
+  const firstRow = new Map<string, number>();
   table.slice(1, IMPORT_MAX_ROWS + 1).forEach((cells, i) => {
     const raw: Record<string, string> = {};
     keys.forEach((k, j) => {
-      if (k) raw[k] = cells[j] ?? '';
+      // A row cut short leaves its missing cells alone; only a cell that's there, even empty, counts.
+      if (k && j < cells.length) raw[k] = cells[j];
     });
     const values = readValues(pack, kind, (k) => raw[k]);
     if (!Object.values(values).some(Boolean)) return;
     const line = i + 2;
     const bad = checkValues(kind, values, true);
-    if (kind === 'project' && values.id) {
-      if (ids.has(values.id)) bad.push(`Another row already has the ID ${values.id}.`);
-      ids.add(values.id);
+    if (!bad.length) {
+      const k = kind === 'project' && values.id ? `id|${values.id}` : matchKey(kind, values.title, readDate(values.date));
+      const earlier = firstRow.get(k);
+      if (earlier) bad.push(`It's the same ${kind === 'project' ? 'project' : 'date'} as row ${earlier}.`);
+      else firstRow.set(k, line);
     }
     if (bad.length) problems.push(`Row ${line} was left out: ${bad.join(' ')}`);
     else rows.push({ line, values });
@@ -374,47 +434,80 @@ export interface ImportPlan {
   /** Items in the board room that the file doesn't have. Nothing happens to them. */
   missing: BoardItem[];
   matched: Map<CsvRow, BoardItem>;
+  /** Rows that are left out because they match more than one item, or an item another row matched. */
+  problems: string[];
+  /** Changes whenever any item of this kind changes, so a preview can tell it's out of date. */
+  version: string;
 }
 
 /** What importing these rows would do, without doing it. */
 export async function planImport(db: Database, kind: ItemKind, rows: CsvRow[]): Promise<ImportPlan> {
-  const items = [...(await listItems(db, kind)), ...(await listItems(db, kind, true))];
+  const live = await listItems(db, kind);
+  const archived = await listItems(db, kind, true);
+  const items = [...live, ...archived];
   const byId = new Map(items.map((i) => [i.id, i]));
-  const key = (title: string, date: string | null) => `${date || ''}|${normal(title)}`;
-  const byKey = new Map(items.map((i) => [kind === 'date' ? key(i.title, i.on_date) : key(i.title, null), i]));
-  const plan: ImportPlan = { adds: [], changes: [], unchanged: 0, missing: [], matched: new Map() };
-  const seen = new Set<string>();
+  const byKey = new Map<string, BoardItem[]>();
+  for (const i of items) {
+    const k = matchKey(kind, i.title, i.on_date);
+    byKey.set(k, [...(byKey.get(k) || []), i]);
+  }
+  const version = `${items.length}|${items.reduce((m, i) => (i.updated_at > m ? i.updated_at : m), '')}`;
+  const plan: ImportPlan = { adds: [], changes: [], unchanged: 0, missing: [], matched: new Map(), problems: [], version };
+  const seen = new Map<string, number>();
   for (const row of rows) {
     const v = row.values;
-    const found = kind === 'project'
-      ? (v.id ? byId.get(v.id) : byKey.get(key(v.title, null)))
-      : byKey.get(key(v.title, readDate(v.date)));
-    if (!found || seen.has(found.id)) {
+    let found: BoardItem | undefined;
+    if (kind === 'project' && v.id) found = byId.get(v.id);
+    else {
+      // Prefer an item on the lists over an archived one; two candidates is too close to call.
+      const all = byKey.get(matchKey(kind, v.title, readDate(v.date))) || [];
+      const onList = all.filter((i) => !i.archived);
+      const pick = onList.length ? onList : all;
+      if (pick.length > 1) {
+        plan.problems.push(`Row ${row.line} was left out: it matches ${pick.length} ${kind === 'project' ? 'projects with that name. Add the ID' : 'dates with that item. Change one'} so it's clear which.`);
+        continue;
+      }
+      found = pick[0];
+    }
+    if (!found) {
       plan.adds.push(row);
       continue;
     }
-    seen.add(found.id);
+    const earlier = seen.get(found.id);
+    if (earlier) {
+      plan.problems.push(`Row ${row.line} was left out: it matches the same ${kind === 'project' ? 'project' : 'date'} as row ${earlier}.`);
+      continue;
+    }
+    seen.set(found.id, row.line);
     plan.matched.set(row, found);
     const changes = diff(found, v);
     if (changes.length) plan.changes.push({ item: found, row, changes });
     else plan.unchanged++;
   }
-  plan.missing = items.filter((i) => !i.archived && !seen.has(i.id));
+  plan.missing = live.filter((i) => !seen.has(i.id));
   return plan;
 }
 
-/** Imports rows: adds new items and saves changes to matched ones, all at once. */
-export async function applyImport(db: Database, kind: ItemKind, rows: CsvRow[], actor: string, now = new Date()): Promise<{ added: number; changed: number }> {
+/**
+ * Imports rows: adds new items and saves changes to matched ones, all at once. With `version`
+ * (from the preview), nothing is saved if anything changed since; `stale` says so.
+ */
+export async function applyImport(db: Database, kind: ItemKind, rows: CsvRow[], actor: string, now = new Date(), version?: string): Promise<{ added: number; changed: number; stale?: boolean }> {
   const plan = await planImport(db, kind, rows);
+  if (version !== undefined && version !== plan.version) return { added: 0, changed: 0, stale: true };
   const at = stamp(now);
   const statements: Statement[] = [];
+  const left = new Set(plan.adds.filter((r) => !(kind === 'project' && r.values.id)));
+  const taken = new Set([...(await takenIds(db, kind)), ...plan.adds.map((r) => r.values.id).filter(Boolean)]);
+  const made = left.size ? await newIds(db, kind, left.size, taken) : [];
   let added = 0;
   let changed = 0;
   for (const [i, row] of rows.entries()) {
     const item = plan.matched.get(row) || null;
     let id = item?.id;
     if (!id) {
-      id = kind === 'project' && row.values.id ? row.values.id : await nextId(db, kind);
+      if (!plan.adds.includes(row)) continue;
+      id = kind === 'project' && row.values.id ? row.values.id : made.shift()!;
       added++;
     } else if (plan.changes.some((c) => c.row === row)) changed++;
     statements.push(...saveStatements(db, kind, id, item, row.values, actor, at, i + 1, 'import'));
@@ -539,7 +632,7 @@ export interface Meeting {
   item: BoardItem;
   /** Active projects whose due date is the meeting's date. */
   projects: BoardItem[];
-  /** Other dated items on the same day. */
+  /** Other dated items on the same day, other meetings included. */
   sameDay: BoardItem[];
 }
 
@@ -561,7 +654,7 @@ export function meetingOn(pack: Pack, projects: BoardItem[], dates: BoardItem[],
   return {
     item,
     projects: projects.filter((p) => p.on_date === item.on_date && statusGroup(pack, p.status) !== 'done'),
-    sameDay: dates.filter((d) => d.on_date === item.on_date && d !== item && !isMeeting(pack, d)),
+    sameDay: dates.filter((d) => d.on_date === item.on_date && d !== item),
   };
 }
 
@@ -628,10 +721,11 @@ export async function boardSummary(db: Database, pack: Pack, day: string): Promi
   }
   const clocks = await db
     .prepare(`SELECT c.request_id, c.label, c.started_on, c.due_on, r.title FROM clocks c JOIN requests r ON r.id = c.request_id
-      WHERE c.stopped_on IS NULL AND r.status <> 'closed' AND c.due_on <= ? ORDER BY c.due_on LIMIT 4`)
+      WHERE c.stopped_on IS NULL AND r.status <> 'closed' AND c.due_on <= ? ORDER BY c.due_on`)
     .bind(soon)
     .all<{ request_id: string; label: string; started_on: string; due_on: string; title: string }>();
-  for (const c of clocks.results) {
+  const CLOCK_CARDS = 4;
+  for (const c of clocks.results.slice(0, CLOCK_CARDS)) {
     const total = daysBetween(c.started_on, c.due_on);
     const done = Math.max(0, daysBetween(c.started_on, day));
     needs.push({
@@ -644,11 +738,26 @@ export async function boardSummary(db: Database, pack: Pack, day: string): Promi
       when: c.due_on,
     });
   }
+  const more = clocks.results.slice(CLOCK_CARDS);
+  if (more.length) {
+    const late = more.filter((c) => c.due_on < day).length;
+    needs.push({
+      tone: late ? 'late' : 'soon',
+      label: `Due by ${showShort(more[more.length - 1].due_on)}`,
+      title: `${more.length} more request deadline${more.length === 1 ? '' : 's'} in the next two weeks`,
+      text: `${more.map((c) => c.request_id).join(', ')}${late ? `. ${late} already passed.` : '.'}`,
+      href: '/desk',
+      action: 'Open the requests',
+      when: more[0].due_on,
+    });
+  }
+  // A request waits on staff when the requester spoke last: after any reply or status change,
+  // including one that marked it as waiting on them.
   const waiting = await db
     .prepare(`SELECT r.id,
-        (SELECT e.actor FROM request_events e WHERE e.request_id = r.id AND e.kind IN ('opened', 'message', 'reply') ORDER BY e.at DESC, e.id DESC LIMIT 1) AS last_actor,
+        (SELECT e.actor FROM request_events e WHERE e.request_id = r.id AND e.kind IN ('opened', 'message', 'reply', 'status') ORDER BY e.at DESC, e.id DESC LIMIT 1) AS last_actor,
         (SELECT MAX(e.at) FROM request_events e WHERE e.request_id = r.id AND e.kind IN ('opened', 'message')) AS last_in
-      FROM requests r WHERE r.status NOT IN ('closed', 'waiting')`)
+      FROM requests r WHERE r.status <> 'closed'`)
     .all<{ id: string; last_actor: string | null; last_in: string | null }>();
   const stale = waiting.results.filter((r) => r.last_actor === 'requester' && r.last_in && daysBetween(r.last_in.slice(0, 10), day) >= 2);
   if (stale.length) {

@@ -8,7 +8,7 @@ import { today } from './clocks.ts';
 import { timeZoneOf } from './requests.ts';
 import {
   addDecision, addFeedback, addItem, applyImport, changesFor, getItem, itemsCsv, listDecisions, listFeedback, listItems, meetingOn,
-  openFeedbackCount, planImport, readCsv, readDecision, readValues, removeDecision, setArchived, setFeedbackDone, statusGroup, updateItem,
+  openFeedbackCount, planImport, readCsv, readDecision, readValues, removeDecision, setArchived, setFeedbackDone, STALE_EDIT, statusGroup, updateItem,
   boardSummary, isMeeting, type BoardItem, type ItemKind,
 } from './board.ts';
 import {
@@ -35,6 +35,11 @@ const IMPORT_LIMIT = 400_000;
 
 function distinct(values: Array<string | null | undefined>): string[] {
   return [...new Set(values.map((v) => (v || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+}
+
+/** The projects a decision can be about: those on the list, then archived ones. */
+async function decisionProjects(db: Database, live: BoardItem[]): Promise<BoardItem[]> {
+  return [...live, ...(await listItems(db, 'project', true))];
 }
 
 function lists(projects: BoardItem[], dates: BoardItem[]): Record<string, string[]> {
@@ -133,26 +138,33 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     let problems: string[] = [];
     let values: Record<string, string> = {};
     if (isPost) {
-      if (action === 'archive' || action === 'restore') {
-        await setArchived(db, kind, id, action === 'archive', staff, now);
+      // The item forms name their hidden fields with a dash, so no column key can clash.
+      const itemAction = String(field('form-action') || '');
+      if (itemAction === 'archive' || itemAction === 'restore') {
+        await setArchived(db, kind, id, itemAction === 'archive', staff, now);
         return http.redirect(here);
       }
       values = readValues(pack, kind, (k) => field(k));
-      problems = await updateItem(db, kind, id, values, staff, now);
+      const seen = field('form-seen');
+      problems = await updateItem(db, kind, id, values, staff, now, seen === null ? undefined : String(seen));
       if (!problems.length) return http.redirect(`${here}?saved=1`);
     }
-    const fresh = (await getItem(db, kind, id))!;
+    const fresh = await getItem(db, kind, id);
+    if (!fresh) return http.notFound();
     const l = lists(await listItems(db, 'project'), await listItems(db, 'date'));
     const saved = url.searchParams.has('saved');
-    const status = problems.length ? 422 : 200;
-    if (kind === 'project') return http.page(projectPage(pack, ctx, fresh, await changesFor(db, kind, id), await listDecisions(db, { project: id }), l, problems, values, saved), status);
-    return http.page(datePage(pack, ctx, fresh, await changesFor(db, kind, id), l, problems, values, saved), status);
+    const whole = url.searchParams.get('history') === 'all';
+    const changes = await changesFor(db, kind, id, whole ? 0 : undefined);
+    const status = problems.length ? (problems.includes(STALE_EDIT) ? 409 : 422) : 200;
+    if (kind === 'project') return http.page(projectPage(pack, ctx, fresh, changes, await listDecisions(db, { project: id }), l, problems, values, saved, whole), status);
+    return http.page(datePage(pack, ctx, fresh, changes, l, problems, values, saved, whole), status);
   }
 
   if (path === '/desk/board/calendar') {
     if (isPost) return http.refused(405, 'Nothing to send here.');
     const imported = /^(\d+)-(\d+)$/.exec(url.searchParams.get('imported') || '');
     const notice = imported ? `Brought in from the spreadsheet: ${imported[1]} added, ${imported[2]} changed.` : '';
+    if (url.searchParams.get('show') === 'archived') return http.page(calendarPage(pack, ctx, [], '', await listItems(db, 'date', true)));
     return http.page(calendarPage(pack, ctx, await listItems(db, 'date'), notice));
   }
 
@@ -164,11 +176,13 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     const next = meeting[1] === 'next';
     const m = meetingOn(pack, projects, dates, next ? ctx.today : meeting[1], !next);
     if (!m) return http.notFound();
-    return http.page(meetingPage(pack, ctx, m, await listDecisions(db, { on: m.item.on_date! }), projects, dates.filter((d) => isMeeting(pack, d))));
+    const choices = await decisionProjects(db, projects);
+    return http.page(meetingPage(pack, ctx, m, await listDecisions(db, { on: m.item.on_date! }), choices, dates.filter((d) => isMeeting(pack, d))));
   }
 
   if (path === '/desk/board/decisions') {
-    const projects = await listItems(db, 'project');
+    const live = await listItems(db, 'project');
+    const projects = await decisionProjects(db, live);
     if (isPost) {
       if (action === 'remove') {
         await removeDecision(db, Number(field('id')), staff, now);
@@ -184,7 +198,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
       const m = /^\/desk\/board\/meeting\/(\d{4}-\d{2}-\d{2})$/.exec(back);
       if (m) {
         const dates = await listItems(db, 'date');
-        const found = meetingOn(pack, projects, dates, m[1], true);
+        const found = meetingOn(pack, live, dates, m[1], true);
         if (found) return http.page(meetingPage(pack, ctx, found, await listDecisions(db, { on: m[1] }), projects, dates.filter((d) => isMeeting(pack, d)), problems, values), 422);
       }
       return http.page(decisionsPage(pack, ctx, await listDecisions(db), projects, problems, values), 422);
@@ -203,12 +217,15 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     if (!text) text = String(field('csv') || field('text') || '');
     if (!text.trim()) return http.page(importPage(pack, ctx, kind, { rows: [], problems: ['Choose a file or paste the spreadsheet text.'], ignored: [] }), 422);
     const parsed = readCsv(pack, kind, text);
+    let notice = '';
     if (String(field('step')) === 'apply' && parsed.rows.length) {
-      const done = await applyImport(db, kind, parsed.rows, staff, now);
-      return http.redirect(`/desk/board/${kind === 'project' ? 'projects' : 'calendar'}?imported=${done.added}-${done.changed}`);
+      const version = field('version');
+      const done = await applyImport(db, kind, parsed.rows, staff, now, version === null ? undefined : String(version));
+      if (!done.stale) return http.redirect(`/desk/board/${kind === 'project' ? 'projects' : 'calendar'}?imported=${done.added}-${done.changed}`);
+      notice = `Someone changed the ${kind === 'project' ? 'projects' : 'calendar'} after you looked, so nothing was brought in. Here is what the file would change now. Check it and press the button again.`;
     }
     const plan = parsed.rows.length ? await planImport(db, kind, parsed.rows) : undefined;
-    return http.page(importPage(pack, ctx, kind, parsed, plan, text), parsed.rows.length ? 200 : 422);
+    return http.page(importPage(pack, ctx, kind, parsed, plan, text, notice), notice ? 409 : parsed.rows.length ? 200 : 422);
   }
 
   return http.notFound();

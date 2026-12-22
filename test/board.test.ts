@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
 import { parseCsv, toCsv } from '../src/csv.ts';
-import { applyImport, boardSummary, getItem, listItems, planImport, readCsv, readDate, statusGroup, addItem, changesFor } from '../src/board.ts';
+import { applyImport, boardSummary, getItem, listItems, planImport, readCsv, readDate, statusGroup, addItem, changesFor, updateItem, setArchived, STALE_EDIT } from '../src/board.ts';
 import { dueDate, today } from '../src/clocks.ts';
 import { timeZoneOf } from '../src/requests.ts';
 import type { DeskUser } from '../src/access.ts';
@@ -101,7 +101,7 @@ test('imports leave out rows they cannot use and say why', async () => {
   const parsed = readCsv(pack, 'project', csv);
   assert.equal(parsed.rows.length, 1);
   assert.equal(parsed.problems.length, 2);
-  assert.match(parsed.problems.join(' '), /Row 3 was left out: Another row already has the ID T-1/);
+  assert.match(parsed.problems.join(' '), /Row 3 was left out: It's the same project as row 2/);
   assert.match(readCsv(pack, 'project', 'Owner,Status\nCasey,Open\n').problems[0], /needs a "Project" column/);
   assert.match(readCsv(pack, 'date', 'Date,What\nsoon,Budget\n').problems[0], /Row 2 was left out/);
 });
@@ -140,25 +140,25 @@ test('the board room needs the pack, a database and a staff sign-in', async () =
 
 test('staff add, change and archive a project, and every change is kept', async () => {
   const env = envWithDb();
-  const add = await post(env, '/desk/board/projects/new', { action: 'save', id: 'G-9', title: 'Pond pump', owner: 'Casey', status: 'Open', due: written(day(10)), links: 'Bid: https://example.org/bid\njavascript:alert(1)' });
+  const add = await post(env, '/desk/board/projects/new', { 'form-action': 'save', id: 'G-9', title: 'Pond pump', owner: 'Casey', status: 'Open', due: written(day(10)), links: 'Bid: https://example.org/bid\njavascript:alert(1)' });
   assert.equal(add.status, 303);
   assert.equal(add.headers.get('location'), '/desk/board/projects/G-9?saved=1');
   const page = await (await get(env, '/desk/board/projects/G-9')).text();
   assert.match(page, /G-9: Pond pump/);
   assert.match(page, /<a href="https:\/\/example.org\/bid" rel="noreferrer">Bid<\/a>/);
   assert.doesNotMatch(page, /href="javascript/);
-  const dup = await post(env, '/desk/board/projects/new', { action: 'save', id: 'G-9', title: 'Again' });
+  const dup = await post(env, '/desk/board/projects/new', { 'form-action': 'save', id: 'G-9', title: 'Again' });
   assert.equal(dup.status, 422);
   assert.match(await dup.text(), /already has the ID G-9/);
 
-  assert.equal((await post(env, '/desk/board/projects/G-9', { action: 'save', title: 'Pond pump', status: 'Approved' })).status, 303);
+  assert.equal((await post(env, '/desk/board/projects/G-9', { 'form-action': 'save', title: 'Pond pump', status: 'Approved' })).status, 303);
   const changed = await (await get(env, '/desk/board/projects/G-9')).text();
   assert.match(changed, /<strong>Status<\/strong> <del>Open<\/del> → Approved/);
-  const blank = await post(env, '/desk/board/projects/G-9', { action: 'save', title: '' });
+  const blank = await post(env, '/desk/board/projects/G-9', { 'form-action': 'save', title: '' });
   assert.equal(blank.status, 422);
   assert.match(await blank.text(), /Give the project a name/);
 
-  await post(env, '/desk/board/projects/G-9', { action: 'archive' });
+  await post(env, '/desk/board/projects/G-9', { 'form-action': 'archive' });
   assert.doesNotMatch(await (await get(env, '/desk/board/projects')).text(), /Pond pump/);
   assert.match(await (await get(env, '/desk/board/projects?show=archived')).text(), /Pond pump/);
   assert.equal((await get(env, '/desk/board/projects/nope')).status, 404);
@@ -166,7 +166,7 @@ test('staff add, change and archive a project, and every change is kept', async 
 
 test('a viewer sees the board room without its forms', async () => {
   const env = envWithDb();
-  await post(env, '/desk/board/projects/new', { action: 'save', title: 'Pond pump' });
+  await post(env, '/desk/board/projects/new', { 'form-action': 'save', title: 'Pond pump' });
   const viewer = { who: 'service token (read-only)', canAct: false };
   const body = await (await get(env, '/desk/board/projects/P-1', pack, viewer)).text();
   assert.match(body, /P-1: Pond pump/);
@@ -194,8 +194,8 @@ test('feedback goes back to the page it came from, and only to a board page', as
 test('a meeting page lists its projects and records decisions', async () => {
   const env = envWithDb();
   const meeting = day(10);
-  await post(env, '/desk/board/calendar/new', { action: 'save', date: meeting, title: 'Quarterly board meeting', category: 'Meeting' });
-  await post(env, '/desk/board/projects/new', { action: 'save', id: 'T-1', title: 'Prune the trees', status: 'Open', due: `${written(meeting)} meeting` });
+  await post(env, '/desk/board/calendar/new', { 'form-action': 'save', date: meeting, title: 'Quarterly board meeting', category: 'Meeting' });
+  await post(env, '/desk/board/projects/new', { 'form-action': 'save', id: 'T-1', title: 'Prune the trees', status: 'Open', due: `${written(meeting)} meeting` });
   const next = await get(env, '/desk/board/meeting/next');
   assert.equal(next.status, 200);
   const page = await next.text();
@@ -263,7 +263,164 @@ test('two meetings in the next weeks each get a card, so the one with projects i
 
 test('every address in a documents cell becomes a link', async () => {
   const env = envWithDb();
-  await post(env, '/desk/board/projects/new', { action: 'save', id: 'F-4', title: 'Reserve study', links: 'https://docs.google.com/document/d/abc/edit https://drive.google.com/drive/folders/xyz\nScorecard: https://docs.google.com/spreadsheets/d/def/edit' });
+  await post(env, '/desk/board/projects/new', { 'form-action': 'save', id: 'F-4', title: 'Reserve study', links: 'https://docs.google.com/document/d/abc/edit https://drive.google.com/drive/folders/xyz\nScorecard: https://docs.google.com/spreadsheets/d/def/edit' });
   const page = await (await get(env, '/desk/board/projects/F-4')).text();
   for (const name of ['>Document</a>', '>Folder</a>', '>Scorecard</a>']) assert.ok(page.includes(name), name);
+});
+
+test('a quote that never closes stops the import instead of swallowing the rows after it', () => {
+  const parsed = readCsv(pack, 'project', 'ID,Project,Next step\nT-1,Fence,"Call the vendor\nT-2,Gate,Paint\n');
+  assert.equal(parsed.rows.length, 0);
+  assert.match(parsed.problems[0], /quoted cell that starts on line 2 never closes/);
+});
+
+test('a row cut short leaves the cells it does not have alone', async () => {
+  const db = testDatabase();
+  await addItem(db, 'project', { id: 'T-1', title: 'Fence', owner: 'Casey', next: 'Call the vendor' }, staff);
+  const parsed = readCsv(pack, 'project', 'ID,Project,Lead,Next step\nT-1,Fence,Morgan\n');
+  await applyImport(db, 'project', parsed.rows, staff);
+  const item = (await getItem(db, 'project', 'T-1'))!;
+  assert.equal(item.owner, 'Morgan');
+  assert.equal(item.fields.next, 'Call the vendor');
+  await applyImport(db, 'project', readCsv(pack, 'project', 'ID,Project,Lead,Next step\nT-1,Fence,Morgan,\n').rows, staff);
+  assert.equal((await getItem(db, 'project', 'T-1'))!.fields.next || '', '', 'a cell that is there but empty does clear it');
+});
+
+test('a heading matches a column by label before key, and each column only once', () => {
+  const board = { ...pack.board!, projects: { ...pack.board!.projects!, columns: [{ key: 'id', label: 'ID' }, { key: 'title', label: 'Project' }, { key: 'owner', label: 'Title' }] } };
+  const custom = { ...pack, board } as Pack;
+  const parsed = readCsv(custom, 'project', 'Project,Title,Project\nFence,Casey,Gate\n');
+  assert.deepEqual(parsed.rows[0].values, { title: 'Fence', owner: 'Casey' });
+  assert.deepEqual(parsed.ignored, ['Project']);
+});
+
+test('a save from a form opened before someone else saved changes nothing', async () => {
+  const env = envWithDb();
+  await post(env, '/desk/board/projects/new', { 'form-action': 'save', id: 'G-9', title: 'Pond pump', status: 'Open' });
+  const form = await (await get(env, '/desk/board/projects/G-9')).text();
+  const seen = /name="form-seen" value="([^"]+)"/.exec(form)![1];
+  const db = env.DB!;
+  await updateItem(db, 'project', 'G-9', { title: 'Pond pump', status: 'Approved' }, 'board@example.org', new Date(Date.now() + 1000));
+  const stale = await post(env, '/desk/board/projects/G-9', { 'form-action': 'save', 'form-seen': seen, title: 'Pond pump', status: 'Waiting' });
+  assert.equal(stale.status, 409);
+  const body = await stale.text();
+  assert.ok(body.includes(STALE_EDIT.slice(0, 40)));
+  assert.match(body, /value="Waiting"/, 'what they typed stays in the form');
+  const item = (await getItem(db, 'project', 'G-9'))!;
+  assert.equal(item.status, 'Approved');
+  assert.equal((await changesFor(db, 'project', 'G-9')).filter((c) => c.field === 'status').length, 1, 'no history for the refused save');
+  assert.equal(await updateItem(db, 'project', 'G-9', { title: 'Pond pump', status: 'Waiting' }, staff, new Date(Date.now() + 2000), item.updated_at).then((p) => p.length), 0, 'a save from the latest version works');
+});
+
+test('a preview that went out of date is shown again instead of applied', async () => {
+  const env = envWithDb();
+  const csv = toCsv([['ID', 'Project', 'Status'], ['T-1', 'Fence', 'Open'], ['', 'Gate', 'Open']]);
+  const preview = await (await post(env, '/desk/board/import?kind=project', { step: 'preview', text: csv })).text();
+  const version = /name="version" value="([^"]+)"/.exec(preview)![1];
+  assert.match(preview, /enctype="multipart\/form-data"/);
+  await post(env, '/desk/board/projects/new', { 'form-action': 'save', id: 'X-1', title: 'Someone else' });
+  const stale = await post(env, '/desk/board/import?kind=project', { step: 'apply', version, csv });
+  assert.equal(stale.status, 409);
+  assert.match(await stale.text(), /changed the projects after you looked/);
+  assert.equal((await listItems(env.DB!, 'project')).length, 1, 'nothing was brought in');
+});
+
+test('made-up IDs skip ones that are taken, also by the file itself', async () => {
+  const db = testDatabase();
+  await addItem(db, 'project', { id: 'P-1', title: 'Already here' }, staff);
+  const csv = toCsv([['ID', 'Project'], ['', 'One'], ['P-2', 'Two'], ['', 'Three'], ['', 'Four']]);
+  const done = await applyImport(db, 'project', readCsv(pack, 'project', csv).rows, staff);
+  assert.equal(done.added, 4);
+  const ids = (await listItems(db, 'project')).map((p) => `${p.id} ${p.title}`).sort();
+  assert.deepEqual(ids, ['P-1 Already here', 'P-2 Two', 'P-3 One', 'P-4 Three', 'P-5 Four']);
+  assert.match((await addItem(db, 'project', { id: 'new', title: 'Clash' }, staff)).problems.join(' '), /"new" can't be an ID/);
+});
+
+test('rows that match more than one item, or the same item twice, are left out and named', async () => {
+  const db = testDatabase();
+  await addItem(db, 'project', { id: 'A-1', title: 'Paint' }, staff);
+  await addItem(db, 'project', { id: 'A-2', title: 'Paint' }, staff);
+  await addItem(db, 'project', { id: 'B-1', title: 'Gate' }, staff);
+  await addItem(db, 'project', { id: 'B-2', title: 'Gate' }, staff);
+  await setArchived(db, 'project', 'B-2', true, staff);
+  const csv = toCsv([['ID', 'Project', 'Status'], ['', 'Paint', 'Open'], ['', 'Gate', 'Open'], ['B-1', 'Gate', 'Done'], ['', 'Gate', 'Again']]);
+  const parsed = readCsv(pack, 'project', csv);
+  assert.match(parsed.problems.join(' '), /Row 5 was left out: It's the same project as row 3/);
+  const plan = await planImport(db, 'project', parsed.rows);
+  assert.match(plan.problems.join(' '), /Row 2 was left out: it matches 2 projects/);
+  assert.match(plan.problems.join(' '), /Row 4 was left out: it matches the same project as row 3/);
+  assert.equal(plan.matched.size, 1, 'the live Gate wins over the archived one');
+  assert.equal([...plan.matched.values()][0].id, 'B-1');
+  assert.equal(plan.adds.length, 0);
+});
+
+test('archived dates have a list, long histories a link to the rest, and meetings on one day link each other', async () => {
+  const env = envWithDb();
+  const meeting = day(20);
+  await post(env, '/desk/board/calendar/new', { 'form-action': 'save', date: meeting, title: 'Quarterly board meeting', category: 'Meeting' });
+  await post(env, '/desk/board/calendar/new', { 'form-action': 'save', date: meeting, title: 'Election setup', category: 'Meeting' });
+  await post(env, '/desk/board/calendar/new', { 'form-action': 'save', date: day(30), title: 'Old deadline', category: 'Taxes' });
+  await post(env, '/desk/board/calendar/D-3', { 'form-action': 'archive' });
+  assert.doesNotMatch(await (await get(env, '/desk/board/calendar')).text(), /Old deadline/);
+  const archived = await (await get(env, '/desk/board/calendar?show=archived')).text();
+  assert.match(archived, /Old deadline/);
+  const page = await (await get(env, `/desk/board/meeting/${meeting}`)).text();
+  assert.match(page, /Also on the calendar that day/);
+  assert.match(page, /href="\/desk\/board\/calendar\/D-[12]">(Election setup|Quarterly board meeting)<\/a>/);
+  const db = env.DB!;
+  for (let i = 0; i < 105; i++) await updateItem(db, 'date', 'D-2', { date: meeting, title: 'Election setup', note: `Try ${i}` }, staff, new Date(Date.now() + i * 1000));
+  const short = await (await get(env, '/desk/board/calendar/D-2')).text();
+  assert.match(short, /Show the whole history/);
+  assert.doesNotMatch(short, /Try 0</);
+  const whole = await (await get(env, '/desk/board/calendar/D-2?history=all')).text();
+  assert.match(whole, /Try 0</);
+  assert.doesNotMatch(whole, /Show the whole history/);
+});
+
+test('a decision can be about an archived project', async () => {
+  const env = envWithDb();
+  await post(env, '/desk/board/projects/new', { 'form-action': 'save', id: 'F-1', title: 'Snow contract' });
+  await post(env, '/desk/board/projects/F-1', { 'form-action': 'archive' });
+  assert.match(await (await get(env, '/desk/board/decisions')).text(), /<option value="F-1">F-1: Snow contract \(archived\)<\/option>/);
+});
+
+test('a form sent without a length is read only up to the limit', async () => {
+  const env = envWithDb();
+  const send = (size: number) => {
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode(`text=${'a'.repeat(size)}&page=%2Fdesk%2Fboard`));
+        c.close();
+      },
+    });
+    return handle(new Request(`${origin}/desk/board/feedback`, { method: 'POST', headers: { origin, 'content-type': 'application/x-www-form-urlencoded' }, body, duplex: 'half' } as RequestInit), env, pack);
+  };
+  assert.equal((await send(100)).status, 303);
+  assert.equal((await send(70_000)).status, 400);
+});
+
+test('the pack check wants board ideas as a list', async () => {
+  const { boardProblems } = await import('../src/validate.ts');
+  assert.match(boardProblems({ coming: { id: 'x' } as unknown as [] }).join(' '), /must be a list/);
+  assert.match(boardProblems({ coming: [{ id: 3, title: 'X', text: 'x' } as unknown as { id: string; title: string; text: string }] }).join(' '), /needs an id/);
+  assert.match(boardProblems({ projects: { columns: [{ key: 'id', label: 'ID' }, { key: 'title', label: 'Project' }, { key: 'owner', label: ' project ' }] } }).join(' '), /label " project " twice/);
+});
+
+test('past four request deadlines, one more card counts the rest, and a reply after a waiting status counts', async () => {
+  const db = testDatabase();
+  const insert = (sql: string, ...args: unknown[]) => db.prepare(sql).bind(...args).run();
+  for (let i = 1; i <= 6; i++) {
+    const id = `M-000${i}`;
+    await insert("INSERT INTO requests (id, kind, tracking_hash, title, body, status) VALUES (?, 'maintenance', ?, ?, 'x', ?)", id, `h${i}`, `Request ${i}`, i === 6 ? 'waiting' : 'reviewing');
+    await insert("INSERT INTO clocks (request_id, rule_id, label, started_on, due_on) VALUES (?, 'r', 'Answer', ?, ?)", id, day(-20), day(i));
+  }
+  await insert("INSERT INTO request_events (request_id, at, actor, kind) VALUES ('M-0006', '2026-01-01T00:00:00Z', 'requester', 'opened')");
+  await insert("INSERT INTO request_events (request_id, at, actor, kind, detail) VALUES ('M-0006', '2026-01-02T00:00:00Z', ?, 'status', 'waiting')", staff);
+  await insert("INSERT INTO request_events (request_id, at, actor, kind) VALUES ('M-0006', '2026-01-03T00:00:00Z', 'requester', 'message')");
+  const s = await boardSummary(db, pack, today(timeZoneOf(pack)));
+  const more = s.needs.find((n) => /more request deadlines/.test(n.title));
+  assert.equal(more?.title, '2 more request deadlines in the next two weeks');
+  assert.equal(more?.text, 'M-0005, M-0006.');
+  const waiting = s.needs.find((n) => n.label === 'Waiting for a reply');
+  assert.equal(waiting?.text, 'M-0006', 'the requester wrote after it was marked as waiting on them');
 });

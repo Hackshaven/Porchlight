@@ -228,12 +228,41 @@ export function sameOrigin(request: Request, url: URL): boolean {
 async function readForm(request: Request, limit = 64_000): Promise<FormData | null> {
   const type = request.headers.get('content-type') || '';
   if (!type.startsWith('application/x-www-form-urlencoded') && !type.startsWith('multipart/form-data')) return null;
-  if (Number(request.headers.get('content-length') || 0) > limit) return null;
+  const length = request.headers.get('content-length');
+  if (Number(length || 0) > limit) return null;
   try {
-    return await request.formData();
+    if (length !== null) return await request.formData();
+    // No length given (a chunked upload): read no more than the limit before parsing.
+    const body = await readCapped(request.body, limit);
+    return body ? await new Response(body, { headers: { 'content-type': type } }).formData() : null;
   } catch {
     return null;
   }
+}
+
+/** A request body's bytes, or null once it passes `limit` (it stops reading there). */
+async function readCapped(stream: ReadableStream<Uint8Array> | null, limit: number): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (!stream) return new Uint8Array(0);
+  const reader = stream.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel();
+      return null;
+    }
+    parts.push(value);
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.byteLength;
+  }
+  return out;
 }
 
 // A form that carries files may be this big: the files plus room for the text fields.

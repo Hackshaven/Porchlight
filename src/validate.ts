@@ -179,6 +179,8 @@ export function validatePack(pack: Pack): string[] {
 }
 
 const COLUMN_KEY = /^[a-z][a-z0-9_]{0,29}$/;
+/** A heading as imports compare it: case and extra spaces ignored. */
+const heading = (label: string) => label.replace(/\s+/g, ' ').trim().toLowerCase();
 
 /** Checks board.json. */
 export function boardProblems(board: BoardPack): string[] {
@@ -197,9 +199,9 @@ export function boardProblems(board: BoardPack): string[] {
       if (!col || !str(col.key) || !COLUMN_KEY.test(col.key)) errors.push(`board.${part}.columns: "${col?.key}" needs a key of lowercase letters, digits and _`);
       else if (keys.has(col.key)) errors.push(`board.${part}.columns has "${col.key}" twice`);
       if (!col || !str(col.label) || col.label.length > 80) errors.push(`board.${part}.columns: "${col?.key}" needs a label of 80 characters or fewer`);
-      else if (labels.has(col.label.trim().toLowerCase())) errors.push(`board.${part}.columns has the label "${col.label}" twice`);
+      else if (labels.has(heading(col.label))) errors.push(`board.${part}.columns has the label "${col.label}" twice`);
       if (col?.key) keys.add(col.key);
-      if (col?.label) labels.add(String(col.label).trim().toLowerCase());
+      if (str(col?.label)) labels.add(heading(col.label));
     }
     for (const need of kind === 'project' ? ['title'] : ['date', 'title']) {
       if (!cols.some((c) => c?.key === need && !c.skip)) errors.push(`board.${part}.columns needs a "${need}" column`);
@@ -209,9 +211,13 @@ export function boardProblems(board: BoardPack): string[] {
   for (const list of [board.projects?.waiting, board.projects?.done, board.calendar?.meetings]) {
     if (list !== undefined && (!Array.isArray(list) || !list.every(str))) errors.push('board status and meeting lists must be lists of words');
   }
+  if (board.coming !== undefined && !Array.isArray(board.coming)) {
+    errors.push('board.coming must be a list of ideas');
+    return errors;
+  }
   const ids = new Set<string>();
   for (const idea of board.coming || []) {
-    if (!idea || !SLUG.test(idea.id) || !str(idea.title) || !str(idea.text)) errors.push('board.coming: each idea needs an id, a title and a text');
+    if (!idea || !str(idea.id) || !SLUG.test(idea.id) || !str(idea.title) || !str(idea.text)) errors.push('board.coming: each idea needs an id, a title and a text');
     else if (ids.has(idea.id)) errors.push(`board.coming has "${idea.id}" twice`);
     else ids.add(idea.id);
   }
