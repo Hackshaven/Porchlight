@@ -223,13 +223,13 @@ const SAMPLE_PROJECTS: SampleItem[] = [
     fields: { category: 'Finance', vendor: 'Plow Partners (sample)', amount: '$3,900', next: 'Signed for this winter.' } },
 ];
 
-const SAMPLE_DATES: Array<{ id: string; title: string; ago: number; category: string; owner?: string; note: string; source: string }> = [
-  { id: 'D-1', title: 'Quarterly board meeting', ago: 79, category: 'Meeting', owner: 'Riley', note: '6 PM online. Agenda goes out a week ahead.', source: 'Bylaws' },
-  { id: 'D-2', title: 'Quarterly board meeting', ago: NEXT_MEETING, category: 'Meeting', owner: 'Riley', note: '6 PM online. Send the agenda and packet a week ahead.', source: 'Bylaws' },
+const SAMPLE_DATES: Array<{ id: string; title: string; ago: number; time?: string; category: string; owner?: string; note: string; source: string }> = [
+  { id: 'D-1', title: 'Quarterly board meeting', ago: 79, time: '6 to 7:30 PM', category: 'Meeting', owner: 'Riley', note: 'Online. Agenda goes out a week ahead.', source: 'Bylaws' },
+  { id: 'D-2', title: 'Quarterly board meeting', ago: NEXT_MEETING, time: '6 to 7:30 PM', category: 'Meeting', owner: 'Riley', note: 'Online. Send the agenda and packet a week ahead.', source: 'Bylaws' },
   { id: 'D-3', title: 'Send insurance certificates to the lender list', ago: -5, category: 'Insurance', owner: 'Casey', note: 'Ask the agent for this year\'s certificates and send them to anyone who asked.', source: 'Insurance policy' },
   { id: 'D-4', title: 'Mail the budget summary to owners', ago: -20, category: 'Finance', owner: 'Casey', note: 'Owners get the budget summary at least 14 days before the meeting that ratifies it.', source: 'State law' },
   { id: 'D-5', title: 'Reserve study update due', ago: -60, category: 'Finance', owner: 'Morgan', note: 'Ask two firms for a price on an update with a site visit.', source: 'Reserve policy' },
-  { id: 'D-6', title: 'Quarterly board meeting', ago: NEXT_MEETING - 91, category: 'Meeting', owner: 'Riley', note: '6 PM online.', source: 'Bylaws' },
+  { id: 'D-6', title: 'Quarterly board meeting', ago: NEXT_MEETING - 91, time: '6 to 7:30 PM', category: 'Meeting', owner: 'Riley', note: 'Online.', source: 'Bylaws' },
 ];
 
 type Add = (sql: string, ...values: unknown[]) => void;
@@ -272,7 +272,7 @@ function boardSamples(add: Add, at: (ago: number, minutes?: number) => string, d
   });
   SAMPLE_DATES.forEach((d, i) => {
     add('INSERT INTO board_items (kind, id, title, owner, on_date, fields, sort, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      'date', d.id, d.title, d.owner ?? null, day(d.ago), JSON.stringify({ category: d.category, note: d.note, source: d.source }), i + 1, at(100), at(100), staff);
+      'date', d.id, d.title, d.owner ?? null, day(d.ago), JSON.stringify({ ...(d.time ? { time: d.time } : {}), category: d.category, note: d.note, source: d.source }), i + 1, at(100), at(100), staff);
   });
   add("INSERT INTO counters (prefix, value) VALUES ('board-D', ?)", SAMPLE_DATES.length);
   add('INSERT INTO board_decisions (decided_on, text, result, vote, project_id, source, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
 import { parseCsv, toCsv } from '../src/csv.ts';
-import { applyImport, boardSummary, getItem, listItems, planImport, readCsv, readDate, statusGroup, addItem, changesFor, updateItem, setArchived, STALE_EDIT } from '../src/board.ts';
-import { dueDate, today } from '../src/clocks.ts';
+import { applyImport, boardSummary, getItem, listItems, planImport, readCsv, readDate, readTime, statusGroup, addItem, changesFor, updateItem, setArchived, STALE_EDIT } from '../src/board.ts';
+import { dueDate, today, wallTime } from '../src/clocks.ts';
 import { calendarFile } from '../src/ics.ts';
 import { timeZoneOf } from '../src/requests.ts';
 import type { DeskUser } from '../src/access.ts';
@@ -455,6 +455,69 @@ test('calendar files escape text, fold long lines and end all-day events the nex
   assert.match(unfolded, /LAST-MODIFIED:20261201T100000Z\r\n/);
   assert.match(unfolded, new RegExp(`SUMMARY:Long ${'é'.repeat(60)}\r\n`), 'folding never splits a character');
   assert.equal(file.match(/BEGIN:VEVENT/g)?.length, 2);
+});
+
+test('times of day are read from plain words', () => {
+  const t = (text: string) => readTime(text);
+  assert.deepEqual(t('Q1 board meeting (6 PM, Zoom)'), { start: 18 * 60, end: 19 * 60 }, 'a time with no end lasts an hour');
+  assert.deepEqual(t('6:30 pm'), { start: 18 * 60 + 30, end: 19 * 60 + 30 });
+  assert.deepEqual(t('Due by 5 p.m.'), { start: 17 * 60, end: 18 * 60 });
+  assert.deepEqual(t('18:00'), { start: 18 * 60, end: 19 * 60 });
+  assert.deepEqual(t('noon'), { start: 12 * 60, end: 13 * 60 });
+  assert.deepEqual(t('6 to 7:30 PM'), { start: 18 * 60, end: 19 * 60 + 30 });
+  assert.deepEqual(t('9am-5pm'), { start: 9 * 60, end: 17 * 60 });
+  assert.deepEqual(t('11-1 PM'), { start: 11 * 60, end: 13 * 60 }, 'a range across noon starts in the morning');
+  assert.deepEqual(t('10 AM to noon'), { start: 10 * 60, end: 12 * 60 });
+  assert.deepEqual(t('22:00-01:00'), { start: 22 * 60, end: 25 * 60 }, 'a range past midnight ends the next day');
+  for (const none of ['Bylaws §3.6', '1099-NEC forms for 2026', '2027 annual meeting', 'Deadline: Dec 31', 'Takes 2 to 3 weeks', '13 PM', 'Section 3.13']) {
+    assert.equal(t(none), null, none);
+  }
+});
+
+test('a wall-clock time follows summer time in the community\'s zone', () => {
+  assert.equal(wallTime('2027-02-01', 18 * 60, 'America/Denver').toISOString(), '2027-02-02T01:00:00.000Z', 'winter: 7 hours behind UTC');
+  assert.equal(wallTime('2027-08-02', 18 * 60, 'America/Denver').toISOString(), '2027-08-03T00:00:00.000Z', 'summer: 6 hours behind UTC');
+  assert.equal(wallTime('2027-02-01', 25 * 60, 'America/Denver').toISOString(), '2027-02-02T08:00:00.000Z', 'past midnight runs into the next day');
+  assert.equal(wallTime('2027-02-01', 18 * 60, 'UTC').toISOString(), '2027-02-01T18:00:00.000Z');
+});
+
+test('calendar files write a timed event in UTC and name the calendar\'s zone', () => {
+  const file = calendarFile('Board', [
+    { uid: 'board-date-D-1@example.org', date: '2027-02-01', start: new Date('2027-02-02T01:00:00Z'), end: new Date('2027-02-02T02:00:00Z'), busy: true, title: 'Board meeting' },
+    { uid: 'board-date-D-2@example.org', date: '2027-02-03', title: 'Deadline' },
+  ], new Date('2026-12-22T18:00:00Z'), undefined, 'America/Denver');
+  assert.match(file, /X-WR-TIMEZONE:America\/Denver\r\n/);
+  assert.match(file, /DTSTART:20270202T010000Z\r\nDTEND:20270202T020000Z\r\nSUMMARY:Board meeting\r\nTRANSP:OPAQUE\r\n/);
+  assert.match(file, /DTSTART;VALUE=DATE:20270203\r\nDTEND;VALUE=DATE:20270204\r\nSUMMARY:Deadline\r\nTRANSP:TRANSPARENT\r\n/);
+  assert.doesNotMatch(calendarFile('Board', []), /X-WR-TIMEZONE/, 'no zone, no line');
+});
+
+test('a date with a time is a timed event in calendar files', async () => {
+  const env = envWithDb();
+  const zone = timeZoneOf(pack);
+  const meeting = day(10);
+  const typed = await post(env, '/desk/board/calendar/new', { 'form-action': 'save', date: meeting, time: '6:30 to 8 PM', title: 'Quarterly board meeting', category: 'Meeting' });
+  assert.equal(typed.status, 303);
+  await post(env, '/desk/board/calendar/new', { 'form-action': 'save', date: day(12), title: 'Budget workshop (7 PM, online)', category: 'Finance' });
+  await post(env, '/desk/board/calendar/new', { 'form-action': 'save', date: day(13), title: 'Insurance renewal', category: 'Insurance' });
+  const bad = await post(env, '/desk/board/calendar/new', { 'form-action': 'save', date: day(14), time: 'after dinner', title: 'Walk the grounds' });
+  assert.equal(bad.status, 422);
+  assert.match(await bad.text(), /&quot;after dinner&quot; isn&#39;t a time this can read/);
+  assert.match(await (await get(env, '/desk/board/calendar/D-1')).text(), /6:30 to 8 PM/, "the date's page shows its time");
+  assert.match(await (await get(env, '/desk/board/calendar?view=list')).text(), /<small>Time: 6:30 to 8 PM<\/small>/, 'the list shows it too');
+
+  const text = (await (await get(env, '/desk/board/calendar.ics')).text()).replace(/\r\n /g, '');
+  const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  assert.match(text, new RegExp(`X-WR-TIMEZONE:${zone.replace('/', '\\/')}\r\n`));
+  assert.match(text, new RegExp(`DTSTART:${stamp(wallTime(meeting, 18 * 60 + 30, zone))}\r\nDTEND:${stamp(wallTime(meeting, 20 * 60, zone))}\r\nSUMMARY:Quarterly board meeting\r\n`), 'the Time column sets the start and end');
+  assert.match(text, new RegExp(`DTSTART:${stamp(wallTime(day(12), 19 * 60, zone))}\r\nDTEND:${stamp(wallTime(day(12), 20 * 60, zone))}\r\nSUMMARY:Budget workshop`), 'a time in the title counts when the Time column is empty');
+  assert.match(text, /SUMMARY:Insurance renewal/);
+  assert.match(text, new RegExp(`DTSTART;VALUE=DATE:${day(13).replace(/-/g, '')}\r\n`), 'a date with no time stays all day');
+  assert.doesNotMatch(text, /Time: 6:30/, 'a time already in the event is left out of its notes');
+  const events = text.split('BEGIN:VEVENT').slice(1);
+  assert.match(events.find((ev) => ev.includes('Quarterly board meeting'))!, /TRANSP:OPAQUE/, 'a meeting at a set time shows as busy');
+  assert.match(events.find((ev) => ev.includes('Budget workshop'))!, /TRANSP:TRANSPARENT/, "something that isn't a meeting stays free time");
+  assert.match(await (await get(env, '/desk/board/calendar/D-1.ics')).text(), /DTSTART:\d{8}T\d{6}Z\r\n/, 'the one-date file has the time too');
 });
 
 test('the calendar shows a month, keeps the list, and downloads calendar files', async () => {

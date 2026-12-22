@@ -295,6 +295,7 @@ function field(c: BoardColumn, value: string, id: string, lists: Record<string, 
     c.key === 'due' ? '<span class="hint">Write a date such as "Mar 4, 2027" to put it on the calendar and the meeting\'s list.</span>'
     : c.key === 'links' ? '<span class="hint">One per line. Write a name before each address, such as "Bid scorecard: https://…".</span>'
     : c.key === 'id' ? '<span class="hint">Leave empty to get one made up.</span>'
+    : c.key === 'time' ? '<span class="hint">Such as 6 PM, 6:30 PM or 6 to 8 PM. Leave empty for all day. Calendar apps show it at this time.</span>'
     : '';
   const control =
     c.key === 'date' ? `<input id="${id}" name="${e(c.key)}" type="date" value="${e(value)}" required>`
@@ -381,8 +382,9 @@ function dateLine(pack: Pack, d: BoardItem, details = false, id = '', projects =
   const link = meeting ? `<a href="${meetingHref(d)}">${e(d.title)}</a>` : `<a href="${dateHref(d.id)}">${e(d.title)}</a>`;
   const cat = d.fields.category ? ` <span class="badge cat">${e(d.fields.category)}</span>` : '';
   const lead = d.owner ? `<small>${e(columnLabel(pack, 'date', 'owner'))}: ${e(d.owner)}</small>` : '';
+  const time = d.fields.time ? `<small>${e(columnLabel(pack, 'date', 'time'))}: ${e(d.fields.time)}</small>` : '';
   const due = meeting && projects ? `<small>${projects} project${projects === 1 ? ' comes' : 's come'} to this meeting</small>` : '';
-  return `<li${id ? ` id="${id}"` : ''}><time datetime="${e(d.on_date || '')}">${e(d.on_date ? short(d.on_date) : '')}</time><div>${link}${cat}${lead}${due}${meeting ? ` <small><a href="${dateHref(d.id)}">Details of this date</a></small>` : ''}</div></li>`;
+  return `<li${id ? ` id="${id}"` : ''}><time datetime="${e(d.on_date || '')}">${e(d.on_date ? short(d.on_date) : '')}</time><div>${link}${cat}${time}${lead}${due}${meeting ? ` <small><a href="${dateHref(d.id)}">Details of this date</a></small>` : ''}</div></li>`;
 }
 
 /** A project due on a day with no meeting, in a list of dates. */

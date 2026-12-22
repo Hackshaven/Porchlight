@@ -35,7 +35,7 @@ export async function boardCalendarFile(db: Database, pack: Pack, origin: string
   let entries = calendarEntries(pack, await listItems(db, 'date'), await listItems(db, 'project'));
   if (meetingsOnly) entries = entries.filter((x) => x.meeting);
   const name = `${pack.community.name}: ${meetingsOnly ? 'board meetings' : 'board calendar'}`;
-  return calendarFile(name, calendarEvents(pack, entries, origin), now, refresh);
+  return calendarFile(name, calendarEvents(pack, entries, origin), now, refresh, timeZoneOf(pack));
 }
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -174,7 +174,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     const item = await getItem(db, 'date', id);
     if (!item || !item.on_date || item.archived) return http.notFound();
     const entry = calendarEntries(pack, [item], await listItems(db, 'project')).find((x) => x.kind === 'date')!;
-    return http.download(calendarFile(`${pack.community.name}: ${item.title}`, calendarEvents(pack, [entry], url.origin), now), `${id}.ics`, ICS_TYPE, true);
+    return http.download(calendarFile(`${pack.community.name}: ${item.title}`, calendarEvents(pack, [entry], url.origin), now, undefined, timeZoneOf(pack)), `${id}.ics`, ICS_TYPE, true);
   }
 
   const one = /^\/desk\/board\/(projects|calendar)\/([^/]+)$/.exec(path);

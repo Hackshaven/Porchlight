@@ -3,7 +3,7 @@
 
 import type { Database, Statement } from './db.ts';
 import type { BoardColumn, Pack } from './types.ts';
-import { daysBetween, dueDate } from './clocks.ts';
+import { daysBetween, dueDate, wallTime } from './clocks.ts';
 import { CsvError, parseCsv, toCsv } from './csv.ts';
 import type { CalendarEvent } from './ics.ts';
 
@@ -41,6 +41,7 @@ const DEFAULT_PROJECT_COLUMNS: BoardColumn[] = [
 
 const DEFAULT_CALENDAR_COLUMNS: BoardColumn[] = [
   { key: 'date', label: 'Date' },
+  { key: 'time', label: 'Time' },
   { key: 'title', label: 'Item' },
   { key: 'category', label: 'Category' },
   { key: 'owner', label: 'Lead' },
@@ -82,6 +83,52 @@ export function statusGroup(pack: Pack, status: string | null): 'active' | 'wait
 export function isMeeting(pack: Pack, item: BoardItem): boolean {
   const names = (pack.board?.calendar?.meetings || ['Meeting', 'Meetings']).map((m) => m.toLowerCase());
   return names.includes((item.fields.category || '').trim().toLowerCase());
+}
+
+/** A time of day, as minutes after midnight. `end` can pass 24 hours, for something that runs past midnight. */
+export interface TimeOfDay {
+  start: number;
+  end: number;
+}
+
+/** How long something with a start time and no end lasts. */
+const DEFAULT_MINUTES = 60;
+
+const CLOCK = String.raw`(\d{1,2})(?::([0-5]\d))?\s*(a\.?m\.?|p\.?m\.?)?`;
+const TIME_RANGE = new RegExp(String.raw`(?<![\d:.])${CLOCK}\s*(?:-|–|—|to|until)\s*${CLOCK}(?![a-z\d])`, 'i');
+const TIME_HALF = /(?<![\d:.])(\d{1,2})(?::([0-5]\d))?\s*(a\.?m\.?|p\.?m\.?)(?![a-z\d])/i;
+const TIME_24 = /(?<![\d:.])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])/;
+
+function minutesOf(hour: string, minute: string | undefined, half: string | undefined): number | null {
+  let h = Number(hour);
+  if (half) {
+    if (h < 1 || h > 12) return null;
+    h = (h % 12) + (/^p/i.test(half) ? 12 : 0);
+  } else if (h > 23) return null;
+  return h * 60 + Number(minute || 0);
+}
+
+/**
+ * The time of day written in some text: "6 PM", "6:30 pm", "18:00", "noon", or a range such as
+ * "6 to 7:30 PM" or "11-1 PM". Null when it has none. A time with no end lasts an hour.
+ */
+export function readTime(text: string): TimeOfDay | null {
+  const t = text.replace(/\bnoon\b/gi, '12 PM').replace(/\bmidnight\b/gi, '12 AM');
+  const r = TIME_RANGE.exec(t);
+  // A range needs AM or PM on at least one end, or 24-hour times with minutes on both.
+  if (r && (r[3] || r[6] || (r[2] && r[5]))) {
+    const end = minutesOf(r[4], r[5], r[6]);
+    let start = minutesOf(r[1], r[2], r[3] || r[6]);
+    if (start !== null && end !== null) {
+      // "11-1 PM" starts in the morning.
+      if (!r[3] && r[6] && start > end && start >= 720) start -= 720;
+      return { start, end: end > start ? end : end + 1440 };
+    }
+  }
+  const one = TIME_HALF.exec(t) || TIME_24.exec(t);
+  if (!one) return null;
+  const start = minutesOf(one[1], one[2], one[3]);
+  return start === null ? null : { start, end: start + DEFAULT_MINUTES };
 }
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -202,6 +249,9 @@ export function checkValues(kind: ItemKind, values: Record<string, string>, crea
   if (kind === 'date' && (creating || 'date' in values)) {
     if (!values.date) problems.push('Choose the date.');
     else if (!readDate(values.date)) problems.push(`"${values.date}" isn't a date this can read. Use a form like 2027-03-04 or Mar 4, 2027.`);
+  }
+  if (kind === 'date' && values.time && !readTime(values.time)) {
+    problems.push(`"${values.time}" isn't a time this can read. Write it like 6 PM, 6:30 PM or 6 to 8 PM, or leave it empty for all day.`);
   }
   return problems;
 }
@@ -686,17 +736,28 @@ export function calendarEntries(pack: Pack, dates: BoardItem[], projects: BoardI
 const IN_EVENT = new Set(['id', 'title', 'date', 'day', 'updated']);
 
 /** An item's other filled-in columns, one "Label: value" paragraph each, in the spreadsheet's order. */
-function eventNotes(pack: Pack, kind: ItemKind, item: BoardItem): string[] {
+function eventNotes(pack: Pack, kind: ItemKind, item: BoardItem, omit: string[] = []): string[] {
   return columnsFor(pack, kind)
-    .filter((c) => !c.skip && !IN_EVENT.has(c.key))
+    .filter((c) => !c.skip && !IN_EVENT.has(c.key) && !omit.includes(c.key))
     .map((c) => [c.label, valueOf(item, c.key).trim()])
     .filter(([, v]) => v)
     .map(([label, v]) => `${label}: ${v}`);
 }
 
+/**
+ * When a calendar date happens: the time in its Time column, or else a time written in its title
+ * (such as "Board meeting (6 PM)"). Null means all day. `typed` says the time came from the column.
+ */
+export function dateTime(item: BoardItem): { time: TimeOfDay; typed: boolean } | null {
+  const typed = (item.fields.time || '').trim();
+  const time = typed ? readTime(typed) : readTime(item.title);
+  return time ? { time, typed: !!typed } : null;
+}
+
 /** The entries as events for a calendar file, each linking back to its page here. */
 export function calendarEvents(pack: Pack, entries: CalendarEntry[], origin: string): CalendarEvent[] {
   const host = new URL(origin).host;
+  const zone = pack.community.timeZone || 'UTC';
   return entries.map((x) => {
     const i = x.item;
     if (x.kind === 'project') {
@@ -711,11 +772,13 @@ export function calendarEvents(pack: Pack, entries: CalendarEntry[], origin: str
       };
     }
     const due = x.projects ? [`${x.projects} project${x.projects === 1 ? ' comes' : 's come'} to this meeting.`] : [];
+    const when = dateTime(i);
     return {
       uid: `board-date-${i.id}@${host}`,
       date: x.date,
+      ...(when ? { start: wallTime(x.date, when.time.start, zone), end: wallTime(x.date, when.time.end, zone), busy: x.meeting } : {}),
       title: i.title,
-      description: [...due, ...eventNotes(pack, 'date', i)].join('\n\n'),
+      description: [...due, ...eventNotes(pack, 'date', i, when?.typed ? ['time'] : [])].join('\n\n'),
       url: `${origin}${x.meeting ? meetingHref(i) : `/desk/board/calendar/${encodeURIComponent(i.id)}`}`,
       categories: i.fields.category ? [i.fields.category] : undefined,
       changed: i.updated_at,

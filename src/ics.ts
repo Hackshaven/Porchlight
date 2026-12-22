@@ -1,11 +1,17 @@
 // Calendar files (iCalendar, RFC 5545) that Apple Calendar, Google Calendar and Outlook open.
-// Only all-day events, which is what the board room's dates are.
+// All-day events, or events at a time of day written in UTC, which every calendar app shows in its
+// own time zone, summer time included.
 
 export interface CalendarEvent {
   /** Stays the same for the same item, so opening a newer file updates the event instead of copying it. */
   uid: string;
-  /** YYYY-MM-DD. The event fills that whole day. */
+  /** YYYY-MM-DD. Without `start` and `end`, the event fills that whole day. */
   date: string;
+  /** When the event starts and ends, for one at a time of day. */
+  start?: Date;
+  end?: Date;
+  /** Shown as busy time, such as a meeting at a set time. Otherwise free: a deadline isn't an appointment. */
+  busy?: boolean;
   title: string;
   description?: string;
   url?: string;
@@ -53,8 +59,10 @@ function nextDay(date: string): string {
 /**
  * A whole calendar file with these events. `refresh` (an ISO 8601 duration such as PT1H) asks a
  * calendar app that subscribes to the file how often to check it again. Some apps ignore it.
+ * `timeZone` (such as America/Denver) is the zone a subscribing app shows for the calendar; times
+ * in the file are in UTC either way.
  */
-export function calendarFile(name: string, events: CalendarEvent[], now = new Date(), refresh?: string): string {
+export function calendarFile(name: string, events: CalendarEvent[], now = new Date(), refresh?: string, timeZone?: string): string {
   const stamp = stampOf(now.toISOString());
   const lines = [
     'BEGIN:VCALENDAR',
@@ -63,6 +71,7 @@ export function calendarFile(name: string, events: CalendarEvent[], now = new Da
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     `X-WR-CALNAME:${text(name)}`,
+    ...(timeZone ? [`X-WR-TIMEZONE:${text(timeZone)}`] : []),
     ...(refresh ? [`REFRESH-INTERVAL;VALUE=DURATION:${refresh}`, `X-PUBLISHED-TTL:${refresh}`] : []),
   ];
   for (const ev of events) {
@@ -71,14 +80,14 @@ export function calendarFile(name: string, events: CalendarEvent[], now = new Da
       `UID:${text(ev.uid)}`,
       `DTSTAMP:${stamp}`,
       ...(ev.changed ? [`LAST-MODIFIED:${stampOf(ev.changed)}`] : []),
-      `DTSTART;VALUE=DATE:${dayOf(ev.date)}`,
-      `DTEND;VALUE=DATE:${dayOf(nextDay(ev.date))}`,
+      ...(ev.start && ev.end
+        ? [`DTSTART:${stampOf(ev.start.toISOString())}`, `DTEND:${stampOf(ev.end.toISOString())}`]
+        : [`DTSTART;VALUE=DATE:${dayOf(ev.date)}`, `DTEND;VALUE=DATE:${dayOf(nextDay(ev.date))}`]),
       `SUMMARY:${text(ev.title)}`,
       ...(ev.description ? [`DESCRIPTION:${text(ev.description)}`] : []),
       ...(ev.categories?.length ? [`CATEGORIES:${ev.categories.map(text).join(',')}`] : []),
       ...(ev.url ? [`URL:${ev.url}`] : []),
-      // Shown as free time: a deadline isn't an appointment.
-      'TRANSP:TRANSPARENT',
+      ev.busy ? 'TRANSP:OPAQUE' : 'TRANSP:TRANSPARENT',
       'END:VEVENT',
     );
   }

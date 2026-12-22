@@ -71,6 +71,10 @@
         "label": "Weekday"
       },
       {
+        "key": "time",
+        "label": "Time"
+      },
+      {
         "key": "title",
         "label": "What"
       },
