@@ -93,6 +93,17 @@ test('the desk is for staff only', async () => {
   assert.match(list, /signed in as manager@example.org/);
 });
 
+test('staff can sign out, and so can someone with the wrong email', async () => {
+  const env = { ...envWithDb(), ACCESS_TEAM_DOMAIN: 'https://team.example' };
+  for (const path of ['/desk', '/desk/board', '/desk/forms', '/desk/answers']) assert.match(await (await get(env, path)).text(), /signed in as manager@example\.org · <a href="\/desk\/sign-out"/, path);
+  const wrong = await get({ ...env, DEV_STAFF_EMAIL: 'neighbor@example.org' }, '/desk');
+  assert.equal(wrong.status, 403);
+  assert.match(await wrong.text(), /href="\/desk\/sign-out">Sign in with another email/);
+  const out = await get({ ...env, DEV_STAFF_EMAIL: 'neighbor@example.org' }, '/desk/sign-out');
+  assert.deepEqual([out.status, out.headers.get('location')], [303, '/cdn-cgi/access/logout']);
+  assert.equal((await get(envWithDb(), '/desk/sign-out')).headers.get('location'), '/', 'with no Access in front there is nothing to sign out of');
+});
+
 test('a records request starts its legal clock on receipt', async () => {
   const env = envWithDb();
   await send(env, { kind: 'records', title: 'Last year\'s minutes', body: 'Please send the 2026 minutes.', urgency: 'routine' });

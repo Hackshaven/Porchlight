@@ -12,7 +12,7 @@ import {
   type About, type AnswerRow, type LiveForm, type Total, type Typed,
 } from './forms.ts';
 import type { HomeRow } from './homes.ts';
-import { answerList, emergencyNote, fileField, problemsBox, stampText } from './pages-requests.ts';
+import { answerList, atDesk, emergencyNote, fileField, problemsBox, stampText } from './pages-requests.ts';
 import { SPOT_STYLE, spotField, spotScript } from './pages-spot.ts';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
@@ -280,7 +280,7 @@ export interface DeskForm extends LiveForm {
 
 export function deskHead(staff: string, title: string, up: Array<[string, string]> = []): string {
   const trail = [['/desk', 'Staff desk'], ...up].map(([href, name]) => `<a href="${e(href)}">${e(name)}</a>`).join(' · ');
-  return `<p class="label">${trail} · signed in as ${e(staff)}</p><h1>${e(title)}</h1>`;
+  return `<p class="label">${trail} · ${atDesk(staff)}</p><h1>${e(title)}</h1>`;
 }
 
 function openBadge(f: LiveForm): string {

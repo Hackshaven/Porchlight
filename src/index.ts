@@ -821,6 +821,10 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     return new Response(body, { headers: { 'content-type': ICS_TYPE, 'content-disposition': 'inline; filename="board-calendar.ics"', ...SECURITY_HEADERS, ...PRIVATE_HEADERS } });
   }
 
+  // Staff sign in through Cloudflare Access, so its own address signs them out. This comes before the
+  // staff check, so someone signed in with the wrong email can switch.
+  if (path === '/desk/sign-out' && !isPost) return redirect(env.ACCESS_TEAM_DOMAIN && !demoStaff ? '/cdn-cgi/access/logout' : '/');
+
   // The staff desk, behind Cloudflare Access.
   if (path === '/desk' || path.startsWith('/desk/')) {
     const user = demoStaff ?? await deskUser(request, {

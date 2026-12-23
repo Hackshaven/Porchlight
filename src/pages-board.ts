@@ -6,7 +6,7 @@ import type { FeedRow } from './feeds.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { layout } from './render.ts';
 import { dayOf, daysBetween, showDate } from './clocks.ts';
-import { stampText } from './pages-requests.ts';
+import { atDesk, stampText } from './pages-requests.ts';
 import { timeZoneOf } from './requests.ts';
 import {
   columnLabel, columnsFor, editableColumns, HISTORY_SHOWN, isMeeting, meetingHref, RESULTS, statusGroup, valueOf,
@@ -151,7 +151,7 @@ export function shell(pack: Pack, ctx: BoardContext, active: string, title: stri
     return `<a href="${href}"${href === active ? ' aria-current="page"' : ''}>${e(label)}${count}</a>`;
   }).join('');
   const body = `<main id="content"><div class="wrap">
-<p class="label"><a href="/desk">Staff desk</a> · Board room · signed in as ${e(ctx.staff)}</p>
+<p class="label"><a href="/desk">Staff desk</a> · Board room · ${atDesk(ctx.staff)}</p>
 ${prototypeNote(pack, ctx)}
 <div class="board">
 <nav class="board-nav" aria-label="Board room">${nav}<span class="sep" aria-hidden="true"></span><a href="/desk">Requests</a>${pack.map ? '<a href="/desk/map">Map</a>' : ''}</nav>

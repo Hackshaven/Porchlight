@@ -248,8 +248,11 @@ export function trackingMissing(pack: Pack): string {
   return layout(pack, 'Request not found', '', main(`<h1>We couldn't find that request</h1><p>Check that the whole link was copied. If it still doesn't work, <a href="/request">send a new request</a> and mention the old one.</p>`));
 }
 
+/** Who is signed in to the desk, with the way out. */
+export const atDesk = (staff: string) => `signed in as ${e(staff)} · <a href="/desk/sign-out" style="display:inline-block;padding:14px 8px;margin:-14px -8px">Sign out</a>`;
+
 export function staffOnly(pack: Pack): string {
-  return layout(pack, 'Staff only', '', main(`<h1>This page is for the board and the manager</h1><p>Sign in with an email on the staff list. If you should have access, ask the site's administrator.</p>`));
+  return layout(pack, 'Staff only', '', main(`<h1>This page is for the board and the manager</h1><p>Sign in with an email on the staff list. If you should have access, ask the site's administrator.</p><p><a class="btn outline" href="/desk/sign-out">Sign in with another email</a></p>`));
 }
 
 export function desk(pack: Pack, staff: string, rows: DeskRow[], show: 'open' | 'closed', withPeople = false): string {
@@ -264,7 +267,7 @@ export function desk(pack: Pack, staff: string, rows: DeskRow[], show: 'open' | 
     : `<p>No ${show} requests.</p>`;
   const links = [pack.board ? '<a href="/desk/board">Board room</a>' : '', withPeople ? '<a href="/desk/people">People and homes</a>' : '', pack.forms ? '<a href="/desk/forms">Forms</a>' : '', '<a href="/desk/answers">Questions and answers</a>', pack.map ? '<a href="/desk/map">Map</a>' : ''].filter(Boolean);
   const more = links.length ? `<p>${links.join(' · ')}</p>` : '';
-  const body = main(`<p class="label">Staff desk · signed in as ${e(staff)}</p><div class="titlebar"><h1>Requests</h1>${more}</div>${tabs}${table}`);
+  const body = main(`<p class="label">Staff desk · ${atDesk(staff)}</p><div class="titlebar"><h1>Requests</h1>${more}</div>${tabs}${table}`);
   return layout(pack, 'Staff desk', '/desk', body);
 }
 

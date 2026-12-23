@@ -27,6 +27,8 @@ Deadlines are calendar days in `community.timeZone` (default UTC).
 
    The app checks the Access token's signature, audience, issuer, expiry and email itself, so the desk stays closed if Access is misconfigured or bypassed.
 
+   **Sign out** is at the top of every staff page, and on the page someone gets when their email isn't on the list. It opens `/desk/sign-out`, which sends them to Access's own sign-out address. Use it to switch to another account.
+
    Optional, for debugging while the site holds only test requests: `DESK_VIEWER_TOKENS`, comma-separated client IDs of Access service tokens (they end in `.access`). A listed token can open the desk read-only: it sees requests but gets no forms, and any change it tries is refused. Add a Service Auth policy for the token to the Access application. Remove the token from the list before real requests come in.
 3. **Resident sign-in (optional).** Owners and residents can sign in by emailed code to see their requests and their home in one place; see [signin.md](signin.md).
 4. **Local development.** `npm run db:local` creates the tables in a local SQLite file. Copy `.dev.vars.example` to `.dev.vars` to act as a staff member on `localhost` only.

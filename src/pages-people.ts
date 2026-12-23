@@ -4,7 +4,7 @@ import type { Pack } from './types.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { layout } from './render.ts';
 import { KINDS, type DeskRow } from './requests.ts';
-import { stampText, statusBadge } from './pages-requests.ts';
+import { atDesk, stampText, statusBadge } from './pages-requests.ts';
 import { HOME_ROLES, paintStreets, type HomeRow, type PersonRow } from './homes.ts';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
@@ -18,7 +18,7 @@ export function peopleList(pack: Pack, staff: string, rows: PersonRow[], q: stri
         )
         .join('')}</tbody></table></div>`
     : `<p>${q ? 'Nobody matches that search.' : 'Nobody has signed in yet.'}</p>`;
-  const body = main(`<p class="label"><a href="/desk">Staff desk</a> · signed in as ${e(staff)}</p>
+  const body = main(`<p class="label"><a href="/desk">Staff desk</a> · ${atDesk(staff)}</p>
 <h1>People</h1>
 <p style="max-width:780px">Everyone who has signed in with their email. Link a person to a home once you've checked the owner list or the lease on file. Until then they see only their own requests.</p>
 <form method="get" action="/desk/people" class="inline-form" role="search" style="margin:16px 0"><label for="pq" class="sr">Find by email or name</label><input id="pq" name="q" type="text" maxlength="100" value="${e(q)}" style="max-width:24em" placeholder="Email or name"><button class="btn outline" type="submit">Find</button></form>
