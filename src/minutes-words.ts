@@ -6,7 +6,7 @@ import { decides, saysAmount, topicWords } from './minutes-heard.ts';
 import { CHECK } from './packets.ts';
 import { secondsOf, type Turn } from './transcript.ts';
 
-/** A stretch of the recording, in seconds, up to but not including `to`. */
+/** A stretch of the recording, in seconds, up to but not including `to`, unless that's where the last thing is said. */
 interface Stretch {
   from: number;
   to: number;
@@ -37,7 +37,8 @@ const SHORT = 8;
 export function wordsFor(line: Pick<MinutesLine, 'kind' | 'text'>, turns: Turn[]): Turn[][] {
   const noted = stretchesIn((line.text.match(CHECK) || []).join(' '));
   const places = noted.length ? noted : stretchesIn((line.text.replace(CHECK, '').match(/\[[^\]]*\]/g) || []).join(' '));
-  const near = turns.flatMap((t, i) => (t.at !== null && places.some((p) => t.at! >= p.from && t.at! < p.to) ? [i] : []));
+  const last = turns.findLast((t) => t.at !== null)?.at;
+  const near = turns.flatMap((t, i) => (t.at !== null && places.some((p) => t.at! >= p.from && (t.at! < p.to || (t.at === p.to && t.at === last))) ? [i] : []));
   if (places.length && !near.length) {
     // Someone was already talking when it starts, and goes on past its end.
     const talking = turns.findLastIndex((t) => t.at !== null && t.at <= places[0].from);

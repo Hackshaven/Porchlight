@@ -684,6 +684,7 @@ test('a line shows what was said there, and a time in its note narrows it down',
   assert.equal(shown('motion', 'Motion to approve. [0:06 to 10:14] [check: the vote, from about 1:05 to 1:20]', SAMPLE_TRANSCRIPT), '1:05 1:11 1:14', 'a stretch');
   assert.equal(shown('text', '[check: whether something is missing. No line comes from 8:30 on]', SAMPLE_TRANSCRIPT), '8:30 8:52 9:01 10:14 10:26 10:29 10:31');
   assert.equal(shown('point', 'It started late. [0:06 to 0:52] [check: 6:04 PM not heard there]', SAMPLE_TRANSCRIPT), '0:06 0:31', 'a time of day is not a place');
+  assert.equal(shown('motion', 'Motion to adjourn. [10:14 to 10:31] [check: the vote]', SAMPLE_TRANSCRIPT), '10:14 10:26 10:29 10:31', 'the last part has the last thing said');
   assert.equal(shown('point', 'The trees. [2:50 to 3:10] [check: the amount]', SAMPLE_TRANSCRIPT), '2:31', 'someone was still talking');
   assert.equal(shown('point', 'The trees. [Part 2] [check: the amount]', SAMPLE_TRANSCRIPT), '', 'notes without times have nowhere to look');
   assert.equal(turnAt('3:16 to 6:18', readTranscript(SAMPLE_TRANSCRIPT)!), 200);
@@ -752,13 +753,56 @@ test('a draft keeps the words the AI read with the meeting, and shows them besid
   assert.match(await page(env, '/desk/board/minutes/2'), /Check it against the recording[\s\S]*add the recording's transcript to your inbox/);
 });
 
+test('a closed session stays private until someone says it is over, whatever is said in it', async () => {
+  const { env, db, calls, meeting, add } = await desk();
+  const paste = [
+    '[0:03] Riley: Trees first. The oaks look healthy.', '[4:00] Riley: We are going into executive session now.', '[8:00] Casey: Their offer is lower than we hoped.',
+    '[12:00] Morgan: Then let us ask for more time.', '[15:30] Riley: Okay, we are back in open session.', '[19:00] Casey: I move to adjourn.', '[19:10] Riley: Second.',
+  ].join('\n');
+  const html = await (await post(env, add, { ...look, paste })).text();
+  assert.equal(html.match(/May be private/g)?.length, 4, 'from where it starts to where it ends');
+  assert.match(html, /4 parts sound private, so they start unticked\. Once a closed session starts, every part counts as private until someone says it's over\./);
+  // Ticking one lets the AI read it. It still isn't passed on.
+  await post(env, add, { ...choices(html), 'use-2': '1' });
+  assert.match(calls[0].messages[1].content, /Their offer is lower/);
+  const { text } = (await getFiled(db, (await filedFor(db, 'date', meeting))[0].id))!;
+  assert.equal(text, '[0:03] Riley: Trees first. The oaks look healthy.\n[19:00] Casey: I move to adjourn.\n[19:10] Riley: Second.');
+});
+
+test('a transcript cut down to one line is still one, and a correction to a filed one is kept', async () => {
+  const { env, db, calls, meeting, add } = await desk();
+  const paste = '[0:03] Riley: Our attorney called about the lien.\n[4:10] Casey: I move we approve the bid for forty two hundred.\n[4:20] Casey: Any second?';
+  await post(env, add, choices(await (await post(env, add, { ...look, paste })).text()));
+  const [filed] = await filedFor(db, 'date', meeting);
+  assert.equal(filed.kind, 'recording');
+  const line = '! Motion to approve the bid. [4:10 to 4:10] [check: the amount]';
+  await post(env, '/desk/board/minutes/1', { ...(await editing(env, 1, line)), 'form-action': 'save' });
+  assert.match(await page(env, '/desk/board/minutes/1'), /What was said, 4:10<\/summary>[\s\S]*forty two hundred/);
+
+  const html = await (await post(env, add, { ...look, from: String(filed.id) })).text();
+  assert.match(html, /What you change here is changed in the copy filed with the meeting too\./);
+  const fields = choices(html);
+  await post(env, add, { ...fields, 'text-0': fields['text-0'].replace('forty two hundred', 'forty four hundred') });
+  assert.match(calls[1].messages[1].content, /forty four hundred/);
+  assert.match(await page(env, '/desk/board/minutes/1'), /What was said, 4:10<\/summary>[\s\S]*forty four hundred/, 'the page shows what the AI read');
+  assert.equal((await filedFor(db, 'date', meeting)).length, 1);
+});
+
+test('notes filed as a recording keep their lines', () => {
+  const notes = '7:05 Call to order.\nAll here.\nThe trees come first.';
+  assert.equal(readTranscript(notes, true), null);
+  assert.equal(partsOf(notes, true, true)[0].text, notes);
+  assert.deepEqual(readTranscript('[4:10] Casey: Move to adjourn.', true), [{ at: 250, speaker: 'Casey', text: 'Move to adjourn.' }]);
+  assert.equal(readTranscript('[4:10] Casey: Move to adjourn.'), null);
+});
+
 test('an older draft shows the words of the one transcript filed with its meeting', async () => {
   const { env, db, meeting } = await desk();
   const id = await addMinutes(db, { meetingId: meeting, details, text: '! Motion to adjourn. [10:14 to 10:31] [check: who seconded it]', by: 'ai' }, staff);
   assert.doesNotMatch(await page(env, `/desk/board/minutes/${id}`), /What was said/);
   const file = (text: string) => db.prepare("INSERT INTO board_filed (kind, title, text, about_kind, about_id, filed_at, filed_by) VALUES ('recording', 'Meeting', ?, 'date', ?, ?, ?)").bind(text, meeting, `${now}T12:00:00Z`, staff).run();
   await file(SAMPLE_TRANSCRIPT);
-  assert.match(await page(env, `/desk/board/minutes/${id}`), /What was said, 10:14 to 10:29[\s\S]*<strong>Morgan:<\/strong> Move to adjourn/);
+  assert.match(await page(env, `/desk/board/minutes/${id}`), /What was said, 10:14 to 10:31[\s\S]*<strong>Morgan:<\/strong> Move to adjourn/);
   assert.match(await page(env, `/desk/board/minutes/${id}`, viewer), /What was said, 10:14/, 'anyone who can read the board room can check');
   await file(SAMPLE_TRANSCRIPT);
   assert.doesNotMatch(await page(env, `/desk/board/minutes/${id}`), /What was said/, 'with two, nothing says which one it came from');
@@ -767,6 +811,8 @@ test('an older draft shows the words of the one transcript filed with its meetin
 test('a phone number is taken out of what was said however a recorder writes it', () => {
   const spoken = (t: string) => cleanTexts([t], { spoken: true })[0].text;
   assert.equal(spoken('Call me at 555 013 4121, or 5550134121.'), 'Call me at [contact removed], or [contact removed].');
+  assert.equal(spoken('Call me, 555 013 4121. The numbers are 5550134121, 5550134122.'), 'Call me, [contact removed]. The numbers are [contact removed], [contact removed].');
+  assert.equal(spoken("It's 1 555 013 4121, +1 555 013-4121 or (555) 013 4121."), "It's [contact removed], [contact removed] or [contact removed].");
   assert.equal(spoken('The bids were $450 375 1200 and 4,100 200 3000.'), 'The bids were $450 375 1200 and 4,100 200 3000.');
   assert.equal(cleanTexts(['Invoice 5550134121'])[0].text, 'Invoice 5550134121', 'in a report it can be an invoice');
 });

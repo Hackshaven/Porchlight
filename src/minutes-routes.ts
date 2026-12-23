@@ -7,7 +7,7 @@ import type { BoardHttp } from './board-routes.ts';
 import { draftFacts, USUAL_WROTE, whoReads } from './drafting.ts';
 import { showDate } from './clocks.ts';
 import { getItem, isMeeting, listDecisions, listItems, meetingHref, meetingOn, readDate, readTime, type BoardItem } from './board.ts';
-import { changeFiled, filedFor, fileTranscript, getFiled, projectIn, transcriptOf } from './intake.ts';
+import { changeFiled, filedFor, fileTranscript, getFiled, projectIn, transcriptOf, type FiledRow } from './intake.ts';
 import { boardNames, readTextFile } from './intake-routes.ts';
 import { sameItem } from './management-checks.ts';
 import {
@@ -31,6 +31,8 @@ const startOf = (time: string) => {
   const t = readTime(time);
   return t ? `${Math.floor(t.start / 60) % 12 || 12}${t.start % 60 ? `:${String(t.start % 60).padStart(2, '0')}` : ''} ${t.start < 720 ? 'AM' : 'PM'}` : time;
 };
+
+const filedParts = (f: FiledRow) => partsOf(f.text, true, f.kind === 'recording');
 
 const hasLines = (text: string) => minutesTopics(text).some((t) => t.lines.length);
 
@@ -102,8 +104,15 @@ async function newMinutes(form: FormData | null, url: URL, db: Database, pack: P
     ai.log({ event: 'minutes', step: text ? 'drafted' : 'failed', parts: chosen.length, characters: size, ...draftFacts(by), ms: Date.now() - started });
     if (!text) return back("The AI didn't answer this time. Try again in a minute, or write the minutes yourself from the meeting's page.", 502);
     // Whoever checks the draft reads the same words, with the names the voices were given. What may be private isn't passed on.
-    if (source) await changeFiled(db, source.id, nameSpeakers(source.text, called));
-    const filedId = source?.id ?? (await fileTranscript(db, meeting, chosen.filter((p) => !p.closed).map((p) => nameSpeakers(p.text, called)).join('\n'), ctx.staff, now));
+    const said = (list: Array<{ text: string }>) => list.map((p) => nameSpeakers(p.text.trim(), called)).filter(Boolean).join('\n');
+    if (source) {
+      const shown = cleanParts(filedParts(source), known);
+      const edited = shown.length === parts.length && shown.some((p, i) => p.text.trim() !== parts[i].text.trim());
+      await changeFiled(db, source.id, (edited && said(parts)) || nameSpeakers(source.text, called));
+    }
+    const open = chosen.filter((p) => !p.closed);
+    const kind = open.some((p) => p.from !== undefined) || readTranscript(said(open)) ? 'recording' : 'notes';
+    const filedId = source?.id ?? (await fileTranscript(db, meeting, kind, said(open), ctx.staff, now));
     return http.redirect(`${minutesHref(await addMinutes(db, { meetingId: meeting.id, details, text, by: 'ai', model: by.model, filed: filedId }, ctx.staff, now))}${by.turnedAway ? '?usual=1' : ''}`);
   }
 
@@ -112,13 +121,14 @@ async function newMinutes(form: FormData | null, url: URL, db: Database, pack: P
   const again = (problems: string[]) => http.page(newMinutesPage(pack, ctx, meeting, true, { details, filed, from: chosenId, pasted }, problems), 422);
   const file = await readTextFile(form, 'file');
   const added = file.text || pasted.trim();
-  const source = added || (chosenId ? (await getFiled(db, chosenId))?.text || '' : '');
+  const source = added || !chosenId ? null : await getFiled(db, chosenId);
+  const all = source ? filedParts(source) : partsOf(added, true);
   const problems = [
     names.length ? '' : 'List who was there, so their names stay in the draft.',
-    file.problem || (source ? '' : 'Choose a transcript or notes to draft from, or paste them.'),
+    file.problem || (added || source?.text ? '' : 'Choose a transcript or notes to draft from, or paste them.'),
   ].filter(Boolean);
   if (problems.length) return again(problems);
-  const parts = cleanParts(partsOf(source, true), known).map((p) => ({ ...p, use: !p.closed }));
+  const parts = cleanParts(all, known).map((p) => ({ ...p, use: !p.closed }));
   return http.page(choosePartsPage(pack, ctx, meeting, details, parts, unnamedSpeakers(parts), names, known, whoReads(ai.ai), !added && filed.some((f) => f.id === chosenId) ? chosenId : 0));
 }
 
@@ -145,7 +155,7 @@ async function oneMinutes(form: FormData | null, url: URL, id: number, db: Datab
   const meeting = item?.on_date ? item : null;
   const known = [...(await boardNames(db, pack)), ...namesIn(m.details.present)];
   const filed = await transcriptOf(db, m);
-  const turns = filed?.kind === 'recording' ? readTranscript(filed.text) : null;
+  const turns = filed?.kind === 'recording' ? readTranscript(filed.text, true) : null;
   const words = filed && { id: filed.id, turns: turns?.some((t) => t.at !== null) ? turns : null };
   const show = async (v: Partial<MinutesView> = {}, status = 200) => {
     const names = cleanTexts([withoutPlaces(m.text)], { known })[0].removed > 0 || mayName(m.text, known);

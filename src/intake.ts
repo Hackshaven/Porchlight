@@ -245,12 +245,11 @@ export async function filedFor(db: Database, kind: ItemKind, id: string): Promis
 }
 
 /** Files the words a draft of a meeting's minutes was made from. The same words are kept once. */
-export async function fileTranscript(db: Database, meeting: BoardItem, text: string, actor: string, now = new Date()): Promise<number | null> {
+export async function fileTranscript(db: Database, meeting: BoardItem, kind: 'recording' | 'notes', text: string, actor: string, now = new Date()): Promise<number | null> {
   const words = text.trim().slice(0, ITEM_MAX);
   if (!words) return null;
   const same = await db.prepare("SELECT id FROM board_filed WHERE about_kind = 'date' AND about_id = ? AND text = ? AND removed_at IS NULL").bind(meeting.id, words).first<{ id: number }>();
   if (same) return same.id;
-  const kind: IntakeKind = readTranscript(words) ? 'recording' : 'notes';
   const row = await db
     .prepare("INSERT INTO board_filed (kind, title, sent_on, text, about_kind, about_id, filed_at, filed_by) VALUES (?, ?, ?, ?, 'date', ?, ?, ?) RETURNING id")
     .bind(kind, `${meeting.title}: ${kind === 'recording' ? 'transcript' : 'notes'}`.slice(0, TITLE_MAX), meeting.on_date, words, meeting.id, stamp(now), actor)
@@ -258,7 +257,7 @@ export async function fileTranscript(db: Database, meeting: BoardItem, text: str
   return row!.id;
 }
 
-/** Changes a filed record's words, such as "Speaker 2" to the name someone gave that voice. */
+/** Changes a filed record's words, such as "Speaker 2" to the name someone gave that voice, or a word the recorder got wrong. */
 export async function changeFiled(db: Database, id: number, text: string): Promise<void> {
   await db.prepare('UPDATE board_filed SET text = ? WHERE id = ? AND removed_at IS NULL').bind(text.slice(0, ITEM_MAX), id).run();
 }

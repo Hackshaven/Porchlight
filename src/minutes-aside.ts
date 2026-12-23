@@ -46,7 +46,7 @@ export function asidesIn(parts: Part[], unread: Part[] = []): { found: Aside[]; 
     const at = parts.indexOf(part);
     for (const l of linesOf([part])) {
       for (const said of sentences(l.text)) {
-        closed = closed ? !comesOut(said) : goesIn(said) && !LATER.test(said);
+        closed = staysIn(closed, said);
         if (!closed) lost = false;
         if (at < 0 || said.trim().endsWith('?')) continue;
         const hits = KINDS.filter(([, words]) => {
@@ -134,6 +134,22 @@ function goesIn(said: string): boolean {
 function comesOut(said: string): boolean {
   const m = said.trim().endsWith('?') ? null : COMES_OUT.exec(said);
   return Boolean(m) && !NOT_SO.test(said.slice(0, m!.index)) && !LATER.test(said) && (!/(?:['’]ll|\b(?:will|should|can))\b/i.test(said) || /\bnow\b/i.test(said));
+}
+
+/** Whether the board is in closed session once someone has said this. */
+const staysIn = (closed: boolean, said: string): boolean => (closed ? !comesOut(said) : goesIn(said) && !LATER.test(said));
+
+/** Which parts have any of a closed session in them, from where it starts until someone says it's over. */
+export function inClosedSession(parts: Part[]): boolean[] {
+  let closed = false;
+  return parts.map((p) => {
+    let any = closed;
+    for (const said of linesOf([p]).flatMap((l) => sentences(l.text))) {
+      closed = staysIn(closed, said);
+      any ||= closed;
+    }
+    return any;
+  });
 }
 
 /** The first part in which someone says the board is going into closed session, or is back from one. Null when nobody does. */

@@ -6,7 +6,7 @@
 import { askForDraft, type BoardAi, type Drafted } from './drafting.ts';
 import type { BoardItem, DecisionRow } from './board.ts';
 import type { Database } from './db.ts';
-import { asideCheck, asideLine, asideNote, asidesIn, closedAt, HELD, isClosed, needsNames, onlyHeld, saysAside } from './minutes-aside.ts';
+import { asideCheck, asideLine, asideNote, asidesIn, closedAt, HELD, inClosedSession, isClosed, needsNames, onlyHeld, saysAside } from './minutes-aside.ts';
 import { adjournment, heardMotion, heardOpening, saysAmount, speakersOf } from './minutes-heard.ts';
 import { alsoHas, gapsIn, noPresident, taskIn, type Task } from './minutes-missing.ts';
 import { answerLines, CHECK, headingOf, readLine } from './packets.ts';
@@ -69,7 +69,7 @@ export const namesIn = (list: string) => peopleIn(list).map((l) => l.split(/,|\s
 export interface CleanPart extends Part {
   /** Names, addresses, emails and phone numbers taken out, and lines left out whole. */
   removed: number;
-  /** It sounds like something a board talks about in a closed session, so a person has to tick it. */
+  /** It's from a closed session, or sounds like something a board talks about in one, so a person has to tick it. */
   closed: boolean;
   /** Two directors' first names together could be one owner's name. */
   unsure: boolean;
@@ -79,6 +79,7 @@ export interface CleanPart extends Part {
 export function cleanParts(parts: Part[], known: string[]): CleanPart[] {
   const lines = parts.map((p) => p.text.split('\n'));
   const cleaned = cleanTexts(lines.flat().map(withoutTimes), { known, spoken: true });
+  const session = inClosedSession(parts.map((p) => ({ ...p, text: withoutTimes(p.text) })));
   let at = 0;
   return parts.map((p, i) => {
     const mine = cleaned.slice(at, (at += lines[i].length));
@@ -86,7 +87,7 @@ export function cleanParts(parts: Part[], known: string[]): CleanPart[] {
       ...p,
       text: mine.map((l, k) => `${STAMPED.exec(lines[i][k])?.[0] || ''}${l.hold ? HELD_LINE : l.text}`).join('\n'),
       removed: mine.reduce((n, l) => n + l.removed, 0),
-      closed: soundsPrivate(withoutTimes(p.text)) || mine.some((l) => l.hold),
+      closed: session[i] || soundsPrivate(withoutTimes(p.text)) || mine.some((l) => l.hold),
       unsure: mine.some((l) => l.unsure),
     };
   });

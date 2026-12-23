@@ -94,8 +94,11 @@ export const soundsPrivate = (text: string) => CLOSED.test(text) || text.include
 
 const CONTACT = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?<![\d-])(?:\+?1[-. ])?(?:\(\d{3}\)\s?|\d{3}[-. ])?\d{3}[-.]\d{4}(?![\d-])|(?<![\d-])\d{3}[-.]\d{3}[-.]\d{4,6}(?![\d-])/g;
 
-/** Recorders also write a phone number with only spaces, or none. In a report, digits like that are a table's or an invoice's. */
-const SPOKEN_NUMBER = /(?<![\d$.,-] ?)(?:\d{3} \d{3} \d{4}|\d{10})(?!,?\d)/g;
+/**
+ * Recorders also write a phone number with only spaces, or none. In a report, digits like that are a
+ * table's or an invoice's. A comma or period with no space after it is inside an amount.
+ */
+const SPOKEN_NUMBER = /(?<![\d$-] ?|[.,])(?:\+?1[-. ]?)?(?:\(\d{3}\) ?\d{3} \d{4}|\d{3} \d{3} \d{4}|\d{10})(?!,?\d)/g;
 
 function takeAddresses(text: string, count: () => void): string {
   return text.replace(ADDRESS, (all, number: string, first: string, second: string | undefined, street: string | undefined) => {

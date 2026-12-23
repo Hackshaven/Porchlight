@@ -32,8 +32,8 @@ export function secondsOf(stamp: string): number {
 /** A name alone on its line, such as "Riley Stone", rather than a few words someone said. */
 const onlyName = (text: string) => NUMBERED.test(text) || (/^\p{Lu}[\p{L}.'’-]*(?:\s+\p{Lu}[\p{L}.'’-]*){0,3}$/u.test(text) && !/[.!?]$/.test(text));
 
-/** Who spoke when, or null when the text isn't a transcript. */
-export function readTranscript(text: string): Turn[] | null {
+/** Who spoke when, or null when the text isn't a transcript. `known` is for one the app kept, which can be a single line. */
+export function readTranscript(text: string, known = false): Turn[] | null {
   const lines = text.replace(/\r\n?/g, '\n').split('\n').map((l) => l.trim()).filter((l) => l && !/^WEBVTT\b/.test(l));
   const timed = lines.map((l) => {
     const first = TIMED.exec(l);
@@ -49,7 +49,7 @@ export function readTranscript(text: string): Turn[] | null {
   const speaks = (name: string) => NUMBERED.test(name) || (labels.get(name) || 0) > 1;
   const said = [...labels].filter(([name]) => speaks(name)).reduce((n, [, times]) => n + times, 0);
   const times = timed.filter(Boolean).length;
-  if (!(times >= 2 && times === lines.length) && times < 3 && (said < 4 || said < lines.length * 0.4)) return null;
+  if (!(times >= (known ? 1 : 2) && times === lines.length) && times < 3 && (said < 4 || said < lines.length * 0.4)) return null;
 
   // Where most of what's said has a name in front, a name that comes up once is a speaker, too.
   const named = said * 2 >= (times || lines.length);
@@ -108,9 +108,9 @@ export const STAMPED = /^\[((?:\d{1,2}:)?\d{1,3}:\d{2})\] /;
 /** The same lines without the times. The AI gets the time of each part instead. */
 export const withoutTimes = (text: string) => text.split('\n').map((l) => l.replace(STAMPED, '')).join('\n');
 
-/** Cuts a transcript, or plain notes, into parts of about three minutes or a page each. `timed` keeps when each turn started. */
-export function partsOf(text: string, timed = false): Part[] {
-  const turns = readTranscript(text);
+/** Cuts a transcript, or plain notes, into parts of about three minutes or a page each. `timed` keeps when each turn started. `known` is as for readTranscript. */
+export function partsOf(text: string, timed = false, known = false): Part[] {
+  const turns = readTranscript(text, known);
   const parts: Part[] = [];
   if (turns) {
     let start = 0;
