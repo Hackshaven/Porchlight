@@ -402,7 +402,8 @@ function areaItems(a: MapArea, { manifest, areas }: Listing, { paint }: Pick<Pac
           return `${l.name}: ${name}${no ? `, no. ${no}` : ''}${likely ? ' (likely match)' : ''}${place ? `, ${place}` : ''}`;
         });
         const names = [...new Set(named.map((l) => nameOn(t, l.id)))];
-        return { title: names.join(' or ') || 'Tree', facts: [`${feet(t.h)} ft tall`, `${feet(t.r * 2)} ft wide`, ...where], near: nearestHome(a, [t.x, t.y]), count: 1, length: 0 };
+        const kind = names.join(' or ') || 'Tree';
+        return { title: t.title || kind, facts: [t.title && kind, `${feet(t.h)} ft tall`, `${feet(t.r * 2)} ft wide`, ...where].filter(isText), near: nearestHome(a, [t.x, t.y]), count: 1, length: 0 };
       }),
     ),
   };

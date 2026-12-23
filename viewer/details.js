@@ -5,21 +5,21 @@ import { $, day, el, feet, money, since } from './dom.js';
 import { linesOf } from './fence.js';
 import { inside, local, singles, toPath, toSegment } from './geo.js';
 import { flagOf, here, valueOf } from './layers.js';
-import { aim, cam, canvas, draw, drawTwice, fly, makeRoom, marks, reshadow } from './scene.js';
+import { aim, cam, canvas, distanceFor, draw, drawTwice, fly, makeRoom, marks, reshadow } from './scene.js';
 import { area, layerOf, layers, map, now } from './state.js';
 import { LISTS_DISAGREE, compareKey, listById, nameOn } from './treelists.js';
 
 // ---------- the card
 
-/** Hides the trees that would cover a line of spots while its card is open. With no line, brings them all back. */
-function clearTrees(line) {
+/** Hides the trees that would cover a line of spots while its card is open, except `keep`. With no line, brings them all back. */
+function clearTrees(line, keep) {
   if (!line && !now.cleared) return;
   now.cleared = Boolean(line);
   for (const m of now.wood) {
     const matrices = m.instanceMatrix.array;
     m.userData.all ??= matrices.slice();
     matrices.set(m.userData.all);
-    if (line) m.userData.list.forEach((t, i) => toPath(line, t.x, t.y) < t.r + 1.2 && matrices.fill(0, i * 16, i * 16 + 15));
+    if (line) m.userData.list.forEach((t, i) => t !== keep && toPath(line, t.x, t.y) < t.r + 1.2 && matrices.fill(0, i * 16, i * 16 + 15));
     m.instanceMatrix.needsUpdate = true;
   }
   reshadow();
@@ -147,16 +147,24 @@ function tree(t) {
     : lists.length && !named.length
       ? lists.length > 1 ? 'On neither tree list.' : `Not on ${lists[0].short}.`
       : lists.filter((l) => l.missing && !named.includes(l)).map((l) => l.missing).join(' ');
-  card('Tree', differ ? names.join(' or ') + '?' : names[0] || 'Tree', rows, says, trees.source);
+  const kind = differ ? names.join(' or ') + '?' : names[0] || 'Tree';
+  card(t.title ? kind : 'Tree', t.title || kind, rows, says, trees.source);
 }
 
-/** Shows a small structure, seen from its front. `spot` is its entry in the area's places. */
+/** The tree a place in the finder is about, if it is one: the same title at the same spot. */
+export const treeAt = (spot) => now.crowns.flatMap((m) => m.userData.list).find((t) => t.title === spot.name && Math.hypot(t.x - spot.x, t.y - spot.y) < 1);
+
+/** Shows a small structure or a tree with a name of its own, seen from its front. `spot` is its entry in the area's places. */
 export function place(spot) {
-  fly(spot.x, spot.y, 19, spot.from);
-  const t = now.solid.find((o) => o.userData.t?.title === spot.name)?.userData.t;
-  if (t) card('Small structure', t.title, t.rows, t.detail);
+  const named = treeAt(spot);
+  const t = !named && now.solid.find((o) => o.userData.t?.title === spot.name)?.userData.t;
+  if (named) tree(named);
+  else if (t) card('Small structure', t.title, t.rows, t.detail);
+  // the card is open by now, so a tree can be fitted beside or above it
+  const back = named ? distanceFor(Math.max(named.h / 2, named.r) * 1.4) : 19;
+  fly(spot.x, spot.y, back, spot.from, named ? named.h / 2 : undefined);
   const [dx, dy] = spot.from || [0, 0];
-  clearTrees([[spot.x, spot.y], [spot.x + dx * 19, spot.y + dy * 19]]);
+  clearTrees([[spot.x, spot.y], [spot.x + dx * back, spot.y + dy * back]], named);
 }
 
 /** Stands back from a fence section, on the side with the fewest homes in the way. */

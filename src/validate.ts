@@ -1,6 +1,7 @@
 import { FIELD_TYPES, LIBRARY_KINDS, SPOTS, TEXT_FROM, type BoardPack, type FieldType, type FormDef, type FormField, type LibraryManifest, type OnlyWhen, type Pack, type Who } from './types.ts';
 import { ABOUT_KEYS, FORM_MAX, perHome } from './forms.ts';
 import { readAnswerFile } from './answers.ts';
+import { pagePictures } from './art.ts';
 import { KINDS } from './requests.ts';
 
 const WHO: Who[] = ['association', 'owner', 'shared', 'ask'];
@@ -75,7 +76,9 @@ export function validatePack(pack: Pack): string[] {
     if (t.fonts?.googleFontsCss && !t.fonts.googleFontsCss.startsWith('https://fonts.googleapis.com/')) {
       errors.push('theme.fonts.googleFontsCss must be a fonts.googleapis.com address');
     }
-    if (t.divider !== undefined && t.divider !== 'rails') errors.push('theme.divider must be "rails" or left out');
+    if (t.divider !== undefined && t.divider !== 'rails' && t.divider !== 'row') errors.push('theme.divider must be "rails", "row" or left out');
+    const rise = t.art?.homeBanner?.rise;
+    if (rise !== undefined && !(typeof rise === 'number' && rise >= 1 && rise <= 40)) errors.push('theme.art.homeBanner.rise must be a number from 1 to 40');
     for (const [key, banner] of Object.entries(t.art || {})) {
       if (!['logoLarge', 'homeBanner', 'pageBanner', 'footer'].includes(key)) errors.push(`theme.art.${key} isn't a known picture; use logoLarge, homeBanner, pageBanner or footer`);
       if (!banner || !str(banner.file)) errors.push(`theme.art.${key} needs a file`);
@@ -167,6 +170,10 @@ export function validatePack(pack: Pack): string[] {
   for (const ref of c.pages || []) {
     if (!SLUG.test(ref.slug)) errors.push(`page "${ref.slug}" needs a slug`);
     if (!(ref.slug in pack.pages)) errors.push(`page "${ref.slug}" has no file ${ref.file}`);
+    if (ref.intro !== undefined && (!str(ref.intro) || ref.intro.length > 300)) errors.push(`page "${ref.slug}" intro must be 300 characters or fewer`);
+    for (const pic of pagePictures(pack.pages[ref.slug] ?? '')) {
+      if (!str(pic.alt)) errors.push(`page "${ref.slug}" needs alt text for ${pic.file}`);
+    }
   }
 
   for (const [name, svg] of Object.entries(pack.assets || {})) {

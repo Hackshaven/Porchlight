@@ -155,8 +155,8 @@ Yes. Board meetings are open to owners, and the agenda is posted ahead of time.
 
 | Meeting | When |
 | --- | --- |
-| Board | Second Tuesday of each month |
-| Annual | October |
+| Board | Four times a year |
+| Annual | October, right after First Press |
 
 ### How do I get a copy of the association's records?
 
@@ -164,3 +164,27 @@ Yes. Board meetings are open to owners, and the agenda is posted ahead of time.
 - Search words: budget, minutes, contract, insurance, declaration, bylaws, inspect, records request
 
 The declaration and rules are under [Documents](/library), where you can search them. For anything else, such as minutes or the budget, [send a records request](/request?kind=records).
+
+## The neighborhood
+
+### Why is it called Maple Commons?
+
+- Tags: history
+- Search words: name, named, Old Maple, sugar maple, orchard, Pell, cider mill, motto, stubborn, logo
+
+For one tree. Ida and Amos Pell planted 200 sugar maples here in 1888, and only one lived. It still stands on the green. [Read our story](/p/our-story), or [find the Old Maple on the map](/map).
+
+### What is Bucket Day?
+
+- Tags: events, history
+- Search words: spring planting, April, watering, volunteer, bucket line, 1936
+
+The first Saturday in April. Everyone brings the Old Maple a bucket of water, the way neighbors did in the dry summer of 1936. Then we plant whatever the green needs that year. Bring a bucket and gloves; the association brings the plants and the coffee.
+
+### Can I climb the Old Maple or hang a swing from it?
+
+- Tags: rules, yards
+- Search words: hammock, swing, rope, lights, nails, sap, syrup, tap
+- Source: [Declaration 2.6, page 2](/library/declaration/2)
+
+No climbing, hanging or tapping. The tree has outlasted a great deal, and the board would like it to outlast us too. You're welcome to sit under it.

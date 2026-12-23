@@ -16,8 +16,22 @@ export const ART_TYPES: Record<string, string> = {
 /** Pictures bigger than this are refused: they would slow the pages down on phones. */
 export const ART_MAX_BYTES = 1_500_000;
 
+/** A line of a custom page that is a block of its own: {{timeline}}, or a picture as ![alt](file "caption"). */
+export const PAGE_BLOCK = /^(?:\{\{(timeline)\}\}|!\[([^\]\n]*)\]\(([^\s)]+)(?:[ \t]+"([^"\n]*)")?\))[ \t]*$/gm;
+
+export interface PagePicture {
+  file: string;
+  alt: string;
+  caption?: string;
+}
+
+/** The pictures a custom page's Markdown shows, in order. */
+export function pagePictures(md: string): PagePicture[] {
+  return [...md.matchAll(PAGE_BLOCK)].filter((m) => !m[1]).map((m) => ({ file: m[3], alt: m[2], ...(m[4] ? { caption: m[4] } : {}) }));
+}
+
 /** Every picture path a pack refers to, with where it is used (for error messages). */
-export function artReferences(pack: Pick<Pack, 'theme' | 'community' | 'maintenance' | 'timeline'>): Array<{ file: string; where: string }> {
+export function artReferences(pack: Pick<Pack, 'theme' | 'community' | 'maintenance' | 'timeline' | 'pages'>): Array<{ file: string; where: string }> {
   const refs: Array<{ file: string; where: string }> = [];
   const add = (file: unknown, where: string) => {
     if (file !== undefined) refs.push({ file: String(file), where });
@@ -28,6 +42,7 @@ export function artReferences(pack: Pick<Pack, 'theme' | 'community' | 'maintena
   add(pack.timeline?.picture?.file, 'timeline.picture');
   add(pack.timeline?.panorama?.file, 'timeline.panorama');
   for (const v of pack.maintenance?.views || []) add(v?.file, `maintenance view "${v?.id}"`);
+  for (const [slug, md] of Object.entries(pack.pages || {})) for (const pic of pagePictures(md)) add(pic.file, `page "${slug}"`);
   return refs;
 }
 

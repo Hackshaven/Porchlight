@@ -1,9 +1,18 @@
 {
-  "title": "Our story",
+  "title": "One stubborn tree",
+  "picture": {
+    "file": "art/crate-label.svg",
+    "alt": "A fruit crate label from 1911: a huge red maple in front of a yellow sun, with the words Stubborn Maple, Colorado Apples",
+    "caption": "Ida Pell's 1911 crate label (made up, like the rest of the story)."
+  },
   "entries": [
-    { "year": "1888", "text": "A maple orchard is planted along the creek.", "source": "Demo history society" },
-    { "year": "1952", "text": "A cider mill goes up beside the orchard.", "source": "Demo county records" },
-    { "year": "2003", "text": "Maple Commons is built around the old mill." },
-    { "year": "2027", "text": "The neighborhood moves its website to Porchlight." }
+    { "year": "1888", "text": "Ida and Amos Pell plant 200 sugar maples, hoping to sell syrup.", "source": "Pell family letters" },
+    { "year": "1891", "text": "One maple is left. They plant apples around it." },
+    { "year": "1904", "text": "The cider mill opens beside the orchard.", "source": "County records" },
+    { "year": "1911", "text": "Ida paints the Stubborn Maple crate label." },
+    { "year": "1936", "text": "In a drought, neighbors pass buckets by hand to save the trees.", "source": "Example City newspaper" },
+    { "year": "1962", "text": "The mill presses its last apples." },
+    { "year": "2003", "text": "Maple Commons opens, built around the old tree." },
+    { "year": "2026", "text": "The neighborhood moves its website to Porchlight." }
   ]
 }

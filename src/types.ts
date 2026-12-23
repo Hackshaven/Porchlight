@@ -24,6 +24,8 @@ export interface PageRef {
   slug: string;
   title: string;
   file: string;
+  /** One sentence under the page's title and on its home page tile. */
+  intro?: string;
 }
 
 export interface QuickLink {
@@ -91,6 +93,12 @@ export interface Banner {
   focus?: string;
 }
 
+/** The home page's banner, which can also stand tall beside the text on wide screens. */
+export interface HomeBanner extends Banner {
+  /** How far the picture reaches up behind the home page text on wide screens, in percent of its width (1 to 40). */
+  rise?: number;
+}
+
 export interface Theme {
   colors: {
     brand: string;
@@ -118,14 +126,17 @@ export interface Theme {
     /** The full logo with the name, shown large at the top of the home page. Use a transparent background. */
     logoLarge?: Picture;
     /** Wide art along the bottom of the home page banner. Its top edge should be the header color. Replaces hero.svg. */
-    homeBanner?: Banner;
+    homeBanner?: HomeBanner;
     /** A strip along the bottom of each page heading, cropped to about 150 px tall. */
     pageBanner?: Banner;
     /** Art that rises into the footer, such as a skyline. Its bottom edge should be the brand color. */
     footer?: Picture;
   };
-  /** How page sections are divided: "rails" draws two thin lines in the line color, like a two-rail fence. */
-  divider?: 'rails';
+  /**
+   * How page sections are divided: "rails" draws two thin lines in the line color, like a two-rail fence;
+   * "row" draws a short row of dots with one in the accent color, like one red tree in an orchard.
+   */
+  divider?: 'rails' | 'row';
 }
 
 export interface PartRule {
