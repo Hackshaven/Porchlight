@@ -1,0 +1,252 @@
+// The addresses for the manager's reports, the questions they raise and the meeting packets, all
+// under /desk/board. board-routes.ts has read the form and checked who's asking before this runs.
+
+import type { AiBinding } from './ask.ts';
+import type { Database } from './db.ts';
+import type { Pack } from './types.ts';
+import type { BoardContext } from './pages-board.ts';
+import type { BoardHttp } from './board-routes.ts';
+import { getItem, isMeeting, listItems, meetingHref } from './board.ts';
+import { sortPages, splitPages, type ReportKind } from './report-text.ts';
+import { readFinancials } from './financials.ts';
+import { HELD_TEXT, readManagement } from './management.ts';
+import {
+  addQuestion, addReport, allFindings, decideQuestions, listQuestions, listReports, markAsked, removeReport, reportFindings, suggestedQuestions, updateQuestion,
+  type FinancialReport, type ManagementReport, type Report, type Reports,
+} from './reports.ts';
+import {
+  addReportPage, financialPage, financialPreview, managementPage, managementPreview, moneyPage, questionsPage, reportHref, reportsHome,
+} from './pages-reports.ts';
+import { addPacket, CHECK, docsOf, draftSummary, getPacket, PACKET_MAX, readPacket, removePacket, savePacket, summaryBlocks } from './packets.ts';
+import { choosePagesPage, newPacketPage, packetHref, packetPage, type PageChoice } from './pages-packets.ts';
+
+/** The most text a form may bring: a long packet, which grows by about half when a browser encodes it. */
+export const TEXT_LIMIT = 600_000;
+
+export interface PacketAi {
+  ai?: AiBinding;
+  model?: string;
+  log(data: Record<string, unknown>): void;
+}
+
+const REPORTS = '/desk/board/reports';
+const field = (form: FormData, k: string) => String(form.get(k) ?? '').replace(/\r\n?/g, '\n');
+
+/** An https address, or a problem. Empty is fine. */
+function readSource(form: FormData): { source: string | null; problem?: string } {
+  const text = field(form, 'source').trim();
+  if (!text) return { source: null };
+  try {
+    if (text.length <= 400 && new URL(text).protocol === 'https:') return { source: text };
+  } catch {
+    // Not an address at all.
+  }
+  return { source: null, problem: "The link to the original has to start with https://. Leave it empty if there isn't one." };
+}
+
+/** Names that stay in a text: the pack's list, the vendors on the board's projects and the companies in the last management report. */
+async function knownNames(db: Database, pack: Pack): Promise<string[]> {
+  const vendors = (await listItems(db, 'project')).map((p) => p.fields.vendor || '');
+  const listed = pack.board?.reports ? (await listReports(db)).management.pop()?.data.contracts.map((c) => c.vendor) || [] : [];
+  return [...(pack.board?.reports?.known || []), ...vendors, ...listed].filter(Boolean);
+}
+
+async function addRoute(form: FormData | null, url: URL, db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, now: Date): Promise<Response> {
+  const kind: ReportKind = url.searchParams.get('kind') === 'management' ? 'management' : 'financial';
+  if (!form) return http.page(addReportPage(pack, ctx, kind), 200, true);
+  const text = field(form, 'text');
+  const { source, problem } = readSource(form);
+  const again = (problems: string[]) => http.page(addReportPage(pack, ctx, kind, { text, source: field(form, 'source') }, problems), 422, true);
+  if (problem) return again([problem]);
+  const sorted = sortPages(splitPages(text), kind);
+  if (!sorted.kept.length) {
+    return again([sorted.left.some((l) => l.why === 'private')
+      ? "Only pages with owners' or bank details were found, and those aren't kept."
+      : kind === 'financial' ? 'No balance sheet or budget comparison was found.' : 'There is no text to read.']);
+  }
+  const save = field(form, 'step') === 'save';
+  const reports = await listReports(db);
+  if (kind === 'financial') {
+    const { data, problems } = readFinancials(sorted.kept);
+    if (!data) return again(problems);
+    if (!save) return http.page(financialPreview(pack, ctx, data, sorted, source || '', reports.financials.find((r) => r.period === data.period)));
+    return http.redirect(`${reportHref(await addReport(db, { kind, data }, source, ctx.staff, now))}?saved=1`);
+  }
+  const names = await knownNames(db, pack);
+  const { data, problems, removed } = readManagement(sorted.kept, names);
+  if (!data) return again(problems);
+  if (!save) return http.page(managementPreview(pack, ctx, data, removed, names, sorted, source || '', reports.management.find((r) => r.as_of === data.date)));
+  // What the person left in each item's box is what's kept.
+  const items = data.items.flatMap((item, i) => {
+    const typed = field(form, `item-${i}`).trim().slice(0, 4000);
+    if (!typed) return [];
+    const { held, ...rest } = item;
+    return [{ ...rest, text: typed, ...(held && typed === HELD_TEXT ? { held } : {}) }];
+  });
+  if (!items.length) return again(['Every item was empty, so there was nothing to save.']);
+  return http.redirect(`${reportHref(await addReport(db, { kind, data: { ...data, items } }, source, ctx.staff, now))}?saved=1`);
+}
+
+/** A report's page, with the ones before it for comparison. */
+async function reportPage(db: Database, pack: Pack, ctx: BoardContext, reports: Reports, r: Report, notice: string): Promise<string> {
+  const same = (x: Report) => x.kind === r.kind && (r.kind === 'financial' ? x.period === r.period : x.as_of === r.as_of);
+  const versions = [...reports.earlier.filter(same), ...[...reports.financials, ...reports.management].filter(same)];
+  const replaced = versions.find((x) => x.id > r.id);
+  if (r.kind === 'financial') {
+    const before = reports.financials.filter((x) => x.period < r.period).pop();
+    const first = versions.filter((x): x is FinancialReport => x.id < r.id && x.kind === 'financial').pop();
+    return financialPage(pack, ctx, r, before, first, replaced, notice);
+  }
+  const upTo: ManagementReport[] = [...reports.management.filter((x) => x.as_of < r.as_of), r];
+  return managementPage(pack, ctx, r, upTo, await listItems(db, 'project'), replaced, notice);
+}
+
+async function questionsRoute(form: FormData | null, url: URL, db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, now: Date): Promise<Response> {
+  const here = `${REPORTS}/questions`;
+  if (!form) {
+    const reports = await listReports(db);
+    const found = allFindings(reportFindings(pack, reports, ctx.today));
+    const notice = url.searchParams.has('saved') ? 'Saved.' : url.searchParams.has('asked') ? 'Marked as sent today.' : '';
+    return http.page(questionsPage(pack, ctx, await suggestedQuestions(db, found), await listQuestions(db), notice));
+  }
+  const id = Number(field(form, 'id'));
+  switch (field(form, 'form-action')) {
+    case 'decide': {
+      // Only questions the checks raise now can be decided, so a made-up key is ignored.
+      const now0 = await suggestedQuestions(db, allFindings(reportFindings(pack, await listReports(db), ctx.today)));
+      const chosen = now0.flatMap((f) => {
+        const i = [...Array(100).keys()].find((n) => field(form, `key-${n}`) === f.key);
+        return i === undefined ? [] : [{ key: f.key, text: field(form, `text-${i}`).trim() || f.question!, keep: form.has(`keep-${i}`) }];
+      });
+      await decideQuestions(db, chosen, ctx.staff, now);
+      return http.redirect(`${here}?saved=1`);
+    }
+    case 'asked':
+      await markAsked(db, form.getAll('ids').map(Number).filter(Number.isInteger), ctx.today, ctx.staff, now);
+      return http.redirect(`${here}?asked=1`);
+    case 'own':
+      await addQuestion(db, field(form, 'text'), ctx.staff, now);
+      return http.redirect(`${here}?saved=1`);
+    case 'answer':
+      await updateQuestion(db, id, { answer: field(form, 'answer') }, ctx.staff, now);
+      return http.redirect(`${here}?saved=1`);
+    case 'text':
+      await updateQuestion(db, id, { text: field(form, 'text') }, ctx.staff, now);
+      return http.redirect(`${here}?saved=1`);
+    case 'drop':
+    case 'keep':
+      await updateQuestion(db, id, { status: field(form, 'form-action') === 'keep' ? 'kept' : 'dropped' }, ctx.staff, now);
+      return http.redirect(`${here}?saved=1`);
+  }
+  return http.refused(400, 'That form could not be read.');
+}
+
+async function newPacket(form: FormData | null, url: URL, db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, ai: PacketAi, now: Date): Promise<Response> {
+  const meeting = await getItem(db, 'date', (url.searchParams.get('meeting') || '').slice(0, 60));
+  if (!meeting || !meeting.on_date || !isMeeting(pack, meeting)) return http.notFound();
+  const byHand = url.searchParams.get('by') === 'hand';
+  if (!form) return http.page(newPacketPage(pack, ctx, meeting, Boolean(ai.ai), byHand), 200, true);
+  const { source, problem } = readSource(form);
+  const step = field(form, 'step');
+  const values = { text: field(form, 'text'), summary: field(form, 'summary'), source: field(form, 'source') };
+  const again = (problems: string[], hand = byHand) => http.page(newPacketPage(pack, ctx, meeting, Boolean(ai.ai), hand, values, problems), 422, true);
+  if (step === 'hand') {
+    if (problem) return again([problem], true);
+    if (!summaryBlocks(values.summary).some((b) => b.lines.length)) return again(['Write at least one point.'], true);
+    const id = await addPacket(db, { meetingId: meeting.id, summary: values.summary.trim(), docs: [], source, by: 'person' }, ctx.staff, now);
+    return http.redirect(packetHref(id));
+  }
+  if (!ai.ai) return http.refused(503, "The AI isn't turned on for this site.");
+  if (step === 'draft') {
+    const pages: PageChoice[] = [];
+    for (let i = 0; form.has(`page-${i}`) && i < 500; i++) {
+      const doc = field(form, `doc-${i}`).trim().slice(0, 120);
+      pages.push({ page: Number(field(form, `page-${i}`)) || i + 1, ...(doc ? { doc } : {}), text: field(form, `text-${i}`), removed: 0, use: form.has(`use-${i}`) });
+    }
+    const chosen = pages.filter((p) => p.use && p.text.trim());
+    const size = chosen.reduce((n, p) => n + p.text.length, 0);
+    const back = async (text: string, status = 422) => http.page(choosePagesPage(pack, ctx, meeting, pages, [], [], await knownNames(db, pack), source || '', [text]), status);
+    if (!chosen.length) return back('Tick at least one page.');
+    if (size > PACKET_MAX) return back(`That's more than the AI can read at once, by about ${Math.ceil(((size - PACKET_MAX) / size) * chosen.length)} pages. Untick the ones that matter least.`);
+    const started = Date.now();
+    const { summary, neurons } = await draftSummary(ai.ai, chosen, ai.model);
+    ai.log({ event: 'packet', step: summary ? 'drafted' : 'failed', pages: chosen.length, characters: size, neurons, ms: Date.now() - started });
+    if (!summary) return back("The AI didn't answer this time. Try again in a minute, or write the summary yourself from the meeting's page.", 502);
+    const id = await addPacket(db, { meetingId: meeting.id, summary, docs: docsOf(chosen), source, by: 'ai' }, ctx.staff, now);
+    return http.redirect(packetHref(id));
+  }
+  if (problem) return again([problem]);
+  const names = await knownNames(db, pack);
+  const read = readPacket(splitPages(values.text), names);
+  if (!read.pages.length) {
+    return again([read.left.some((l) => l.why === 'private')
+      ? "Only pages with owners' or bank details were found, and those aren't used."
+      : read.figures.length ? 'Only pages of figures were found. Add those under Reports.' : 'There is no text to read.']);
+  }
+  return http.page(choosePagesPage(pack, ctx, meeting, read.pages.map((p) => ({ ...p, use: !p.report })), read.figures, read.left, names, source || ''));
+}
+
+async function onePacket(form: FormData | null, url: URL, id: number, db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, now: Date): Promise<Response> {
+  const packet = await getPacket(db, id);
+  if (!packet) return http.notFound();
+  const meeting = await getItem(db, 'date', packet.meeting_id);
+  const back = meeting?.on_date ? meetingHref(meeting) : '/desk/board/calendar';
+  if (!form) return http.page(packetPage(pack, ctx, meeting?.on_date ? meeting : null, packet, [], undefined, url.searchParams.has('saved') ? 'Saved as a draft.' : ''));
+  const action = field(form, 'form-action');
+  if (action === 'remove') {
+    await removePacket(db, id, ctx.staff, now);
+    return http.redirect(back);
+  }
+  if (action !== 'save' && action !== 'check') return http.refused(400, 'That form could not be read.');
+  const summary = field(form, 'summary').trim();
+  const again = (text: string, status: number) => http.page(packetPage(pack, ctx, meeting?.on_date ? meeting : null, packet, [text], summary), status);
+  if (!summaryBlocks(summary).some((b) => b.lines.length)) return again('Write at least one point.', 422);
+  const notes = summary.match(CHECK)?.length || 0;
+  if (action === 'check' && notes) return again(`${notes} line${notes === 1 ? ' still has' : 's still have'} a [check: …] note. Look ${notes === 1 ? 'it' : 'each'} up in the packet, fix the line if it's wrong, and take the note out.`, 422);
+  if (!(await savePacket(db, id, summary, action === 'check', Number(field(form, 'seen')), ctx.staff, now))) {
+    return again('Someone else saved this summary while you were working. Your wording is still in the box below: compare it with theirs above, then save again.', 409);
+  }
+  return http.redirect(action === 'check' ? `${back}#h-packet` : `${packetHref(id)}?saved=1`);
+}
+
+/** Answers a report, question or packet address. Null when the path isn't one. */
+export async function reportRoutes(form: FormData | null, url: URL, path: string, db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, ai: PacketAi, now: Date): Promise<Response | null> {
+  if (path === '/desk/board/packets/new') return newPacket(form, url, db, pack, ctx, http, ai, now);
+  const packet = /^\/desk\/board\/packets\/(\d{1,9})$/.exec(path);
+  if (packet) return onePacket(form, url, Number(packet[1]), db, pack, ctx, http, now);
+
+  if (!pack.board?.reports || (path !== REPORTS && !path.startsWith(`${REPORTS}/`))) return null;
+  if (path === `${REPORTS}/add`) return addRoute(form, url, db, pack, ctx, http, now);
+  if (path === `${REPORTS}/questions`) return questionsRoute(form, url, db, pack, ctx, http, now);
+  const one = /^\/desk\/board\/reports\/(\d{1,9})$/.exec(path);
+  if (one) {
+    const reports = await listReports(db);
+    const r = [...reports.financials, ...reports.management, ...reports.earlier].find((x) => x.id === Number(one[1]));
+    if (!r) return http.notFound();
+    if (form) {
+      if (field(form, 'form-action') !== 'remove') return http.refused(400, 'That form could not be read.');
+      await removeReport(db, r.id, ctx.staff, now);
+      return http.redirect(`${REPORTS}?removed=1`);
+    }
+    return http.page(await reportPage(db, pack, ctx, reports, r, url.searchParams.has('saved') ? 'Saved.' : ''));
+  }
+  if (path !== REPORTS && path !== `${REPORTS}/money`) return http.notFound();
+  if (form) return http.refused(405, 'Nothing to send here.');
+  const reports = await listReports(db);
+  if (path === `${REPORTS}/money`) return http.page(moneyPage(pack, ctx, reports));
+  const found = reportFindings(pack, reports, ctx.today);
+  const counts = { suggested: (await suggestedQuestions(db, allFindings(found))).length, kept: (await listQuestions(db)).filter((q) => q.status === 'kept').length };
+  return http.page(reportsHome(pack, ctx, reports, found, counts, url.searchParams.has('removed') ? 'Taken off the list.' : ''));
+}
+
+/** The text a suggested project update starts from: what's there now, and what a report said about it. */
+export async function suggestedNext(db: Database, ref: string, current: string): Promise<{ next: string; from: string } | null> {
+  const m = /^(\d{1,9})\.(\d{1,3})$/.exec(ref);
+  if (!m) return null;
+  const r = (await listReports(db)).management.find((x) => x.id === Number(m[1]));
+  const item = r?.data.items[Number(m[2])];
+  if (!r || !item || item.held) return null;
+  const day = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(`${r.as_of}T00:00:00Z`));
+  const said = `${day} management report: ${item.text}`;
+  return { next: (current.includes(said) ? current : [current, said].filter(Boolean).join('\n')).slice(0, 4000), from: day };
+}

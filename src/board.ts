@@ -6,6 +6,9 @@ import type { BoardColumn, Pack } from './types.ts';
 import { daysBetween, dueDate, wallTime } from './clocks.ts';
 import { CsvError, parseCsv, toCsv } from './csv.ts';
 import type { CalendarEvent } from './ics.ts';
+import { dayLabel, listWords, monthLabel } from './findings.ts';
+import { draftPackets } from './packets.ts';
+import { REPORT_WORDS, reportsWaiting } from './reports.ts';
 
 export type ItemKind = 'project' | 'date';
 
@@ -923,6 +926,44 @@ export async function boardSummary(db: Database, pack: Pack, day: string): Promi
       href: '/desk',
       action: 'Open the requests',
       when: day,
+    });
+  }
+  if (pack.board?.reports) {
+    const r = await reportsWaiting(db, pack, day);
+    for (const { kind, late } of r.late) {
+      needs.push({
+        tone: 'late',
+        label: 'Report not here',
+        title: `${late.length === 1 ? `The ${REPORT_WORDS[kind]} for ${monthLabel(late[0])}` : `${late.length} ${REPORT_WORDS[kind]}s`} should be in by now`,
+        text: late.length === 1 ? 'If it came, add it. If not, ask the manager for it.' : `${listWords(late.map(monthLabel))}. Add the ones that came, and ask for the rest.`,
+        href: '/desk/board/reports',
+        action: 'Open the reports',
+        when: day,
+      });
+    }
+    if (r.fresh || r.ready) {
+      needs.push({
+        tone: 'info',
+        label: r.fresh ? 'New report' : 'Questions for the manager',
+        title: r.fresh ? `Look over the ${r.fresh.kind === 'financial' ? `${monthLabel(r.fresh.period)} financial report` : `management report of ${dayLabel(r.fresh.as_of)}`}` : `${r.ready} question${r.ready === 1 ? ' is' : 's are'} ready to send`,
+        text: r.fresh ? `See what stands out and which questions ${pack.board.reports.reviewer || 'the Treasurer'} wants asked.` : 'Copy the list into an email to the manager, then mark it as sent.',
+        href: r.fresh ? '/desk/board/reports' : '/desk/board/reports/questions',
+        action: r.fresh ? 'See what stands out' : 'Open the list',
+        when: day,
+      });
+    }
+  }
+  for (const p of await draftPackets(db)) {
+    const m = dates.find((d) => d.id === p.meeting_id);
+    if (!m?.on_date || m.on_date < day) continue;
+    needs.push({
+      tone: daysBetween(day, m.on_date) <= 7 ? 'soon' : 'info',
+      label: `Packet for ${showShort(m.on_date)}`,
+      title: `Check the packet summary for the ${m.title}`,
+      text: `${p.drafted_by === 'ai' ? 'An AI wrote the draft' : 'The draft is written'}. It shows on the meeting's page once someone has checked it.`,
+      href: `/desk/board/packets/${p.id}`,
+      action: 'Check the draft',
+      when: m.on_date,
     });
   }
   needs.sort((a, b) => (a.tone === 'late' ? 0 : 1) - (b.tone === 'late' ? 0 : 1) || a.when.localeCompare(b.when));

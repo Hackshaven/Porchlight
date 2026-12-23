@@ -6,6 +6,7 @@ import { COPY_HEADER, GONE_HEADER, DemoSandbox, type DemoBuild, type DemoEnv, ty
 import { demo, type WorkerEnv } from '../demo/worker.ts';
 import { PEOPLE, REQUESTS } from '../demo/samples.ts';
 import { PACKAGE } from '../demo/pages.ts';
+import { SAMPLE_PACKET } from '../demo/reports.ts';
 
 const build = JSON.parse(readFileSync(new URL('../src/generated/demo.json', import.meta.url), 'utf8')) as DemoBuild;
 const origin = 'https://demo.example.org';
@@ -53,7 +54,7 @@ function setup(extra: DemoEnv = {}) {
       idFromName: (name) => name,
       get: (id) => {
         const name = String(id);
-        if (!copies.has(name)) copies.set(name, new DemoSandbox({ storage: storage() }, extra, build));
+        if (!copies.has(name)) copies.set(name, new DemoSandbox({ storage: storage() }, env, build));
         return copies.get(name)!;
       },
     },
@@ -259,4 +260,48 @@ test('the board room starts with made-up projects and a meeting coming up', asyn
   assert.equal(sent.location, '/desk/board/meeting/next?thanks=1');
   assert.match((await v.go('/desk/board/feedback')).body, /Useful for the agenda/);
   assert.doesNotMatch((await visitor(env).go('/desk/board/feedback')).body, /Useful for the agenda/);
+});
+
+test('the sample reports, questions and packets are there to try', async () => {
+  const { env } = setup();
+  const { go } = visitor(env);
+  const reports = await go('/desk/board/reports');
+  assert.equal(reports.status, 200);
+  assert.match(reports.body, /financial reports? for .* (?:isn|aren)(?:'|&#39;)t here/, 'one month never came');
+  assert.match(reports.body, /has been in process since/);
+  assert.match((await go('/desk/board/reports/money')).body, /<svg/);
+  const questions = await go('/desk/board/reports/questions');
+  assert.match(questions.body, /name="keep-0"/);
+  assert.match(questions.body, /The crew is sending photos/);
+  const draft = await go('/desk/board/packets/2');
+  assert.match(draft.body, /check: \$75 not found on that page/);
+  assert.match((await go('/desk/board/packets/1')).body, /Checked by/);
+});
+
+test("a visitor's packet draft uses the same daily share of AI as every question", async () => {
+  let calls = 0;
+  const AI = { run: async () => (calls++, { choices: [{ message: { content: '# Pump\n- Two bids [P2]' } }] }) } as unknown as NonNullable<DemoEnv['AI']>;
+  const { env } = setup({ AI, ASK_DAILY: '2' });
+  const summarize = async () => {
+    const { go } = visitor(env);
+    return go('/desk/board/packets/new?meeting=D-2', { step: 'draft', 'page-0': '1', 'text-0': SAMPLE_PACKET, 'use-0': '1' });
+  };
+  assert.equal((await summarize()).status, 303);
+  assert.equal((await summarize()).status, 303, 'a second visitor');
+  assert.equal((await summarize()).status, 502, 'the share is used up for everyone');
+  assert.equal(calls, 2);
+  assert.equal((await visitor(env).go('/demo/ai-share?n=1', {})).status, 405, 'a visitor has no way to use up the share');
+});
+
+test("a packet that doesn't fit in what's left of the share takes none of it", async () => {
+  let calls = 0;
+  const AI = { run: async () => (calls++, { choices: [{ message: { content: '# Pump\n- Two bids [P1]' } }] }) } as unknown as NonNullable<DemoEnv['AI']>;
+  const { env } = setup({ AI, ASK_DAILY: '2' });
+  const summarize = async (text: string) => (await visitor(env).go('/desk/board/packets/new?meeting=D-2', { step: 'draft', 'page-0': '1', 'text-0': text, 'use-0': '1' })).status;
+  assert.equal(await summarize('word '.repeat(20_000)), 502, 'larger than a whole day of answers');
+  assert.equal(calls, 0);
+  assert.equal(await summarize(SAMPLE_PACKET), 303);
+  assert.equal(await summarize('word '.repeat(20_000)), 502);
+  assert.equal(await summarize(SAMPLE_PACKET), 303, 'the refused packet left the rest of the share alone');
+  assert.equal(await summarize(SAMPLE_PACKET), 502);
 });

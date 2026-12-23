@@ -183,6 +183,12 @@ const MAP_HEADERS: Record<string, string> = {
   'content-security-policy': SECURITY_HEADERS['content-security-policy'].replace("script-src 'none'", "script-src 'self'; connect-src 'self'"),
 };
 
+// The pages that take a report or a packet run the site's own script (reader/), which reads a PDF
+// in the browser with a worker from this site.
+const READER_HEADERS: Record<string, string> = {
+  'content-security-policy': SECURITY_HEADERS['content-security-policy'].replace("script-src 'none'", "script-src 'self'; worker-src 'self'; connect-src 'self'"),
+};
+
 function privateHtml(body: string, status = 200, check = false): Response {
   return html(body, status, check ? { ...PRIVATE_HEADERS, ...CHECK_HEADERS } : PRIVATE_HEADERS);
 }
@@ -364,7 +370,7 @@ function refused(status: number, text: string): Response {
 /** What the board room's pages need from this file to answer. */
 function boardHttp(pack: Pack): BoardHttp {
   return {
-    page: (body, status = 200) => privateHtml(body, status),
+    page: (body, status = 200, reader = false) => html(body, status, { ...PRIVATE_HEADERS, ...(reader && pack.reader ? READER_HEADERS : {}) }),
     redirect: (location) => redirect(location),
     refused,
     readForm,
@@ -739,7 +745,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     }
     if (!env.DB) return privateHtml(notSetUp(pack));
     if (pack.board && (path === '/desk/board' || path.startsWith('/desk/board/'))) {
-      return boardRoutes(request, url, path, env.DB, pack, user, boardHttp(pack), new Date(), env.CALENDAR_FEEDS === 'on');
+      return boardRoutes(request, url, path, env.DB, pack, user, boardHttp(pack), new Date(), env.CALENDAR_FEEDS === 'on', { ai: env.AI, model: env.AI_MODEL, log });
     }
     if (path === '/desk' && !isPost) {
       const show = url.searchParams.get('show') === 'closed' ? 'closed' : 'open';

@@ -7,3 +7,7 @@ licensed under Creative Commons Attribution 4.0 (CC BY 4.0).
 
 The 3D map's browser script includes three.js (https://threejs.org),
 Copyright 2010-2026 three.js authors, under the MIT License.
+
+The script that reads PDF reports in the browser includes pdf.js
+(https://mozilla.github.io/pdf.js/), Copyright Mozilla Foundation, under the
+Apache License, Version 2.0.

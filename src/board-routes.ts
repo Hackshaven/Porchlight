@@ -7,11 +7,14 @@ import type { Pack } from './types.ts';
 import { today } from './clocks.ts';
 import { timeZoneOf } from './requests.ts';
 import {
-  addDecision, addFeedback, addItem, applyImport, changesFor, getItem, itemsCsv, listDecisions, listFeedback, listItems, meetingOn,
+  addDecision, addFeedback, addItem, applyImport, changesFor, columnLabel, editableColumns, getItem, itemsCsv, listDecisions, listFeedback, listItems, meetingOn,
   openFeedbackCount, planImport, readCsv, readDecision, readValues, removeDecision, setArchived, setFeedbackDone, STALE_EDIT, statusGroup, updateItem,
   boardSummary, calendarEntries, calendarEvents, isMeeting, type BoardItem, type ItemKind,
 } from './board.ts';
 import { calendarFile } from './ics.ts';
+import { reportRoutes, suggestedNext, TEXT_LIMIT, type PacketAi } from './report-routes.ts';
+import { packetsFor } from './packets.ts';
+import { PACKET_STYLE, packetSection } from './pages-packets.ts';
 import { createFeed, feedPath, listFeeds, turnOffFeed } from './feeds.ts';
 import {
   boardHome, calendarPage, datePage, decisionsPage, feedbackPage, feedsPage, importPage, meetingPage, newItemPage, projectPage, projectsPage,
@@ -19,7 +22,8 @@ import {
 } from './pages-board.ts';
 
 export interface BoardHttp {
-  page(body: string, status?: number): Response;
+  /** `reader` lets the page run the site's own script that reads a PDF in the browser. */
+  page(body: string, status?: number, reader?: boolean): Response;
   redirect(location: string): Response;
   refused(status: number, text: string): Response;
   readForm(request: Request, limit?: number): Promise<FormData | null>;
@@ -64,7 +68,12 @@ function lists(projects: BoardItem[], dates: BoardItem[]): Record<string, string
   };
 }
 
-export async function boardRoutes(request: Request, url: URL, path: string, db: Database, pack: Pack, user: DeskUser, http: BoardHttp, now = new Date(), feeds = false): Promise<Response> {
+/** The meeting page's part about its packet. */
+async function packetPart(db: Database, ctx: BoardContext, meeting: BoardItem): Promise<{ html: string; style: string }> {
+  return { html: packetSection(ctx, meeting, await packetsFor(db, meeting.id)), style: PACKET_STYLE };
+}
+
+export async function boardRoutes(request: Request, url: URL, path: string, db: Database, pack: Pack, user: DeskUser, http: BoardHttp, now = new Date(), feeds = false, ai: PacketAi = { log: () => {} }): Promise<Response> {
   const isPost = request.method === 'POST';
   const staff = user.who;
   const ctx: BoardContext = {
@@ -76,8 +85,9 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     today: today(timeZoneOf(pack), now),
     feeds,
   };
-  const form = isPost ? await http.readForm(request, path === '/desk/board/import' ? IMPORT_LIMIT : undefined) : null;
-  if (isPost && !form) return http.refused(400, 'That form could not be read.');
+  const longText = path === '/desk/board/reports/add' || path === '/desk/board/packets/new';
+  const form = isPost ? await http.readForm(request, longText ? TEXT_LIMIT : path === '/desk/board/import' ? IMPORT_LIMIT : undefined) : null;
+  if (isPost && !form) return http.refused(400, longText ? "That's more text than this can take at once. Go back and add fewer pages." : 'That form could not be read.');
   const field = (k: string) => (form ? form.get(k) : null);
   const action = String(field('action') || '');
 
@@ -85,6 +95,9 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     if (isPost) return http.refused(405, 'Nothing to send here.');
     return http.page(boardHome(pack, ctx, await boardSummary(db, pack, ctx.today)));
   }
+
+  const report = await reportRoutes(form, url, path, db, pack, ctx, http, ai, now);
+  if (report) return report;
 
   if (path === '/desk/board/feedback') {
     if (isPost) {
@@ -210,7 +223,14 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     const whole = url.searchParams.get('history') === 'all';
     const changes = await changesFor(db, kind, id, whole ? 0 : undefined);
     const status = problems.length ? (problems.includes(STALE_EDIT) ? 409 : 422) : 200;
-    if (kind === 'project') return http.page(projectPage(pack, ctx, fresh, changes, await listDecisions(db, { project: id }), l, problems, values, saved, whole), status);
+    if (kind === 'project') {
+      // From a report's page: the next step with what the report said added, for a person to edit and save.
+      const ref = isPost || !pack.board?.reports || !user.canAct ? null : url.searchParams.get('suggest');
+      const suggested = ref && editableColumns(pack, 'project').some((c) => c.key === 'next') ? await suggestedNext(db, ref, fresh.fields.next || '') : null;
+      if (suggested) values = { next: suggested.next };
+      const note = suggested ? `"${columnLabel(pack, 'project', 'next')}" now ends with what the ${suggested.from} management report said. Change it as you like. Nothing is saved until you press "Save changes".` : '';
+      return http.page(projectPage(pack, ctx, fresh, changes, await listDecisions(db, { project: id }), l, problems, values, saved, whole, note), status);
+    }
     return http.page(datePage(pack, ctx, fresh, changes, l, problems, values, saved, whole), status);
   }
 
@@ -242,7 +262,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     const m = meetingOn(pack, projects, dates, next ? ctx.today : meeting[1], !next, id);
     if (!m) return http.notFound();
     const choices = await decisionProjects(db, projects);
-    return http.page(meetingPage(pack, ctx, m, await listDecisions(db, { on: m.item.on_date! }), choices, dates.filter((d) => isMeeting(pack, d))));
+    return http.page(meetingPage(pack, ctx, m, await listDecisions(db, { on: m.item.on_date! }), choices, dates.filter((d) => isMeeting(pack, d)), [], {}, await packetPart(db, ctx, m.item)));
   }
 
   if (path === '/desk/board/decisions') {
@@ -264,7 +284,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
       if (m) {
         const dates = await listItems(db, 'date');
         const found = meetingOn(pack, live, dates, m[1], true, m[2]);
-        if (found) return http.page(meetingPage(pack, ctx, found, await listDecisions(db, { on: m[1] }), projects, dates.filter((d) => isMeeting(pack, d)), problems, values), 422);
+        if (found) return http.page(meetingPage(pack, ctx, found, await listDecisions(db, { on: m[1] }), projects, dates.filter((d) => isMeeting(pack, d)), problems, values, await packetPart(db, ctx, found.item)), 422);
       }
       return http.page(decisionsPage(pack, ctx, await listDecisions(db), projects, problems, values), 422);
     }

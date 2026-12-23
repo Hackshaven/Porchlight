@@ -8,7 +8,7 @@ The demo is the real app with the made-up community in `packs/demo`, on a public
 - **Each visitor gets a private copy.** A copy is a small SQLite database in a Durable Object, made from the app's migrations and the samples in `demo/samples.ts`. A visitor who only looks around sees one shared copy. The first form they send starts their own, named by a random cookie. Nobody can see what someone else typed.
 - **Copies erase themselves.** A visitor's copy lasts 24 hours. The shared copy is new each day, so its deadlines are always a little way off.
 - **No email leaves.** Sign-in codes, receipts and updates go to the visitor's Emails page (`/demo/inbox`).
-- **AI has a daily share.** `ASK_DAILY` caps answers for the whole demo. After that, a question still shows the matching passages.
+- **AI has a daily share.** `ASK_DAILY` caps answers for the whole demo, and the shared copy keeps the count. A packet summary uses the same share: one answer for each 8,000 characters the AI reads. After that, a question still shows the matching passages, and a packet can be summarized by hand.
 - **The staff desk is open.** `handle()` takes a made-up staff member that only the demo passes. No setting turns it on, and `scripts/build-demo.ts` always builds from `packs/demo`, so a real community's pack can't end up behind an open desk.
 
 ## Run it
@@ -26,7 +26,7 @@ It fits the Workers Free plan: no D1 database, no email setup and no secrets. St
 
 ## Changing it
 
-- **Samples:** `demo/samples.ts`. Ages are in days, so nothing goes stale. Use `example.org` addresses and 555-01xx numbers; a test checks.
+- **Samples:** `demo/samples.ts`, with the manager's reports and the meeting packet in `demo/reports.ts`. Ages are in days, so nothing goes stale. Use `example.org` addresses and 555-01xx numbers; a test checks.
 - **The community:** `packs/demo`. When you add a kind of file, describe it in `PACKAGE` in `demo/pages.ts`. Until then the About page lists it under "Also in the package".
 - **New bindings:** if the app starts using one, add it to `wrangler.demo.jsonc` and pass it in `appEnv()` in `demo/sandbox.ts`.
 

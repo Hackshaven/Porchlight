@@ -9,7 +9,12 @@ import { dueDate, showDate } from '../src/clocks.ts';
 import { hashToken, timeZoneOf, type EventRow, type Kind, type Status, type Urgency } from '../src/requests.ts';
 import { stamp } from '../src/signin.ts';
 import type { PinKind } from '../src/map-notes.ts';
+import { addMonths } from '../src/findings.ts';
+import { readFinancials } from '../src/financials.ts';
+import { readManagement } from '../src/management.ts';
+import { sortPages, splitPages } from '../src/report-text.ts';
 import { lonlat } from '../viewer/geo.js';
+import { SAMPLE_CHECKED, SAMPLE_CHECKED_DOCS, SAMPLE_PACKET_DOCS, SAMPLE_SUMMARY, sampleFinancials, sampleManagement } from './reports.ts';
 
 /** The made-up owner a visitor can sign in as. */
 export const RESIDENT = 'jordan.lee@example.org';
@@ -184,6 +189,7 @@ export async function loadSamples(db: Database, pack: Pack, staff: string, now =
   for (const [prefix, value] of counters) add('INSERT INTO counters (prefix, value) VALUES (?, ?)', prefix, value);
   if (pack.map) mapSamples(add, at, pack.map.manifest.areas[0], staff);
   if (pack.board) boardSamples(add, at, day, staff);
+  if (pack.board?.reports) reportSamples(add, at, day, staff, pack.board.reports.known || []);
   await db.batch(run);
 }
 
@@ -281,4 +287,36 @@ function boardSamples(add: Add, at: (ago: number, minutes?: number) => string, d
     day(79), 'Asked for a third bid on the fountain pump before deciding.', 'By consensus', null, 'G-1', 'Minutes of the meeting', at(78, 5), staff);
   add('INSERT INTO feedback (page, about, text, actor, created_at) VALUES (?, ?, ?, ?, ?)',
     '/desk/board', null, 'Could the meeting page also show what we decided last time?', staff, at(1));
+}
+
+/** Questions the board already has, beside the ones the sample reports raise. Ages in days. */
+const SAMPLE_QUESTIONS: Array<{ text: string; status: 'kept' | 'asked' | 'answered'; added: number; asked?: number; changed: number; answer?: string }> = [
+  { text: 'Is the west side gutter cleaning finished, or is it waiting on the weather?', status: 'answered', added: 60, asked: 58, changed: 50, answer: 'Finished. The crew is sending photos of each building.' },
+  { text: 'What does the pond contract cover while the fountain pump is off?', status: 'asked', added: 12, asked: 9, changed: 9 },
+  { text: 'Please list the day each open item was first reported, so we can see how long it has waited.', status: 'kept', added: 4, changed: 4 },
+];
+
+/** Six months of figures with one month missing, a management report for each meeting, and two packets. */
+function reportSamples(add: Add, at: (ago: number, minutes?: number) => string, day: (ago: number) => string, staff: string, known: string[]): void {
+  const report = (kind: 'financial' | 'management', asOf: string, data: unknown, ago: number) =>
+    add('INSERT INTO board_reports (kind, period, as_of, data, source, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)', kind, asOf.slice(0, 7), asOf, JSON.stringify(data), 'https://example.org/files', at(ago), staff);
+  const daysSince = (date: string) => Math.round((Date.parse(day(0)) - Date.parse(date)) / DAY);
+  // The last one is always in, because it was due a month ago. The one before that never came.
+  const first = addMonths(day(0), -7);
+  for (const step of [0, 1, 2, 3, 5]) {
+    const period = addMonths(first, step);
+    const { data } = readFinancials(sortPages(splitPages(sampleFinancials(period, step)), 'financial').kept);
+    if (data) report('financial', data.asOf, data, daysSince(`${addMonths(period, 1)}-14`));
+  }
+  [NEXT_MEETING + 182, NEXT_MEETING + 91, NEXT_MEETING].forEach((ago, n) => {
+    const { data } = readManagement(sortPages(splitPages(sampleManagement(day(ago), n)), 'management').kept, known);
+    if (data) report('management', data.date, data, Math.max(1, ago + 1));
+  });
+  SAMPLE_QUESTIONS.forEach((q, i) => {
+    add('INSERT INTO board_questions (key, text, status, answer, asked_on, created_at, created_by, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      `own:sample-${i + 1}`, q.text, q.status, q.answer ?? null, q.asked === undefined ? null : day(q.asked), at(q.added), staff, at(q.changed), staff);
+  });
+  const packet = 'INSERT INTO board_packets (meeting_id, summary, docs, source, drafted_by, status, created_at, created_by, updated_at, updated_by, checked_at, checked_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+  add(packet, 'D-1', SAMPLE_CHECKED, JSON.stringify(SAMPLE_CHECKED_DOCS), 'https://example.org/files', 'ai', 'checked', at(81), staff, at(80), staff, at(80), staff);
+  add(packet, 'D-2', SAMPLE_SUMMARY, JSON.stringify(SAMPLE_PACKET_DOCS), 'https://example.org/files', 'ai', 'draft', at(1, 30), staff, at(1, 30), staff, null, null);
 }

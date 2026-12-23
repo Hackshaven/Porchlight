@@ -6,7 +6,7 @@
 // Law packs come from packs/law/<community.lawPack>.
 
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildSync } from 'esbuild';
@@ -15,6 +15,12 @@ import { MAP_HEADERS, type MapManifest } from '../src/map.ts';
 import { buildMap } from '../src/map-build.ts';
 import { svgProblems, validateLibrary, validatePack } from '../src/validate.ts';
 import { ART_HEADERS, ART_MAX_BYTES, artPathProblem, artReferences, extension, imageSize } from '../src/art.ts';
+
+const READER_HEADERS = `
+/reader/*
+  Cache-Control: public, max-age=31536000, immutable
+  X-Content-Type-Options: nosniff
+`;
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const packDir = resolve(process.env.PACK_DIR || join(root, 'packs', 'demo'));
@@ -133,6 +139,27 @@ if (mapSource) {
     pack.map = { ...built.map, viewer: bundleViewer() };
     appendFileSync(join(publicDir, '_headers'), MAP_HEADERS);
   }
+}
+
+// The board room's reader takes the text out of a PDF in the browser (reader/).
+if (pack.board) {
+  pack.reader = bundleReader();
+  appendFileSync(join(publicDir, '_headers'), READER_HEADERS);
+}
+
+/** The reader's script, and pdf.js's own worker file beside it, each with a content hash in its name. */
+function bundleReader(): { js: string; worker: string } {
+  const dir = join(publicDir, 'reader');
+  mkdirSync(dir, { recursive: true });
+  const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex').slice(0, 10);
+  const { outputFiles } = buildSync({ entryPoints: [join(root, 'reader', 'main.js')], bundle: true, minify: true, format: 'esm', target: 'es2022', legalComments: 'inline', write: false });
+  const js = `reader-${hash(outputFiles[0].contents)}.js`;
+  writeFileSync(join(dir, js), outputFiles[0].contents);
+  const from = join(root, 'node_modules', 'pdfjs-dist', 'build', 'pdf.worker.min.mjs');
+  // Named .js so every host serves it as a script.
+  const worker = `pdf-worker-${hash(readFileSync(from))}.js`;
+  copyFileSync(from, join(dir, worker));
+  return { js, worker };
 }
 
 /** The map's script and styles, each as one file with a content hash in its name. */
