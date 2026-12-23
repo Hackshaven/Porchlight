@@ -3,7 +3,7 @@ import * as T from 'three';
 import { addedCard, leave, sectionTools } from './added.js';
 import { $, day, el, feet, money, since } from './dom.js';
 import { linesOf } from './fence.js';
-import { inside, local, singles, toPath, toSegment } from './geo.js';
+import { inside, local, onPolygon, singles, standsOn, toPath, toSegment } from './geo.js';
 import { flagOf, here, valueOf } from './layers.js';
 import { aim, cam, canvas, distanceFor, draw, drawTwice, fly, makeRoom, marks, reshadow } from './scene.js';
 import { area, layerOf, layers, map, now } from './state.js';
@@ -84,7 +84,7 @@ export function show(l, f, m) {
       ['Width', p.length && p.width && `about ${Math.round(p.width * 6.56168) / 2} ft`],
       ['As of', l.when || day(l.asOf)],
     ];
-    card(l.name, p.title || p.who || p.what || l.name, rows, l.source && `Source: ${l.source}`);
+    card(l.name, p.title || p.who || p.what || l.name, rows, p.detail, l.source && `Source: ${l.source}`);
   }
   draw();
 }
@@ -118,9 +118,17 @@ export function pickOut(f) {
 
 export const grassBed = (l, f) => card(l.name, f.properties.title, [['Clumps counted', f.properties.count], ['Looks like', f.properties.kind]], f.properties.seen, l.cardNote);
 
+/** Which of a layer's shapes a building stands on, in words, the one painted on top first. */
+const standing = (l, h) => standsOn(area, h, l.geo).reverse().map(([f, share]) => `${f.properties.title || f.properties.who || f.properties.what || valueOf(l, f) || l.name}${share === 'part' ? ', under part of the building' : ''}`).join('; ') || 'None under this building';
+
 export function home(h, name) {
   const paint = (map.paint || []).find((g) => g.id === String(h.paint));
-  const rows = [['Building height', `${feet(h.height)} ft`], ['Paint group', paint && (paint.label || paint.id)], ...Object.entries(paint?.parts || {})];
+  const rows = [
+    ['Building height', `${feet(h.height)} ft`],
+    ...layers.filter((l) => l.homes && l.on && l.geo).map((l) => [l.name, standing(l, h)]),
+    ['Paint group', paint && (paint.label || paint.id)],
+    ...Object.entries(paint?.parts || {}),
+  ];
   card('Home', name, rows, map.buildingNotes?.[h.note]);
 }
 
@@ -237,7 +245,7 @@ export function tap(e) {
 
 function covers(f, x, y) {
   const { type, coordinates } = f.geometry;
-  if (type === 'Polygon') return inside(coordinates[0].map((p) => local(area, p)), x, y);
+  if (type === 'Polygon') return onPolygon(area, coordinates, x, y);
   if (type !== 'LineString') return false;
   const line = coordinates.map((p) => local(area, p));
   return line.some((p, i) => i && toSegment(x, y, line[i - 1], p) < (f.properties?.width || 1.2) / 2 + 0.6);

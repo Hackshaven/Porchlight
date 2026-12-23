@@ -8,7 +8,7 @@ import { validatePack, weatherProblems } from '../src/validate.ts';
 import { agreementOn, countWinters, depthOf, latestNotes, noSnow, notesFor, saveNote, snowBeside, weatherBetween, weatherFacts, winterName, winterOf } from '../src/weather.ts';
 import { addDays, airportYear, days, freezeFacts, gaugeFacts, median, quantile, rainFacts, seasonFacts, snowDays, workFacts, type Daily, type Gauge, type Thermometer } from '../src/weather-facts.ts';
 import { dayMarks, depthChoices } from '../src/pages-weather.ts';
-import { csvRows, localYear, milesBetween, pickGauges, readAirports, readDaily, readGusts, readHave, readInventory, readNormals, readStations, readStorms, readZones, stormFiles, tidyName, weatherSql, windStands, type Have } from '../scripts/weather.ts';
+import { csvRows, localYear, milesBetween, pickGauges, readAirports, readDaily, readFlood, readGusts, readHave, readInventory, readNormals, readStations, readStorms, readZones, stormFiles, tidyName, weatherSql, windStands, type Have } from '../scripts/weather.ts';
 import { demoWeather } from '../demo/weather.ts';
 import { testDatabase } from './helpers/d1.ts';
 
@@ -232,6 +232,20 @@ test("FEMA's zones come once each, high risk first, and its error isn't mistaken
     { zone: 'AE', note: 'floodway', high: true }, { zone: 'AE', note: '', high: true }, { zone: 'X', note: 'low', high: false },
   ]);
   assert.throws(() => readZones({ error: { message: 'busy' } }), /busy/);
+});
+
+test('the flood map panel is the one the zones are from, and an error from FEMA stops the reading', async () => {
+  const lists: Record<string, Array<Record<string, unknown>>> = {
+    '28 around': [{ FLD_ZONE: 'AE', ZONE_SUBTY: '', SFHA_TF: 'T' }],
+    '28 at': [{ DFIRM_ID: '00001C' }],
+    '3 at': [{ FIRM_PAN: '00002C0001A', EFF_DATE: Date.parse('2021-03-04'), DFIRM_ID: '00002C' }, { FIRM_PAN: '00001C0005B', EFF_DATE: Date.parse('2018-03-16'), DFIRM_ID: '00001C' }],
+  };
+  const fema = (busy?: string) => async (layer: 28 | 3, around: boolean) => {
+    const what = `${layer} ${around ? 'around' : 'at'}`;
+    return what === busy ? { error: { message: 'busy' } } : { features: lists[what].map((attributes) => ({ attributes })) };
+  };
+  assert.deepEqual(await readFlood(fema()), { zones: [{ zone: 'AE', note: '', high: true }], panel: '00001C0005B', effective: '2018-03-16' });
+  for (const what of Object.keys(lists)) await assert.rejects(readFlood(fema(what)), /busy/, `${what}: what was known has to stay`);
 });
 
 test('a refresh writes only what changed, and leaves alone what it could not read', async () => {

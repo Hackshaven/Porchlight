@@ -97,7 +97,7 @@ The rules are in `src/weather-facts.ts`, without any downloading, so they can be
 - **An airport's day** runs on local time, though its records run on Greenwich time.
 - **Damaging wind** is a gust of 58 mph, the National Weather Service's line for a severe storm.
 - **Hail and flood reports** exist only where somebody reported one, and people report more than they used to. A gap in them doesn't mean nothing happened.
-- **Flood zones** are the ones that touch a square around the community. Which buildings are inside takes a closer look at FEMA's map.
+- **Flood zones** are the ones that touch a square around the community. Which buildings are inside takes a closer look at FEMA's map. If you have a [3D map](map.md#flood-zones), it can show them.
 
 ## Records
 

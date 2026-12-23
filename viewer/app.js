@@ -7,7 +7,7 @@ import { home, place, shut, tap, treeAt } from './details.js';
 import { points } from './labels.js';
 import { refresh } from './layers.js';
 import { build, discard } from './model.js';
-import { openFile, panel } from './panel.js';
+import { askedFor, openFile, panel } from './panel.js';
 import { startsIn } from './geo.js';
 import { cam, canvas, ctl, draw, fly, frame, height, marks, reshadow, scene, slide, spin, sun, zoom } from './scene.js';
 import { area, layerOf, layers, map, now, setArea, setMap, setNow } from './state.js';
@@ -188,6 +188,7 @@ export async function start() {
   }
   // street names are drawn as pictures, so their font has to be here first
   await document.fonts?.load(`700 72px ${getComputedStyle(document.body).fontFamily}`).catch(() => {});
+  askedFor(new URLSearchParams(location.search).get('layer'));
   const link = linked();
   await open((link?.f && map.areas.find((a) => startsIn(a, link.f))) || map.areas[0]);
   await link?.go();

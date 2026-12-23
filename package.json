@@ -18,6 +18,7 @@
     "db:local": "wrangler d1 migrations apply DB --local",
     "library": "node scripts/build-library.ts",
     "weather": "node scripts/weather.ts",
+    "flood-map": "node scripts/flood-map.ts",
     "deny-check": "node scripts/check-deny-list.ts"
   },
   "dependencies": {

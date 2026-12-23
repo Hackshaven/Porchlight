@@ -26,6 +26,30 @@ export const inside = (ring, x, y) => {
   return c;
 };
 
+/** Whether a spot is on a GeoJSON Polygon's rings. A spot in one of its holes is not, the same as when it's painted. */
+export const onPolygon = (area, rings, x, y) => rings.filter((ring) => inside(ring.map((p) => local(area, p)), x, y)).length % 2 === 1;
+
+/** Spots half a meter apart all over a building's footprint. Its mesh is triangles in centimeters. */
+function footprint({ mesh: { v } }) {
+  const spots = new Map();
+  for (let i = 0; i < v.length; i += 9) {
+    const triangle = [0, 3, 6].map((k) => [v[i + k] / 50, v[i + k + 1] / 50]);
+    const [x0, x1, y0, y1] = [0, 1].flatMap((k) => [Math.min(...triangle.map((p) => p[k])), Math.max(...triangle.map((p) => p[k]))]);
+    for (let x = Math.ceil(x0); x <= x1; x++) for (let y = Math.ceil(y0); y <= y1; y++) if (inside(triangle, x, y)) spots.set(`${x} ${y}`, [x / 2, y / 2]);
+  }
+  return [...spots.values()];
+}
+
+/** The shapes a building stands on, as [feature, "all" or "part"]. A sliver under a fiftieth of it doesn't count: map lines aren't that exact. */
+export function standsOn(area, building, geo) {
+  const spots = footprint(building);
+  return (geo?.features || []).flatMap((f) => {
+    const polygons = singles({ features: [f] }).filter((s) => s.geometry.type === 'Polygon');
+    const share = spots.filter(([x, y]) => polygons.some((s) => onPolygon(area, s.geometry.coordinates, x, y))).length / (spots.length || 1);
+    return share < 0.02 ? [] : [[f, share > 0.98 ? 'all' : 'part']];
+  });
+}
+
 /** Distance from a point to the segment between two others. */
 export const toSegment = (x, y, [a, b], [c, d]) => {
   const u = c - a;

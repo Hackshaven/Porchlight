@@ -28,6 +28,7 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'paint', title: 'Paint colors', path: '/paint' },
   { name: 'our-story', title: 'Our story', path: '/p/our-story' },
   { name: 'map', title: 'Map', path: '/map' },
+  { name: 'map-flood', title: 'Map with the flood zones on', path: '/map?layer=flood' },
   { name: 'map-list', title: 'Map as a list', path: '/map/list' },
   { name: 'library', title: 'Documents', path: '/library' },
   { name: 'library-search', title: 'Documents (search)', path: '/library?q=fence' },
