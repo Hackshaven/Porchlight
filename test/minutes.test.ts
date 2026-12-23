@@ -231,6 +231,9 @@ test('the note says who the recording shows instead, when it shows one person', 
   assert.deepEqual(heard(line, '[0:03] Morgan: Thank you, everyone.\n[0:06] Casey: I vote to adjourn.\n[0:09] Riley: I second.'), ['Motion to adjourn, seconded by Riley. Passed.', 'who moved it. Casey may have moved it']);
   assert.deepEqual(heard(line, '[0:03] Morgan: I move to adjourn.\n[0:09] Casey: Second.'), ['Motion to adjourn, by Morgan. Passed.', 'who seconded it. Casey may have seconded it']);
   assert.deepEqual(heard(line, '[0:03] Speaker 1: I move to adjourn.\n[0:09] Riley: I second.')[1], "who moved it. The transcript doesn't name the voice that moved it", 'a voice nobody named');
+  const paint = 'Motion to approve the paint, by Morgan, seconded by Riley. Passed.';
+  assert.equal(heard(paint, '[0:03] Morgan: I move to approve the paint.\n[0:08] Speaker 1: I second?')[1], 'who seconded it', 'asking for a second is not a second');
+  assert.equal(heard(paint, '[0:03] Speaker 1: Motion to approve the paint?\n[0:06] Casey: We have a motion.\n[0:08] Riley: Second.')[1], 'who moved it', 'asking for a motion is not a motion');
   assert.deepEqual(heard('Motion to approve the paint, by Morgan. Passed.', '[0:03] Casey: I move to renew the insurance.\n[1:00] Riley: I move to hire the lifeguards.')[1], 'who moved it', 'two motions on other things');
   assert.deepEqual(heard('Motion to approve the paint, by Morgan. Passed.', '[0:03] Casey: I move to renew the insurance.\n[1:00] Riley: I move to approve the paint.')[1], 'who moved it. Riley may have moved it', 'the motion that is about the same thing');
 });
