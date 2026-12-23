@@ -157,7 +157,12 @@ async function questionsRoute(form: FormData | null, url: URL, db: Database, pac
       return http.redirect(`${here}?saved=1`);
     }
     case 'remove-file':
-      if (http.files) await removeQuestionFile(db, http.files, id, field(form, 'file'), ctx.staff, now);
+      try {
+        if (http.files) await removeQuestionFile(db, http.files, id, field(form, 'file'), ctx.staff, now);
+      } catch (err) {
+        ai.log({ event: 'files', step: 'remove-failed', about: 'question', reason: errorCode(err) });
+        return questionsHome(db, pack, ctx, http, '', { problems: ["The file couldn't be removed just now. Try again in a minute."] }, 503);
+      }
       return http.redirect(`${here}?saved=1`);
     case 'text':
       await updateQuestion(db, id, { text: field(form, 'text') }, ctx.staff, now);

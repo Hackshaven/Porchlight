@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { handle, type Env } from '../src/index.ts';
-import { cleanJpeg, cleanPng, cleanWebp, pdfProblem, prepareFiles, readCameraDetails, sniff, type FileStore } from '../src/files.ts';
+import { cleanJpeg, cleanPng, cleanWebp, findFile, pdfProblem, prepareFiles, readCameraDetails, removeFile, sniff, type FileStore } from '../src/files.ts';
 import { answerQuestion, questionFiles, tidyName } from '../src/question-files.ts';
 import { decideQuestions, listQuestions, markAsked } from '../src/reports.ts';
 import type { DeskUser } from '../src/access.ts';
@@ -408,6 +408,45 @@ test('removing the only file of an answer without words puts the question back t
   assert.equal((await question(env, id)).status, 'asked');
   assert.equal((await get(env, `${QUESTIONS}/${id}/f/${f.id}`)).status, 404);
   assert.equal((await removeForm(env, id, f.id)).status, 303, 'a second press does no harm');
+});
+
+test('two people adding files at once cannot go past the limit', async () => {
+  const env = envWithFiles();
+  const id = await asked(env);
+  const pdfs = (n: number) => Array.from({ length: n }, (_, i) => file(pdf(), `${i}.pdf`));
+  await answerQuestion(env.DB!, env.FILES, id, { text: '', files: pdfs(6), waiting: true }, staff);
+  // The second person saves while the first one's files are being stored.
+  let other: string[] | null = null;
+  const slow: FileStore = { ...env.FILES, put: async (...args: Parameters<FileStore['put']>) => {
+    if (!other) other = await answerQuestion(env.DB!, env.FILES, id, { text: 'From the other person.', files: pdfs(6), waiting: false }, 'other@example.org');
+    return env.FILES.put(...args);
+  } };
+  assert.match((await answerQuestion(env.DB!, slow, id, { text: 'Too late.', files: pdfs(6), waiting: false }, staff))[0], /up to 12 files/);
+  assert.deepEqual(other, []);
+  assert.equal((await questionFiles(env.DB!, [id])).length, 12);
+  assert.equal(env.FILES.items.size, 12, 'the late copies are taken back');
+  assert.equal((await question(env, id)).answer, 'From the other person.', 'nor does the late answer replace the saved one');
+});
+
+test('a file whose stored copy cannot be deleted stays listed, so it can be removed again', async () => {
+  const env = envWithFiles();
+  const id = await asked(env);
+  await postFiles(env, QUESTIONS, { 'form-action': 'answer', id: String(id), answer: 'Here.' }, [file(pdf(), 'one.pdf')]);
+  const [f] = await questionFiles(env.DB!, [id]);
+  const down = { ...env, FILES: { ...env.FILES, delete: async () => { throw new Error('storage is down'); } } };
+  const res = await removeForm(down, id, f.id);
+  assert.equal(res.status, 503);
+  assert.match(await res.text(), /couldn(&#39;|')t be removed just now[\s\S]*one<\/a>/);
+  assert.equal((await removeForm(env, id, f.id)).status, 303);
+  assert.equal(env.FILES.items.size, 0);
+  assert.deepEqual(await questionFiles(env.DB!, [id]), []);
+
+  await postFiles(env, '/request', fields, [file(png(), 'a.png')]);
+  const sent = await env.DB!.prepare('SELECT id, request_id FROM request_files').first<{ id: string; request_id: string }>();
+  await assert.rejects(removeFile(env.DB!, down.FILES, sent!.request_id, sent!.id, staff));
+  assert.ok(await findFile(env.DB!, sent!.request_id, sent!.id), 'the same goes for a file sent with a request');
+  assert.equal(await removeFile(env.DB!, env.FILES, sent!.request_id, sent!.id, staff), null);
+  assert.equal(env.FILES.items.size, 0);
 });
 
 test('a question holds a limited number of files, and without storage takes none', async () => {

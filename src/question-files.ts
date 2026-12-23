@@ -62,36 +62,48 @@ export async function answerQuestion(
   if (!(await db.prepare('SELECT id FROM board_questions WHERE id = ?').bind(id).first())) return ["That question isn't on the list any more."];
   const already = (await questionFiles(db, [id])).length;
   if (!text && !chosen.length && !already) return [store ? 'Write an answer or choose a file.' : 'Write an answer.'];
-  if (already + chosen.length > FILES_PER_QUESTION) return [`A question can hold up to ${FILES_PER_QUESTION} files. Remove one first.`];
+  const full = [`A question can hold up to ${FILES_PER_QUESTION} files. Remove one first.`];
+  if (already + chosen.length > FILES_PER_QUESTION) return full;
   const { files, problems } = chosen.length ? await prepareFiles(chosen) : { files: [] as PreparedFile[], problems: [] };
   if (problems.length) return problems;
 
   const at = stamp(now);
-  const stored: string[] = [];
+  const rows: Array<Record<string, unknown> & { id: string }> = [];
+  const undo = () => Promise.all(rows.map((r) => store!.delete(questionFileKey(id, r.id)).catch(() => {})));
   try {
-    const rows = [];
     for (const [i, f] of files.entries()) {
       const fileId = `f_${base64url(crypto.getRandomValues(new Uint8Array(12)))}`;
       await store!.put(questionFileKey(id, fileId), f.bytes, { httpMetadata: { contentType: f.contentType } });
-      stored.push(fileId);
-      rows.push(db
-        .prepare('INSERT INTO board_question_files (id, question_id, name, kind, content_type, bytes, sha256, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .bind(fileId, id, tidyName(chosen[i].name || '', f.kind), f.kind, f.contentType, f.bytes.length, f.sha256, at, actor));
+      rows.push({ id: fileId, name: tidyName(chosen[i].name || '', f.kind), kind: f.kind, type: f.contentType, bytes: f.bytes.length, sha256: f.sha256 });
     }
-    rows.push(db
-      .prepare('UPDATE board_questions SET status = CASE WHEN ? THEN status ELSE ? END, answer = ?, updated_at = ?, updated_by = ? WHERE id = ?')
-      .bind(answer.waiting ? 1 : 0, 'answered', text || null, at, actor, id));
-    await db.batch(rows);
+    // The room is counted again as the rows go in: someone else may have added files meanwhile.
+    // Either all of them go in or none, and the answer is saved only if they did.
+    const [added] = await db.batch<{ id: string }>([
+      db.prepare(`INSERT INTO board_question_files (id, question_id, name, kind, content_type, bytes, sha256, created_at, created_by)
+        SELECT value ->> 'id', ?, value ->> 'name', value ->> 'kind', value ->> 'type', value ->> 'bytes', value ->> 'sha256', ?, ? FROM json_each(?)
+        WHERE (SELECT COUNT(*) FROM board_question_files WHERE question_id = ? AND removed_at IS NULL) + ? <= ? ORDER BY key RETURNING id`)
+        .bind(id, at, actor, JSON.stringify(rows), id, rows.length, FILES_PER_QUESTION),
+      db.prepare(`UPDATE board_questions SET status = CASE WHEN ? THEN status ELSE 'answered' END, answer = ?, updated_at = ?, updated_by = ?
+        WHERE id = ? AND (? = 0 OR EXISTS (SELECT 1 FROM board_question_files WHERE id = ?))`)
+        .bind(answer.waiting ? 1 : 0, text || null, at, actor, id, rows.length, rows[0]?.id ?? ''),
+    ]);
+    if (added.results.length === rows.length) return [];
   } catch (err) {
-    await Promise.all(stored.map((fileId) => store!.delete(questionFileKey(id, fileId)).catch(() => {})));
+    await undo();
     throw err;
   }
-  return [];
+  await undo();
+  return full;
 }
 
-/** Removes a file and its stored copy. An answer that was only files goes back to waiting when the last one goes. */
+/**
+ * Removes a file and its stored copy. The copy goes first: if either step fails the file stays on the
+ * page, and removing it again finishes the job. An answer that was only files goes back to waiting
+ * when the last one goes.
+ */
 export async function removeQuestionFile(db: Database, store: FileStore, questionId: number, fileId: string, actor: string, now = new Date()): Promise<void> {
   if (!(await findQuestionFile(db, questionId, fileId))) return;
+  await store.delete(questionFileKey(questionId, fileId));
   const at = stamp(now);
   await db.batch([
     db.prepare('UPDATE board_question_files SET removed_at = ?, removed_by = ? WHERE id = ? AND removed_at IS NULL').bind(at, actor, fileId),
@@ -99,7 +111,6 @@ export async function removeQuestionFile(db: Database, store: FileStore, questio
     db.prepare(`UPDATE board_questions SET status = 'asked', updated_at = ?, updated_by = ? WHERE id = ? AND status = 'answered' AND COALESCE(answer, '') = ''
       AND NOT EXISTS (SELECT 1 FROM board_question_files WHERE question_id = ? AND removed_at IS NULL)`).bind(at, actor, questionId, questionId),
   ]);
-  await store.delete(questionFileKey(questionId, fileId));
 }
 
 /** What the file box says it takes. */
