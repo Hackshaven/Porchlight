@@ -102,26 +102,34 @@ const SEARCH_PROMPT = `You turn a resident's question into search words for an E
 Reply with one line of 3 to 10 lowercase English words: the question's key words, translated to English if needed, plus words the documents are likely to use instead (for example: dog pets animals).
 No punctuation and no explanation.`;
 
-/** English search words for a question. Empty when the model fails; the question itself is still searched. */
+/**
+ * English search words for a question. Asked twice at most, because without them a question in another language
+ * finds little. Empty when the model fails both times; the question itself is still searched.
+ */
 export async function searchWords(ai: AiBinding, model: string, question: string): Promise<{ words: string; neurons: number }> {
-  try {
-    const result = await withTimeout(
-      ai.run(model, {
-        messages: [
-          { role: 'system', content: SEARCH_PROMPT },
-          { role: 'user', content: question },
-        ],
-        max_tokens: 40,
-        temperature: 0,
-        chat_template_kwargs: { enable_thinking: false },
-      }),
-      10_000,
-    );
-    const words = (replyText(result).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).slice(0, 12).join(' ');
-    return { words, neurons: neuronsOf(result) };
-  } catch {
-    return { words: '', neurons: 0 };
+  let neurons = 0;
+  for (const patience of [10_000, 6_000]) {
+    try {
+      const result = await withTimeout(
+        ai.run(model, {
+          messages: [
+            { role: 'system', content: SEARCH_PROMPT },
+            { role: 'user', content: question },
+          ],
+          max_tokens: 40,
+          temperature: 0,
+          chat_template_kwargs: { enable_thinking: false },
+        }),
+        patience,
+      );
+      neurons += neuronsOf(result);
+      const words = (replyText(result).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).slice(0, 12).join(' ');
+      if (words) return { words, neurons };
+    } catch {
+      // The second try is usually quick.
+    }
   }
+  return { words: '', neurons };
 }
 
 /** The published answers closest to the question, as sources. */

@@ -83,8 +83,12 @@ test('search words are cleaned to plain words', async () => {
   assert.equal(words, 'dog pets animals leash');
   assert.equal(neurons, 2.5);
   assert.equal(calls[0].model, 'model-x');
-  const failing: AiBinding = { run: async () => Promise.reject(new Error('down')) };
+  let tries = 0;
+  const failing: AiBinding = { run: async () => (tries++, Promise.reject(new Error('down'))) };
   assert.deepEqual(await searchWords(failing, 'm', 'q'), { words: '', neurons: 0 });
+  assert.equal(tries, 2, 'asked twice, then the question is searched as typed');
+  const slowStart: AiBinding = { run: async () => (tries++ === 2 ? Promise.reject(new Error('busy')) : { response: 'dog pets' }) };
+  assert.equal((await searchWords(slowStart, 'm', 'q')).words, 'dog pets');
 });
 
 test('sources come from the search words first, then the question, numbered from 1', async () => {
