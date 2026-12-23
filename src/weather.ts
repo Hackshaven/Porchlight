@@ -65,8 +65,11 @@ export type Job = 'paint' | 'stain' | 'concrete';
 
 /** What the climate page shows, one row of weather_facts per key. Any of them can be missing. */
 export interface WeatherFacts {
-  /** The gauges nearby, and the winters whose record is complete, each by the year it began. */
-  gauges?: { near: number; list: GaugeInfo[]; winters: number[] };
+  /**
+   * The gauges nearby, and the winters whose record is complete, each by the year it began.
+   * `snow` is the first day with a snow reading, and the stretches since then without one.
+   */
+  gauges?: { near: number; list: GaugeInfo[]; winters: number[]; snow?: { from: string; gaps: Array<[from: string, to: string]> } };
   freeze?: {
     stations: Array<{ name: string; miles: number; fall: Spread; spring: Spread; light: string }>;
     /** The first hard freeze of the latest fall at the nearest station that saw one. */
@@ -103,6 +106,14 @@ export type FactId = keyof WeatherFacts;
 export interface FactStamps {
   through: string | null;
   updated: string;
+}
+
+/** What a day without snow on record means: a gauge read none, or the records can't say. */
+export function noSnow(gauges: WeatherFacts['gauges'], through: string | null | undefined, day: string): 'none' | 'late' | 'before' | 'gap' {
+  if (!gauges || !through || day > through) return 'late';
+  if (!gauges.snow) return 'gap';
+  if (day < gauges.snow.from) return 'before';
+  return gauges.snow.gaps.some(([from, to]) => from <= day && day <= to) ? 'gap' : 'none';
 }
 
 export interface WeatherNote {

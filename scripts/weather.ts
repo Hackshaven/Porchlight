@@ -178,6 +178,29 @@ export function readGusts(text: string, lon: number): Daily {
   return out;
 }
 
+/** The year whose file holds the rest of a year's days here. Files run on Greenwich time, so west of it the last evening is in the next year's. */
+export const besideYear = (y: number, lon: number): number => (lon < 0 ? y + 1 : y - 1);
+
+/** A year's days here, from the gusts in its own file and the one beside it. */
+export function localYear(y: number, files: Map<number, Daily>, lon: number): Daily {
+  const out: Daily = new Map();
+  for (const file of [files.get(y), files.get(besideYear(y, lon))]) for (const [day, knots] of file || []) if (day.startsWith(`${y}-`)) out.set(day, Math.max(out.get(day) ?? 0, knots));
+  return out;
+}
+
+/**
+ * Whether an airport's year from an earlier run still stands on `today`. The files are large, so this year's is read
+ * once a week, and last year's until its last evening is in: once this year has a day of its own, or by March anyway.
+ */
+export function windStands(y: number, old: Record<string, AirportYear>, today: string): boolean {
+  const year = Number(today.slice(0, 4));
+  const mine = old[y];
+  if (!mine) return false;
+  const age = (day: string) => (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86_400_000;
+  if (y === year) return mine.to !== '' && age(mine.to) < 8;
+  return y < year - 1 || (mine.to >= `${y}-12-31` && (old[year]?.to ?? '') >= `${year}-01-01`) || age(`${year}-01-01`) > 60;
+}
+
 /** The newest version of each year's storm file in NOAA's folder. */
 export function stormFiles(html: string): Map<number, string> {
   const out = new Map<number, string>();
@@ -389,6 +412,8 @@ async function main(): Promise<void> {
   const kinds: Array<{ kind: WeatherKind; years?: number[] }> = [];
   const keep = (id: FactId, found: { value: unknown; through: string } | null) => { if (found) facts.push({ id, value: found.value, through: found.through || null }); };
   const said: string[] = [];
+  const missed: string[] = [];
+  const why = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
   /**
    * Everyone's latest records, by station. NOAA's files for one station can be a week or two behind;
@@ -423,48 +448,59 @@ async function main(): Promise<void> {
       const r = await records(s.id, ['PRCP', 'SNOW']);
       return { id: s.id, name: s.name, miles: s.miles, snow: r.SNOW, rain: r.PRCP };
     });
-    // Stations with 30-year normals, still open.
-    const warm = stations.filter((s) => (inventory.get(s.id)?.TMAX?.[0] ?? 9999) <= 2005 && (inventory.get(s.id)?.TMAX?.[1] ?? 0) >= year - 1).slice(0, 12);
-    const normals = await several(warm, async (s) => ({ s, text: await get(`${NORMALS}/${s.id}.csv`) }));
-    const chosen = normals.flatMap(({ s, text }) => (text ? [{ s, normals: readNormals(text) }] : [])).filter((x) => x.normals.freeze || x.normals.hot !== undefined).slice(0, 3);
-    const thermometers = await several(chosen, async ({ s, normals: n }): Promise<Thermometer> => {
-      const r = await records(s.id, ['TMAX', 'TMIN']);
-      return { name: s.name, miles: s.miles, high: r.TMAX, low: r.TMIN, normals: n };
-    });
     const g = gaugeFacts(gauges, picked.near);
     if (!g) throw new Error('the gauges near this location have no readings');
     keep('gauges', g);
     keep('rain', rainFacts(gauges));
-    keep('season', seasonFacts(gauges, thermometers));
-    keep('freeze', freezeFacts(thermometers));
-    keep('work', workFacts(gauges, thermometers));
-    // Snow counts from the first winter with a full record.
-    const from = `${g.value.winters[0] ?? year - 1}-07-01`;
-    days.push(...snowDays(gauges, from).map((d) => ({ ...d, kind: 'snow' as const })));
+    // Every snow day on record goes on the calendar. The climate page counts only the winters that are whole.
+    days.push(...snowDays(gauges).map((d) => ({ ...d, kind: 'snow' as const })));
     kinds.push({ kind: 'snow' });
-    said.push(`${gauges.length} rain and snow gauges within ${picked.near} miles, through ${g.through}. Stations: ${thermometers.map((t) => t.name).join(', ') || 'none'}.`);
+    said.push(`${gauges.length} rain and snow gauges within ${picked.near} miles, through ${g.through}.`);
+
+    // Without the thermometers, the rain is still news. What needs them stays as it was.
+    let thermometers: Thermometer[] | null = null;
+    try {
+      thermometers = await readThermometers(stations, inventory, records);
+      keep('freeze', freezeFacts(thermometers));
+      keep('work', workFacts(gauges, thermometers));
+      said.push(`Temperatures from ${thermometers.map((t) => t.name).join(', ') || 'nowhere nearby'}.`);
+    } catch (err) {
+      missed.push(`freezes, heat and working days: ${why(err)}`);
+    }
+    const season = seasonFacts(gauges, thermometers || []);
+    const before = known('season');
+    if (season && !thermometers && before?.year === season.value.year) season.value.hot = before.hot;
+    keep('season', season);
   };
 
-  /** Gusts, from the nearest airports' hourly records. A year that's over isn't read again once its last day is in. */
+  /** The nearest stations with 30-year normals that are still open. */
+  const readThermometers = async (stations: Station[], inventory: Inventory, records: (id: string, wanted: string[]) => Promise<Record<string, Daily>>): Promise<Thermometer[]> => {
+    const warm = stations.filter((s) => (inventory.get(s.id)?.TMAX?.[0] ?? 9999) <= 2005 && (inventory.get(s.id)?.TMAX?.[1] ?? 0) >= year - 1).slice(0, 12);
+    const normals = await several(warm, async (s) => ({ s, text: await get(`${NORMALS}/${s.id}.csv`) }));
+    const chosen = normals.flatMap(({ s, text }) => (text ? [{ s, normals: readNormals(text) }] : [])).filter((x) => x.normals.freeze || x.normals.hot !== undefined).slice(0, 3);
+    return several(chosen, async ({ s, normals: n }): Promise<Thermometer> => {
+      const r = await records(s.id, ['TMAX', 'TMIN']);
+      return { name: s.name, miles: s.miles, high: r.TMAX, low: r.TMIN, normals: n };
+    });
+  };
+
+  /** Gusts, from the nearest airports' hourly records. */
   const wind = async () => {
     const before = known('wind');
     const without = new Set(before?.without || []);
-    const age = (day: string) => (now.getTime() - Date.parse(`${day}T00:00:00Z`)) / 86_400_000;
-    /** The files are large, so this year's is read once a week, and last year's until its December is whole. */
-    const fresh = (y: number, old: AirportYear | undefined) => old !== undefined && (y === year ? old.to !== '' && age(old.to) < 8 : y < year - 1 || old.to >= `${y}-12-31` || age(`${year}-01-01`) > 60);
     const nearest = readAirports(await must(`${HOURLY}/doc/ghcnh-station-list.csv`), at, AIRPORT_MILES).filter((a) => !skip.has(a.id) && !without.has(a.id));
     const airports: NonNullable<WeatherFacts['wind']>['airports'] = [];
     for (const a of nearest) {
       if (airports.length === 2) break;
-      const years: Record<string, AirportYear> = {};
       const old = before?.airports.find((b) => b.id === a.id)?.years ?? {};
-      await several(Array.from({ length: WIND_YEARS + 1 }, (_, i) => year - i), async (y) => {
-        if (fresh(y, old[y])) return void (years[y] = old[y]);
+      const shown = Array.from({ length: WIND_YEARS + 1 }, (_, i) => year - i);
+      const again = shown.filter((y) => !windStands(y, old, now.toISOString().slice(0, 10)));
+      const files = new Map<number, Daily>();
+      await several([...new Set(again.flatMap((y) => [y, besideYear(y, a.lon)]))].filter((y) => y <= year), async (y) => {
         const text = await get(`${HOURLY}/access/by-year/${y}/psv/GHCNh_${a.id}_${y}.psv`);
-        const gusts: Daily = text ? readGusts(text, a.lon) : new Map();
-        // A year's file starts a few hours into the last day of the year before.
-        years[y] = airportYear(new Map([...gusts].filter(([d]) => d.startsWith(String(y)))));
+        if (text) files.set(y, readGusts(text, a.lon));
       }, 3);
+      const years: Record<string, AirportYear> = Object.fromEntries(shown.map((y) => [y, again.includes(y) ? airportYear(localYear(y, files, a.lon)) : old[y]]));
       // An airport that stopped reporting, or never sends gusts, tells us nothing.
       if (Object.values(years).filter((y) => y.days >= 300 && y.max > 0).length >= 5) airports.push({ id: a.id, name: a.name, miles: round(a.miles), years });
       else without.add(a.id);
@@ -482,13 +518,10 @@ async function main(): Promise<void> {
     const mine = [...files].filter(([y]) => y >= STORMS_FROM);
     if (!mine.length) throw new Error("NOAA's list of storm files came back empty");
     const changed = mine.filter(([y, f]) => !same || before.files[y] !== f);
-    let through = same ? have.facts.get('storms')?.through ?? '' : '';
-    await several(changed, async ([, f]) => {
-      const text = await must(STORMS + f);
-      const found = readStorms(text, at);
-      days.push(...found.days);
-      if (found.through > through) through = found.through;
-    }, 3);
+    // Nothing is added until every file is read: some of a year's storms without the rest would pass for all of them.
+    const read = await several(changed, async ([, f]) => readStorms(await must(STORMS + f), at), 3);
+    days.push(...read.flatMap((r) => r.days));
+    const through = [same ? have.facts.get('storms')?.through ?? '' : '', ...read.map((r) => r.through)].sort().pop()!;
     const years = same ? changed.map(([y]) => y) : undefined;
     kinds.push({ kind: 'hail', years }, { kind: 'flood', years });
     keep('storms', { value: { at, from: STORMS_FROM, hail: HAIL_MILES, flood: FLOOD_MILES, files: Object.fromEntries(mine) }, through });
@@ -507,13 +540,12 @@ async function main(): Promise<void> {
     said.push(`FEMA zones: ${zones.map((z) => z.zone).join(', ') || 'none mapped'}.`);
   };
 
-  const missed: string[] = [];
   let gaugesRead = true;
-  await Promise.all([[daily, 'rain, snow and heat'], [wind, 'wind'], [storms, 'hail and flood reports'], [flood, 'flood zones']].map(async ([work, what]) => {
+  await Promise.all([[daily, 'rain and snow'], [wind, 'wind'], [storms, 'hail and flood reports'], [flood, 'flood zones']].map(async ([work, what]) => {
     try {
       await (work as () => Promise<void>)();
     } catch (err) {
-      missed.push(`${what}: ${err instanceof Error ? err.message : err}`);
+      missed.push(`${what}: ${why(err)}`);
       if (work === daily) gaugesRead = false;
     }
   }));

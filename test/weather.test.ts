@@ -5,10 +5,10 @@ import { handle, type Env } from '../src/index.ts';
 import type { DeskUser } from '../src/access.ts';
 import type { Pack, WeatherPack } from '../src/types.ts';
 import { validatePack, weatherProblems } from '../src/validate.ts';
-import { agreementOn, countWinters, depthOf, latestNotes, notesFor, saveNote, snowBeside, weatherBetween, weatherFacts, winterName, winterOf } from '../src/weather.ts';
+import { agreementOn, countWinters, depthOf, latestNotes, noSnow, notesFor, saveNote, snowBeside, weatherBetween, weatherFacts, winterName, winterOf } from '../src/weather.ts';
 import { addDays, airportYear, days, freezeFacts, gaugeFacts, median, quantile, rainFacts, seasonFacts, snowDays, workFacts, type Daily, type Gauge, type Thermometer } from '../src/weather-facts.ts';
 import { dayMarks, depthChoices } from '../src/pages-weather.ts';
-import { csvRows, milesBetween, pickGauges, readAirports, readDaily, readGusts, readHave, readInventory, readNormals, readStations, readStorms, readZones, stormFiles, tidyName, weatherSql, type Have } from '../scripts/weather.ts';
+import { csvRows, localYear, milesBetween, pickGauges, readAirports, readDaily, readGusts, readHave, readInventory, readNormals, readStations, readStorms, readZones, stormFiles, tidyName, weatherSql, windStands, type Have } from '../scripts/weather.ts';
 import { demoWeather } from '../demo/weather.ts';
 import { testDatabase } from './helpers/d1.ts';
 
@@ -38,7 +38,7 @@ test('a snow day is the middle reading of the gauges that reported, to a tenth o
     gauge('A', [['2026-01-09', 3.04], ['2026-01-10', 0], ['2026-01-11', 0.04]]),
     gauge('B', [['2026-01-09', 5], ['2026-01-10', 0.2]]),
     gauge('C', [['2026-01-09', 2]]),
-  ], '2025-07-01');
+  ]);
   assert.deepEqual(found, [
     { day: '2026-01-09', amount: 3, detail: [['A', 3], ['B', 5], ['C', 2]] },
     { day: '2026-01-10', amount: 0.1, detail: [['A', 0], ['B', 0.2]] },
@@ -77,6 +77,31 @@ test('the season compares rain so far with the same days of other years, and kee
   assert.deepEqual(s.value.dry, { days: 70, from: '2026-04-01' });
   assert.equal(seasonFacts([gauge('A', [], rain.filter(([d]) => d <= '2026-04-20'))], [])!.value.year, 2025);
   assert.equal(seasonFacts([gauge('A', [], rain.filter(([d]) => d >= '2024-01-01'))], []), null, 'two years are too few to call anything usual');
+});
+
+test('days without a reading never pass for dry ones', () => {
+  const wet = (from: string, to: string): Array<[string, number]> => [...days(from, to)].map((d) => [d, 0.1]);
+  // Half of 2026 has no readings, so 2025 is the latest season worth comparing.
+  const holes = wet('2018-01-02', '2026-06-10').filter(([d]) => d < '2026-04-05' || d > '2026-05-10');
+  assert.equal(seasonFacts([gauge('A', [], holes)], [])!.value.year, 2025);
+  // Dry from June 1, but June 11 was never read: the longest dry run that is known began the day after.
+  const dry = wet('2018-01-02', '2026-07-10').map(([d, v]): [string, number] => [d, d >= '2026-06-02' ? 0 : v]).filter(([d]) => d !== '2026-06-12');
+  assert.deepEqual(seasonFacts([gauge('A', [], dry)], [])!.value.dry, { days: 28, from: '2026-06-12' });
+
+  const every = (value: number): Daily => new Map([...days('2019-01-01', '2024-12-31')].map((d) => [d, value]));
+  const t: Thermometer = { name: 'Here', miles: 2, high: every(75), low: every(50), normals: {} };
+  // The reading of the 15th is the rain of the 14th: the 14th is unknown, and the 15th follows an unknown day.
+  const rain = [...every(0)].filter(([d]) => !d.endsWith('-15'));
+  const w = workFacts([gauge('A', [], rain)], [t])!.value.jobs;
+  assert.deepEqual([w.paint.mean[5], w.stain.mean[5], w.concrete.mean[5]], [28, 28, 29]);
+});
+
+test('the records say which days they cannot speak for', () => {
+  const g = gaugeFacts([gauge('A', [['2026-01-05', 0], ['2026-01-06', 1], ['2026-01-09', 0]], [['2026-01-11', 0]])], 1.5)!;
+  assert.deepEqual(g.value.snow, { from: '2026-01-05', gaps: [['2026-01-07', '2026-01-08'], ['2026-01-10', '2026-01-11']] });
+  assert.deepEqual(['2026-01-04', '2026-01-05', '2026-01-08', '2026-01-09', '2026-01-11', '2026-01-12'].map((d) => noSnow(g.value, g.through, d)), ['before', 'none', 'gap', 'none', 'gap', 'late']);
+  assert.equal(noSnow(undefined, null, '2026-01-05'), 'late');
+  assert.equal(noSnow(gaugeFacts([gauge('A', [], [['2026-01-11', 0]])], 1.5)!.value, '2026-01-11', '2026-01-11'), 'gap', 'a place whose gauges never report snow');
 });
 
 test('good working days need the right heat, dry weather and mild nights', () => {
@@ -167,6 +192,23 @@ test("gusts are each local day's strongest, without the ones that failed NOAA's 
   assert.throws(() => readGusts('STATION|DATE\nX|2025-12-18T02:00:00', -103), /gust column/);
 });
 
+test("a year's last evening comes from the next year's file, and the year is read until it's in", () => {
+  const head = 'STATION|DATE|wind_gust|wind_gust_Quality_Code';
+  const read = (rows: string[], lon: number) => readGusts([head, ...rows].join('\n'), lon);
+  const west = new Map([[2025, read(['X|2025-01-01T02:00:00|40|1', 'X|2025-12-31T18:00:00|10|1'], -103)], [2026, read(['X|2026-01-01T03:00:00|30|1', 'X|2026-01-01T20:00:00|5|1'], -103)]]);
+  assert.deepEqual([...localYear(2025, west, -103)], [['2025-12-31', 58]], 'the gust at 8 PM on December 31');
+  assert.deepEqual([...localYear(2026, west, -103)], [['2026-01-01', 10]]);
+  const east = new Map([[2025, read(['X|2025-12-31T20:00:00|30|1'], 145)], [2026, read(['X|2026-01-01T03:00:00|10|1'], 145)]]);
+  assert.deepEqual([...localYear(2026, east, 145)], [['2026-01-01', 58]], 'and east of Greenwich the first morning is in the year before');
+
+  const to = (day: string) => airportYear(new Map([[day, 20]]));
+  assert.equal(windStands(2025, { 2025: to('2025-12-31') }, '2026-01-02'), false, 'its evening may be missing');
+  assert.equal(windStands(2025, { 2025: to('2025-12-31'), 2026: to('2026-01-01') }, '2026-01-04'), true);
+  assert.equal(windStands(2025, { 2025: to('2025-12-20'), 2026: to('2026-01-01') }, '2026-01-04'), false);
+  assert.equal(windStands(2025, { 2025: to('2025-12-20') }, '2026-03-15'), true, 'an airport that stopped reporting is not read forever');
+  assert.deepEqual([windStands(2026, { 2026: to('2026-05-01') }, '2026-05-08'), windStands(2026, { 2026: to('2026-05-01') }, '2026-05-10'), windStands(2024, {}, '2026-05-10')], [true, false, false]);
+});
+
 test('storm reports are read by distance, with commas and quotes in their stories', () => {
   assert.deepEqual([...csvRows('a,"b, ""c""\nd",\r\n1,,3')], [['a', 'b, "c"\nd', ''], ['1', '', '3']]);
   const head = 'BEGIN_YEARMONTH,BEGIN_DAY,EVENT_TYPE,SOURCE,MAGNITUDE,BEGIN_LOCATION,BEGIN_LAT,BEGIN_LON,END_LAT,END_LON,EVENT_NARRATIVE';
@@ -240,6 +282,8 @@ test('weather.json is checked', () => {
     notes: { written: 'today', sections: { rain: {}, snow: { points: ['[x](http://example.org)'] } } },
   } as unknown as WeatherPack).join('\n');
   for (const part of [/latitude/, /near/, /skip/, /marks/, /label/, /from and to/, /plow depth/, /day they were written/, /"rain" isn't a section/, /https link/]) assert.match(problems, part);
+  for (const notes of [{ written: '2026-12-15' }, { written: '2026-12-15', sections: null }, { written: '2026-12-15', sections: [] }, null]) assert.match(weatherProblems({ at: [39, -103], notes } as unknown as WeatherPack).join('\n'), /notes needs sections/);
+  assert.match(weatherProblems({ at: [39, -103], notes: { written: '2026-12-15', sections: { snow: null } } } as unknown as WeatherPack).join('\n'), /notes\.snow must be a group/);
   assert.match(validatePack({ ...pack, board: undefined }).join('\n'), /needs a board\.json/);
 });
 
@@ -295,6 +339,19 @@ test("a day's page lists every gauge and keeps what staff write, with its histor
 test('a day without snow says so, and one the records have not reached does not claim to know', async () => {
   const env = filled();
   assert.match(await (await get(env, '/desk/board/calendar/weather/2026-07-01')).text(), /<strong>No snow\.<\/strong>/);
+  assert.match(await (await get(env, '/desk/board/calendar/weather/2026-07-01')).text(), /No hail or flood was reported near here/);
+  const lately = await (await get(env, '/desk/board/calendar/weather/2026-11-20')).text();
+  assert.match(lately, /hail and flood reports run through Aug 31, 2026, so they haven't reached this day yet/);
+  assert.doesNotMatch(lately, /No hail or flood/);
+  const long = await (await get(env, '/desk/board/calendar/weather/1990-01-05')).text();
+  assert.match(long, /snow records nearby start on/);
+  assert.doesNotMatch(long, /<strong>No snow|No hail or flood/);
+  // A day no gauge read, with a note on it: neither page may call it clear.
+  const gap = JSON.stringify({ ...(made.facts.find((f) => f.id === 'gauges')!.value as object), snow: { from: '2001-04-02', gaps: [['2026-11-20', '2026-11-20']] } });
+  env.DB.exec(`UPDATE weather_facts SET value = '${gap.replaceAll("'", "''")}' WHERE id = 'gauges'`);
+  await saveNote(env.DB, '2026-11-20', 'Invoice 12', staff);
+  assert.match(await (await get(env, '/desk/board/calendar/weather/2026-11-20')).text(), /can't say whether it snowed/);
+  assert.match(await (await get(env, '/desk/board/climate')).text(), /Nov 20, 2026<\/a><\/th><td class="n">No reading</);
   const next = addDays('2026-12-22', 1);
   assert.match(await (await get(env, `/desk/board/calendar/weather/${next}`)).text(), /haven't reached this day yet|still ahead/);
   assert.equal((await get(env, '/desk/board/calendar/weather/2026-02-30')).status, 404);

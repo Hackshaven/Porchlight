@@ -71,7 +71,7 @@ node scripts/weather.ts --have have.json --out weather.sql
 npx wrangler d1 execute DB --remote --yes --file weather.sql
 ```
 
-A morning's run takes about a minute and downloads about 130 MB. A source that can't be reached leaves its part of the page as it was, with a warning in the log. The run fails only when the rain and snow gauges can't be read. If nothing has come in for more than four days, the climate page says when it was last refreshed.
+A morning's run takes about a minute and downloads about 130 MB. A source that can't be reached leaves its part of the page as it was, with a warning in the log, and the rest still comes in. The run fails only when the rain and snow gauges can't be read. If nothing has come in for more than four days, the climate page says when it was last refreshed.
 
 | What | From | New numbers |
 | --- | --- | --- |
@@ -90,9 +90,11 @@ These cover the United States. A place outside it has no gauges here, and the ru
 The rules are in `src/weather-facts.ts`, without any downloading, so they can be read and tested on their own.
 
 - **A day's snow or rain is the middle reading** of the gauges that reported, so one odd gauge doesn't move it. Readings that NOAA flagged as wrong are left out. Volunteers read their gauges at about 7 AM, so most of what a day shows fell the day before. The calendar shows snow on the morning it was read.
-- **A winter** runs from July through June. It counts once it's over and at least 90% of its days from October through May have a reading.
-- **The rain season** runs from April 1 through October 31. The page compares it with the same days of other years, and keeps last year's until May.
+- **A winter** runs from July through June. It counts once it's over and at least 90% of its days from October through May have a reading. Snow days outside those winters still show on the calendar.
+- **The rain season** runs from April 1 through October 31. The page compares it with the same days of other years, and keeps last year's until May. A season counts only with a reading on at least 90% of its days so far.
+- **A missing reading is never taken for a dry or clear day.** It ends a dry spell, and it keeps a day from counting as a good working day. A day's page says "No snow" only when a gauge has a snow reading for that day, and "No hail or flood was reported" only for days NOAA's storm reports have reached.
 - **Working days** follow what each job needs. Paint: a high of 50 to 100°F, nights of 35°F or more, a dry day and no real rain the day before. Stain: the same, no hotter than 90°F. Concrete: both nights at 40°F or more, and little rain.
+- **An airport's day** runs on local time, though its records run on Greenwich time.
 - **Damaging wind** is a gust of 58 mph, the National Weather Service's line for a severe storm.
 - **Hail and flood reports** exist only where somebody reported one, and people report more than they used to. A gap in them doesn't mean nothing happened.
 - **Flood zones** are the ones that touch a square around the community. Which buildings are inside takes a closer look at FEMA's map.

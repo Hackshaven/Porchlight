@@ -78,11 +78,11 @@ export function middle(gauges: Gauge[], what: 'snow' | 'rain'): Daily {
 }
 
 /** The days with at least a tenth of an inch of snow, with every gauge's reading. */
-export function snowDays(gauges: Gauge[], from: string): Array<{ day: string; amount: number; detail: SnowReading[] }> {
+export function snowDays(gauges: Gauge[]): Array<{ day: string; amount: number; detail: SnowReading[] }> {
   const out: Array<{ day: string; amount: number; detail: SnowReading[] }> = [];
   for (const [day, v] of middle(gauges, 'snow')) {
     const amount = tenth(v);
-    if (amount < 0.1 || day < from) continue;
+    if (amount < 0.1) continue;
     const detail = gauges.flatMap((g): SnowReading[] => (g.snow.has(day) ? [[g.id, tenth(g.snow.get(day)!)]] : []));
     out.push({ day, amount, detail });
   }
@@ -91,6 +91,18 @@ export function snowDays(gauges: Gauge[], from: string): Array<{ day: string; am
 
 const last = (record: Daily): string => [...record.keys()].reduce((a, b) => (a > b ? a : b), '');
 const first = (record: Daily): string => [...record.keys()].reduce((a, b) => (a < b ? a : b), '9999');
+
+/** The stretches of days without a reading. */
+function gaps(record: Daily, from: string, to: string): Array<[from: string, to: string]> {
+  const out: Array<[string, string]> = [];
+  let open: [string, string] | undefined;
+  for (const d of days(from, to)) {
+    if (record.has(d)) open = undefined;
+    else if (open) open[1] = d;
+    else out.push((open = [d, d]));
+  }
+  return out;
+}
 
 export function gaugeFacts(gauges: Gauge[], near: number): { value: NonNullable<WeatherFacts['gauges']>; through: string } | null {
   const snow = middle(gauges, 'snow');
@@ -101,11 +113,14 @@ export function gaugeFacts(gauges: Gauge[], near: number): { value: NonNullable<
     id: g.id, name: g.name, miles: tenth(g.miles),
     from: [first(g.snow), first(g.rain)].sort()[0], to: [last(g.snow), last(g.rain)].sort()[1],
   }));
+  // In warm places the gauges may never report snow at all.
+  if (!snow.size) return { value: { near, list, winters: [] }, through };
   const winters: number[] = [];
-  const start = Number(first(snow).slice(0, 4));
+  const began = first(snow);
+  const start = Number(began.slice(0, 4));
   // A winter counts once its snow months are over and nearly every day has a reading.
   for (let y = start; `${y + 1}-06-30` <= through; y++) if (covered(snow, `${y}-10-01`, `${y + 1}-05-31`) >= COMPLETE) winters.push(y);
-  return { value: { near, list, winters }, through };
+  return { value: { near, list, winters, snow: { from: began, gaps: gaps(snow, began, through) } }, through };
 }
 
 /** Gauges are read in the morning, so a reading is mostly the day before's rain. */
@@ -114,14 +129,20 @@ const fellOn = (rain: Daily): Daily => new Map([...rain].map(([day, v]) => [addD
 const SEASON: [from: string, to: string] = ['04-01', '10-31'];
 const HOT = 90;
 
-/** Rain and heat, April through October. Until May it shows the year before, whose season is whole. */
+/**
+ * Rain and heat, April through October. Until May it shows the year before, whose season is whole.
+ * A season with too many days missing would look dry, so the latest one with nearly every day is shown.
+ */
 export function seasonFacts(gauges: Gauge[], thermometers: Thermometer[]): { value: NonNullable<WeatherFacts['season']>; through: string } | null {
   const rain = fellOn(middle(gauges, 'rain'));
   const newest = last(rain);
   if (!newest) return null;
-  const year = Number(newest.slice(0, 4)) - (newest.slice(5) < '05-01' ? 1 : 0);
+  const reach = (y: number) => (newest < `${y}-${SEASON[1]}` ? newest : `${y}-${SEASON[1]}`);
+  const start = Number(first(rain).slice(0, 4));
+  let year = Number(newest.slice(0, 4)) - (newest.slice(5) < '05-01' ? 1 : 0);
+  while (year > start && covered(rain, `${year}-${SEASON[0]}`, reach(year)) < COMPLETE) year--;
   const end = `${year}-${SEASON[1]}`;
-  const through = newest < end ? newest : end;
+  const through = reach(year);
   const length = [...days(`${year}-${SEASON[0]}`, end)].length;
   const reached = [...days(`${year}-${SEASON[0]}`, through)].length;
   const at = [...new Set([...Array.from({ length: Math.ceil(length / 3) }, (_, i) => i * 3), length - 1])];
@@ -132,23 +153,23 @@ export function seasonFacts(gauges: Gauge[], thermometers: Thermometer[]): { val
     return [...days(`${y}-${SEASON[0]}`, `${y}-${SEASON[1]}`)].map((d) => (sum += rain.get(d) ?? 0));
   };
   const before: Array<{ year: number; sums: number[] }> = [];
-  for (let y = Number(first(rain).slice(0, 4)); y < year; y++) if (covered(rain, `${y}-${SEASON[0]}`, `${y}-${SEASON[1]}`) >= COMPLETE) before.push({ year: y, sums: sums(y) });
+  for (let y = start; y < year; y++) if (covered(rain, `${y}-${SEASON[0]}`, `${y}-${SEASON[1]}`) >= COMPLETE) before.push({ year: y, sums: sums(y) });
   if (before.length < 5) return null;
   const now = sums(year).slice(0, reached);
   const across = (i: number) => before.map((b) => b.sums[i]);
   const totals: Array<[number, number]> = [...before.map((b): [number, number] => [b.year, tenth(b.sums[reached - 1])]), [year, tenth(now[reached - 1])]];
 
-  // The longest stretch without a tenth of an inch, inside the season so far.
+  // The longest stretch without a tenth of an inch, inside the season so far. A day without a reading ends it.
   let dry: { days: number; from: string } | undefined;
   let run = { days: 0, from: '' };
   for (const d of days(`${year}-${SEASON[0]}`, through)) {
-    run = (rain.get(d) ?? 0) >= 0.1 ? { days: 0, from: '' } : { days: run.days + 1, from: run.from || d };
+    run = (rain.get(d) ?? Infinity) >= 0.1 ? { days: 0, from: '' } : { days: run.days + 1, from: run.from || d };
     if (run.days > (dry?.days ?? 0)) dry = run;
   }
 
   // The latest October through March, against the ones before it.
   const halves: Array<{ from: number; inches: number }> = [];
-  for (let y = Number(first(rain).slice(0, 4)); `${y + 1}-03-31` <= newest; y++) {
+  for (let y = start; `${y + 1}-03-31` <= newest; y++) {
     const [a, b] = [`${y}-10-01`, `${y + 1}-03-31`];
     if (covered(rain, a, b) >= COMPLETE) halves.push({ from: y, inches: [...days(a, b)].reduce((n, d) => n + (rain.get(d) ?? 0), 0) });
   }
@@ -191,10 +212,13 @@ export function freezeFacts(thermometers: Thermometer[]): { value: NonNullable<W
   return { value: { stations: known.map((t) => ({ name: t.name, miles: tenth(t.miles), ...t.normals.freeze! })), latest }, through };
 }
 
-/** What each job needs of a day: its high, its low and the next day's low, its rain and the day before's. */
-const JOBS: Record<Job, (d: { high: number; low: number; next: number; rain: number; before: number }) => boolean> = {
-  paint: (d) => d.high >= 50 && d.high <= 100 && d.low >= 35 && d.next >= 35 && d.rain < 0.01 && d.before < 0.1,
-  stain: (d) => d.high >= 50 && d.high <= 90 && d.low >= 35 && d.next >= 35 && d.rain < 0.01 && d.before < 0.1,
+/**
+ * What each job needs of a day: its high, its low and the next day's low, its rain and the day before's.
+ * A day counts only when every reading its job needs is there, so a missing one is never taken for dry.
+ */
+const JOBS: Record<Job, (d: { high: number; low: number; next: number; rain: number; before: number | undefined }) => boolean> = {
+  paint: (d) => d.high >= 50 && d.high <= 100 && d.low >= 35 && d.next >= 35 && d.rain < 0.01 && d.before !== undefined && d.before < 0.1,
+  stain: (d) => d.high >= 50 && d.high <= 90 && d.low >= 35 && d.next >= 35 && d.rain < 0.01 && d.before !== undefined && d.before < 0.1,
   concrete: (d) => d.high <= 100 && d.low >= 40 && d.next >= 40 && d.rain < 0.1,
 };
 
@@ -213,9 +237,9 @@ export function workFacts(gauges: Gauge[], thermometers: Thermometer[]): { value
   const count = (job: Job, year: number): number[] => {
     const out = Array.from({ length: 12 }, () => 0);
     for (const d of days(`${year}-01-01`, `${year}-12-31`)) {
-      const [high, low, next] = [t.high.get(d), t.low.get(d), t.low.get(addDays(d, 1))];
-      if (high === undefined || low === undefined || next === undefined) continue;
-      if (JOBS[job]({ high, low, next, rain: rain.get(d) ?? 0, before: rain.get(addDays(d, -1)) ?? 0 })) out[Number(d.slice(5, 7)) - 1]++;
+      const [high, low, next, fell] = [t.high.get(d), t.low.get(d), t.low.get(addDays(d, 1)), rain.get(d)];
+      if (high === undefined || low === undefined || next === undefined || fell === undefined) continue;
+      if (JOBS[job]({ high, low, next, rain: fell, before: rain.get(addDays(d, -1)) })) out[Number(d.slice(5, 7)) - 1]++;
     }
     return out;
   };

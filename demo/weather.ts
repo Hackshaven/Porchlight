@@ -105,7 +105,7 @@ export function demoWeather(today: string): DemoWeather {
   return {
     facts,
     days: [
-      ...snowDays(gauges, `${FIRST}-07-01`).map((d) => ({ ...d, kind: 'snow' as const })),
+      ...snowDays(gauges).map((d) => ({ ...d, kind: 'snow' as const })),
       ...hail.map(([day, size, miles, source]) => ({ day, kind: 'hail' as const, amount: size, detail: [{ size, miles, place: 'Example City', source }] })),
       { day: '2013-09-13', kind: 'flood', amount: 3.8, detail: [{ type: 'Flash Flood', miles: 3.8, place: 'Sampleton', text: 'Heavy rain sent water over a county road for two hours. A made-up report for the demo.' }] },
     ],

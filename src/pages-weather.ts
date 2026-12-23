@@ -9,8 +9,8 @@ import { timeZoneOf } from './requests.ts';
 import { stampText } from './pages-requests.ts';
 import { shell, type BoardContext, type DayMark } from './pages-board.ts';
 import {
-  agreementOn, countWinters, depthOf, NOTE_MAX, winterName, winterOf,
-  type FactId, type FactStamps, type FloodDay, type GaugeInfo, type HailDay, type SnowDay, type Spread, type WeatherDay, type WeatherFacts, type WeatherNote,
+  agreementOn, countWinters, depthOf, noSnow, NOTE_MAX, winterName, winterOf,
+  type FactId, type FactStamps, type FloodDay, type HailDay, type SnowDay, type Spread, type WeatherDay, type WeatherFacts, type WeatherNote,
 } from './weather.ts';
 import { freezeChart, hailChart, MONTHS, rainChart, shortDay, snowChart, WEATHER_CHART_STYLE, windChart } from './weather-charts.ts';
 
@@ -84,9 +84,8 @@ export interface WeatherDayView {
   around: SnowDay[];
   before: string | null;
   after: string | null;
-  gauges: GaugeInfo[];
-  /** The last day the gauges' records cover. */
-  through: string | null;
+  facts: WeatherFacts;
+  stamps: Partial<Record<FactId, FactStamps>>;
   notes: WeatherNote[];
 }
 
@@ -101,7 +100,7 @@ function storm(around: SnowDay[], day: string): SnowDay[] {
 }
 
 function snowPart(pack: Pack, v: WeatherDayView, snow: SnowDay): string {
-  const names = new Map(v.gauges.map((g) => [g.id, g]));
+  const names = new Map((v.facts.gauges?.list || []).map((g) => [g.id, g]));
   const rows = snow.detail
     .map(([id, amount]) => ({ amount, gauge: names.get(id) }))
     .sort((a, b) => (a.gauge?.miles ?? 99) - (b.gauge?.miles ?? 99))
@@ -134,12 +133,27 @@ const floodPart = (flood: FloodDay): string => `<section class="card" aria-label
 
 const lookup = (day = ''): string => `<form method="get" action="${WEATHER_DAY}" class="lookup"><div><label for="w-day">Look up a day<span class="hint">Such as the date on a snow invoice.</span></label><input id="w-day" name="day" type="date" value="${e(day)}" required></div><button class="btn outline" type="submit">Look it up</button></form>`;
 
+/** What the records say about a day with nothing on it. Only a day they cover can be called clear. */
+function nothing(v: WeatherDayView, today: string): string {
+  if (v.day > today) return '<p class="callout">That day is still ahead.</p>';
+  const { gauges, storms } = v.facts;
+  const [read, reported] = [v.stamps.gauges?.through, v.stamps.storms?.through];
+  const snow = {
+    none: '<strong>No snow.</strong> The middle reading of the gauges nearby was under a tenth of an inch.',
+    late: `The gauges' records haven't reached this day yet.${read ? ` They run through ${dated(read)}, and new ones arrive each morning.` : ''}`,
+    before: `The snow records nearby start on ${dated(gauges?.snow?.from || v.day)}, so they can't say whether it snowed on this day.`,
+    gap: "No gauge nearby has a snow reading for this day, so the records can't say whether it snowed.",
+  }[noSnow(gauges, read, v.day)];
+  const hail = !storms || !reported ? ''
+    : v.day > reported ? ` NOAA's hail and flood reports run through ${dated(reported)}, so they haven't reached this day yet.`
+    : v.day < `${storms.from}-01-01` ? ` The hail and flood reports here start in ${storms.from}.`
+    : ' No hail or flood was reported near here.';
+  return `<p class="callout">${snow}${hail}</p>`;
+}
+
 export function weatherDayPage(pack: Pack, ctx: BoardContext, v: WeatherDayView, saved = false): string {
   const parts = v.days.map((d) => (d.kind === 'snow' ? snowPart(pack, v, d) : d.kind === 'hail' ? hailPart(d) : floodPart(d))).join('\n');
-  const waiting = !v.through || v.day > v.through;
-  const none = parts ? '' : waiting
-    ? `<p class="callout">${v.day > ctx.today ? 'That day is still ahead.' : `The gauges' records haven't reached this day yet.${v.through ? ` They run through ${dated(v.through)}, and new ones arrive each morning.` : ''}`}</p>`
-    : `<p class="callout"><strong>No snow.</strong> No gauge nearby has a middle reading of a tenth of an inch or more for this day, and no hail or flood was reported near here.</p>`;
+  const none = parts ? '' : nothing(v, ctx.today);
   const near = [v.before ? `<a class="btn outline" href="${weatherHref(v.before)}">Snow day before<span class="sr"> it, ${dated(v.before)}</span></a>` : '', v.after ? `<a class="btn outline" href="${weatherHref(v.after)}">Snow day after<span class="sr"> it, ${dated(v.after)}</span></a>` : ''].join('');
   const current = v.notes[0]?.text || '';
   const earlier = v.notes.length > 1 || (v.notes.length && !current)
@@ -293,7 +307,8 @@ function billsSection(pack: Pack, v: ClimateView, through: (id: FactId) => strin
   const rows = days.map((day) => {
     const amount = amounts.get(day);
     const depth = depthText(agreementOn(pack.weather, day), amount ?? 0);
-    return `<tr><th scope="row" class="n"><a href="${weatherHref(day)}">${dated(day)}</a></th><td class="n">${amount === undefined ? 'No snow' : snowed(amount)}</td><td>${amount === undefined ? '' : depth.text}</td><td>${noted.has(day) ? e(noted.get(day)!) : '<span class="meta">Nothing written yet</span>'}</td></tr>`;
+    const none = { none: 'No snow', late: 'Not in yet', before: 'No reading', gap: 'No reading' }[noSnow(v.facts.gauges, v.stamps.gauges?.through, day)];
+    return `<tr><th scope="row" class="n"><a href="${weatherHref(day)}">${dated(day)}</a></th><td class="n">${amount === undefined ? none : snowed(amount)}</td><td>${amount === undefined ? '' : depth.text}</td><td>${noted.has(day) ? e(noted.get(day)!) : '<span class="meta">Nothing written yet</span>'}</td></tr>`;
   }).join('');
   const body = `<p>Each snow and hail day is on the <a href="/desk/board/calendar">board calendar</a>. Open one to see every gauge, and write down what was billed for it. These are the latest days that were deep enough to shovel, and any other day with a note.</p>
 ${rows ? `<div class="table-wrap"><table class="stack-table bills"><thead><tr><th scope="col">Day</th><th scope="col">Gauges</th><th scope="col">Depth</th><th scope="col">Our records</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p>No day has been deep enough to shovel yet.</p>'}
@@ -351,7 +366,7 @@ function seasonSection(pack: Pack, v: ClimateView, through: (id: FactId) => stri
 ${stats(facts)}
 <div class="card"><h3>Rain since April 1, in inches</h3>${rainChart(s, `Rain since April 1. ${s.year} reached ${mine} inches, against ${usual.toFixed(1)} on average by then.`)}${key([['now', String(s.year)], ['dash', 'Average'], ['band', '8 years in 10 fall in this band']])}
 <details><summary>Show each year as a table</summary><div class="table-wrap"><table><thead><tr><th scope="col">Year</th><th scope="col">Rain since April 1${whole ? '' : ', by the same day'}</th></tr></thead><tbody>${[...s.totals].reverse().map(([y, t]) => `<tr><th scope="row">${y}</th><td>${inches(t)}</td></tr>`).join('')}</tbody></table></div></details></div>`;
-  return section(pack, 'season', says, body, `The same gauges, ${s.totals[0][0]} to ${s.totals[s.totals.length - 2][0]} for the average.${s.hot.length ? " Heat: NOAA's daily records and 1991 to 2020 normals." : ''} The page keeps last year's season until May. ${through('season')}`);
+  return section(pack, 'season', says, body, `The same gauges, ${s.totals[0][0]} to ${s.totals[s.totals.length - 2][0]} for the average.${s.hot.length ? " Heat: NOAA's daily records and 1991 to 2020 normals." : ''} The page keeps last year's season until May, and skips one with too many days missing. ${through('season')}`);
 }
 
 const JOB_NAMES = [['paint', 'Exterior paint'], ['stain', 'Fence stain'], ['concrete', 'Concrete']] as const;

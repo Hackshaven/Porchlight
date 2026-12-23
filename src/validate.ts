@@ -272,6 +272,8 @@ export function boardProblems(board: BoardPack): string[] {
 
 const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
+const isGroup = (v: unknown): boolean => typeof v === 'object' && v !== null && !Array.isArray(v);
+
 /** Checks weather.json. */
 export function weatherProblems(weather: WeatherPack): string[] {
   const errors: string[] = [];
@@ -293,7 +295,10 @@ export function weatherProblems(weather: WeatherPack): string[] {
   const notes = weather.notes;
   if (notes !== undefined) {
     if (!notes || !DAY.test(String(notes.written))) errors.push('weather.notes needs the day they were written, such as "2027-01-15"');
-    for (const [id, s] of Object.entries(notes?.sections || {})) {
+    const sections: unknown = notes?.sections;
+    if (!isGroup(sections)) errors.push('weather.notes needs sections, a group with the notes for each part of the page');
+    for (const [id, s] of Object.entries(isGroup(sections) ? notes.sections : {})) {
+      if (!isGroup(s)) errors.push(`weather.notes.${id} must be a group with a title, points or both`);
       if (!(CLIMATE_SECTIONS as readonly string[]).includes(id)) errors.push(`weather.notes: "${id}" isn't a section. Use ${CLIMATE_SECTIONS.join(', ')}`);
       if (s?.title !== undefined && (!str(s.title) || s.title.length > 120)) errors.push(`weather.notes.${id}: the title must be 120 characters or fewer`);
       if (s?.points !== undefined && (!Array.isArray(s.points) || s.points.length > 8 || !s.points.every((p) => str(p) && p.length <= 700))) errors.push(`weather.notes.${id}: points must be a list of up to 8, each 700 characters or fewer`);

@@ -37,6 +37,6 @@ export async function weatherRoutes(form: FormData | null, url: URL, path: strin
   const [near, beside, { facts, stamps }, notes] = await Promise.all([weatherBetween(db, dueDate(day, -10, 'calendar'), dueDate(day, 10, 'calendar')), snowBeside(db, day), weatherFacts(db), notesFor(db, day)]);
   return http.page(weatherDayPage(pack, ctx, {
     day, days: near.filter((d) => d.day === day), around: near.filter((d): d is SnowDay => d.kind === 'snow'),
-    ...beside, gauges: facts.gauges?.list || [], through: stamps.gauges?.through ?? null, notes,
+    ...beside, facts, stamps, notes,
   }, url.searchParams.has('saved')));
 }
