@@ -66,6 +66,9 @@ const movesIn = (lines: Said[]) => actsIn(lines, (s, asks) => I_MOVE.test(s) || 
 const makesOne = (l: Said) => movesIn([l]).length > 0 && (l.text.match(/[^.?!]+[.?!]*/g) || []).some((s) => I_MOVE.test(s.trim()) || (!s.trim().endsWith('?') && MOVED.test(s.trim())));
 const secondsIn = (lines: Said[]) => actsIn(lines, (s, asks) => !asks && I_SECOND.test(s), THEY_SECONDED, WAS_SECONDED);
 
+/** Whether a voice the recorder didn't name says this. */
+const byNobodyNamed = (lines: Said[], one: RegExp) => lines.some((l) => !l.who && (l.text.match(/[^.?!]+[.?!]*/g) || []).some((s) => one.test(s.trim())));
+
 const OPENED = /\bto order\b|\bquorum\b|\b(?:let['’]?s|we(?:['’]ll| can| will)?|I(?:['’]ll| will)?) (?:go ahead and )?(?:get )?(?:start|started|begin|going)\b/i;
 
 const ONES = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
@@ -268,6 +271,7 @@ export function heardMotion(words: string, parts: Part[], next?: Part, everyone:
       gone.unshift('who seconded it');
       const who = sure ? onlyOne(secondsIn(said), everyone) : '';
       if (who) instead.unshift(`${who} may have seconded it`);
+      else if (sure && byNobodyNamed(said, I_SECOND)) instead.unshift("The transcript doesn't name the voice that seconded it");
     }
     const [mover, moved] = [MOVER.exec(out), MOVED_IT.exec(out)];
     if ((mover && !byThem(moves, mover[1], everyone)) || (moved && !byThem(moves, moved[1], everyone))) {
@@ -275,6 +279,7 @@ export function heardMotion(words: string, parts: Part[], next?: Part, everyone:
       gone.unshift('who moved it');
       const who = sure ? onlyOne(movesIn(said), everyone) : '';
       if (who) instead.unshift(`${who} may have moved it`);
+      else if (sure && (byNobodyNamed(said, I_MOVE) || byNobodyNamed(said, MOVED))) instead.unshift("The transcript doesn't name the voice that moved it");
     }
   }
   const what = isMotion ? 'the motion and the vote' : 'how the board decided';

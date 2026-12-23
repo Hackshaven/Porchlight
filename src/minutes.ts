@@ -246,8 +246,11 @@ export function finishMinutes(text: string, parts: Part[], { unread = [], named:
     else lines.splice(under + 1, 0, motion);
   }
   const end = () => (lines.some(isEnd) ? lines.findIndex(isEnd) : lines.length);
-  /** The last line before the end that comes from this part or an earlier one, or -1. */
-  const lastBy = (at: number) => lines.slice(0, end()).reduce((k, l, i) => (l.named.length && Math.min(...l.named) - 1 <= at ? i : k), -1);
+  /** The line before the end that starts from the latest part up to this one, or -1. Topics can be out of order, so it isn't always the last such line. */
+  const lastBy = (at: number) => {
+    const starts = lines.slice(0, end()).map((l) => (l.named.length ? Math.min(...l.named) - 1 : Infinity));
+    return starts.lastIndexOf(Math.max(...starts.filter((from) => from <= at)));
+  };
   if (lines.length) {
     const slate = noPresident(lines.map((l) => l.text.replace(CHECK, '')));
     if (slate >= 0) lines[slate].text += ' [check: whether a president was chosen too. The draft names none]';
@@ -256,7 +259,7 @@ export function finishMinutes(text: string, parts: Part[], { unread = [], named:
     for (const gap of gapsIn(parts, used, over || parts.length)) {
       const where = cite(gap.map((i) => i + 1), parts).slice(1, -1).replace(/^From (.*)$/, '$1 on');
       // Before the first line, it goes under the first heading.
-      lines.splice((lastBy(gap[0]) + 1) || 1, 0, { text: `[check: whether something is missing. No line comes from ${where}]`, named: [] });
+      lines.splice((lastBy(gap[0]) + 1) || 1, 0, { text: `[check: whether something is missing. No line comes from ${where}]`, named: gap.map((i) => i + 1) });
     }
     const { found: asides, lost } = asidesIn(parts, unread);
     for (const a of asides) {

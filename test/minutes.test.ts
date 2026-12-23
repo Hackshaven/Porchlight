@@ -219,7 +219,7 @@ test('asking for a motion or a vote is not making one', () => {
 test('a mover and a second are the people the recording shows', () => {
   const line = 'Motion to approve the paint, by Riley Stone, seconded by Morgan. Passed.';
   assert.deepEqual(heard(line, '[0:03] Casey Stone: I move to approve the paint.\n[0:08] Morgan: Second.'), ['Motion to approve the paint, seconded by Morgan. Passed.', 'who moved it. Casey Stone may have moved it'], 'a shared last name');
-  assert.deepEqual(heard(line, '[0:03] Speaker 1: I move to approve the paint.\n[0:08] Speaker 4: Second.'), ['Motion to approve the paint. Passed.', 'who moved it or who seconded it'], 'voices nobody named');
+  assert.deepEqual(heard(line, '[0:03] Speaker 1: I move to approve the paint.\n[0:08] Speaker 4: Second.'), ['Motion to approve the paint. Passed.', "who moved it or who seconded it. The transcript doesn't name the voice that moved it. The transcript doesn't name the voice that seconded it"], 'voices nobody named');
   assert.deepEqual(heard(line, '[0:03] Riley: I move to approve the paint.\n[0:08] Morgan: Second.'), [line, ''], 'a short form');
   assert.deepEqual(heard('Motion to approve the paint, by Riley. Passed.', '[0:03] Riley Stone: I move to approve the paint.\n[0:08] Riley Brooks: Fine.'), ['Motion to approve the paint. Passed.', 'who moved it. Riley Stone may have moved it'], 'a short form of two people');
   const bid = 'Motion to approve the proposal by Example Tree Care, by Casey, seconded by Morgan. Passed.';
@@ -230,7 +230,7 @@ test('the note says who the recording shows instead, when it shows one person', 
   const line = 'Motion to adjourn, by Morgan, seconded by Riley. Passed.';
   assert.deepEqual(heard(line, '[0:03] Morgan: Thank you, everyone.\n[0:06] Casey: I vote to adjourn.\n[0:09] Riley: I second.'), ['Motion to adjourn, seconded by Riley. Passed.', 'who moved it. Casey may have moved it']);
   assert.deepEqual(heard(line, '[0:03] Morgan: I move to adjourn.\n[0:09] Casey: Second.'), ['Motion to adjourn, by Morgan. Passed.', 'who seconded it. Casey may have seconded it']);
-  assert.deepEqual(heard(line, '[0:03] Speaker 1: I move to adjourn.\n[0:09] Riley: I second.')[1], 'who moved it', 'a voice nobody named');
+  assert.deepEqual(heard(line, '[0:03] Speaker 1: I move to adjourn.\n[0:09] Riley: I second.')[1], "who moved it. The transcript doesn't name the voice that moved it", 'a voice nobody named');
   assert.deepEqual(heard('Motion to approve the paint, by Morgan. Passed.', '[0:03] Casey: I move to renew the insurance.\n[1:00] Riley: I move to hire the lifeguards.')[1], 'who moved it', 'two motions on other things');
   assert.deepEqual(heard('Motion to approve the paint, by Morgan. Passed.', '[0:03] Casey: I move to renew the insurance.\n[1:00] Riley: I move to approve the paint.')[1], 'who moved it. Riley may have moved it', 'the motion that is about the same thing');
 });
@@ -246,6 +246,11 @@ test('a stretch that no line comes from is marked where it belongs', () => {
     draft('# Pond', '- The board reviewed the pond. [P1]', '# Paint', '- The board reviewed the paint. [P4][P5]'),
     '# Pond\n- The board reviewed the pond. [0:00 to 3:10]\n[check: whether something is missing. No line comes from 3:10 to 9:30]\n\n# Paint\n- The board reviewed the paint. [9:30 to 15:50]',
     'two parts in a row are one stretch, and a goodbye is none',
+  );
+  assert.deepEqual(
+    draft('# Pond', '- The board reviewed the pond. [P1]', '# Gate', '- The board reviewed the gate. [P3]', '# Picnic', '- The board reviewed the picnic. [P5]', '# Email', '- The board wants one address. [P1]').split('\n').filter((l) => /^# |No line/.test(l)),
+    ['# Pond', '# Gate', '[check: whether something is missing. No line comes from 9:30 to 12:40]', '# Picnic', '# Email', '[check: whether something is missing. No line comes from 3:10 to 6:20]'],
+    'topics that are out of order',
   );
   assert.match(draft('# Paint', '- The board reviewed the paint. [P2][P3][P4][P5]'), /^# Paint\n\[check: whether something is missing\. No line comes from 0:00 to 3:10\]\n- /);
   assert.doesNotMatch(draft('# Pond', '- The board reviewed the pond. [P1][P2]', '# Executive session', '- Casey spoke about a contract dispute with a vendor. [P3]', '# Paint', '- The board reviewed the paint. [P4][P5]'), /No line comes from/, 'what was left out of a closed session is not missing');
