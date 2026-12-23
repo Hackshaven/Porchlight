@@ -1,0 +1,31 @@
+{
+  "at": [39.0, -103.0],
+  "agreements": [
+    { "label": "2023-26 agreement", "from": "2023-10-01", "to": "2026-05-15", "shovel": 3, "plow": 6 },
+    { "label": "2026-29 agreement", "from": "2026-10-01", "to": "2029-05-15", "shovel": 2, "plow": 5, "emergency": 10 }
+  ],
+  "marks": [{ "day": "2018-04-20", "label": "New roofs, 2018" }],
+  "notes": {
+    "written": "2026-12-15",
+    "sections": {
+      "snow": {
+        "points": [
+          "**Budget for the new depth.** Shoveling at 2 inches instead of 3 adds about three visits in an average winter.",
+          "**Keep the October 1 start.** Early snow is rare here, but it lands on trees that still have their leaves."
+        ]
+      },
+      "freeze": {
+        "points": ["**Drain the sprinklers in the first week of October.** Example Landscaping needs two weeks' notice."]
+      },
+      "work": {
+        "points": ["**Ask for painting bids in May,** so a September start is still open. The rowhomes on Orchard Lane are next."]
+      },
+      "wind": {
+        "points": ["**Walk the split-rail fences each May,** when the windy months are over."]
+      },
+      "hail": {
+        "points": ["**Have the roofs checked after hail of an inch or more.** The last check was in July."]
+      }
+    }
+  }
+}

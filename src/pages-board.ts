@@ -93,11 +93,14 @@ table.month td a:hover,table.month td a:focus-visible{background:var(--tint)}
 table.month .ev span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;font-size:13px;line-height:1.3;margin:2px 6px;padding:2px 6px;border-radius:4px;background:var(--tint);overflow:hidden;overflow-wrap:anywhere}
 table.month .ev .m{background:var(--brand);color:var(--on-brand)}
 table.month .ev .p{background:var(--warm)}
+table.month .ev .w{display:block;background:none;border:1px solid var(--line)}
+table.month .ev .w.deep{background:var(--ink);border-color:var(--ink);color:var(--raised)}
+table.month .ev .w small{display:block;font-size:12px}
 table.month .ev .more{display:block;background:none;color:var(--muted)}
 table.month .count{display:none}
 .month-list{font-size:20px;margin-top:8px}
 @media (max-width:420px){.month-wrap{margin:0 -24px}table.month th:first-child{padding-left:6px}table.month td:first-child{border-left:0}table.month td:last-child{border-right:0}}
-@media (max-width:640px){table.month th{font-size:11px;letter-spacing:0;padding:4px 2px}table.month td{height:56px}table.month td a{min-height:56px}table.month .ev{display:none}table.month .dn{padding:4px 6px 0}table.month .count{display:inline-block;margin:2px 6px;min-width:22px;padding:0 4px;border-radius:999px;background:var(--tint);color:var(--ink);font-size:12px;font-weight:700;text-align:center;line-height:22px}table.month td.meet .count{background:var(--brand);color:var(--on-brand)}}
+@media (max-width:640px){table.month th{font-size:11px;letter-spacing:0;padding:4px 2px}table.month td{height:56px}table.month td a{min-height:56px}table.month .ev{display:none}table.month .dn{padding:4px 6px 0}table.month .count{display:inline-block;margin:2px 6px;min-width:22px;padding:0 4px;border-radius:999px;background:var(--tint);color:var(--ink);font-size:12px;font-weight:700;text-align:center;line-height:22px}table.month td.meet .count{background:var(--brand);color:var(--on-brand)}table.month .count.w{background:none;border:1px solid var(--line);padding:0 3px;margin:2px 3px;line-height:20px}table.month .count.w.deep,table.month td.meet .count.w.deep{background:var(--ink);border-color:var(--ink);color:var(--raised)}table.month td.meet .count.w{color:var(--ink)}}
 @media (max-width:520px){.dates li{grid-template-columns:1fr}}
 .board-main table td.next{min-width:240px}
 .board-main table th[scope=row]{white-space:nowrap}
@@ -122,10 +125,12 @@ input[type=date],input[type=time]{min-height:48px;padding:10px 12px;border:1px s
 const coming = (pack: Pack) => pack.board?.coming || [];
 
 const REPORTS = '/desk/board/reports';
+const CLIMATE = '/desk/board/climate';
 const NAV: Array<[string, string]> = [
   ['/desk/board', 'Needs the board'],
   ['/desk/board/projects', 'Projects'],
   ['/desk/board/calendar', 'Calendar'],
+  [CLIMATE, 'Climate'],
   ['/desk/board/decisions', 'Decisions'],
   ['/desk/board/minutes', 'Minutes'],
   [REPORTS, 'Reports'],
@@ -150,7 +155,7 @@ function prototypeNote(pack: Pack, ctx: BoardContext): string {
 }
 
 export function shell(pack: Pack, ctx: BoardContext, active: string, title: string, inner: string, style = ''): string {
-  const nav = NAV.filter(([href]) => href !== REPORTS || pack.board?.reports).map(([href, label]) => {
+  const nav = NAV.filter(([href]) => (href !== REPORTS || pack.board?.reports) && (href !== CLIMATE || pack.weather)).map(([href, label]) => {
     const [n, what] = href === '/desk/board/feedback' ? [ctx.openFeedback, 'not done'] : href === '/desk/board/inbox' ? [ctx.inbox, 'waiting'] : [0, ''];
     const count = n ? ` <span class="count" aria-label="${n} ${what}">${n}</span>` : '';
     return `<a href="${href}"${href === active ? ' aria-current="page"' : ''}>${e(label)}${count}</a>`;
@@ -434,8 +439,22 @@ export function shiftMonth(month: string, by: number): string {
   return d.toISOString().slice(0, 7);
 }
 
+/** A day's weather on the month calendar (pages-weather.ts makes these). */
+export interface DayMark {
+  /** In the day's box: one line for each kind of weather. */
+  cells: string;
+  /** The same on a phone, in a few letters. */
+  pill: string;
+  /** Read aloud with the day. */
+  labels: string[];
+  /** In the list under the grid. */
+  lines: string;
+  /** Enough to act on: deep enough to shovel, or hail big enough to check roofs. */
+  strong: boolean;
+}
+
 /** A month as a grid of weeks. Each day with something on it links to that day in the list below. */
-function monthGrid(month: string, entries: CalendarEntry[], today: string): string {
+function monthGrid(month: string, entries: CalendarEntry[], today: string, weather: Map<string, DayMark>): string {
   const [y, m] = month.split('-').map(Number);
   const lead = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
   const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -448,14 +467,16 @@ function monthGrid(month: string, entries: CalendarEntry[], today: string): stri
     const meeting = list.some((x) => x.meeting);
     const cls = [meeting ? 'meet' : '', date === today ? 'today' : ''].filter(Boolean).join(' ');
     const attrs = `${cls ? ` class="${cls}"` : ''}${date === today ? ' aria-current="date"' : ''}`;
-    if (!list.length) {
+    const mark = weather.get(date);
+    if (!list.length && !mark) {
       cells.push(`<td${attrs}><span class="dn">${d}</span></td>`);
       continue;
     }
-    const label = `${longDate(date)}: ${list.length} ${list.length === 1 ? 'entry' : 'entries'}${meeting ? ', with a board meeting' : ''}`;
+    const said = [...(list.length ? [`${list.length} ${list.length === 1 ? 'entry' : 'entries'}${meeting ? ', with a board meeting' : ''}`] : []), ...(mark?.labels || [])];
+    const label = `${longDate(date)}: ${said.join('. ')}`;
     const shown = list.slice(0, 3).map((x) => `<span class="${x.meeting ? 'm' : x.kind === 'project' ? 'p' : 'd'}">${e(x.kind === 'project' ? `Due: ${x.item.id} ${x.item.title}` : x.item.title)}</span>`).join('');
     const more = list.length > 3 ? `<span class="more">${list.length - 3} more</span>` : '';
-    cells.push(`<td${attrs}><a href="#${dayAnchor(date)}" aria-label="${e(label)}"><span class="dn">${d}</span><span class="ev">${shown}${more}</span><span class="count">${list.length}</span></a></td>`);
+    cells.push(`<td${attrs}><a href="#${dayAnchor(date)}" aria-label="${e(label)}"><span class="dn">${d}</span><span class="ev">${shown}${more}${mark?.cells || ''}</span>${list.length ? `<span class="count">${list.length}</span>` : ''}${mark ? `<span class="count w${mark.strong ? ' deep' : ''}">${e(mark.pill)}</span>` : ''}</a></td>`);
   }
   while (cells.length % 7) cells.push('<td class="out"></td>');
   const rows: string[] = [];
@@ -469,6 +490,8 @@ export interface MonthView {
   month: string;
   /** Every entry on the calendar; the page picks out the month's own. */
   entries: CalendarEntry[];
+  /** The month's weather, by day. Left out, the pack doesn't show any. */
+  weather?: Map<string, DayMark>;
 }
 
 const VIEW_TABS = (current: 'month' | 'list') =>
@@ -537,14 +560,20 @@ ${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}`;
     const seen = new Set<string>();
     const anchor = (date: string) => (seen.has(date) ? '' : (seen.add(date), dayAnchor(date)));
     const after = entries.find((x) => x.date > `${month}-31`);
-    const list = mine.length
-      ? `<ul class="dates">${mine.map((x) => (x.kind === 'project' ? dueLine(pack, x.item, anchor(x.date)) : dateLine(pack, x.item, false, anchor(x.date), x.projects))).join('')}</ul>`
+    const weather = view.weather ?? new Map<string, DayMark>();
+    const lines = [
+      ...mine.map((x) => ({ date: x.date, html: () => (x.kind === 'project' ? dueLine(pack, x.item, anchor(x.date)) : dateLine(pack, x.item, false, anchor(x.date), x.projects)) })),
+      ...[...weather].map(([date, w]) => ({ date, html: () => { const id = anchor(date); return `<li${id ? ` id="${id}"` : ''}><time datetime="${date}">${e(short(date))}</time><div>${w.lines}</div></li>`; } })),
+    ].sort((a, b) => a.date.localeCompare(b.date));
+    const list = lines.length
+      ? `<ul class="dates">${lines.map((l) => l.html()).join('')}</ul>`
       : `<p>Nothing on the calendar in ${e(monthName(`${month}-01`))}.${after ? ` The next date is <a href="/desk/board/calendar?month=${after.date.slice(0, 7)}">${e(longDate(after.date))}</a>.` : ''}</p>`;
     const inner = `${titlebar}
 <p>Board meetings, deadlines and the projects due on other days. A meeting's page lists the projects due at it.</p>
 ${VIEW_TABS('month')}
 <div class="monthbar"><h2>${e(monthName(`${month}-01`))}</h2>${nav}</div>
-${monthGrid(month, entries, ctx.today)}
+${monthGrid(month, entries, ctx.today, weather)}
+${view.weather ? `<p class="meta">Snow is the middle reading of the gauges nearby, by the morning they were read. A dark day ${pack.weather?.agreements?.length ? 'was deep enough to shovel under the snow agreement, or ' : ''}had hail of an inch or more. Weather shows here only, not in calendar files or live links. <a href="${CLIMATE}">See what a usual year brings</a>.</p>` : ''}
 <h3 class="month-list">In ${e(monthName(`${month}-01`))}</h3>
 ${list}
 ${exportCard(ctx)}

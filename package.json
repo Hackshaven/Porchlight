@@ -17,6 +17,7 @@
     "test": "node scripts/build-demo.ts && node --disable-warning=ExperimentalWarning --test \"test/*.test.ts\"",
     "db:local": "wrangler d1 migrations apply DB --local",
     "library": "node scripts/build-library.ts",
+    "weather": "node scripts/weather.ts",
     "deny-check": "node scripts/check-deny-list.ts"
   },
   "dependencies": {

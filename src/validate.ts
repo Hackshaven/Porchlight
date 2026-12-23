@@ -1,4 +1,4 @@
-import { FIELD_TYPES, LIBRARY_KINDS, SPOTS, TEXT_FROM, type BoardPack, type FieldType, type FormDef, type FormField, type LibraryManifest, type OnlyWhen, type Pack, type Who } from './types.ts';
+import { CLIMATE_SECTIONS, FIELD_TYPES, LIBRARY_KINDS, SPOTS, TEXT_FROM, type BoardPack, type FieldType, type FormDef, type FormField, type LibraryManifest, type OnlyWhen, type Pack, type WeatherPack, type Who } from './types.ts';
 import { ABOUT_KEYS, FORM_MAX, perHome } from './forms.ts';
 import { readAnswerFile } from './answers.ts';
 import { pagePictures } from './art.ts';
@@ -182,6 +182,10 @@ export function validatePack(pack: Pack): string[] {
   }
 
   if (pack.board) errors.push(...boardProblems(pack.board));
+  if (pack.weather) {
+    errors.push(...weatherProblems(pack.weather));
+    if (!pack.board) errors.push('weather.json shows in the board room, so the pack needs a board.json too');
+  }
   if (pack.forms !== undefined) errors.push(...formProblems(pack));
 
   if (pack.law) {
@@ -262,6 +266,44 @@ export function boardProblems(board: BoardPack): string[] {
     if (!idea || !str(idea.id) || !SLUG.test(idea.id) || !str(idea.title) || !str(idea.text)) errors.push('board.coming: each idea needs an id, a title and a text');
     else if (ids.has(idea.id)) errors.push(`board.coming has "${idea.id}" twice`);
     else ids.add(idea.id);
+  }
+  return errors;
+}
+
+const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+
+const isGroup = (v: unknown): boolean => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Checks weather.json. */
+export function weatherProblems(weather: WeatherPack): string[] {
+  const errors: string[] = [];
+  if (!weather || typeof weather !== 'object' || Array.isArray(weather)) return ['weather.json must be a group of settings'];
+  const at = weather.at;
+  if (!Array.isArray(at) || at.length !== 2 || !at.every((n) => typeof n === 'number' && Number.isFinite(n)) || Math.abs(at[0]) > 90 || Math.abs(at[1]) > 180) errors.push('weather.at must be the latitude and longitude of the community, such as [39.0, -104.5]');
+  if (weather.near !== undefined && !(typeof weather.near === 'number' && weather.near > 0 && weather.near <= 30)) errors.push('weather.near must be a number of miles, up to 30');
+  if (weather.skip !== undefined && (!Array.isArray(weather.skip) || !weather.skip.every(str))) errors.push('weather.skip must be a list of NOAA IDs');
+  if (weather.agreements !== undefined && !Array.isArray(weather.agreements)) errors.push('weather.agreements must be a list');
+  for (const a of Array.isArray(weather.agreements) ? weather.agreements : []) {
+    const name = `weather.agreements: "${a?.label}"`;
+    if (!str(a?.label) || a.label.length > 60) errors.push(`${name} needs a label of 60 characters or fewer`);
+    if (!DAY.test(String(a?.from)) || !DAY.test(String(a?.to)) || a.from > a.to) errors.push(`${name} needs from and to days, such as "2027-10-15"`);
+    const depths = [a?.shovel, a?.plow, a?.emergency].filter((d) => d !== undefined);
+    if (a?.shovel === undefined || !depths.every((d) => typeof d === 'number' && d > 0 && d <= 60)) errors.push(`${name} needs a shovel depth in inches, and any plow and emergency depths in inches too`);
+    else if (depths.some((d, i) => i > 0 && d! < depths[i - 1]!)) errors.push(`${name}: the plow depth can't be less than the shovel depth, or the emergency depth less than either`);
+  }
+  if (weather.marks !== undefined && (!Array.isArray(weather.marks) || weather.marks.length > 4 || !weather.marks.every((m) => DAY.test(String(m?.day)) && str(m.label) && m.label.length <= 40))) errors.push('weather.marks must be up to 4 days, each with a label of 40 characters or fewer');
+  const notes = weather.notes;
+  if (notes !== undefined) {
+    if (!notes || !DAY.test(String(notes.written))) errors.push('weather.notes needs the day they were written, such as "2027-01-15"');
+    const sections: unknown = notes?.sections;
+    if (!isGroup(sections)) errors.push('weather.notes needs sections, a group with the notes for each part of the page');
+    for (const [id, s] of Object.entries(isGroup(sections) ? notes.sections : {})) {
+      if (!isGroup(s)) errors.push(`weather.notes.${id} must be a group with a title, points or both`);
+      if (!(CLIMATE_SECTIONS as readonly string[]).includes(id)) errors.push(`weather.notes: "${id}" isn't a section. Use ${CLIMATE_SECTIONS.join(', ')}`);
+      if (s?.title !== undefined && (!str(s.title) || s.title.length > 120)) errors.push(`weather.notes.${id}: the title must be 120 characters or fewer`);
+      if (s?.points !== undefined && (!Array.isArray(s.points) || s.points.length > 8 || !s.points.every((p) => str(p) && p.length <= 700))) errors.push(`weather.notes.${id}: points must be a list of up to 8, each 700 characters or fewer`);
+      for (const p of Array.isArray(s?.points) ? s.points : []) for (const [, href] of String(p).matchAll(LINKS)) if (!/^(https:\/\/|\/)/.test(href)) errors.push(`weather.notes.${id}: "${href}" must be an https link or a page here`);
+    }
   }
   return errors;
 }

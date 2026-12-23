@@ -88,6 +88,7 @@ const pack: Pack = {
   paint: readJson('paint.json'),
   timeline: readJson('timeline.json'),
   board: readJson('board.json'),
+  weather: readJson('weather.json'),
   forms,
   faq: readText(packDir, 'faq.md'),
   pages,
