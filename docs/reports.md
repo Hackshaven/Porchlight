@@ -4,7 +4,7 @@ Managers send boards two kinds of paper: a report every month (the figures, and 
 
 Three rules hold everywhere:
 
-- **The files stay where they are.** A PDF is read in the browser of the person adding it. Pages that list owners, their balances or bank papers are dropped there and never sent. The app keeps figures and wording, plus a link to the original.
+- **Report files stay where they are.** A report's PDF is read in the browser of the person adding it. Pages that list owners, their balances or bank papers are dropped there and never sent. The app keeps figures and wording, plus a link to the original.
 - **Plain rules read the numbers.** No AI sees a balance sheet or a budget, and nothing added under Reports goes to one. An AI only drafts packet summaries, from pages a person has looked at and ticked. When a packet includes the manager's monthly report, those pages start unticked.
 - **People decide.** Nothing is sent to the manager from here. A question is only a suggestion until someone keeps it, and an AI's draft stays off the meeting's page until someone has checked it.
 
@@ -55,6 +55,10 @@ A management report's page also matches its items to the board's projects by the
 
 Each question is suggested once. When next month's report shows the same thing, it isn't suggested again. When the figures or dates change, that is a new question.
 
+An answer can be words, files or both, such as a signed contract the board asked for. "Save, still waiting for more" keeps the question on the waiting list when only part has come. A saved answer can be changed later, and more files added.
+
+Files need the R2 bucket that [requests](requests.md#photos-and-pdfs) use, bound as `FILES`. Without it, answers take words only. The same checks apply: photos lose their camera details, and PDFs with scripts, attachments or a password are refused. Up to 6 files and 30 MB at a time, 10 MB a file, 12 files a question. They don't count toward `UPLOAD_DAILY_LIMIT`, which is there for forms anyone can send. A file keeps its own name, so two contracts can be told apart. Only staff can open one, PDFs only download, and removing one deletes the stored copy and leaves a line in the audit log. The app's copy is for convenience: keep the original with the association's records.
+
 ## A packet on one page
 
 On a meeting's page, **Summarize the packet**:
@@ -96,4 +100,4 @@ Packet summaries work on any meeting's page, with or without `reports`. Drafting
 
 ## Records
 
-`migrations/0009_reports.sql` adds `board_reports` (what was read from each report, as JSON), `board_questions` and `board_packets` (summaries, never the packet). They hold balances of the association, vendors' names and the board's working notes, so they belong in the records database and never in the pack or in git. Only staff can open them.
+`migrations/0009_reports.sql` adds `board_reports` (what was read from each report, as JSON), `board_questions` and `board_packets` (summaries, never the packet). `migrations/0010_question_files.sql` adds `board_question_files`, one row for each file that came with an answer. All of these hold balances of the association, vendors' names and the board's working notes, so they belong in the records database and never in the pack or in git. Only staff can open them.

@@ -83,6 +83,7 @@ import {
   removeFile,
   roomFor,
   saveFiles,
+  type FileKind,
   type FileStore,
   type PreparedFile,
 } from './files.ts';
@@ -317,12 +318,16 @@ async function serveFile(env: Env, db: Database, req: RequestRow, fileId: string
   const object = await env.FILES!.get(fileKey(req.id, row.id));
   if (!object) return refused(404, 'File not found.');
   const name = `${req.id}-${row.kind}-${row.id.slice(2, 8)}.${extensionFor(row.content_type)}`;
+  return fileResponse(object, row, name);
+}
+
+function fileResponse(object: { body: ReadableStream; size: number }, file: { kind: FileKind; content_type: string }, name: string): Response {
   return new Response(object.body, {
     headers: {
       ...FILE_HEADERS,
-      'content-type': row.content_type,
+      'content-type': file.content_type,
       'content-length': String(object.size),
-      'content-disposition': `${row.kind === 'pdf' ? 'attachment' : 'inline'}; filename="${name}"`,
+      'content-disposition': `${file.kind === 'pdf' ? 'attachment' : 'inline'}; filename="${name}"`,
     },
   });
 }
@@ -368,12 +373,20 @@ function refused(status: number, text: string): Response {
 }
 
 /** What the board room's pages need from this file to answer. */
-function boardHttp(pack: Pack): BoardHttp {
+function boardHttp(pack: Pack, env: Env): BoardHttp {
   return {
     page: (body, status = 200, reader = false) => html(body, status, { ...PRIVATE_HEADERS, ...(reader && pack.reader ? READER_HEADERS : {}) }),
     redirect: (location) => redirect(location),
     refused,
     readForm,
+    readUpload: readUploadForm,
+    files: env.FILES,
+    async sendFile(key, file, name) {
+      const object = await env.FILES?.get(key);
+      // A header takes plain letters only; the page shows the whole name.
+      const plain = name.normalize('NFKD').replace(/[^A-Za-z0-9 ._()-]/g, '').trim() || file.kind;
+      return object ? fileResponse(object, file, `${plain}.${extensionFor(file.content_type)}`) : refused(404, 'File not found.');
+    },
     notFound: () => privateHtml(notFound(pack), 404),
     download: (body, filename, type, inline = false) =>
       new Response(body, { headers: { 'content-type': type, 'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${filename.replace(/[^A-Za-z0-9._-]/g, '')}"`, ...SECURITY_HEADERS, ...PRIVATE_HEADERS } }),
@@ -745,7 +758,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     }
     if (!env.DB) return privateHtml(notSetUp(pack));
     if (pack.board && (path === '/desk/board' || path.startsWith('/desk/board/'))) {
-      return boardRoutes(request, url, path, env.DB, pack, user, boardHttp(pack), new Date(), env.CALENDAR_FEEDS === 'on', { ai: env.AI, model: env.AI_MODEL, log });
+      return boardRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), new Date(), env.CALENDAR_FEEDS === 'on', { ai: env.AI, model: env.AI_MODEL, log });
     }
     if (path === '/desk' && !isPost) {
       const show = url.searchParams.get('show') === 'closed' ? 'closed' : 'open';

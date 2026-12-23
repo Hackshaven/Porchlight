@@ -5,7 +5,9 @@ import type { Pack } from './types.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { showDate } from './clocks.ts';
 import { clip, problemsBox, projectHref, shell, statusBadge, type BoardContext } from './pages-board.ts';
-import { stampText } from './pages-requests.ts';
+import { sizeText, stampText } from './pages-requests.ts';
+import { FILE_ACCEPT } from './files.ts';
+import { FILES_HINT, type QuestionFile } from './question-files.ts';
 import { statusGroup, type BoardItem } from './board.ts';
 import { joinPages, type ReportKind, type ReportPage, type Sorted } from './report-text.ts';
 import { sumProblems, type BudgetLine, type FinancialData } from './financials.ts';
@@ -48,6 +50,11 @@ const STYLE = `${CHART_STYLE}
 .qs li{background:var(--raised);border:1px solid var(--line);border-radius:6px;padding:14px 16px}
 .qs textarea{min-height:96px}
 .qs p{margin:0 0 8px}
+.qs .field{margin-top:12px}
+.qfiles{list-style:none;margin:0 0 8px;padding:0}
+.qs .qfiles li{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;background:none;border:0;padding:0}
+.qfiles a{display:inline-flex;align-items:center;min-height:44px;font-weight:700;overflow-wrap:anywhere}
+.qfiles small{color:var(--muted)}
 .check{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:700}
 .check input{width:22px;height:22px;flex:none}
 #reader-status:empty{display:none}
@@ -321,14 +328,42 @@ ${worked.length ? `<p class="meta">${e(listWords(worked))} ${worked.length === 1
   return page(pack, ctx, 'money', 'Money by month', inner);
 }
 
-function questionForm(id: number, action: string, inner: string): string {
-  return `<form method="post" action="/desk/board/reports/questions"><input type="hidden" name="form-action" value="${action}"><input type="hidden" name="id" value="${id}">${inner}</form>`;
+function questionForm(id: number, action: string, inner: string, files = false): string {
+  return `<form method="post" action="/desk/board/reports/questions"${files ? ' enctype="multipart/form-data"' : ''}><input type="hidden" name="form-action" value="${action}"><input type="hidden" name="id" value="${id}">${inner}</form>`;
 }
 
-export function questionsPage(pack: Pack, ctx: BoardContext, suggested: Finding[], questions: QuestionRow[], notice = ''): string {
+/** What went wrong with an answer, and what was typed, so nobody has to type it again. */
+export interface AnswerProblem {
+  id?: number;
+  text?: string;
+  problems: string[];
+}
+
+export interface AnswerParts {
+  files: QuestionFile[];
+  /** Whether the site has somewhere to keep files. */
+  uploads: boolean;
+  notice?: string;
+  problem?: AnswerProblem;
+}
+
+export function questionsPage(pack: Pack, ctx: BoardContext, suggested: Finding[], questions: QuestionRow[], { files, uploads, notice = '', problem }: AnswerParts): string {
   const who = reviewer(pack);
-  const by = (status: QuestionRow['status']) => questions.filter((q) => q.status === status);
   const small = 'style="min-height:44px;font-size:15px;padding:0 14px"';
+  const fileList = (q: QuestionRow) => {
+    const own = files.filter((f) => f.question_id === q.id);
+    return own.length ? `<ul class="qfiles">${own.map((f) => `<li><a href="/desk/board/reports/questions/${q.id}/f/${e(f.id)}"${f.kind === 'pdf' ? ' download' : ''}>${e(f.name)}</a><small>${f.kind === 'pdf' ? 'PDF' : 'Photo'}, ${sizeText(f.bytes)}, added ${e(stampText(f.created_at))} by ${e(f.created_by)}</small>${ctx.canAct ? questionForm(q.id, 'remove-file', `<input type="hidden" name="file" value="${e(f.id)}"><button class="btn outline" ${small} type="submit" aria-label="Remove ${e(f.name)}">Remove</button>`) : ''}</li>`).join('')}</ul>` : '';
+  };
+  const answerForm = (q: QuestionRow) => {
+    const failed = problem?.id === q.id;
+    const hint = `In a sentence or two${uploads ? ', or add the file that answers it' : ''}. Leave out owners' names.`;
+    const text = failed ? problem!.text || '' : q.answer || '';
+    const box = `<label for="a-${q.id}">Answer<span class="hint" style="display:block;font-weight:400">${hint}</span></label><textarea id="a-${q.id}" name="answer" maxlength="1500"${uploads ? '' : ' required'}>${e(text)}</textarea>`;
+    const add = uploads ? `<div class="field"><label for="f-${q.id}">Photos or PDFs<span class="hint" style="display:block;font-weight:400">${e(FILES_HINT)}</span></label><input id="f-${q.id}" name="files" type="file" multiple accept="${FILE_ACCEPT}"></div>` : '';
+    const wait = q.status === 'asked' ? `<button class="btn outline" ${small} type="submit" name="waiting" value="1">Save, still waiting for more</button>` : '';
+    return questionForm(q.id, 'answer', `${box}${add}<div class="actions"><button class="btn outline" ${small} type="submit">Save the answer</button>${wait}</div>`, uploads);
+  };
+  const by = (status: QuestionRow['status']) => questions.filter((q) => q.status === status);
   const review = suggested.length
     ? `<section aria-labelledby="h-review"><h2 id="h-review">To go through (${suggested.length})</h2>
 <p>Drafted from what the reports show. Change the wording, and untick any the board shouldn't ask.</p>
@@ -346,11 +381,11 @@ ${ctx.canAct ? `<form method="post" action="/desk/board/reports/questions" class
     : '';
   const asked = by('asked');
   const waiting = asked.length
-    ? `<section aria-labelledby="h-asked"><h2 id="h-asked">Waiting for an answer (${asked.length})</h2><ul class="qs">${asked.map((q) => `<li><p>${e(q.text)}</p><p class="meta">Asked ${e(q.asked_on ? showDate(q.asked_on) : '')}</p>${ctx.canAct ? questionForm(q.id, 'answer', `<label for="a-${q.id}">Answer<span class="hint" style="display:block;font-weight:400">In a sentence or two. Leave out owners' names.</span></label><textarea id="a-${q.id}" name="answer" maxlength="1500" required></textarea><div class="actions"><button class="btn outline" ${small} type="submit">Save the answer</button></div>`) : ''}</li>`).join('')}</ul></section>`
+    ? `<section aria-labelledby="h-asked"><h2 id="h-asked">Waiting for an answer (${asked.length})</h2><ul class="qs">${asked.map((q) => `<li><p>${e(q.text)}</p><p class="meta">Asked ${e(q.asked_on ? showDate(q.asked_on) : '')}</p>${fileList(q)}${ctx.canAct ? answerForm(q) : q.answer ? `<p style="white-space:pre-line">${e(q.answer)}</p>` : ''}</li>`).join('')}</ul></section>`
     : '';
   const answered = by('answered').reverse();
   const done = answered.length
-    ? `<section aria-labelledby="h-answered"><h2 id="h-answered">Answered</h2><ul class="qs">${answered.map((q) => `<li><p><strong>${e(q.text)}</strong></p><p style="white-space:pre-line">${e(q.answer || '')}</p><p class="meta">Saved ${e(stampText(q.updated_at))} by ${e(q.updated_by)}</p></li>`).join('')}</ul></section>`
+    ? `<section aria-labelledby="h-answered"><h2 id="h-answered">Answered</h2><ul class="qs">${answered.map((q) => `<li><p><strong>${e(q.text)}</strong></p>${q.answer ? `<p style="white-space:pre-line">${e(q.answer)}</p>` : ''}${fileList(q)}<p class="meta">Saved ${e(stampText(q.updated_at))} by ${e(q.updated_by)}</p>${ctx.canAct ? `<details${problem?.id === q.id ? ' open' : ''}><summary>Change the answer${uploads ? ' or add a file' : ''}</summary>${answerForm(q)}</details>` : ''}</li>`).join('')}</ul></section>`
     : '';
   const dropped = by('dropped').reverse();
   const left = dropped.length
@@ -359,7 +394,7 @@ ${ctx.canAct ? `<form method="post" action="/desk/board/reports/questions" class
   const own = ctx.canAct
     ? `<section aria-labelledby="h-own" style="margin-top:28px"><h2 id="h-own">Add your own</h2><form method="post" action="/desk/board/reports/questions" class="stack"><input type="hidden" name="form-action" value="own"><div><label for="own">Question</label><textarea id="own" name="text" maxlength="1500" required style="min-height:96px"></textarea></div><div><button class="btn outline" type="submit">Add to the list</button></div></form></section>`
     : '';
-  const inner = `<h1>Questions for the manager</h1>${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}
+  const inner = `<h1>Questions for the manager</h1>${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}${problem ? `${problemsBox(problem.problems)}${problem.id ? `<p><a href="#a-${problem.id}">Back to your answer</a></p>` : ''}` : ''}
 <p>${e(capital(who))} looks these over before anything goes to the manager. Each one is suggested only once, even when next month's report shows the same thing.</p>
 ${review}${ready}${waiting}${!review && !ready && !waiting ? '<p class="card">No questions are waiting.</p>' : ''}${done}${left}${own}`;
   return page(pack, ctx, 'questions', 'Questions for the manager', inner);

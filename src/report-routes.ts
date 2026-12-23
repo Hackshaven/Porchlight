@@ -14,8 +14,11 @@ import {
   addQuestion, addReport, allFindings, decideQuestions, listQuestions, listReports, markAsked, removeReport, reportFindings, suggestedQuestions, updateQuestion,
   type FinancialReport, type ManagementReport, type Report, type Reports,
 } from './reports.ts';
+import { chosenFiles, FILE_LIMITS } from './files.ts';
+import { errorCode } from './notices.ts';
+import { answerQuestion, findQuestionFile, questionFileKey, questionFiles, removeQuestionFile } from './question-files.ts';
 import {
-  addReportPage, financialPage, financialPreview, managementPage, managementPreview, moneyPage, questionsPage, reportHref, reportsHome,
+  type AnswerProblem, addReportPage, financialPage, financialPreview, managementPage, managementPreview, moneyPage, questionsPage, reportHref, reportsHome,
 } from './pages-reports.ts';
 import { addPacket, CHECK, docsOf, draftSummary, getPacket, PACKET_MAX, readPacket, removePacket, savePacket, summaryBlocks } from './packets.ts';
 import { choosePagesPage, newPacketPage, packetHref, packetPage, type PageChoice } from './pages-packets.ts';
@@ -30,6 +33,7 @@ export interface PacketAi {
 }
 
 const REPORTS = '/desk/board/reports';
+export const QUESTIONS = `${REPORTS}/questions`;
 const field = (form: FormData, k: string) => String(form.get(k) ?? '').replace(/\r\n?/g, '\n');
 
 /** An https address, or a problem. Empty is fine. */
@@ -101,14 +105,24 @@ async function reportPage(db: Database, pack: Pack, ctx: BoardContext, reports: 
   return managementPage(pack, ctx, r, upTo, await listItems(db, 'project'), replaced, notice);
 }
 
-async function questionsRoute(form: FormData | null, url: URL, db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, now: Date): Promise<Response> {
-  const here = `${REPORTS}/questions`;
-  if (!form) {
-    const reports = await listReports(db);
-    const found = allFindings(reportFindings(pack, reports, ctx.today));
-    const notice = url.searchParams.has('saved') ? 'Saved.' : url.searchParams.has('asked') ? 'Marked as sent today.' : '';
-    return http.page(questionsPage(pack, ctx, await suggestedQuestions(db, found), await listQuestions(db), notice));
-  }
+const CHOOSE_AGAIN = 'Choose the files again too. Browsers let go of them when a form comes back with a problem.';
+
+async function questionsHome(db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, notice = '', problem?: AnswerProblem, status = 200): Promise<Response> {
+  const found = allFindings(reportFindings(pack, await listReports(db), ctx.today));
+  const questions = await listQuestions(db);
+  const files = await questionFiles(db, questions.map((q) => q.id));
+  return http.page(questionsPage(pack, ctx, await suggestedQuestions(db, found), questions, { files, uploads: Boolean(http.files), notice, problem }), status);
+}
+
+/** The Questions page after a form too big to read. What was typed is lost with it, so it says so. */
+export function questionsTooBig(db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp): Promise<Response> {
+  const text = `The files add up to more than ${FILE_LIMITS.totalBytes / 1_000_000} MB, so nothing was saved. Send fewer or smaller ones, and write the answer again.`;
+  return questionsHome(db, pack, ctx, http, '', { problems: [text] }, 413);
+}
+
+async function questionsRoute(form: FormData | null, url: URL, db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, ai: PacketAi, now: Date): Promise<Response> {
+  const here = QUESTIONS;
+  if (!form) return questionsHome(db, pack, ctx, http, url.searchParams.has('saved') ? 'Saved.' : url.searchParams.has('asked') ? 'Marked as sent today.' : '');
   const id = Number(field(form, 'id'));
   switch (field(form, 'form-action')) {
     case 'decide': {
@@ -127,8 +141,23 @@ async function questionsRoute(form: FormData | null, url: URL, db: Database, pac
     case 'own':
       await addQuestion(db, field(form, 'text'), ctx.staff, now);
       return http.redirect(`${here}?saved=1`);
-    case 'answer':
-      await updateQuestion(db, id, { answer: field(form, 'answer') }, ctx.staff, now);
+    case 'answer': {
+      const text = field(form, 'answer');
+      const files = http.files ? chosenFiles(form) : [];
+      let problems: string[];
+      try {
+        problems = await answerQuestion(db, http.files, id, { text, files, waiting: form.has('waiting') }, ctx.staff, now);
+      } catch (err) {
+        if (!files.length) throw err;
+        ai.log({ event: 'files', step: 'save-failed', about: 'question', reason: errorCode(err) });
+        return questionsHome(db, pack, ctx, http, '', { id, text, problems: ["The files couldn't be saved just now, so nothing was. Try again in a minute.", CHOOSE_AGAIN] }, 503);
+      }
+      if (files.length) ai.log({ event: 'files', step: problems.length ? 'refused' : 'saved', about: 'question', count: files.length });
+      if (problems.length) return questionsHome(db, pack, ctx, http, '', { id, text, problems: files.length ? [...problems, CHOOSE_AGAIN] : problems }, 422);
+      return http.redirect(`${here}?saved=1`);
+    }
+    case 'remove-file':
+      if (http.files) await removeQuestionFile(db, http.files, id, field(form, 'file'), ctx.staff, now);
       return http.redirect(`${here}?saved=1`);
     case 'text':
       await updateQuestion(db, id, { text: field(form, 'text') }, ctx.staff, now);
@@ -217,7 +246,12 @@ export async function reportRoutes(form: FormData | null, url: URL, path: string
 
   if (!pack.board?.reports || (path !== REPORTS && !path.startsWith(`${REPORTS}/`))) return null;
   if (path === `${REPORTS}/add`) return addRoute(form, url, db, pack, ctx, http, now);
-  if (path === `${REPORTS}/questions`) return questionsRoute(form, url, db, pack, ctx, http, now);
+  if (path === QUESTIONS) return questionsRoute(form, url, db, pack, ctx, http, ai, now);
+  const file = /^\/desk\/board\/reports\/questions\/(\d{1,9})\/f\/([^/]+)$/.exec(path);
+  if (file) {
+    const row = form ? null : await findQuestionFile(db, Number(file[1]), file[2]);
+    return row ? http.sendFile(questionFileKey(row.question_id, row.id), row, row.name) : http.refused(404, 'File not found.');
+  }
   const one = /^\/desk\/board\/reports\/(\d{1,9})$/.exec(path);
   if (one) {
     const reports = await listReports(db);

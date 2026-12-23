@@ -3,6 +3,7 @@
 
 import type { Database } from './db.ts';
 import type { DeskUser } from './access.ts';
+import type { FileKind, FileStore } from './files.ts';
 import type { Pack } from './types.ts';
 import { today } from './clocks.ts';
 import { timeZoneOf } from './requests.ts';
@@ -12,7 +13,7 @@ import {
   boardSummary, calendarEntries, calendarEvents, isMeeting, type BoardItem, type ItemKind,
 } from './board.ts';
 import { calendarFile } from './ics.ts';
-import { reportRoutes, suggestedNext, TEXT_LIMIT, type PacketAi } from './report-routes.ts';
+import { QUESTIONS, questionsTooBig, reportRoutes, suggestedNext, TEXT_LIMIT, type PacketAi } from './report-routes.ts';
 import { packetsFor } from './packets.ts';
 import { PACKET_STYLE, packetSection } from './pages-packets.ts';
 import { createFeed, feedPath, listFeeds, turnOffFeed } from './feeds.ts';
@@ -27,6 +28,11 @@ export interface BoardHttp {
   redirect(location: string): Response;
   refused(status: number, text: string): Response;
   readForm(request: Request, limit?: number): Promise<FormData | null>;
+  /** Reads a form that brings files. `tooBig` says it was over the limit, so nothing of it was read. */
+  readUpload(request: Request): Promise<{ form: FormData | null; tooBig: boolean }>;
+  /** Where files are kept. Without it the forms take none. */
+  files?: FileStore;
+  sendFile(key: string, file: { kind: FileKind; content_type: string }, name: string): Promise<Response>;
   notFound(): Response;
   /** `inline` lets a phone open the file in its own app (a calendar file in Calendar) rather than save it. */
   download(body: string, filename: string, type: string, inline?: boolean): Response;
@@ -86,7 +92,9 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     feeds,
   };
   const longText = path === '/desk/board/reports/add' || path === '/desk/board/packets/new';
-  const form = isPost ? await http.readForm(request, longText ? TEXT_LIMIT : path === '/desk/board/import' ? IMPORT_LIMIT : undefined) : null;
+  const upload = isPost && path === QUESTIONS && http.files ? await http.readUpload(request) : null;
+  if (upload?.tooBig) return questionsTooBig(db, pack, ctx, http);
+  const form = upload ? upload.form : isPost ? await http.readForm(request, longText ? TEXT_LIMIT : path === '/desk/board/import' ? IMPORT_LIMIT : undefined) : null;
   if (isPost && !form) return http.refused(400, longText ? "That's more text than this can take at once. Go back and add fewer pages." : 'That form could not be read.');
   const field = (k: string) => (form ? form.get(k) : null);
   const action = String(field('action') || '');
