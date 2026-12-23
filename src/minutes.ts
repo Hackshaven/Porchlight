@@ -235,7 +235,8 @@ export function finishMinutes(text: string, parts: Part[], { unread = [], named:
   }
   const end = () => (lines.some(isEnd) ? lines.findIndex(isEnd) : lines.length);
   if (lines.length) {
-    for (const a of asidesIn(parts)) {
+    const { found: asides, lost } = asidesIn(parts, unread);
+    for (const a of asides) {
       if (lines.some((l) => saysAside(l.text.replace(CHECK, ''), a, everyone) && (!l.named.length || l.named.some((n) => Math.abs(n - 1 - a.at) < 2)))) continue;
       const last = lines.slice(0, end()).reduce((k, l, i) => (l.named.length && Math.min(...l.named) - 1 <= a.at ? i : k), -1);
       const line = { text: `- ${asideLine(a)} [${partName(parts[a.at])}] [check: ${asideCheck(a)}]`, named: [a.at + 1] };
@@ -246,6 +247,8 @@ export function finishMinutes(text: string, parts: Part[], { unread = [], named:
     if (held) {
       lines.splice(end(), 0, { text: `${end() ? '\n' : ''}# Closed session`, named: [] }, { text: `- ${HELD} [${partName(held)}] [check: that it was held, and its general subject. Nothing else about it belongs here]`, named: [] });
     }
+    const session = lost ? lines.find((l) => l.text.startsWith('- ') && isClosed(l.text)) : undefined;
+    if (session) session.text += ' [check: whether anyone stepped aside once the open part started again]';
   }
   return lines.map((l) => l.text).join('\n').slice(0, MINUTES_MAX);
 }

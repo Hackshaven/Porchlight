@@ -302,10 +302,10 @@ test('"No" is a vote only when it answers the question of how someone votes', ()
 });
 
 test('someone stepping aside is heard, and a clash of dates or a question is not', () => {
-  const who = (text: string) => asidesIn(said(text)).map((a) => `${a.who} ${a.kind}`);
+  const who = (text: string) => asidesIn(said(text)).found.map((a) => `${a.who} ${a.kind}`);
   assert.deepEqual(who("Casey: I have a conflict of interest here. I'll step out."), ['Casey conflict']);
   assert.deepEqual(who("Casey: I'm going to recuse myself, I can't vote on it."), ['Casey conflict']);
-  assert.deepEqual(who("Casey: I'll sit this one out."), ['Casey leaves']);
+  assert.deepEqual(who("Casey: I'll sit this one out."), ['Casey sits out']);
   assert.deepEqual(who('Casey: I need to leave the meeting for a while.'), ['Casey leaves']);
   for (const no of ['Casey: I have a conflict on the 14th.', "Casey: I don't have a conflict of interest.", 'Casey: Do I need to recuse myself?', "Casey: I don't think I need to recuse myself.", 'Casey: If I have a conflict of interest, I will say so.', 'Casey: The last step out front is loose.']) assert.deepEqual(who(no), [], no);
 });
@@ -361,6 +361,122 @@ test('a decision that needs votes by name says so until it has them', () => {
   assert.match(finishMinutes(`# Accounts\n! ${sent} [P1]`, said('Riley: I move to send one account to the collection agency.\nMorgan: Second.\nRiley: Two to one, it passes.'), { named }), /\[check: how each director voted, by name \(Sample policy, section 4\)\]$/);
   assert.deepEqual(asideProblems(minutesTopics(`# Accounts\n! ${sent}\n# Executive session\nThe vendor wants out.`), named), { votes: [sent], closed: true });
   assert.deepEqual(asideProblems(minutesTopics('# Executive session\n- The board met in executive session on a contract.\n# Benches\n- They came in.'), named), { votes: [], closed: false });
+});
+
+test('a line about a closed session stays only when it says no more than that it was held', () => {
+  const kept = [
+    'The board met in executive session on a contract.',
+    'The board went into closed session at 7:10 PM to discuss a legal matter and returned to open session at 7:40 PM.',
+    'An executive session was held with the association’s attorney regarding a contract.',
+    'The Board adjourned to Executive Session. The meeting reconvened at 8:05 p.m. No action was taken.',
+  ];
+  const dropped = [
+    'During executive session, Casey said the vendor would accept $5,000.',
+    'The board met in executive session and the vendor wants out.',
+    'The board met in executive session to discuss the $5,000 offer.',
+    'The board met in closed session on a contract that Casey wants to end.',
+    'The board met in closed session to discuss Casey Example.',
+    'The board met in closed session on a contract. The painter offered a refund.',
+  ];
+  const problem = (line: string) => asideProblems(minutesTopics(`# Executive session\n- ${line}`), undefined).closed;
+  for (const line of kept) assert.equal(problem(line), false, line);
+  for (const line of dropped) assert.equal(problem(line), true, line);
+  // The place and the note on a line of a draft don't count.
+  assert.equal(problem('The board met in closed session. [4:00 to 8:00] [check: that it was held, and its general subject]'), false);
+  const parts = partsOf('[0:05] Riley: The benches came in.\n[4:00] Riley: We are going into closed session on a contract.\n[4:20] Casey: The vendor would take $5,000.');
+  const draft = finishMinutes(`# Executive session\n- ${dropped[0]} [P2]`, parts);
+  assert.doesNotMatch(draft, /5,000|Casey/);
+  assert.match(draft, /# Executive session\n- The board met in closed session\. \[check: its general subject\. A line about what was said there was left out\]/);
+});
+
+test('what someone says about a conflict inside a closed session stays out of the draft', () => {
+  const talk = `[0:05] Riley: The benches came in.
+[4:00] Riley: We are going into closed session on a contract.
+[4:20] Casey: I have a conflict of interest here, so I'll step out.
+[8:00] Riley: We are back in open session.
+[8:20] Morgan: I have a conflict of interest on the paint bid.`;
+  const parts = partsOf(talk);
+  assert.deepEqual(asidesIn(parts).found.map((a) => a.who), ['Morgan']);
+  const text = '# Benches\n- The benches came in. [P1]\n# Closed session\n- Casey disclosed a conflict of interest and left the room. [P2]\n# Paint\n- The board looked at a paint bid. [P3]';
+  const draft = finishMinutes(text, parts);
+  assert.doesNotMatch(draft, /Casey/);
+  assert.match(draft, /- Morgan disclosed a possible conflict of interest\. \[8:00 to 8:20\]/);
+  // It runs on when the part where it starts is unticked, and until someone says it's over.
+  const [first, second, third] = parts;
+  assert.deepEqual(asidesIn([first, second], [third]), { found: [], lost: false });
+  const unread = partsOf('[0:05] Riley: The benches came in.\n[4:00] Riley: We are going into closed session.\n[8:00] Casey: I have a conflict of interest here.\n[12:00] Riley: We are out of executive session.\n[12:20] Drew: I need to leave the meeting for a while.');
+  assert.deepEqual(asidesIn(unread.filter((p) => p !== unread[1]), [unread[1]]).found.map((a) => a.who), ['Drew']);
+  // Saying that one comes later doesn't start it, and one that's only talked about never does.
+  for (const later of ["Riley: We'll go into executive session at the end.", 'Riley: After that we go into closed session.', "Riley: We don't need a closed session."]) {
+    assert.deepEqual(asidesIn(said(`${later}\nCasey: I have a conflict of interest here.`)).found.map((a) => a.who), ['Casey'], later);
+  }
+  // Whoever checks it is told to listen, without a name.
+  const missed = finishMinutes('# Benches\n- The benches came in. [P1]', parts.slice(0, 2));
+  assert.doesNotMatch(missed, /Casey/);
+  assert.match(missed, /# Closed session\n- The board met in closed session\. .*\[check: whether anyone stepped aside once the open part started again\]/);
+});
+
+test('sitting out a decision is not leaving the meeting', () => {
+  const line = (text: string) => finishMinutes('# Paint\n- The board looked at bids. [P1]', said(text)).split('\n').find((l) => /Casey|Someone|director/.test(l));
+  assert.match(line("Casey: I'll sit this one out.")!, /^- Casey stepped aside from a decision\. .*\[check: which one, and whether they left the room or voted\]$/);
+  assert.match(line("Casey: I'm going to step aside on this.")!, /stepped aside from a decision/);
+  assert.match(line("Casey: I'll step out for a minute.")!, /^- Casey left for part of the meeting\. .*\[check: why, and whether they came back\]$/);
+  // Both, in either order.
+  assert.match(line("Casey: I'll step out. And I'll sit this one out.")!, /stepped aside from a decision/);
+  assert.match(line("Casey: I'll sit this one out, so I'll step out.")!, /stepped aside from a decision/);
+});
+
+test('a decision that needs votes by name has them all, or had no yes votes', () => {
+  const needs = (after: string) => needsNames(`Motion to send one account to the collection agency. ${after}`, named);
+  assert.equal(needs('Failed, 1 to 2. Voting no: Riley and Casey.'), true);
+  assert.equal(needsNames('Motion to send an account with a failed payment plan to the collection agency. Passed, 2 to 1. Voting no: Casey.', named), true);
+  assert.equal(needs('Failed. Voting no: Riley and Casey.'), true, 'nothing says that nobody voted yes');
+  assert.equal(needs('Passed, 2 to 1. Voting yes: Riley and Morgan.'), true, 'the no vote has no name');
+  assert.equal(needs('Passed, 3 to 0. Voting yes: Riley.'), true, 'two yes votes have no name');
+  assert.equal(needs('Failed, 0 to 2. Voting no: Riley and Casey.'), false);
+  assert.equal(needs('Failed unanimously. Voting no: Riley, Casey and Morgan.'), false);
+  assert.equal(needs('Failed, 1 to 2. Voting yes: Morgan. Voting no: Riley and Casey.'), false);
+  assert.equal(needs('Passed. Voting yes: Riley, Casey and Morgan.'), false);
+});
+
+test('a vote someone states in full counts whether or not anyone asked for it', () => {
+  const motion = 'Motion to repaint the pavilion, by Morgan, seconded by Casey. Passed, 2 to 1.';
+  const heard = (after: string, words = motion) => heardMotion(words, said(`Morgan: I move to repaint the pavilion.\nCasey: Second.\n${after}`));
+  assert.equal(heard('Casey: I vote no.').note, "the motion and the vote. The recording doesn't back up the count. Casey may have voted no or abstained");
+  assert.equal(heard('Riley: I abstain.', 'Motion to repaint the pavilion, by Morgan. Passed.').note, 'the motion and the vote. Riley may have voted no or abstained');
+  assert.equal(heard('Riley: I vote yes.\nMorgan: I vote yes.\nCasey: I vote no.', `${motion} Voting no: Casey.`).words, `${motion} Voting no: Casey.`);
+  assert.equal(heard('Riley: Any opposed?\nCasey: Nay.').note, "the motion and the vote. The recording doesn't back up the count. Casey may have voted no or abstained");
+  // What someone thinks, or a bare answer to something else, still isn't a vote.
+  for (const no of ["Casey: I'm opposed.", 'Riley: Any questions?\nCasey: No.', 'Riley: Any opposed?\nCasey: No.', 'Riley: Is the city against it?\nCasey: Nay.', "Casey: I'll abstain if you want.", 'Casey: Should I abstain?']) {
+    assert.doesNotMatch(heard(no).note, /may have voted/, no);
+  }
+});
+
+test('a count is not backed up by a roll call when someone who voted has no name', () => {
+  const motion = 'Motion to repaint the pavilion, by Morgan. Passed, 1 to 0.';
+  const heard = (after: string, words = motion) => heardMotion(words, said(`Morgan: I move to repaint the pavilion.\nRiley: All in favor? Aye.\n${after}`));
+  assert.equal(heard('Speaker 2: Aye.\nSpeaker 3: I vote no.').words, 'Motion to repaint the pavilion, by Morgan. Passed.');
+  assert.equal(heard('Speaker 2: Aye.\nSpeaker 3: I vote no.').note, "the motion and the vote. The recording doesn't back up the count. Someone may have voted no or abstained");
+  assert.equal(heard('Speaker 2: Aye.\nRiley: Two to nothing.', motion.replace('1 to 0', '2 to 0')).words, motion.replace('1 to 0', '2 to 0'), 'someone says it');
+  assert.equal(heard('Morgan: Aye.', motion.replace('1 to 0', '2 to 0')).words, motion.replace('1 to 0', '2 to 0'));
+  assert.equal(heard('Morgan: Aye.\nMorgan: I vote no.', motion.replace('1 to 0', '2 to 1')).words, 'Motion to repaint the pavilion, by Morgan. Passed.', 'one person, two ways');
+});
+
+test('a vote on a motion made in an earlier part is not lost to the next motion', () => {
+  const motion = 'Motion to repaint the pavilion, by Morgan. Passed, 2 to 1.';
+  const vote = 'Riley: All in favor? Aye.\nMorgan: Aye.\nCasey: I vote no.';
+  const next = 'Morgan: I move to approve new benches.\nRiley: All in favor? Aye.\nCasey: Aye.\nMorgan: Nay.';
+  const heard = heardMotion(`${motion} Voting no: Casey.`, said(`${vote}\n${next}`));
+  assert.equal(heard.words, `${motion} Voting no: Casey.`);
+  assert.doesNotMatch(heard.note, /Morgan/);
+  // The next motion's votes are its own.
+  assert.equal(heardMotion(`${motion} Voting no: Morgan.`, said(`${vote}\n${next}`)).words, motion);
+  // The vote before it belongs to another motion when this one is made after.
+  const benches = 'Motion to approve new benches, by Morgan. Passed, 2 to 1.';
+  assert.equal(heardMotion(`${benches} Voting no: Morgan.`, said(`${vote}\n${next}`)).words, `${benches} Voting no: Morgan.`);
+  // "So moved" says nothing of what it's about, so the question before it does.
+  const so = said(`${vote}\nRiley: Do I have a motion to approve the benches?\nMorgan: So moved.\nRiley: All in favor? Aye.\nCasey: Aye.\nMorgan: Nay.`);
+  assert.equal(heardMotion(`${benches} Voting no: Morgan.`, so).words, `${benches} Voting no: Morgan.`);
 });
 
 test('the page reminds whoever checks minutes, until the board approves them', async () => {
