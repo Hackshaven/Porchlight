@@ -51,6 +51,8 @@ export interface RequestRow {
   board_only: 'sender' | 'board' | null;
   /** When it came in on one of the pack's forms: each question with its answer, as JSON (forms.ts). */
   answers?: string | null;
+  /** The form behind those answers: the pack's id for it, or GENERAL_FORM (forms.ts). */
+  form_id?: string | null;
 }
 
 export interface EventRow {
@@ -88,7 +90,7 @@ export interface NewRequest {
   openedBy?: string;
   /** Their home, when they're linked to exactly one. */
   homeId?: string;
-  /** The form it came in on, with the answers as JSON (forms.ts). */
+  /** The form it came in on, with the answers as JSON (forms.ts). From the general form, only a marked spot is kept here. */
   form?: { id: string; answers: string };
   /** Where they marked it on a form's photo. It goes on the board's map. */
   spot?: { lon: number; lat: number };
@@ -190,8 +192,8 @@ export async function createRequest(db: Database, pack: Pack, r: NewRequest, now
   return { id, token };
 }
 
-/** A request with the answers behind it, when it came in on a form. */
-export const REQUEST_ROW = 'SELECT r.*, (SELECT a.answers FROM request_answers a WHERE a.request_id = r.id) AS answers FROM requests r';
+/** A request with the answers behind it, when it came in on a form or with a spot marked. */
+export const REQUEST_ROW = 'SELECT r.*, a.answers, a.form_id FROM requests r LEFT JOIN request_answers a ON a.request_id = r.id';
 
 export async function findByToken(db: Database, token: string): Promise<RequestRow | null> {
   if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null;

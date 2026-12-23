@@ -41,6 +41,7 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'form-rsvp', title: 'An RSVP', path: '/forms/rsvp/potluck-on-the-green' },
   { name: 'form-tracking', title: 'A request that came in on a form', path: '/r/sample-link-for-request-A-0002' },
   { name: 'form-tracking-spot', title: 'A request with its spot marked', path: '/r/sample-link-for-request-M-0002' },
+  { name: 'tracking-spot', title: 'A request from the general form with its spot marked', path: '/r/sample-link-for-request-C-0001' },
   { name: 'tracking', title: "A request, the resident's side", path: '/r/sample-link-for-request-A-0001' },
   { name: 'tracking-board', title: 'A request only the board sees, the resident\'s side', path: '/r/sample-link-for-request-C-0002' },
   { name: 'signin', title: 'Sign in', path: '/signin' },

@@ -8,7 +8,7 @@ import type { FormDef, Pack } from '../src/types.ts';
 import { dueDate, showDate } from '../src/clocks.ts';
 import { hashToken, timeZoneOf, type EventRow, type Kind, type Status, type Urgency } from '../src/requests.ts';
 import { stamp } from '../src/signin.ts';
-import { readAnswers, requestFrom, whoFor, type Typed } from '../src/forms.ts';
+import { generalSpot, readAnswers, requestFrom, whoFor, type Typed } from '../src/forms.ts';
 import type { PinKind } from '../src/map-notes.ts';
 import { addAnswer, addNote, packAnswers, saveVersions } from '../src/answers.ts';
 import { addMonths } from '../src/findings.ts';
@@ -60,6 +60,8 @@ interface SampleRequest {
   completeAgo?: number;
   /** What the person answered, when it came in on one of the pack's forms. Its title and body come from these. */
   form?: { id: string; typed: Typed };
+  /** Where its sender marked it on the general form's photo, as the form sends it. */
+  spot?: string;
 }
 
 export const PEOPLE: SamplePerson[] = [
@@ -151,7 +153,7 @@ export const REQUESTS: SampleRequest[] = [
     name: 'Taylor Brooks', email: 'taylor.brooks@example.org',
   },
   {
-    id: 'C-0001', kind: 'concern', title: 'Camper parked in a guest space', where: 'Guest spaces at the end of Maple Court', status: 'new', ago: 2,
+    id: 'C-0001', kind: 'concern', title: 'Camper parked in a guest space', where: 'Guest spaces at the end of Maple Court', spot: 'commons:86,69.4', status: 'new', ago: 2,
     body: 'A camper has been in the guest spaces since last week. There is nowhere for visitors to park.',
   },
   {
@@ -207,15 +209,15 @@ export async function loadSamples(db: Database, pack: Pack, staff: string, manag
     const token = sampleToken(r.id);
     const home = PEOPLE.find((p) => p.id === r.person)?.home?.id ?? null;
     const def = r.form && pack.forms?.find((f) => f.id === r.form!.id);
-    const sent = def ? requestFrom(def, readAnswers(def, r.form!.typed, pack).answers, {}) : r;
+    const sent = def ? requestFrom(def, readAnswers(def, r.form!.typed, pack).answers, {}) : { title: r.title, body: r.body, ...generalSpot(pack, r.spot || '') };
     add(
       `INSERT INTO requests (id, kind, tracking_hash, home_id, opened_by, where_text, part_id, title, body, urgency, contact_name, contact_email, contact_phone, status, created_at, updated_at, closed_at, board_only)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       r.id, r.kind, await hashToken(token), home, r.person ?? null, r.where, r.part ?? null, sent.title, sent.body, r.urgency ?? 'routine',
       r.name ?? null, r.email ?? null, r.phone ?? null, r.status, at(r.ago), updated, r.status === 'closed' ? updated : null, r.boardOnly ? 'sender' : null,
     );
-    if ('form' in sent && 'answers' in sent.form!) add('INSERT INTO request_answers (request_id, form_id, answers) VALUES (?, ?, ?)', r.id, sent.form.id, sent.form.answers);
-    if ('spot' in sent && sent.spot) add("INSERT INTO map_places (request_id, lon, lat, source, at, actor) VALUES (?, ?, ?, 'map', ?, 'requester')", r.id, sent.spot.lon, sent.spot.lat, at(r.ago));
+    if (sent.form) add('INSERT INTO request_answers (request_id, form_id, answers) VALUES (?, ?, ?)', r.id, sent.form.id, sent.form.answers);
+    if (sent.spot) add("INSERT INTO map_places (request_id, lon, lat, source, at, actor) VALUES (?, ?, ?, 'map', ?, 'requester')", r.id, sent.spot.lon, sent.spot.lat, at(r.ago));
     add('INSERT INTO demo_links (request_id, token) VALUES (?, ?)', r.id, token);
     event(r.id, at(r.ago), 'requester', 'opened', null);
 

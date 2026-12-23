@@ -80,12 +80,13 @@ test('a broken limiter lets forms through', async () => {
   assert.equal(FORM_LIMIT_PROBLEM.length > 0, true);
 });
 
-test('without Turnstile keys, pages load no script at all', async () => {
+test('without Turnstile keys, pages load no script from anywhere else', async () => {
   const env: Env = { DB: testDatabase(), TURNSTILE_SITE_KEY: SITE_KEY };
   assert.equal(turnstileKey(env), null, 'a site key alone is not enough');
   const res = await get(env, '/request');
-  assert.doesNotMatch(await res.text(), /cf-turnstile|<script/);
-  assert.match(res.headers.get('content-security-policy')!, /script-src 'none'/);
+  assert.doesNotMatch(await res.text(), /cf-turnstile|<script(?! type="module" src="\/map\/viewer\/spot-)/, 'only the one for marking a spot');
+  assert.match(res.headers.get('content-security-policy')!, /script-src 'self';/);
+  assert.match((await get(env, '/faq/suggest')).headers.get('content-security-policy')!, /script-src 'none'/);
 });
 
 test('with Turnstile, the request form shows the check and only that page allows its script', async () => {
@@ -96,7 +97,7 @@ test('with Turnstile, the request form shows the check and only that page allows
   assert.match(body, /<script src="https:\/\/challenges\.cloudflare\.com\/turnstile\/v0\/api\.js" async defer><\/script>/);
   assert.match(body, /<noscript>/);
   const csp = res.headers.get('content-security-policy')!;
-  assert.match(csp, /script-src https:\/\/challenges\.cloudflare\.com; frame-src https:\/\/challenges\.cloudflare\.com/);
+  assert.match(csp, /script-src 'self' https:\/\/challenges\.cloudflare\.com; frame-src https:\/\/challenges\.cloudflare\.com/);
   assert.doesNotMatch(csp, /'none'.*challenges|unsafe-eval/);
   assert.match((await get(env, '/')).headers.get('content-security-policy')!, /script-src 'none'/, 'other pages stay script-free');
 });
@@ -138,7 +139,7 @@ test('signed-in senders skip the check', async () => {
   const cookie = `__Host-session=${session}`;
   const form = await get(env, '/request', { cookie });
   assert.doesNotMatch(await form.text(), /cf-turnstile/);
-  assert.match(form.headers.get('content-security-policy')!, /script-src 'none'/);
+  assert.match(form.headers.get('content-security-policy')!, /script-src 'self';/);
   assert.equal((await post(env, '/request', gutter, { cookie })).status, 303);
 });
 

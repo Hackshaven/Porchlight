@@ -111,6 +111,9 @@ export function photoOf(map: BuiltMap | undefined, lon: number, lat: number): { 
 
 const onPhoto = ({ from, to }: FlatPhoto, [x, y]: Spot) => x >= from[0] && y >= from[1] && x <= to[0] && y <= to[1];
 
+/** Whether the pack has photos from above, so a request can come with a spot marked on one. */
+export const hasPhotos = (map: BuiltMap | undefined): boolean => Object.keys(map?.manifest.flat?.areas || {}).length > 0;
+
 /** A spot someone marked on a form's photo, sent as "area:x,y" in the area's meters. Null when it isn't on one. */
 export function markedSpot(map: BuiltMap | undefined, sent: string): { area: MapArea; lon: number; lat: number } | null {
   const [, id, x, y] = /^([a-z0-9-]{1,64}):(\d{1,5}(?:\.\d{1,2})?),(\d{1,5}(?:\.\d{1,2})?)$/.exec(sent) || [];

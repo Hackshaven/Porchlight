@@ -33,7 +33,7 @@ The desk's map (`/desk/map`) is also a place to keep notes. Anything added there
 
 - **Pins.** "Add a pin", then tap the spot, or use the middle of the picture (with a keyboard: the arrow keys move the map under the mark, and Enter picks). A pin is a problem, a proposal, a box, valve or meter, or a note, with a name and a longer text. Anyone on the staff list can change, move or remove one, and put a removed one back right away.
 - **The condition of a fence section.** Pick a fence, then "Set the condition". It works for a `band` layer with `flags`, and the choices are the layer's own `colors`. The newest condition counts over what the pack's files say, and the older ones stay in the database.
-- **Where a request is.** Someone who sends a request can mark the spot on a photo when the form asks for it ([forms.md](forms.md#marking-a-spot-on-a-photo)), and it's on the map right away. Staff can place the others, or move one, from the map itself or from the request's own page. That page also works without the 3D picture: choose an address, or use the location of a photo that came with the request. A closed request leaves the map.
+- **Where a request is.** Someone who sends a request can mark the spot on a photo, on the general form or on one that asks for it ([forms.md](forms.md#marking-a-spot-on-a-photo)), and it's on the map right away. Staff can place the others, or move one, from the map itself or from the request's own page. That page also works without the 3D picture: choose an address, or use the location of a photo that came with the request. A closed request leaves the map.
 
 Only staff ever see any of it, whatever the map's `audience` is. `/map` has no way to ask for it, and the person who sent a request is not shown where staff placed it, only the pin they put on the photo themselves. The cards say who added each thing and when, and every change goes in the audit log. If two people change the same thing, the second is told instead of overwriting the first. A sign-in that is read-only can look but not add.
 
@@ -63,7 +63,7 @@ Without `binding` the map page says it isn't turned on. Without `run_worker_firs
 
 `npm run pack` checks the folder, copies the files, and bundles the viewer. Each file can be up to 10 MB, but phones have to load them; aim for 10 MB or less in all.
 
-The map page's Content Security Policy allows the site's own script and requests to the site itself, and nothing else. A form that asks for a spot has the same script rule, and is the only page that may ask the browser where it is. The board room pages that read a PDF run a script too. No other page does, apart from Cloudflare's Turnstile check when it's turned on.
+The map page's Content Security Policy allows the site's own script and requests to the site itself, and nothing else. A form where people can mark a spot has the same script rule, and only those pages may ask the browser where it is. The board room pages that read a PDF run a script too. No other page does, apart from Cloudflare's Turnstile check when it's turned on.
 
 ## map/map.json
 
@@ -106,7 +106,7 @@ A building has its `addresses`, `paint` group, `height`, `body` and `trim` color
 
 ### Photos for marking a spot
 
-A form can ask people to mark a spot on a photo from above ([forms.md](forms.md#marking-a-spot-on-a-photo)). `flat` holds those photos, by area `id`, and the `credit` shown under them:
+People can mark a spot on a photo from above when they send a request ([forms.md](forms.md#marking-a-spot-on-a-photo)). `flat` holds those photos, by area `id`, and the `credit` shown under them:
 
 ```json
 "flat": {
@@ -117,7 +117,7 @@ A form can ask people to mark a spot on a photo from above ([forms.md](forms.md#
 
 `from` and `to` are the southwest and northeast corners of what the photo shows, in the area's meters, so it can be cut closer than the area. North is up. The page darkens what is outside the area's `outline` and writes the `streets` on it. Use a photo that shows the roofs, which the `ground` picture may leave out. Six pixels per meter is sharp enough to tap a sprinkler, and the file can be up to 1.5 MB.
 
-**These photos are public**, like the pack's other pictures, whatever the map's `audience` is. The form that shows one may be open to anyone.
+**These photos are public**, like the pack's other pictures, whatever the map's `audience` is. The request form shows them to anyone who can open it.
 
 ### Layers
 

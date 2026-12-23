@@ -10,7 +10,7 @@ import { customPage, explorer, hasForms, notFound, paint, porch } from './render
 import { canKeepToBoard, deskUser, mayOpenDesk, staffList, type AccessSettings, type DeskUser } from './access.ts';
 import { FEED_PATH, feedFor } from './feeds.ts';
 import { deskFormRoutes, FORM_PATH, formRoutes, type FormHttp, type Sending } from './form-routes.ts';
-import { fieldOf, formForKind, waitingFor } from './forms.ts';
+import { fieldOf, formForKind, generalSpot, SPOT_PROBLEM, waitingFor } from './forms.ts';
 import { receiveEmail, type InboundMessage } from './intake-email.ts';
 import { boardCalendarFile, boardRoutes, ICS_TYPE, type BoardHttp } from './board-routes.ts';
 import {
@@ -74,7 +74,7 @@ import { SIGNIN_NOTICES, SIGNIN_PROBLEMS, codePage, homePage, linkPage, signinOf
 import { waitingForms } from './pages-forms.ts';
 import { peopleList, personPage } from './pages-people.ts';
 import { manifestFor, mayFetch, mayOpen, sameForAll, type BuiltMap, type MapAudience } from './map.ts';
-import { addressPlace, mapNotes, notesForViewer, placeOf, placeRequest, saveNote, unplaceRequest, type SaveResult } from './map-notes.ts';
+import { addressPlace, hasPhotos, mapNotes, notesForViewer, placeOf, placeRequest, saveNote, unplaceRequest, type SaveResult } from './map-notes.ts';
 import { mapForResidents, mapList, mapOff, mapPage, type MapBase, type StaffMap } from './pages-map.ts';
 import { FORM_LIMIT_PROBLEM, TURNSTILE_ORIGIN, TURNSTILE_PROBLEM, passesTurnstile, turnstileField, turnstileKey, underFormLimit, underLimit, visitorKey, type RateLimiter } from './guard.ts';
 import { emailsFor, errorCode, noticeNewRequest, noticeRequesterMessage, noticeUpdate, noticesFrom, requesterAddress, type Change, type Notices } from './notices.ts';
@@ -730,7 +730,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     const s = await sending(request, env, env.DB, pack, signinOn, notices, later);
     const offerBoardOnly = canKeepToBoard(accessSettings(env), pack.community.contacts.manager?.email);
     const formPage = (values: Record<string, string>, problems: string[], status = 200) =>
-      privateHtml(requestForm(pack, values, problems, s.person?.email, s.emailsSender, s.check, s.uploads, offerBoardOnly), status, { check: Boolean(s.check) });
+      privateHtml(requestForm(pack, values, problems, s.person?.email, s.emailsSender, s.check, s.uploads, offerBoardOnly), status, { check: Boolean(s.check), spot: hasPhotos(pack.map) });
     if (!isPost) {
       // A kind of request with a form of its own is asked for there, unless the link brings words to fill in here.
       const own = formForKind(pack, url.searchParams.get('kind') || '');
@@ -755,11 +755,13 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     const tooMany = await s.tooMany();
     if (tooMany.length) return formPage(typed, [...tooMany, ...again], 429);
     const { request: parsed, problems } = parseRequestForm(got.form, pack, offerBoardOnly);
+    const marked = generalSpot(pack, typed.spot || '');
+    if (!marked) problems.push(SPOT_PROBLEM);
     if (parsed) problems.push(...(await s.noPerson(got.form)));
     const attached = await s.files(got.form);
     problems.push(...attached.problems);
     if (!parsed || problems.length) return formPage(typed, [...problems, ...again], 422);
-    return s.send(parsed, attached.files);
+    return s.send({ ...parsed, ...marked }, attached.files);
   }
 
   // The community pack's own forms.

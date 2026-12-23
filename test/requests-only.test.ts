@@ -123,7 +123,7 @@ test('people on both lists hear about new requests, and the board is told who re
 
 /** Sends a concern for the board alone, and returns its number and its private link. */
 async function sendToBoard(env: Env) {
-  const res = await post(env, '/request', { kind: 'concern', to: 'board', title: 'Calls not returned', body: 'Three calls, no answer.', urgency: 'routine', email: 'owner@example.org' });
+  const res = await post(env, '/request', { kind: 'concern', to: 'board', title: 'Calls not returned', body: 'Three calls, no answer.', spot: 'commons:97.5,36', urgency: 'routine', email: 'owner@example.org' });
   assert.equal(res.status, 303);
   const id = (await env.DB!.prepare('SELECT id FROM requests ORDER BY rowid DESC LIMIT 1').first<{ id: string }>())!.id;
   return { id, link: res.headers.get('location')!.replace(/\?.*/, '') };
@@ -137,6 +137,7 @@ test("a request for only the board never reaches a requests-only sign-in, by pag
   assert.match(sent[1].text!, /Only the board can see it\. The manager can't\./);
 
   assert.match(await text(board, '/desk'), new RegExp(`${id}[\\s\\S]*Only the board`));
+  assert.match(await text(board, `/desk/r/${id}`), /Marked by the person who sent this/, 'the board sees the spot they marked');
   for (const path of ['/desk', '/desk?show=closed']) assert.doesNotMatch(await text(manager, path), /Calls not returned|C-0001/, path);
   const missing = await get(manager, '/desk/r/C-0999');
   for (const path of [`/desk/r/${id}`, `/desk/r/${id}/f/f_abcdefghijklmnop`]) {
