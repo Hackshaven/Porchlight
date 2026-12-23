@@ -37,6 +37,7 @@ export interface MapBuild {
 export function buildMap(source: MapManifest, pack: Pick<Pack, 'community' | 'paint'>, read: ReadMapFile): MapBuild {
   const manifest = structuredClone(source);
   const errors = checkManifest(manifest, pack);
+  if (!errors.length) errors.push(...flatProblems(manifest, read));
   const output = new Map<string, Uint8Array>();
   if (errors.length) return { output, errors };
 
@@ -206,6 +207,23 @@ function checkManifest(m: MapManifest, pack: Pick<Pack, 'community'>): string[] 
   const signIn = m.audience === 'residents' || m.layers.some((l) => l.audience === 'residents');
   if (signIn && !pack.community?.signIn) errors.push('map.json has parts for residents, so community.signIn is needed for them to sign in');
   return errors;
+}
+
+/** The photos people mark a spot on. The build checks their type and size with the pack's other pictures. */
+function flatProblems(m: MapManifest, read: ReadMapFile): string[] {
+  if (m.flat === undefined) return [];
+  const photos = Object.entries(m.flat?.areas || {});
+  if (!photos.length) return ['map.json: flat needs areas, with a photo for one or more'];
+  return photos.flatMap(([id, photo]) => {
+    const where = `flat photo "${id}"`;
+    const a = m.areas.find((x) => x.id === id);
+    if (!a) return [`${where} names an unknown area`];
+    const [x0, y0, x1, y1] = [photo?.from, photo?.to].flatMap((c) => (Array.isArray(c) && c.length === 2 && c.every(Number.isFinite) ? c : [NaN, NaN]));
+    if (!(x0 >= 0 && y0 >= 0 && x0 < x1 && y0 < y1 && x1 <= a.size[0] && y1 <= a.size[1])) return [`${where} needs from and to: the southwest and northeast corners of what it shows, in meters, inside the area`];
+    const bytes = isText(photo.file) && !pathProblem(photo.file) ? read(photo.file) : undefined;
+    const size = bytes && imageSize(bytes, photo.file);
+    return size && Math.abs((size.width * (y1 - y0)) / (size.height * (x1 - x0)) - 1) > 0.01 ? [`${where}: ${photo.file} is ${size.width} by ${size.height} pixels, which isn't the shape of from and to`] : [];
+  });
 }
 
 function buildingProblems(a: MapArea, buildings: any[], m: MapManifest): string[] {

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
 import { answerTable, answersFor, findForm, homeForStaff, readAnswers, openForms, requestFrom, saveAnswers, startForm, totals, waitingFor } from '../src/forms.ts';
 import { homesFor, unlinkHome } from '../src/homes.ts';
+import { spotOn } from '../src/map-notes.ts';
 import { cookie, createSession, SESSION_COOKIE } from '../src/signin.ts';
 import type { FormDef, Pack } from '../src/types.ts';
 import { formProblems, validatePack } from '../src/validate.ts';
@@ -425,7 +426,7 @@ test('a repair form puts the part and the urgency where the desk looks for them'
   assert.match(desk, /<dt>Urgency<\/dt><dd>Urgent, but not an emergency/);
 
   // Without a part it still goes through, as routine unless they say otherwise.
-  const vague = readAnswers(repair, { 'f-what': ['A noise'], 'f-part': [''], 'f-home': ['House'], 'f-describe': ['It hums.'], 'f-water': ['No'], 'f-soon': ['routine'] }, pack.maintenance!.parts);
+  const vague = readAnswers(repair, { 'f-what': ['A noise'], 'f-part': [''], 'f-home': ['House'], 'f-describe': ['It hums.'], 'f-water': ['No'], 'f-soon': ['routine'] }, pack);
   assert.deepEqual(vague.problems, []);
   assert.equal(requestFrom(repair, vague.answers, {}).partId, undefined);
   assert.equal(requestFrom(change, [], {}).urgency, 'routine');
@@ -438,6 +439,60 @@ test('a repair form keeps the picks after a problem and refuses ones that are no
   for (const words of [/Fill in the address or place/, /what has it reached\? Fill this in/, /<option value="common-landscaping" selected>/, /name="f-soon" value="urgent" checked/]) assert.match(bad.body, words);
   for (const wrong of [{ 'f-part': 'castle' }, { 'f-soon': 'toString' }]) assert.match((await call(env, '/forms/repair', { fields: { ...leak, ...wrong } })).body, /Pick an answer from the list/);
   assert.match((await call(env, '/forms/repair', { fields: { ...leak, 'f-soon': [] } })).body, /need attention\? Pick an answer/);
+});
+
+test('a spot marked on the photo goes to the board’s map, and the sender sees it again', async () => {
+  const { db, env } = setup();
+  const form = await call(env, '/forms/repair');
+  assert.match(form.body, /<fieldset class="field spot noprint" hidden><legend>Mark the spot/, 'hidden until its script shows it');
+  assert.match(form.body, new RegExp(`<img src="${pack.art!['map/flat.png'].src}" alt="" loading="lazy"`));
+  assert.match(form.body, /<script type="module" src="\/map\/viewer\/spot-[0-9a-f]{10}\.js">/);
+  for (const { name } of pack.map!.manifest.areas[0].addresses) assert.ok(!form.body.includes(name), 'the form has no house numbers on it');
+
+  const sent = await call(env, '/forms/repair', { fields: { ...leak, 'f-spot': 'commons:97.5,36' } });
+  assert.equal(sent.status, 303, sent.body);
+  const place = (await db.prepare('SELECT * FROM map_places').first<Record<string, unknown>>())!;
+  assert.deepEqual([place.request_id, place.source, place.actor], ['M-0001', 'map', 'requester']);
+  const { area, spot } = spotOn(pack.map!, Number(place.lon), Number(place.lat))!;
+  assert.deepEqual([area.id, ...spot.map((n) => Math.round(n * 10) / 10)], ['commons', 97.5, 36]);
+
+  const desk = (await call(env, '/desk/r/M-0001')).body;
+  assert.match(desk, /Marked by the person who sent this, near \d+ (Orchard Lane|Maple Court)/);
+  assert.match(desk, /alt="Photo from above with a pin at the spot"/);
+  const mine = await call(env, sent.to);
+  assert.match(mine.body, /Marked on the photo of Maple Commons.*alt="Photo from above with a pin at the spot"/s);
+  assert.doesNotMatch(mine.body, /[Oo]n the map|near \d+ /);
+  assert.match(mine.headers.get('content-security-policy')!, /script-src 'none'/);
+});
+
+test('a pin comes back after a problem, and one that is not on the photo is refused', async () => {
+  const { db, env } = setup();
+  const again = await call(env, '/forms/repair', { fields: { ...leak, place: '', 'f-spot': 'commons:97.5,36' } });
+  assert.equal(again.status, 422);
+  assert.match(again.body, /name="f-spot" value="commons:97\.5,36"[^>]*>\s*<details open>/);
+  for (const spot of ['commons:900,36', 'moon:1,1', 'constructor:1,1', 'commons:-1,5', 'commons:1', '0,0']) {
+    const { status, body } = await call(env, '/forms/repair', { fields: { ...leak, 'f-spot': spot } });
+    assert.equal(status, 422, spot);
+    assert.match(body, /Put the pin on the photo again, or take it off/);
+  }
+  assert.equal((await call(env, '/forms/repair', { fields: { ...leak, 'f-spot': '' } })).status, 303);
+  assert.equal(await db.prepare('SELECT * FROM map_places').first(), null);
+});
+
+test('only a form that asks for a spot may run the site’s script or ask where the phone is', async () => {
+  const { env } = setup();
+  const policies = async (path: string, e = env) => {
+    const { headers } = await call(e, path);
+    return [headers.get('content-security-policy')!, headers.get('permissions-policy')!];
+  };
+  const [scripts, permissions] = await policies('/forms/repair');
+  assert.match(scripts, /script-src 'self';/);
+  assert.match(permissions, /geolocation=\(self\)/);
+  const [others, nothing] = await policies('/forms/exterior-change');
+  assert.match(others, /script-src 'none'/);
+  assert.match(nothing, /geolocation=\(\)/);
+  const [both] = await policies('/forms/repair', setup({ TURNSTILE_SITE_KEY: '1x00000000000000000000AA', TURNSTILE_SECRET: 'x' }).env);
+  assert.match(both, /script-src 'self' https:\/\/challenges\.cloudflare\.com; frame-src https:\/\/challenges\.cloudflare\.com/);
 });
 
 test('reporting a problem with a part opens the repair form with the part picked', async () => {
@@ -522,6 +577,8 @@ test('the pack check catches forms that would not work', () => {
   assert.match(problems((f) => f.sections[0].fields.push(asksPart), rsvp), /only request forms can use/);
   assert.match(problems((f) => f.sections[0].fields.push(asksUrgency, { ...asksUrgency, id: 'u2' })), /one question of type "urgency"/);
   assert.match(formProblems({ ...pack, maintenance: undefined }).join('\n'), /needs maintenance\.json/);
+  assert.match(formProblems({ ...pack, map: undefined }).join('\n'), /needs "flat" in map\/map\.json/);
+  assert.match(problems((f) => (f.sections.flatMap((s) => s.fields).find((q) => q.type === 'spot')!.required = true), repair), /can't be required/);
   assert.match(problems((f) => (f.note = 'See [this](javascript:alert)')), /links to "javascript:alert"/);
   assert.match(problems((f) => (f.sections[0].fields[1].id = 'change')), /twice/);
   assert.match(problems((f) => (f.template = true)), /can't be a template/);

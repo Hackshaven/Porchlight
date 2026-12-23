@@ -694,5 +694,21 @@
   "trust": [
     "Nothing here is real. The land, homes, trees and records were made up to show how the map works."
   ],
-  "credits": "Drawn by scripts/demo-map.ts. Viewer: three.js."
+  "credits": "Drawn by scripts/demo-map.ts. Viewer: three.js.",
+  "flat": {
+    "areas": {
+      "commons": {
+        "file": "flat.png",
+        "from": [
+          0,
+          0
+        ],
+        "to": [
+          160,
+          120
+        ]
+      }
+    },
+    "credit": "The picture is drawn by a script for the demo."
+  }
 }

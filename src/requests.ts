@@ -86,6 +86,8 @@ export interface NewRequest {
   homeId?: string;
   /** The form it came in on, with the answers as JSON (forms.ts). */
   form?: { id: string; answers: string };
+  /** Where they marked it on a form's photo. It goes on the board's map. */
+  spot?: { lon: number; lat: number };
 }
 
 const LIMITS = { title: 140, body: 5000, where: 200, name: 120, email: 200, phone: 40 };
@@ -162,6 +164,7 @@ export async function createRequest(db: Database, pack: Pack, r: NewRequest, now
     db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) VALUES (?, ?, 'requester', 'opened', 1, NULL)`).bind(id, at),
   ];
   if (r.form) statements.push(db.prepare('INSERT INTO request_answers (request_id, form_id, answers) VALUES (?, ?, ?)').bind(id, r.form.id, r.form.answers));
+  if (r.spot) statements.push(db.prepare("INSERT INTO map_places (request_id, lon, lat, source, at, actor) VALUES (?, ?, ?, 'map', ?, 'requester')").bind(id, r.spot.lon, r.spot.lat, at));
   // A records request starts its legal clock on receipt.
   const clock = r.kind === 'records' ? pack.law?.clocks.find((c) => c.id === 'records-request') : undefined;
   if (clock) {

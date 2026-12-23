@@ -92,6 +92,7 @@
           "title": "What you see",
           "fields": [
             { "id": "describe", "type": "paragraph", "label": "What is happening?", "hint": "What you see or hear, where it is, and whether it's getting worse. Please leave out anyone else's private details.", "required": true },
+            { "id": "spot", "type": "spot", "label": "Mark the spot on a photo", "hint": "Most useful outside, such as for a sprinkler, a fence or a tree." },
             { "id": "since", "type": "choice", "label": "When did it start?", "options": ["Today", "In the past week", "In the past month", "Longer ago", "I'm not sure"] },
             { "id": "water", "type": "choice", "label": "Is water getting into a home?", "required": true, "options": ["No", "Yes, right now", "Yes, when it rains or snows", "I'm not sure"] }
           ]

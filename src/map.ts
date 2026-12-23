@@ -118,6 +118,15 @@ export interface TreeList {
   missing?: string;
 }
 
+/** A plain photo of an area from straight above, north up, on which people can mark a spot. */
+export interface FlatPhoto {
+  /** A picture in the map folder. Unlike the map's other files it is public, like the pack's art. */
+  file: string;
+  /** The southwest and northeast corners of what it shows, in the area's meters. */
+  from: Spot;
+  to: Spot;
+}
+
 export interface MapManifest {
   version: 1;
   title: string;
@@ -138,6 +147,8 @@ export interface MapManifest {
   planned?: Array<{ name: string; needs: string; audience: MapAudience }>;
   trust?: string[];
   credits?: string;
+  /** Photos for a form's "spot" question, by area id (docs/map.md). Everyone who can open the form sees them. */
+  flat?: { areas: Record<string, FlatPhoto>; credit?: string };
 }
 
 /** One line of the plain list beside the map. */
@@ -174,7 +185,8 @@ export interface BuiltMap {
   inside: Record<string, AreaItems>;
   /** For each layer staff can flag: its sections by id, so the Worker knows what a flag is about. */
   sections?: Record<string, Record<string, MapSection>>;
-  viewer: { js: string; css: string };
+  /** `spot` is the script for marking a spot on a flat photo, when there are any. */
+  viewer: { js: string; css: string; spot?: string };
 }
 
 export const mayOpen = (map: BuiltMap | undefined, level: MapAudience): map is BuiltMap => Boolean(map) && rank(level) >= rank(map!.manifest.audience);

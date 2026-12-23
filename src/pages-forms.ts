@@ -2,17 +2,18 @@
 // from a template, the answers and the totals). A question that depends on an earlier answer is
 // shown and hidden by CSS alone, and the printed page is the same form on paper.
 
-import type { FormDef, FormField, OnlyWhen, Pack, Part } from './types.ts';
+import type { FormDef, FormField, OnlyWhen, Pack } from './types.ts';
 import { escapeHtml as e, inline } from './markdown.ts';
 import { layout } from './render.ts';
 import { showDate } from './clocks.ts';
 import { KINDS, URGENCIES, type Kind } from './requests.ts';
 import {
-  ABOUT_KEYS, ABOUT_MAX, answerText, asksSpot, editable, FORM_MAX, inputName, parseAnswers, partField, perHome, plainWords, whoFor,
+  ABOUT_KEYS, ABOUT_MAX, answerText, asksSpot, editable, FORM_MAX, fieldOf, inputName, parseAnswers, perHome, plainWords, whoFor,
   type About, type AnswerRow, type LiveForm, type Total, type Typed,
 } from './forms.ts';
 import type { HomeRow } from './homes.ts';
 import { answerList, emergencyNote, fileField, problemsBox, stampText } from './pages-requests.ts';
+import { SPOT_STYLE, spotField, spotScript } from './pages-spot.ts';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
 
@@ -75,7 +76,7 @@ class Conditions {
 /** Kept apart from `optionId`: a question named "color-1" isn't the second answer to "color". */
 const controlId = (field: { id: string }) => `q-${field.id}`;
 
-function fieldHtml(f: FormField, typed: Typed, conditions: Conditions, always: boolean, parts: Part[]): string {
+function fieldHtml(pack: Pack, f: FormField, typed: Typed, conditions: Conditions, always: boolean): string {
   const { cls, note } = conditions.use(f.only);
   const name = inputName(f);
   const id = controlId(f);
@@ -102,7 +103,10 @@ function fieldHtml(f: FormField, typed: Typed, conditions: Conditions, always: b
         .join('');
       return `<fieldset class="field${cls}"><legend>${inline(f.label)}${hint}</legend>${note}<div class="picks">${picks}</div></fieldset>`;
     }
+    case 'spot':
+      return spotField(pack, { name, value, cls, legend: `${inline(f.label)}${hint}`, note });
     case 'part': {
+      const parts = pack.maintenance?.parts || [];
       const options = parts.map((p) => `<option value="${e(p.id)}"${values.includes(p.id) ? ' selected' : ''}>${e(p.label)}</option>`).join('');
       return wrap(`<label for="${id}">${inline(f.label)}${hint}</label><select id="${id}" name="${name}"${must}><option value="">${f.required ? 'Choose one' : 'Not sure, or not on this list'}</option>${options}</select><p class="onpaper">Circle one: ${e(parts.map((p) => p.label).join(' · '))}</p>`);
     }
@@ -121,13 +125,13 @@ function fieldHtml(f: FormField, typed: Typed, conditions: Conditions, always: b
 }
 
 /** A form's own questions, and the CSS that shows the right ones. */
-function questions(def: FormDef, typed: Typed, uploads: boolean, parts: Part[] = []): { html: string; style: string; unchecked: string } {
+function questions(pack: Pack, def: FormDef, typed: Typed, uploads: boolean): { html: string; style: string; unchecked: string } {
   const conditions = new Conditions(def);
   const html = def.sections
     .map((s, i) => {
       const { cls, note } = conditions.use(s.only);
       const fields = s.fields.map((f) => {
-        if (f.type !== 'files') return fieldHtml(f, typed, conditions, !s.only, parts);
+        if (f.type !== 'files') return fieldHtml(pack, f, typed, conditions, !s.only);
         return uploads ? fileField(plainWords(f.label), f.hint || 'Optional.') : `<p class="card"><strong>${e(plainWords(f.label))}.</strong> ${inline(f.hint || '')} <span class="noprint">The manager will tell you where to send these.</span></p>`;
       });
       return `<section class="form-part${cls}"${s.title ? ` aria-labelledby="part-${i}"` : ''}>${s.title ? `<h2 id="part-${i}">${e(s.title)}</h2>` : ''}${note}${s.text ? `<p>${inline(s.text)}</p>` : ''}${fields.join('')}</section>`;
@@ -135,7 +139,7 @@ function questions(def: FormDef, typed: Typed, uploads: boolean, parts: Part[] =
     .join('');
   // The same goes for a half-typed date in a hidden question. There the site checks the whole form.
   const hidesDate = def.sections.some((s) => s.fields.some((f) => f.type === 'date' && (s.only || f.only)));
-  return { html, style: FORM_STYLE + (partField(def) ? PART_STYLE : '') + conditions.style(), unchecked: hidesDate ? ' novalidate' : '' };
+  return { html, style: FORM_STYLE + (fieldOf(def, 'part') ? PART_STYLE : '') + (fieldOf(def, 'spot') ? SPOT_STYLE : '') + conditions.style(), unchecked: hidesDate ? ' novalidate' : '' };
 }
 
 const ABOUT_FIELDS: Record<About, { label: string; staffLabel: string; type: string; complete: string }> = {
@@ -196,7 +200,7 @@ function earlierNote(form: LiveForm, fill: FillIn): string {
 export function fillPage(pack: Pack, form: LiveForm, fill: FillIn): string {
   const { def } = form;
   const isRequest = def.becomes === 'request';
-  const { html, style, unchecked } = questions(def, fill.typed, fill.uploads, pack.maintenance?.parts);
+  const { html, style, unchecked } = questions(pack, def, fill.typed, fill.uploads);
   const picked = fill.typed.home?.[0];
   const home = !perHome(def)
     ? ''
@@ -224,7 +228,8 @@ ${fill.check}
 <p class="noprint" style="margin:0"><small>${e(after)}</small></p>
 <div><button class="btn" type="submit">${e(def.button || (isRequest ? 'Send the request' : 'Send my answer'))}</button></div>
 </form>
-${paper ? PAPER_NOTE : ''}`);
+${paper ? PAPER_NOTE : ''}
+${fieldOf(def, 'spot') ? spotScript(pack) : ''}`);
   const intro = [e(def.summary), closes(form) && `<strong>${e(closes(form))}</strong>`].filter(Boolean).join(' ');
   return layout(pack, form.title, '/forms', body, { title: form.title, intro, up: [['/forms', 'Forms']] }, style);
 }
@@ -373,7 +378,7 @@ export function deskForm(pack: Pack, staff: string, form: LiveForm, view: DeskFo
   const list = !rows.length
     ? `<p>${forStaff ? 'Nothing here yet.' : 'No answers yet.'}</p>`
     : `${shown.length < rows.length ? `<p>These are the newest ${SHOWN}. ${forStaff ? 'The download has' : 'The totals and the download cover'} them all.</p>` : ''}<ol class="events">${(forStaff ? [...shown].reverse() : shown)
-        .map((a) => `<li><p class="meta">${meta(a)}</p>${whoSent(form, a) ? `<p style="margin:0 0 8px">${whoSent(form, a)}</p>` : ''}${answerList(parseAnswers(a.answers) || [])}${remove(a)}</li>`)
+        .map((a) => `<li><p class="meta">${meta(a)}</p>${whoSent(form, a) ? `<p style="margin:0 0 8px">${whoSent(form, a)}</p>` : ''}${answerList(pack, parseAnswers(a.answers) || [])}${remove(a)}</li>`)
         .join('')}</ol>`;
   const { started } = form;
   const settings = started && canAct
@@ -405,7 +410,7 @@ ${list}</section>
 export function addPage(pack: Pack, staff: string, form: LiveForm, typed: Typed, problems: string[], homes: string[]): string {
   const { def } = form;
   const forStaff = whoFor(def) === 'staff';
-  const { html, style, unchecked } = questions(def, typed, false);
+  const { html, style, unchecked } = questions(pack, def, typed, false);
   const home = perHome(def)
     ? `<div><label for="place">Which home is it for? <span class="hint">The address. Each home has one answer.</span></label><input id="place" name="place" type="text" list="homes" maxlength="${ABOUT_MAX.place}" required value="${e(typed.place?.[0] || '')}"><datalist id="homes">${homes.map((h) => `<option value="${e(h)}"></option>`).join('')}</datalist></div>`
     : '';

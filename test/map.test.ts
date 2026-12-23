@@ -43,7 +43,7 @@ const FENCES = layer('fences').data as string;
 
 // ---------- who may see what
 
-test('visitors get the map page, with a script policy no other page has', async () => {
+test('visitors get the map page, with a script policy of its own', async () => {
   const res = await get('/map');
   assert.equal(res.status, 200);
   const policy = res.headers.get('content-security-policy')!;
@@ -214,7 +214,9 @@ const of = (m: MapManifest, id: string) => m.layers.find((l) => l.id === id)!;
 test('the demo map passes, and every file in its folder is used', () => {
   assert.equal(problems(() => {}), '');
   const { output } = buildMap(source, { community: { signIn: {} } as Pack['community'] }, read);
-  assert.equal(output.size, readdirSync(folder).filter((f) => f !== 'map.json').length);
+  // The flat photo goes with the pack's art, because a public form shows it.
+  assert.equal(output.size, readdirSync(folder).filter((f) => f !== 'map.json' && f !== 'flat.png').length);
+  assert.match(pack.art!['map/flat.png'].src, /^\/art\/flat-[0-9a-f]{10}\.png$/);
 });
 
 test('a file is as open as its most open layer, but never more open than the map', () => {
@@ -257,6 +259,16 @@ test('the build explains bad paths, files and settings', () => {
 });
 
 /** The demo map with one of its JSON files changed. */
+test('the build checks what a flat photo covers', () => {
+  const flat = (change: (f: { file: string; from: number[]; to: number[] }) => void) => problems((m) => change(m.flat!.areas.commons));
+  assert.match(flat((f) => (f.to = [400, 120])), /inside the area/);
+  assert.match(flat((f) => (f.from = [160, 0])), /southwest and northeast corners/);
+  assert.match(flat((f) => (f.from = ['0', 0] as never)), /southwest and northeast corners/);
+  assert.match(flat((f) => (f.to = [80, 120])), /flat\.png is 1280 by 960 pixels, which isn't the shape/);
+  assert.match(problems((m) => (m.flat!.areas = {})), /flat needs areas/);
+  assert.match(problems((m) => (m.flat!.areas = { moon: m.flat!.areas.commons })), /"moon" names an unknown area/);
+});
+
 const changed = (file: string, change: (data: any) => void) =>
   problems(() => {}, { signIn: {} }, (p) => {
     if (p !== file) return read(p);

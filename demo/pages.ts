@@ -108,6 +108,7 @@ export function aboutPage(pack: Pack, packFiles: string[]): string {
   const body = main(`<section aria-labelledby="h-try"><h2 id="h-try">Things to try</h2>
 <ul>
 <li><a href="/request?kind=maintenance&amp;part=gutters&amp;title=Loose%20gutter&amp;where=8%20Orchard%20Lane&amp;body=The%20gutter%20over%20the%20garage%20is%20hanging%20loose.">Send a request</a>, then answer it from the <a href="/desk">staff desk</a>. The bar at the top takes you from one side to the other.</li>
+${pack.map?.manifest.flat ? '<li>Open <a href="/forms/repair">the repair form</a> and mark the spot on the photo. After you send it, the pin is on <a href="/desk/map">the board\'s map</a>.</li>' : ''}
 <li>Open <a href="/desk/r/A-0002">a solar panel application</a> and mark it complete. That starts the board's ${pack.community.clocks.architecturalDecisionDays ?? 45}-day clock.</li>
 ${pack.forms ? '<li>Fill in <a href="/forms/exterior-change">an exterior change request</a>: pick a fence or solar panels and the form asks about them. Then <a href="/desk/forms">start an RSVP or a straw poll</a> from a template and watch the totals.</li>' : ''}
 <li>See <a href="/me">an owner's page</a> as Jordan Lee, with their paint colors and requests.</li>

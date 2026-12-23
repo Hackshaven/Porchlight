@@ -30,8 +30,10 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'forms', title: 'Forms', path: '/forms' },
   { name: 'form-request', title: 'A request form', path: '/forms/exterior-change' },
   { name: 'form-repair', title: 'A repair request', path: '/forms/repair?part=gutters' },
+  { name: 'form-spot', title: 'Marking the spot on a repair request', path: '/forms/repair' },
   { name: 'form-rsvp', title: 'An RSVP', path: '/forms/rsvp/potluck-on-the-green' },
   { name: 'form-tracking', title: 'A request that came in on a form', path: '/r/sample-link-for-request-A-0002' },
+  { name: 'form-tracking-spot', title: 'A request with its spot marked', path: '/r/sample-link-for-request-M-0002' },
   { name: 'tracking', title: "A request, the resident's side", path: '/r/sample-link-for-request-A-0001' },
   { name: 'signin', title: 'Sign in', path: '/signin' },
   { name: 'desk', title: 'Staff desk', path: '/desk' },
@@ -158,6 +160,12 @@ async function photograph(browser: Browser, url: string): Promise<Map<string, Sh
       const response = await page.goto(url + p.path, { waitUntil: 'load' });
       // Pictures further down load only when they are near the screen.
       await page.evaluate(() => Promise.all([...document.images].map((img) => ((img.loading = 'eager'), img.decode().catch(() => undefined)))));
+      // A form's photo opens with a press. Its picture loads then.
+      if (p.name === 'form-spot') {
+        await page.click('.spot summary');
+        await page.evaluate(() => Promise.all([...document.images].map((img) => img.decode().catch(() => undefined))));
+        await page.click('.spot-window');
+      }
       // The 3D map draws after the page loads. Its message goes away when it is ready.
       if (await page.$('canvas#view')) await page.waitForSelector('#load', { state: 'hidden', timeout: 60_000 });
       shots.set(`${p.name}-${size.name}`, {
