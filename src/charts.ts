@@ -42,7 +42,7 @@ export const CHART_STYLE = `
 `;
 
 /** Round steps from 0 to the largest value or just past it: up to five of them, and at least one, so a chart of zeros has a scale. */
-function steps(max: number): number[] {
+export function steps(max: number): number[] {
   const rough = Math.max(max, 4) / 4;
   const size = 10 ** Math.floor(Math.log10(rough));
   const step = [1, 2, 2.5, 5, 10].map((n) => n * size).find((n) => n >= rough)!;

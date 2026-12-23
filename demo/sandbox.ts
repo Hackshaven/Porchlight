@@ -13,6 +13,7 @@ import type { RateLimiter } from '../src/guard.ts';
 import { timeZoneOf } from '../src/requests.ts';
 import { SESSION_COOKIE, SESSION_DAYS, cookie, createSession, readCookie, SIGNIN_COOKIE, stamp, type OutgoingEmail } from '../src/signin.ts';
 import { loadSamples, RESIDENT } from './samples.ts';
+import type { DemoWeather } from './weather.ts';
 import { inboxPage, SIDES, withDemoBar, type OutboxRow } from './pages.ts';
 
 /** What scripts/build-demo.ts writes to src/generated/demo.json. */
@@ -23,6 +24,8 @@ export interface DemoBuild {
   migrations: string[];
   /** SQL that loads the demo's document library. */
   library: string;
+  /** The made-up weather: what the climate page shows as of the build, and snow days for a year past it. */
+  weather?: DemoWeather;
   /** Changes whenever a sandbox made by an older version would no longer fit. */
   version: string;
 }
@@ -134,7 +137,7 @@ export class DemoSandbox {
       this.storage.sql.exec(DEMO_TABLES);
       this.storage.sql.exec(this.build.library);
     });
-    await loadSamples(this.db, this.build.pack, this.board, this.manager);
+    await loadSamples(this.db, this.build.pack, this.board, this.manager, new Date(), this.build.weather);
     await this.storage.setAlarm(Date.now() + (shared ? 2 * COPY_HOURS : COPY_HOURS) * 3_600_000);
     this.storage.sql.exec('CREATE TABLE demo_ready (at TEXT)');
   }

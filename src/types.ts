@@ -383,6 +383,42 @@ export interface BoardPack {
   coming?: Array<{ id: string; title: string; text: string }>;
 }
 
+/** When a snow crew comes, by the inches on the ground. Dates are the first and last day it covers. */
+export interface SnowAgreement {
+  /** What people call it, such as "2027-28 agreement". */
+  label: string;
+  from: string;
+  to: string;
+  /** Inches at which walks are shoveled, streets are plowed, and it counts as an emergency. */
+  shovel: number;
+  plow?: number;
+  emergency?: number;
+}
+
+/** The parts of the climate page a community can write its own points for. */
+export const CLIMATE_SECTIONS = ['snow', 'bills', 'freeze', 'season', 'work', 'wind', 'hail', 'flood'] as const;
+export type ClimateSection = (typeof CLIMATE_SECTIONS)[number];
+
+/** weather.json: turns on weather on the board calendar and the climate page (docs/climate.md). */
+export interface WeatherPack {
+  /** Latitude and longitude of the community's middle. */
+  at: [number, number];
+  /** Miles around it whose rain and snow gauges count. Left out, it starts at 1.5 and widens where gauges are few. */
+  near?: number;
+  /** NOAA IDs of gauges, stations or airports to leave out. */
+  skip?: string[];
+  agreements?: SnowAgreement[];
+  /** Days to mark on the hail chart, such as when the roofs were replaced. */
+  marks?: Array<{ day: string; label: string }>;
+  /** What the records mean for this board, in its own words. */
+  notes?: {
+    /** The day they were written, shown with them. */
+    written: string;
+    /** `title` replaces the heading the app writes. Points may hold **bold** and [links](https://example.org). */
+    sections: Partial<Record<ClimateSection, { title?: string; points?: string[] }>>;
+  };
+}
+
 /** What a form can ask for. "part", "urgency" and "spot" fill in the request's own fields. */
 export const FIELD_TYPES = ['text', 'paragraph', 'choice', 'choices', 'date', 'number', 'agree', 'files', 'part', 'urgency', 'spot'] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
@@ -462,6 +498,8 @@ export interface Pack {
   forms?: FormDef[];
   /** The board room, when the pack has a board.json. */
   board?: BoardPack;
+  /** Weather in the board room, when the pack has a weather.json. */
+  weather?: WeatherPack;
   theme: Theme;
   maintenance?: Maintenance;
   paint?: Paint;

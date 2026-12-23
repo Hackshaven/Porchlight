@@ -10,6 +10,8 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { demoWeather } from '../demo/weather.ts';
+import { addDays } from '../src/weather-facts.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const packDir = join(root, 'packs', 'demo');
@@ -36,8 +38,13 @@ const packFiles = readdirSync(packDir, { recursive: true, withFileTypes: true })
 // A visitor's copy is made by one version. When the tables, documents or samples change,
 // a new version starts fresh copies instead of reading old ones.
 const hash = createHash('sha256');
-for (const part of [...migrations, library, readFileSync(join(root, 'demo', 'samples.ts'), 'utf8'), readFileSync(join(root, 'demo', 'reports.ts'), 'utf8'), readFileSync(join(root, 'demo', 'sandbox.ts'), 'utf8')]) hash.update(part).update('\0');
+for (const part of [...migrations, library, readFileSync(join(root, 'demo', 'samples.ts'), 'utf8'), readFileSync(join(root, 'demo', 'reports.ts'), 'utf8'), readFileSync(join(root, 'demo', 'weather.ts'), 'utf8'), readFileSync(join(root, 'demo', 'sandbox.ts'), 'utf8')]) hash.update(part).update('\0');
+
+// Working out 26 years of weather takes about a second, too long for a page, so it's done here.
+// The snow days run a year ahead, and a copy takes the ones up to its own day.
+const today = new Date().toISOString().slice(0, 10);
+const weather = { facts: demoWeather(today).facts, days: demoWeather(addDays(today, 400)).days };
 
 const pack = JSON.parse(readFileSync(join(root, 'src', 'generated', 'pack.json'), 'utf8'));
-writeFileSync(join(root, 'src', 'generated', 'demo.json'), JSON.stringify({ pack, packFiles, migrations, library, version: hash.digest('hex').slice(0, 12) }));
+writeFileSync(join(root, 'src', 'generated', 'demo.json'), JSON.stringify({ pack, packFiles, migrations, library, weather, version: hash.digest('hex').slice(0, 12) }));
 console.log(`Built the demo: ${migrations.length} migrations, ${packFiles.length} files in the package.`);

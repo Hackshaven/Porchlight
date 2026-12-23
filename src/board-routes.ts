@@ -20,6 +20,9 @@ import { countItems, filedFor } from './intake.ts';
 import { intakeRoutes } from './intake-routes.ts';
 import { listMinutes, outcomeOf } from './minutes.ts';
 import { fromMinutes, minutesRoutes } from './minutes-routes.ts';
+import { dayMarks } from './pages-weather.ts';
+import { notesIn, weatherBetween } from './weather.ts';
+import { weatherRoutes } from './weather-routes.ts';
 import { filedSection, INBOX } from './pages-intake.ts';
 import { capital, MINUTES, minutesHref, minutesSection } from './pages-minutes.ts';
 import { createFeed, feedPath, listFeeds, turnOffFeed } from './feeds.ts';
@@ -127,7 +130,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
 
   const report = await reportRoutes(form, url, path, db, pack, ctx, http, ai, now);
   if (report) return report;
-  const own = (await intakeRoutes(form, url, path, db, pack, ctx, http, now)) || (await minutesRoutes(form, url, path, db, pack, ctx, http, ai, now));
+  const own = (await intakeRoutes(form, url, path, db, pack, ctx, http, now)) || (await minutesRoutes(form, url, path, db, pack, ctx, http, ai, now)) || (await weatherRoutes(form, url, path, db, pack, ctx, http, now));
   if (own) return own;
 
   if (path === '/desk/board/feedback') {
@@ -299,7 +302,8 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     const asked = url.searchParams.get('month') || '';
     const month = MONTH.test(asked) ? asked : ctx.today.slice(0, 7);
     const entries = calendarEntries(pack, dates, await listItems(db, 'project'));
-    return http.page(calendarPage(pack, ctx, dates, notice, undefined, { month, entries }));
+    const weather = pack.weather ? dayMarks(pack, await weatherBetween(db, `${month}-01`, `${month}-31`), await notesIn(db, month)) : undefined;
+    return http.page(calendarPage(pack, ctx, dates, notice, undefined, { month, entries, weather }));
   }
 
   const meeting = /^\/desk\/board\/meeting\/(\d{4}-\d{2}-\d{2}|next)(?:\/([^/]+))?$/.exec(path);

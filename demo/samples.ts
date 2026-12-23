@@ -17,6 +17,7 @@ import { readManagement } from '../src/management.ts';
 import { sortPages, splitPages } from '../src/report-text.ts';
 import { lonlat } from '../viewer/geo.js';
 import { SAMPLE_DETAILS, SAMPLE_EMAIL, SAMPLE_FILED_EMAIL, SAMPLE_MINUTES, SAMPLE_TRANSCRIPT, SAMPLE_WALK, SAMPLE_WALK_TITLE } from './minutes.ts';
+import type { DemoWeather } from './weather.ts';
 import { SAMPLE_CHECKED, SAMPLE_CHECKED_DOCS, SAMPLE_PACKET_DOCS, SAMPLE_SUMMARY, sampleFinancials, sampleManagement } from './reports.ts';
 
 /** The made-up owner a visitor can sign in as. */
@@ -181,7 +182,7 @@ function startOfDay(timeZone: string, now: Date): number {
 }
 
 /** Fills an empty sandbox with the made-up people and requests. */
-export async function loadSamples(db: Database, pack: Pack, staff: string, manager: string, now = new Date()): Promise<void> {
+export async function loadSamples(db: Database, pack: Pack, staff: string, manager: string, now = new Date(), weather?: DemoWeather): Promise<void> {
   // Counted from the start of the community's day, so every copy made that day holds the same
   // times: a form someone opened in the shared copy still fits the copy their first save makes.
   const start = startOfDay(timeZoneOf(pack), now);
@@ -238,6 +239,7 @@ export async function loadSamples(db: Database, pack: Pack, staff: string, manag
   if (pack.forms) formSamples(add, at, day, pack, staff);
   if (pack.board) boardSamples(add, at, day, staff);
   if (pack.board?.reports) reportSamples(add, at, day, staff, pack.board.reports.known || []);
+  if (pack.weather && weather) weatherSamples(add, at, day, staff, weather);
   await db.batch(run);
   if (pack.faq) await answerSamples(db, at, day, pack, staff);
 }
@@ -433,6 +435,20 @@ function boardSamples(add: Add, at: (ago: number, minutes?: number) => string, d
   const next = `${written(meeting)}, 6 PM`;
   add("INSERT INTO board_minutes (meeting_id, details, text, drafted_by, status, created_at, created_by, updated_at, updated_by) VALUES ('D-1', ?, ?, 'ai', 'draft', ?, ?, ?, ?)",
     JSON.stringify({ ...SAMPLE_DETAILS, next }), SAMPLE_MINUTES, at(4), staff, at(4), staff);
+}
+
+/** The made-up weather up to yesterday, and what was billed for two of the snow days. */
+function weatherSamples(add: Add, at: (ago: number, minutes?: number) => string, day: (ago: number) => string, staff: string, weather: DemoWeather): void {
+  const known = weather.days.filter((d) => d.day <= day(1));
+  add("INSERT INTO weather_days (day, kind, amount, detail) SELECT json_extract(value, '$.day'), json_extract(value, '$.kind'), json_extract(value, '$.amount'), json_extract(value, '$.detail') FROM json_each(?)", JSON.stringify(known));
+  for (const f of weather.facts) {
+    add('INSERT INTO weather_facts (id, value, through, updated_at) VALUES (?, ?, ?, ?)', f.id, JSON.stringify(f.value), f.id === 'gauges' ? day(1) : f.through, at(0));
+  }
+  const deep = known.filter((d) => d.kind === 'snow' && d.amount >= 2).sort((a, b) => a.day.localeCompare(b.day));
+  for (const [back, number, bill, over] of [[1, 318, 640, 0], [2, 311, 910, 2]]) {
+    const d = deep[deep.length - back];
+    if (d) add('INSERT INTO weather_notes (day, text, at, actor) VALUES (?, ?, ?, ?)', d.day, `Invoice ${number} for $${bill} says ${Math.ceil(d.amount) + over} inches.`, at(1, back), staff);
+  }
 }
 
 /** Questions the board already has, beside the ones the sample reports raise. Ages in days. */
