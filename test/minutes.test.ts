@@ -167,7 +167,7 @@ test('a motion keeps only the names and the count the recording backs up', () =>
   const parts = partsOf('[0:03] Riley: Do I have a motion on the paint?\n[0:09] Casey: I move that we approve it.\n[0:14] Morgan: Second.\n[0:20] Riley: All in favor? That\'s three. It passes.\n[4:00] Casey: I move to wait on the fence.\n[4:05] Riley: No second? Then it fails.');
   const line = (text: string) => finishMinutes(text, parts).split('\n')[0];
   assert.equal(line('! Motion to approve the paint, by Casey, seconded by Morgan. Passed, 3 to 0. [P1]'), '! Motion to approve the paint, by Casey, seconded by Morgan. Passed, 3 to 0. [0:03 to 4:00] [check: the motion and the vote]');
-  assert.equal(line('! Motion to approve the paint, by Riley, seconded by Morgan. Passed, 5 to 0. [P1]'), "! Motion to approve the paint, seconded by Morgan. Passed. [0:03 to 4:00] [check: the motion and the vote. The recording doesn't back up who moved it or the count]");
+  assert.equal(line('! Motion to approve the paint, by Riley, seconded by Morgan. Passed, 5 to 0. [P1]'), "! Motion to approve the paint, seconded by Morgan. Passed. [0:03 to 4:00] [check: the motion and the vote. The recording doesn't back up who moved it or the count. Casey may have moved it]");
   assert.equal(line('! Motion to wait on the fence, by Casey, seconded by Riley. Failed. [P2]'), "! Motion to wait on the fence, by Casey. Failed. [4:00 to 4:05] [check: the motion and the vote. The recording doesn't back up who seconded it]");
 });
 
@@ -218,12 +218,61 @@ test('asking for a motion or a vote is not making one', () => {
 
 test('a mover and a second are the people the recording shows', () => {
   const line = 'Motion to approve the paint, by Riley Stone, seconded by Morgan. Passed.';
-  assert.deepEqual(heard(line, '[0:03] Casey Stone: I move to approve the paint.\n[0:08] Morgan: Second.'), ['Motion to approve the paint, seconded by Morgan. Passed.', 'who moved it'], 'a shared last name');
+  assert.deepEqual(heard(line, '[0:03] Casey Stone: I move to approve the paint.\n[0:08] Morgan: Second.'), ['Motion to approve the paint, seconded by Morgan. Passed.', 'who moved it. Casey Stone may have moved it'], 'a shared last name');
   assert.deepEqual(heard(line, '[0:03] Speaker 1: I move to approve the paint.\n[0:08] Speaker 4: Second.'), ['Motion to approve the paint. Passed.', 'who moved it or who seconded it'], 'voices nobody named');
   assert.deepEqual(heard(line, '[0:03] Riley: I move to approve the paint.\n[0:08] Morgan: Second.'), [line, ''], 'a short form');
-  assert.deepEqual(heard('Motion to approve the paint, by Riley. Passed.', '[0:03] Riley Stone: I move to approve the paint.\n[0:08] Riley Brooks: Fine.'), ['Motion to approve the paint. Passed.', 'who moved it'], 'a short form of two people');
+  assert.deepEqual(heard('Motion to approve the paint, by Riley. Passed.', '[0:03] Riley Stone: I move to approve the paint.\n[0:08] Riley Brooks: Fine.'), ['Motion to approve the paint. Passed.', 'who moved it. Riley Stone may have moved it'], 'a short form of two people');
   const bid = 'Motion to approve the proposal by Example Tree Care, by Casey, seconded by Morgan. Passed.';
   assert.deepEqual(heard(bid, '[0:03] Casey: I move to approve the bid.\n[0:08] Morgan: I second that.'), [bid, ''], 'a company is not who moved it');
+});
+
+test('the note says who the recording shows instead, when it shows one person', () => {
+  const line = 'Motion to adjourn, by Morgan, seconded by Riley. Passed.';
+  assert.deepEqual(heard(line, '[0:03] Morgan: Thank you, everyone.\n[0:06] Casey: I vote to adjourn.\n[0:09] Riley: I second.'), ['Motion to adjourn, seconded by Riley. Passed.', 'who moved it. Casey may have moved it']);
+  assert.deepEqual(heard(line, '[0:03] Morgan: I move to adjourn.\n[0:09] Casey: Second.'), ['Motion to adjourn, by Morgan. Passed.', 'who seconded it. Casey may have seconded it']);
+  assert.deepEqual(heard(line, '[0:03] Speaker 1: I move to adjourn.\n[0:09] Riley: I second.')[1], 'who moved it', 'a voice nobody named');
+  assert.deepEqual(heard('Motion to approve the paint, by Morgan. Passed.', '[0:03] Casey: I move to renew the insurance.\n[1:00] Riley: I move to hire the lifeguards.')[1], 'who moved it', 'two motions on other things');
+  assert.deepEqual(heard('Motion to approve the paint, by Morgan. Passed.', '[0:03] Casey: I move to renew the insurance.\n[1:00] Riley: I move to approve the paint.')[1], 'who moved it. Riley may have moved it', 'the motion that is about the same thing');
+});
+
+/** Enough talk to fill a part, about nothing in the draft. */
+const talk = (who: string, about: string) => `${who}: ${`We went over the ${about} once more and what comes next for it. `.repeat(8).trim()}`;
+
+test('a stretch that no line comes from is marked where it belongs', () => {
+  const parts = partsOf([`[0:00] ${talk('Riley', 'pond')}`, `[3:10] ${talk('Casey', 'reports')}`, `[6:20] ${talk('Morgan', 'gate')}`, `[9:30] ${talk('Riley', 'paint')}`, `[12:40] ${talk('Riley', 'picnic')}`, '[15:50] Riley: Thanks. Good night.'].join('\n'));
+  assert.equal(parts.length, 6);
+  const draft = (...lines: string[]) => finishMinutes(lines.join('\n'), parts);
+  assert.equal(
+    draft('# Pond', '- The board reviewed the pond. [P1]', '# Paint', '- The board reviewed the paint. [P4][P5]'),
+    '# Pond\n- The board reviewed the pond. [0:00 to 3:10]\n[check: whether something is missing. No line comes from 3:10 to 9:30]\n\n# Paint\n- The board reviewed the paint. [9:30 to 15:50]',
+    'two parts in a row are one stretch, and a goodbye is none',
+  );
+  assert.match(draft('# Paint', '- The board reviewed the paint. [P2][P3][P4][P5]'), /^# Paint\n\[check: whether something is missing\. No line comes from 0:00 to 3:10\]\n- /);
+  assert.doesNotMatch(draft('# Pond', '- The board reviewed the pond. [P1][P2]', '# Executive session', '- Casey spoke about a contract dispute with a vendor. [P3]', '# Paint', '- The board reviewed the paint. [P4][P5]'), /No line comes from/, 'what was left out of a closed session is not missing');
+  assert.doesNotMatch(draft('# Pond', '- The board reviewed the pond. [P1][P2][P3]', '# Adjournment', '! Motion to adjourn, by Riley. [P4]'), /No line comes from/, 'talk after the end');
+});
+
+test('a slate of officers without a president is marked', () => {
+  const parts = partsOf('[0:03] Riley: Casey takes treasurer and Morgan takes secretary.\n[0:20] Casey: Fine with me.');
+  const note = 'whether a president was chosen too. The draft names none';
+  const draft = (...lines: string[]) => finishMinutes(lines.map((l) => `${l} [P1]`).join('\n'), parts);
+  assert.ok(draft('- The board talked about filling the office of the previous president.', '! The board appointed Casey as Treasurer and Morgan as Secretary.').endsWith(`[check: ${note}]`));
+  assert.ok(draft('! The board elected Casey Treasurer.', '! The board elected Morgan Vice President.').endsWith(`[check: ${note}]`), 'one line for each office');
+  for (const lines of [
+    ['! The board appointed Riley as President, Casey as Treasurer and Morgan as Secretary.'],
+    ['! The board elected Riley President.', '! The board elected Casey Treasurer and Morgan Secretary.'],
+    ['! The board appointed Casey as Treasurer.'],
+    ['! The board agreed that the Treasurer and the Secretary will read the contract.'],
+  ]) assert.doesNotMatch(draft(...lines), /president was chosen/, lines[0]);
+});
+
+test('a task that two people have is marked', () => {
+  const parts = partsOf('[0:03] Casey: I can call the paint company about the gate.\n[0:20] Morgan: No, let me.\n[4:00] Riley: Good.\n[20:00] Riley: The pool is next.');
+  const draft = (...lines: string[]) => finishMinutes(lines.join('\n'), parts);
+  assert.match(draft('> Casey: call the paint company about the gate. [P1]', '> Morgan: Call the paint company about the gate. [P2]'), /^> Morgan: .* \[check: who has this task\. Casey has the same one\]$/m);
+  for (const other of ['> Casey: Call the paint company about the gate. [P2]', '> Morgan: Ask the pool company for a new gate key. [P2]', '> Morgan: Call the paint company about the gate. [P3]']) {
+    assert.doesNotMatch(draft('> Casey: call the paint company about the gate. [P1]', other), /who has this task/, other);
+  }
 });
 
 test('the opening keeps only the person and the time the recording backs up', () => {

@@ -205,6 +205,8 @@ function heardVoters(words: string, votes: Votes, everyone: string[]): { text: s
   return { text, gone, unsaid: votes.unnamed.some((v) => v !== 'yes') ? [...unsaid, unsaid.length ? 'someone else' : 'Someone'] : unsaid };
 }
 
+/** The one person who does this, or '' when nobody with a name does, or more than one. */
+const onlyOne = (acts: Act[], everyone: string[]) => (acts.length && acts.every((a) => a.who && samePerson(a.who, acts[0].who, everyone)) ? acts[0].who : '');
 const byThem = (acts: Act[], name: string, everyone: string[]) => acts.some((a) => a.who !== '' && samePerson(a.who, name, everyone));
 
 /** ", by Casey", "made by Casey" or "Motion by Casey". "The proposal by Example Tree Care" isn't who moved it. */
@@ -235,10 +237,12 @@ export function heardMotion(words: string, parts: Part[], next?: Part, everyone:
   const lines = close < 0 ? all : all.slice(0, close);
   const text = lines.map((l) => l.text).join('\n');
   const [moves, seconds] = [movesIn(lines), secondsIn(lines)];
-  const votes = votesIn(stretchFor(words, lines, everyone));
+  const { said, sure } = stretchFor(words, lines, everyone);
+  const votes = votesIn(said);
   const voters = heardVoters(words, votes, everyone);
   let out = words.replace(VOTERS, '').trim();
   const gone: string[] = [];
+  const instead: string[] = [];
   const count = TALLY.exec(out);
   // Counting who said what works only when everyone who voted has a name, and voted one way.
   const byRoll = (yes: number, no: number) => !votes.unnamed.length && votes.yes.length === yes && votes.no.length === no && !votes.yes.some((n) => votes.no.includes(n));
@@ -262,45 +266,50 @@ export function heardMotion(words: string, parts: Part[], next?: Part, everyone:
     if (seconder && !byThem(seconds, seconder[1], everyone)) {
       out = out.replace(SECONDER, '');
       gone.unshift('who seconded it');
+      const who = sure ? onlyOne(secondsIn(said), everyone) : '';
+      if (who) instead.unshift(`${who} may have seconded it`);
     }
     const [mover, moved] = [MOVER.exec(out), MOVED_IT.exec(out)];
     if ((mover && !byThem(moves, mover[1], everyone)) || (moved && !byThem(moves, moved[1], everyone))) {
       out = out.replace(MOVER, '').replace(MOVED_IT, 'A motion was made $2 ');
       gone.unshift('who moved it');
+      const who = sure ? onlyOne(movesIn(said), everyone) : '';
+      if (who) instead.unshift(`${who} may have moved it`);
     }
   }
   const what = isMotion ? 'the motion and the vote' : 'how the board decided';
-  const heard = [gone.length ? `The recording doesn't back up ${gone.join(' or ')}` : '', voters.unsaid.length ? `${voters.unsaid.join(' and ')} may have voted no or abstained` : ''].filter(Boolean);
+  const heard = [gone.length ? `The recording doesn't back up ${gone.join(' or ')}` : '', ...instead, voters.unsaid.length ? `${voters.unsaid.join(' and ')} may have voted no or abstained` : ''].filter(Boolean);
   return { words: out + voters.text, note: [what, ...heard].join('. ') };
 }
 
 /** Words that any motion has, so sharing them says nothing. */
 const ANY_MOTION = /^(?:motion|mov(?:e|ed|ing)|approv(?:e|ed|al)|second(?:ed)?|pass(?:ed)?|carried|failed|vot(?:e|ed|es|ing)|favor|opposed|board|that|this|with|from|have|will|would|make|made|like|there|then|they|them|their|what|when)$/;
-const topicWords = (text: string) => new Set((text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) || []).filter((w) => !ANY_MOTION.test(w)).map((w) => w.replace(/(?<=\p{L}{4})(?:ing|ed|es|s)$/u, '')));
+/** The words that say what a line is about, in a form that "painting" and "painted" share. */
+export const topicWords = (text: string) => new Set((text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) || []).filter((w) => !ANY_MOTION.test(w)).map((w) => w.replace(/(?<=\p{L}{4})(?:ing|ed|es|s)$/u, '')));
 const textOf = (lines: Said[]) => lines.map((l) => l.text).join('\n');
 
 /**
  * The stretch about this motion, from where someone makes it to where the next one is made, so that
  * nobody's vote on another motion counts. With more than one, it's the one that shares the most words.
  * A vote before any of them is on a motion from an earlier part. That's this one, unless a later
- * motion is plainly about the same thing.
+ * motion is plainly about the same thing. `sure` is false when which motion it is was only a guess.
  */
-function stretchFor(words: string, lines: Said[], everyone: string[]): Said[] {
+function stretchFor(words: string, lines: Said[], everyone: string[]): { said: Said[]; sure: boolean } {
   const starts = lines.flatMap((l, i) => (makesOne(l) ? [i] : []));
-  if (!starts.length) return lines;
+  if (!starts.length) return { said: lines, sure: true };
   const mover = MOVER.exec(words)?.[1] || MOVED_IT.exec(words)?.[1] || '';
   const about = topicWords(words.replace(VOTERS, '').replace(MOVER, '').replace(SECONDER, '').replace(MOVED_IT, ''));
   const shares = (said: Said[]) => [...topicWords(textOf(said))].filter((w) => about.has(w)).length;
   const best = starts.map((from, k) => {
     const made = lines[from];
-    // "So moved" answers a question, which says what it's about.
-    const bare = /\bso moved\b|\b(?:make|made) that motion\b/i.test(made.text);
+    // "So moved" and "I move that we approve it" answer a question, which says what it's about.
+    const bare = /\bso moved\b|\b(?:make|made) that motion\b|\b(?:accept|adopt|approve|do|pass|reject|table) (?:it|that|this)\b/i.test(made.text);
     const shared = shares(lines.slice(bare ? Math.max(from - 2, k ? starts[k - 1] + 1 : 0) : from, from + 1));
     return { said: lines.slice(from, starts[k + 1]), shared, score: shared * 2 + (mover && made.who && samePerson(made.who, mover, everyone) ? 1 : 0) };
   }).reduce((a, b) => (b.score > a.score ? b : a));
   const before = lines.slice(0, starts[0]);
   const { last } = votesIn(before);
-  return last < 0 || best.shared > 1 || best.shared > shares(before.slice(0, last + 1)) ? best.said : before;
+  return last < 0 || best.shared > 1 || best.shared > shares(before.slice(0, last + 1)) ? { said: best.said, sure: starts.length === 1 || best.shared > 0 } : { said: before, sure: false };
 }
 
 /** Whether someone says a time of day, in digits or in words: "6:02", "six oh two", "six o'clock". */
