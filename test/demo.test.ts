@@ -226,6 +226,30 @@ test('AI answers stop at the daily share, and the passages still show', async ()
   assert.equal(calls, before);
 });
 
+test("a visitor's edited answer shows on their site and in the AI's reading, and nobody else's", async () => {
+  const read: string[] = [];
+  const AI = {
+    run: async (_model: string, input: Record<string, unknown>) => {
+      read.push(JSON.stringify(input.messages));
+      return { choices: [{ message: { content: read.length === 1 ? 'snow' : 'Yes [1].' } }], usage: {} };
+    },
+  };
+  const { env } = setup({ AI });
+  const [v, other] = [visitor(env), visitor(env)];
+  const page = await v.go('/desk/answers/who-shovels-the-snow');
+  const field = (name: string) => new RegExp(`name="${name}"[^>]*value="([^"]*)"`).exec(page.body)![1];
+  const saved = await v.go('/desk/answers/who-shovels-the-snow', {
+    action: 'publish', seen: field('seen'), question: 'Who shovels the snow?', topic: 'Repairs and upkeep', tags: 'repairs', words: 'plow', sources: '', check_on: '', body: 'A team of reindeer.',
+  });
+  assert.equal(saved.location, '/desk/answers/who-shovels-the-snow?did=published', 'the first save from the shared copy still fits');
+  assert.match((await v.go('/faq/who-shovels-the-snow')).body, /reindeer/);
+  assert.doesNotMatch((await other.go('/faq/who-shovels-the-snow')).body, /reindeer/);
+  assert.match((await v.go('/faq?q=reindeer')).body, /1 answer matches/);
+  await v.go('/ask', { q: 'Who shovels the snow?' });
+  assert.match(read.at(-1)!, /reindeer/);
+  assert.match((await v.go('/desk/answers')).body, /A new question/);
+});
+
 test('the samples are plainly made up and fit the demo community', () => {
   const text = readFileSync(new URL('../demo/samples.ts', import.meta.url), 'utf8');
   for (const email of text.match(/[\w.+-]+@[\w.-]+/g) || []) assert.match(email, /@example\.org$/);

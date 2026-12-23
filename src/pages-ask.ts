@@ -4,6 +4,7 @@
 import { TURNSTILE_PROBLEM } from './guard.ts';
 import type { Pack } from './types.ts';
 import { escapeHtml as e } from './markdown.ts';
+import { showDate } from './clocks.ts';
 import { layout } from './render.ts';
 import { citation } from './pages-library.ts';
 import { QUESTION_MAX, type AskResult, type Source } from './ask.ts';
@@ -24,7 +25,10 @@ function requestHref(question: string): string {
 }
 
 function sourceItem(s: Source, terms: string): string {
-  return `<li class="card" id="source-${s.n}"><p class="meta"><span class="badge">${s.n}</span> ${citation(s, terms)}</p><blockquote><p>${s.snippet}</p></blockquote></li>`;
+  const where = s.answer
+    ? `<a href="/faq/${e(s.answer.id)}">${e(s.title)}</a> · Questions and answers${s.answer.checkedOn ? ` · checked ${e(showDate(s.answer.checkedOn))}` : ''}`
+    : citation(s, terms);
+  return `<li class="card" id="source-${s.n}"><p class="meta"><span class="badge">${s.n}</span> ${where}</p><blockquote><p>${s.snippet}</p></blockquote></li>`;
 }
 
 function sourcesBlock(name: string, result: AskResult): string {
@@ -47,6 +51,7 @@ function resultBlock(pack: Pack, question: string, result: AskResult): string {
   const name = e(assistantName(pack));
   const ask = `<a href="${requestHref(question)}">send your question to the board and manager</a>`;
   const search = `<a href="/library?q=${encodeURIComponent(result.terms)}">search the documents</a>`;
+  const suggest = `<a href="/faq/suggest?text=${encodeURIComponent(question)}">suggest it for the questions page</a>`;
   let lead: string;
   switch (result.status) {
     case 'answered':
@@ -56,11 +61,11 @@ ${result.cited.length ? '' : `<p class="meta">This answer doesn't point to a pas
       break;
     case 'not-found':
       lead = `<section class="card answer" aria-labelledby="h-answer"><h2 id="h-answer" class="label">${name}'s answer</h2><p><strong>The documents don't seem to answer that.</strong></p>${result.html}
-<p>You can ${ask}, or ${search} yourself.</p></section>`;
+<p>You can ${ask}, or ${search} yourself. If neighbors might wonder too, ${suggest}.</p></section>`;
       break;
     case 'no-sources':
       lead = `<section class="card answer" aria-labelledby="h-answer"><h2 id="h-answer" class="label">No match</h2><p><strong>Nothing in the documents matches that question.</strong></p>
-<p>Try other words, look in the <a href="/faq?q=${encodeURIComponent(question)}">questions and answers</a>, or ${ask}.</p></section>`;
+<p>Try other words, look in the <a href="/faq">questions and answers</a>, or ${ask}. If neighbors might wonder too, ${suggest}.</p></section>`;
       break;
     case 'unavailable':
       lead = `<section class="card answer" aria-labelledby="h-answer"><h2 id="h-answer" class="label">No answer right now</h2><p><strong>${name} can't write an answer right now.</strong> The passages below came closest to your question. Please try again later, or ${ask}.</p></section>`;
@@ -86,8 +91,8 @@ export function askPage(pack: Pack, question: string, result: AskResult | null, 
     problem === 'off'
       ? ''
       : `<form class="stack" method="post" action="/ask" style="margin-top:20px"><div><label for="aq">Your question <span class="hint">Please leave out names, addresses and account details.</span></label><textarea id="aq" name="q" maxlength="${QUESTION_MAX}" required style="min-height:96px">${e(question)}</textarea></div>${check}<div><button class="btn" type="submit">Ask ${name}</button></div></form>`;
-  const lead = intro ? e(intro) : `Ask a question about the neighborhood's rules and documents. ${name} writes a short answer from the documents and shows where each point comes from.`;
-  const body = `<p class="meta" style="max-width:720px">${name} is an AI helper. It answers only from the <a href="/library">public documents</a>, can be wrong, and doesn't make decisions for the board. Questions aren't saved.</p>
+  const lead = intro ? e(intro) : `Ask a question about the neighborhood's rules and documents. ${name} writes a short answer from the published answers and documents and shows where each point comes from.`;
+  const body = `<p class="meta" style="max-width:720px">${name} is an AI helper. It answers only from the <a href="/faq">published answers</a> and <a href="/library">public documents</a>, can be wrong, and doesn't make decisions for the board. Questions aren't saved.</p>
 ${problem ? `<div class="problems" role="alert"><p style="margin:0">${PROBLEMS[problem](name)}</p></div>` : ''}
 ${form}
 ${result ? `<div style="margin-top:32px">${resultBlock(pack, question, result)}</div>` : ''}

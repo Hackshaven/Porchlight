@@ -30,8 +30,9 @@ export class Sandbox extends DemoSandbox {
   }
 }
 
-const SHARED = /^\/(library(\/.*)?|ask)$/;
-const RECORDS = /^\/(request|r\/.*|forms(\/.*)?|desk(\/.*)?|map(\/.*)?|me(\/.*)?|signin(\/.*)?|signout|demo\/(inbox|signin))$/;
+/** The same for every visitor. */
+const SHARED = /^\/library(\/.*)?$/;
+const RECORDS = /^\/(faq(\.md|\/.*)?|request|r\/.*|forms(\/.*)?|desk(\/.*)?|map(\/.*)?|me(\/.*)?|signin(\/.*)?|signout|demo\/(inbox|signin))$/;
 
 export async function demo(request: Request, env: WorkerEnv, now = new Date()): Promise<Response> {
   const url = new URL(request.url);
@@ -45,7 +46,15 @@ export async function demo(request: Request, env: WorkerEnv, now = new Date()): 
   };
   const shared = () => send(sharedCopy(build, now), 'shared', request);
 
+  const mine = readCookie(request, COPY_COOKIE);
+  const own = async (): Promise<Response | null> => {
+    const answer = mine ? await send(`${build.version}/visitor/${mine}`, 'visitor', reading ? request : request.clone()) : null;
+    return answer?.headers.has(GONE_HEADER) ? null : answer;
+  };
+
   if (SHARED.test(path)) return shared();
+  // The helper reads the answers this visitor may have changed. Asking alone never starts a copy.
+  if (path === '/ask') return (await own()) ?? shared();
   if (!RECORDS.test(path)) {
     if (path === '/demo' && reading) return withBar(new Response(aboutPage(build.pack, build.packFiles), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300', ...PAGE_HEADERS } }));
     return withBar(await handle(request, {}, build.pack));
@@ -55,11 +64,8 @@ export async function demo(request: Request, env: WorkerEnv, now = new Date()): 
     if (request.method !== 'POST' || !sameOrigin(request, url)) return plain(403, 'This form must be sent from this site.');
     if (!(await underLimit(env.SEND_LIMIT, visitorKey(request)))) return plain(429, "You've sent a lot in the last minute. Please wait a minute, then try again.");
   }
-  const mine = readCookie(request, COPY_COOKIE);
-  if (mine) {
-    const answer = await send(`${build.version}/visitor/${mine}`, 'visitor', reading ? request : request.clone());
-    if (!answer.headers.has(GONE_HEADER)) return answer;
-  }
+  const answered = await own();
+  if (answered) return answered;
   if (reading) return shared();
 
   // The first form a visitor sends starts their own copy.

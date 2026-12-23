@@ -10,6 +10,7 @@ import { hashToken, timeZoneOf, type EventRow, type Kind, type Status, type Urge
 import { stamp } from '../src/signin.ts';
 import { readAnswers, requestFrom, whoFor, type Typed } from '../src/forms.ts';
 import type { PinKind } from '../src/map-notes.ts';
+import { addAnswer, addNote, packAnswers, saveVersions } from '../src/answers.ts';
 import { addMonths } from '../src/findings.ts';
 import { readFinancials } from '../src/financials.ts';
 import { readManagement } from '../src/management.ts';
@@ -222,6 +223,28 @@ export async function loadSamples(db: Database, pack: Pack, staff: string, now =
   if (pack.board) boardSamples(add, at, day, staff);
   if (pack.board?.reports) reportSamples(add, at, day, staff, pack.board.reports.known || []);
   await db.batch(run);
+  if (pack.faq) await answerSamples(db, at, day, pack, staff);
+}
+
+// The questions and answers: the pack's, brought in two months ago, then what's happened to them since.
+
+async function answerSamples(db: Database, at: (ago: number, minutes?: number) => string, day: (ago: number) => string, pack: Pack, staff: string): Promise<void> {
+  const by = (ago: number) => ({ actor: staff, at: at(ago), today: day(ago) });
+  const { answers } = packAnswers(pack);
+  // One is always due for another look.
+  const items = answers.map((a) => ({ ...a, seen: 0, checkOn: a.id === 'solar-panels' ? day(2) : a.checkOn }));
+  await saveVersions(db, items, { ...by(60), publish: true, how: 'file', keepChecked: true });
+
+  const bins = answers.find((a) => a.tags.includes('trash'));
+  if (bins) {
+    await saveVersions(db, [{ ...bins, body: `${bins.body}\n\nWhen pickup day is a holiday, pickup moves to the next day, and so do these times.`, seen: 1 }], { ...by(1), publish: false, how: 'typed' });
+  }
+  await addAnswer(db, {
+    question: 'Can I charge an electric car at home?', topic: 'Changes to your home', tags: ['approval', 'energy'], words: ['EV', 'charger', 'outlet', 'garage'], homes: [], sources: ['Declaration 3.1, page 3'],
+    body: 'In your own garage, yes. A charger on an outside wall changes how the home looks, so it needs approval first.',
+  }, { ...by(3), publish: false, how: 'helper' });
+  await addNote(db, answers.find((a) => a.tags.includes('winter'))?.id ?? null, 'Does this include the steps down to the mailbox kiosk? They were icy last week.', at(2));
+  await addNote(db, null, 'Is there a limit on how many cars one home can park outside?', at(4));
 }
 
 // Forms the made-up board started, and what came in. Days ago; negative is ahead.

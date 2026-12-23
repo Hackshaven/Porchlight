@@ -546,28 +546,6 @@ ${divider(pack)}<p class="label" style="text-transform:none;letter-spacing:0">${
   return layout(pack, 'Who fixes this?', '/explorer', body, head);
 }
 
-export function faq(pack: Pack, url: URL): string {
-  const q = (url.searchParams.get('q') || '').trim().slice(0, 100);
-  if (!pack.faq) return layout(pack, 'Questions', '/faq', `<main id="content"><div class="wrap"><h1>Questions</h1><p>No questions are published yet.</p></div></main>`);
-  const { html, sections } = renderMarkdown(pack.faq);
-  let content = html;
-  let summary = '';
-  if (q) {
-    const needle = q.toLowerCase();
-    const hits = sections.filter((s) => s.text.toLowerCase().includes(needle) || s.title.toLowerCase().includes(needle));
-    const docs = pack.library ? ` <a href="/library?q=${encodeURIComponent(q)}">Search the full documents</a>.` : '';
-    summary = `<p role="status">${hits.length} ${hits.length === 1 ? 'section mentions' : 'sections mention'} “${e(q)}”. <a href="/faq">Show everything</a>.${docs}</p>`;
-    content = hits.map((s) => s.html).join('\n');
-  }
-  const toc = sections.map((s) => `<li><a href="#${e(s.id)}">${inline(s.title)}</a></li>`).join('');
-  const body = `<main id="content"><div class="wrap">
-<form class="ask" action="/faq" method="get" role="search"><label class="sr" for="q">Search the questions</label><input id="q" name="q" type="search" value="${e(q)}" placeholder="Search"><button class="btn" type="submit">Search</button></form>
-${summary}
-<div class="cols"><article class="prose">${content}</article><nav aria-label="Sections" class="card"><p class="label">Sections</p><ul>${toc}</ul></nav></div>
-</div></main>`;
-  return layout(pack, 'Questions', '/faq', body, { title: 'Questions and answers', intro: 'Rules, requests, meetings and dues, in plain language. Each answer names its source.' });
-}
-
 /** A small color chip beside a color's name. Decorative: the name and code carry the meaning. */
 export function swatch(hex: string | undefined): string {
   return hex && /^#[0-9A-Fa-f]{6}$/.test(hex) ? `<span class="swatch" style="background:${hex}" aria-hidden="true"></span>` : '';

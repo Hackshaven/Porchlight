@@ -95,9 +95,9 @@ test('search can stay inside one document, and counts each document', async () =
   const db = demoLibrary();
   const all = await searchLibrary(db, 'board');
   assert.ok(all.counts.length >= 2);
-  const scoped = await searchLibrary(db, 'board', { documentId: 'faq' });
+  const scoped = await searchLibrary(db, 'board', { documentId: 'welcome' });
   assert.ok(scoped.hits.length > 0);
-  assert.ok(scoped.hits.every((h) => h.documentId === 'faq' && h.page === null));
+  assert.ok(scoped.hits.every((h) => h.documentId === 'welcome' && h.page === null));
 });
 
 test('a scan that repeats a copy shows one result with the other pages', async () => {
@@ -156,9 +156,9 @@ test('the Documents page lists documents and searches with citations', async () 
   assert.doesNotMatch(injected, /<script>x/);
   assert.match(injected, /&lt;script&gt;x/);
 
-  const scoped = await (await get(env, '/library?q=board&doc=faq')).text();
-  assert.match(scoped, /aria-current="true">Questions and answers \(/);
-  assert.match(scoped, /href="\/library\/faq\?q=board#p\d+">read this part<\/a>/);
+  const scoped = await (await get(env, '/library?q=board&doc=welcome')).text();
+  assert.match(scoped, /aria-current="true">Welcome guide for new neighbors \(/);
+  assert.match(scoped, /href="\/library\/welcome\?q=board#p\d+">read this part<\/a>/);
 });
 
 test('a document page and a page of text', async () => {
@@ -180,14 +180,14 @@ test('a document page and a page of text', async () => {
   assert.equal((await get(env, '/library/declaration/4')).status, 404);
   assert.equal((await get(env, '/library/declaration/0')).status, 404);
   assert.equal((await get(env, '/library/nope')).status, 404);
-  assert.equal((await get(env, '/library/faq/1')).status, 404);
+  assert.equal((await get(env, '/library/welcome/1')).status, 404);
 
   const rules = await (await get(env, '/library/rules')).text();
   assert.match(rules, /Before you rely on this/);
 
-  const faq = await (await get(env, '/library/faq')).text();
-  assert.match(faq, /Trash and recycling/);
-  assert.doesNotMatch(faq, /Read from page 1/);
+  const welcome = await (await get(env, '/library/welcome')).text();
+  assert.match(welcome, /Your first week/);
+  assert.doesNotMatch(welcome, /Read from page 1/);
 });
 
 test('without a library the Documents page and link stay out of the way', async () => {

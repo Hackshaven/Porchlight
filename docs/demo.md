@@ -5,7 +5,7 @@ The demo is the real app with the made-up community in `packs/demo`, on a public
 ## How it works
 
 - **The app is the same code.** `demo/worker.ts` calls the app's own `handle()`. What the demo adds is a bar at the top of each page, the About page and a pretend inbox.
-- **Each visitor gets a private copy.** A copy is a small SQLite database in a Durable Object, made from the app's migrations and the samples in `demo/samples.ts`. A visitor who only looks around sees one shared copy. The first form they send starts their own, named by a random cookie. Nobody can see what someone else typed.
+- **Each visitor gets a private copy.** A copy is a small SQLite database in a Durable Object, made from the app's migrations and the samples in `demo/samples.ts`. A visitor who only looks around sees one shared copy. The first form they send starts their own, named by a random cookie. Nobody can see what someone else typed. Asking the AI helper doesn't start one, but it reads the visitor's own answers once they have a copy.
 - **Copies erase themselves.** A visitor's copy lasts 24 hours. The shared copy is new each day, so its deadlines are always a little way off.
 - **No email leaves.** Sign-in codes, receipts and updates go to the visitor's Emails page (`/demo/inbox`).
 - **AI has a daily share.** `ASK_DAILY` caps answers for the whole demo, and the shared copy keeps the count. A packet summary uses the same share: one answer for each 8,000 characters the AI reads. After that, a question still shows the matching passages, and a packet can be summarized by hand.
