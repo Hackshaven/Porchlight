@@ -27,6 +27,7 @@ export interface NoticeEnv {
   NOTICES?: string;
   NOTICE_EMAILS?: string;
   STAFF_EMAILS?: string;
+  REQUEST_STAFF_EMAILS?: string;
   NOTICE_HOURLY_LIMIT?: string;
 }
 
@@ -58,7 +59,7 @@ export function noticesFrom(env: NoticeEnv, pack: Pack, origin: string): Notices
   const from = env.NOTICE_FROM || env.EMAIL_FROM;
   if (!env.EMAIL || !from) return null;
   const wanted = new Set((env.NOTICES || '').split(',').map((s) => s.trim().toLowerCase()));
-  const staff = wanted.has('staff') ? emailList(env.NOTICE_EMAILS || env.STAFF_EMAILS) : [];
+  const staff = wanted.has('staff') ? emailList(env.NOTICE_EMAILS || `${env.STAFF_EMAILS || ''},${env.REQUEST_STAFF_EMAILS || ''}`) : [];
   const requester = wanted.has('requester');
   if (!staff.length && !requester) return null;
   const hourly = Number(env.NOTICE_HOURLY_LIMIT);

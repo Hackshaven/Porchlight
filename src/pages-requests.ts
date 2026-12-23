@@ -251,7 +251,12 @@ export function staffOnly(pack: Pack): string {
   return layout(pack, 'Staff only', '', main(`<h1>This page is for the board and the manager</h1><p>Sign in with an email on the staff list. If you should have access, ask the site's administrator.</p>`));
 }
 
-export function desk(pack: Pack, staff: string, rows: DeskRow[], show: 'open' | 'closed', withPeople = false): string {
+/** For a requests-only sign-in at any other page of the staff desk. */
+export function requestsOnlyPage(pack: Pack): string {
+  return layout(pack, 'Requests only', '', main(`<h1>Your sign-in opens requests only</h1><p>This page isn't part of it. If you need it, ask the site's administrator.</p><p><a class="btn" href="/desk">Go to the requests</a></p>`));
+}
+
+export function desk(pack: Pack, staff: string, rows: DeskRow[], show: 'open' | 'closed', withPeople = false, requestsOnly = false): string {
   const tabs = `<ul class="seg" style="margin-bottom:16px"><li><a href="/desk"${show === 'open' ? ' aria-current="true"' : ''}>Open</a></li><li><a href="/desk?show=closed"${show === 'closed' ? ' aria-current="true"' : ''}>Closed</a></li></ul>`;
   const table = rows.length
     ? `<div class="table-wrap"><table><thead><tr><th scope="col">Request</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Urgency</th><th scope="col">Sent</th><th scope="col">Next deadline</th></tr></thead><tbody>${rows
@@ -262,7 +267,7 @@ export function desk(pack: Pack, staff: string, rows: DeskRow[], show: 'open' | 
         .join('')}</tbody></table></div>`
     : `<p>No ${show} requests.</p>`;
   const links = [pack.board ? '<a href="/desk/board">Board room</a>' : '', withPeople ? '<a href="/desk/people">People and homes</a>' : '', pack.forms ? '<a href="/desk/forms">Forms</a>' : '', '<a href="/desk/answers">Questions and answers</a>', pack.map ? '<a href="/desk/map">Map</a>' : ''].filter(Boolean);
-  const more = links.length ? `<p>${links.join(' · ')}</p>` : '';
+  const more = links.length && !requestsOnly ? `<p>${links.join(' · ')}</p>` : '';
   const body = main(`<p class="label">Staff desk · signed in as ${e(staff)}</p><div class="titlebar"><h1>Requests</h1>${more}</div>${tabs}${table}`);
   return layout(pack, 'Staff desk', '/desk', body);
 }
@@ -301,6 +306,15 @@ export interface OnMap {
 
 const PLACED: Record<PlaceRow['source'], string> = { map: 'Placed on the map', address: 'Placed at an address', photo: 'Placed where a photo was taken' };
 
+/** Where a request is, for someone who can't open the board's map. */
+function spotCard({ map, place }: OnMap): string {
+  if (!place) return '';
+  const near = nearWords(map, place.lon, place.lat);
+  return `<section class="card" aria-labelledby="h-map"><h2 id="h-map" style="font-size:21px">The spot</h2>
+<p>${place.actor === 'requester' ? 'Marked by the person who sent this' : 'Marked by staff'}${near ? `, near ${e(near)}` : ''}.</p>
+<p style="margin-bottom:0"><a class="btn outline" href="https://www.google.com/maps/search/?api=1&amp;query=${place.lat}%2C${place.lon}">Open it in Google Maps</a></p></section>`;
+}
+
 /** Where a request is. Works without a script, for anyone who would rather not use the 3D map. */
 function mapCard(req: RequestRow, { map, place }: OnMap, files: FileRow[], homes: string[], canAct: boolean): string {
   if (!place && (req.status === 'closed' || !canAct)) return '';
@@ -323,7 +337,15 @@ ${canAct ? `<details><summary>Move it or take it off</summary>${open ? `<p><a hr
 ${body}</section>`;
 }
 
-export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: EventRow[], clocks: ClockRow[], problem = '', canAct = true, requester: Requester | null = null, emails: EmailLogRow[] = [], fileRows: FileRow[] = [], onMap: OnMap | null = null): string {
+/** What this person's sign-in changes on a request's page. */
+export interface DeskAccess {
+  /** They can open requests and nothing else on the staff desk. */
+  requestsOnly?: boolean;
+  /** Someone else can, so an internal note reaches further than the board. */
+  sharedNotes?: boolean;
+}
+
+export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: EventRow[], clocks: ClockRow[], problem = '', canAct = true, requester: Requester | null = null, emails: EmailLogRow[] = [], fileRows: FileRow[] = [], onMap: OnMap | null = null, access: DeskAccess = {}): string {
   const files = fileGroups(fileRows, events, `/desk/r/${req.id}/f/`, { requestId: req.id, canAct });
   const part = req.part_id ? pack.maintenance?.parts.find((p) => p.id === req.part_id) : undefined;
   // Each piece is already safe HTML: the name escaped, the links built from escaped values.
@@ -349,7 +371,7 @@ ${problem ? `<div class="problems" role="alert">${e(problem)}</div>` : ''}
 <section aria-labelledby="h-req"><h2 id="h-req" style="font-size:21px">Request</h2>${requestBody(pack, req)}${files.sent}</section>
 <section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(events, true, files.forEvent)}</section>
 ${canAct ? `<section aria-labelledby="h-reply"><h2 id="h-reply" style="font-size:21px">Reply or note</h2>
-<form class="stack" method="post" action="/desk/r/${e(req.id)}"><div><label for="text">Message <span class="hint">A reply shows on the requester's tracking page. A note stays with staff.</span></label><textarea id="text" name="text" maxlength="5000" required></textarea></div>
+<form class="stack" method="post" action="/desk/r/${e(req.id)}"><div><label for="text">Message <span class="hint">A reply shows on the requester's tracking page. A note stays with staff${access.sharedNotes && !access.requestsOnly ? ', including anyone whose sign-in opens requests only' : ''}.</span></label><textarea id="text" name="text" maxlength="5000" required></textarea></div>
 <div class="inline-form"><button class="btn" type="submit" name="action" value="reply">Post reply to requester</button><button class="btn outline" type="submit" name="action" value="note">Save internal note</button></div></form></section>` : '<p class="card"><strong>Read-only view.</strong> This sign-in can look at requests but not reply, add notes or change anything.</p>'}
 </div><aside>
 <section class="card" aria-labelledby="h-facts"><h2 id="h-facts" style="font-size:21px">Details</h2><dl class="facts">
@@ -359,13 +381,13 @@ ${canAct ? `<section aria-labelledby="h-reply"><h2 id="h-reply" style="font-size
 ${req.where_text ? `<dt>Where</dt><dd>${e(req.where_text)}</dd>` : ''}
 ${part ? `<dt>Part</dt><dd><a href="/explorer?part=${e(part.id)}">${e(part.label)}</a></dd>` : ''}
 <dt>Contact</dt><dd>${contact || '<small>None given</small>'}</dd>
-${requester ? `<dt>Signed in</dt><dd><a href="/desk/people/${e(requester.id)}">${e(requester.email)}</a><br><small>${requester.homes.length ? requester.homes.map(e).join('<br>') : 'Not linked to a home'}</small></dd>` : ''}</dl>
+${requester ? `<dt>Signed in</dt><dd>${access.requestsOnly ? e(requester.email) : `<a href="/desk/people/${e(requester.id)}">${e(requester.email)}</a>`}<br><small>${requester.homes.length ? requester.homes.map(e).join('<br>') : 'Not linked to a home'}</small></dd>` : ''}</dl>
 ${canAct ? `<form method="post" action="/desk/r/${e(req.id)}" class="inline-form" style="margin-top:16px"><input type="hidden" name="action" value="status"><label for="status" class="sr">Status</label><select id="status" name="status">${statusOptions}</select><button class="btn outline" type="submit">Set status</button></form>` : ''}
 </section>
 <section class="card" aria-labelledby="h-clocks"><h2 id="h-clocks" style="font-size:21px">Deadlines</h2>${clockList(pack, clocks) || '<p>No deadlines running.</p>'}
 ${canStart ? `<form method="post" action="/desk/r/${e(req.id)}"><input type="hidden" name="action" value="start-clock"><p>When the application has everything the guidelines ask for, mark it complete. That starts the ${pack.community.clocks!.architecturalDecisionDays}-day decision clock.</p><button class="btn" type="submit">Application is complete</button></form>` : ''}
 ${stopButtons}</section>
-${onMap ? mapCard(req, onMap, fileRows, requester?.homes || [], canAct) : ''}
+${onMap && access.requestsOnly ? spotCard(onMap) : onMap ? mapCard(req, onMap, fileRows, requester?.homes || [], canAct) : ''}
 ${emailList(emails)}
 <p><small>Signed in as ${e(staff)}.${canAct ? ' Every action is logged.' : ''}</small></p>
 </aside></div>`);
