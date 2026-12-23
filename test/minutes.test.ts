@@ -446,8 +446,9 @@ test('a vote someone states in full counts whether or not anyone asked for it', 
   assert.equal(heard('Riley: I abstain.', 'Motion to repaint the pavilion, by Morgan. Passed.').note, 'the motion and the vote. Riley may have voted no or abstained');
   assert.equal(heard('Riley: I vote yes.\nMorgan: I vote yes.\nCasey: I vote no.', `${motion} Voting no: Casey.`).words, `${motion} Voting no: Casey.`);
   assert.equal(heard('Riley: Any opposed?\nCasey: Nay.').note, "the motion and the vote. The recording doesn't back up the count. Casey may have voted no or abstained");
+  assert.match(heard("Riley: Let's vote. Casey?\nCasey: No.").note, /Casey may have voted no or abstained/);
   // What someone thinks, or a bare answer to something else, still isn't a vote.
-  for (const no of ["Casey: I'm opposed.", 'Riley: Any questions?\nCasey: No.', 'Riley: Any opposed?\nCasey: No.', 'Riley: Is the city against it?\nCasey: Nay.', "Casey: I'll abstain if you want.", 'Casey: Should I abstain?']) {
+  for (const no of ["Casey: I'm opposed.", 'Riley: Any questions?\nCasey: No.', 'Riley: Any opposed?\nCasey: No.', 'Riley: Is the city against it?\nCasey: Nay.', "Casey: I'll abstain if you want.", "Riley: Let's vote on that next month.\nCasey: No.", 'Casey: Should I abstain?']) {
     assert.doesNotMatch(heard(no).note, /may have voted/, no);
   }
 });

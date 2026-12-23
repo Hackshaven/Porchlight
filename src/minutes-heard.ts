@@ -128,7 +128,7 @@ export function samePerson(a: string, b: string, everyone: string[]): boolean {
   return within(short, long) && !everyone.map(wordsOf).some((p) => p.length > short.length && p.join(' ') !== long.join(' ') && within(short, p));
 }
 
-const ASKS_FOR = /\b(?:in favor|roll call|call the roll|how do you vote|your vote|ayes?)\b/i;
+const ASKS_FOR = /\b(?:in favor|roll call|call the roll|how do you vote|your vote|ayes?)\b|^let['’]?s (?:go ahead and )?(?:take (?:a|the) )?vote(?: on (?:it|that|this))?(?: now)?$/i;
 const ASKS_AGAINST = /\b(?:opposed|opposition|against|nays?)\b/i;
 /** A call for the no votes that is nothing else, so it starts a vote on its own: "Any opposed?" */
 const CALLS_AGAINST = /^(?:(?:and|is|are|there|all|any|anyone|anybody|those) )*(?:opposed|opposition|nays?)(?: to (?:it|that|this|the motion))?$/i;
