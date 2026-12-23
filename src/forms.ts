@@ -2,10 +2,11 @@
 // it. A form becomes a request, or one of a set of answers staff see together. docs/forms.md
 // explains the format. Nothing here renders HTML.
 
-import type { FormDef, FormField, FormWho, OnlyWhen, Pack, Part } from './types.ts';
+import type { FormDef, FormField, FormWho, OnlyWhen, Pack } from './types.ts';
 import type { Database } from './db.ts';
 import { showDate, today } from './clocks.ts';
 import { cleanAddress, type HomeRow } from './homes.ts';
+import { markedSpot } from './map-notes.ts';
 import { timeZoneOf, URGENCIES, type Kind, type NewRequest, type Urgency } from './requests.ts';
 import { stamp } from './signin.ts';
 
@@ -21,7 +22,7 @@ export interface Answer {
   label: string;
   type: FormField['type'];
   value: string | string[];
-  /** For "part" and "urgency": the id behind the words, which the request keeps in its own field. */
+  /** For "part", "urgency" and "spot": what is behind the words, which the request keeps in its own field. A spot's is "lon,lat". */
   pick?: string;
 }
 
@@ -49,9 +50,9 @@ export function formForKind(pack: Pack, kind: string): FormDef | undefined {
   return (pack.forms || []).find((f) => f.becomes === 'request' && f.kind === kind);
 }
 
-/** The question that asks which part of the house, on a form that has one. */
-export function partField(def: FormDef): FormField | undefined {
-  return def.sections.flatMap((s) => s.fields).find((f) => f.type === 'part');
+/** The one question of this type on a form, for the types a form can have one of. */
+export function fieldOf(def: FormDef, type: 'part' | 'spot'): FormField | undefined {
+  return def.sections.flatMap((s) => s.fields).find((f) => f.type === type);
 }
 
 /** The form that stands in for a library document. */
@@ -81,8 +82,8 @@ export function shows(only: OnlyWhen | undefined, typed: Typed): boolean {
   return !only || (typed[inputName({ id: only.field })] || []).some((v) => only.is.includes(v));
 }
 
-/** Checks the answers to a form's own questions. Problems are worded for the person. `parts` are the maintenance chart's. */
-export function readAnswers(def: FormDef, typed: Typed, parts: Part[] = []): { answers: Answer[]; problems: string[] } {
+/** Checks the answers to a form's own questions. Problems are worded for the person. The pack has the parts and photos they pick from. */
+export function readAnswers(def: FormDef, typed: Typed, { maintenance, map }: Pick<Pack, 'maintenance' | 'map'> = {}): { answers: Answer[]; problems: string[] } {
   const answers: Answer[] = [];
   const problems: string[] = [];
   for (const section of def.sections) {
@@ -122,9 +123,15 @@ export function readAnswers(def: FormDef, typed: Typed, parts: Part[] = []): { a
           break;
         case 'part':
         case 'urgency': {
-          const words = f.type === 'part' ? parts.find((p) => p.id === one)?.label : Object.hasOwn(URGENCIES, one) ? URGENCIES[one as Urgency] : undefined;
+          const words = f.type === 'part' ? maintenance?.parts.find((p) => p.id === one)?.label : Object.hasOwn(URGENCIES, one) ? URGENCIES[one as Urgency] : undefined;
           if (words) answers.push({ id: f.id, label: f.label, type: f.type, value: words, pick: one });
           else problem('Pick an answer from the list.');
+          break;
+        }
+        case 'spot': {
+          const at = markedSpot(map, one);
+          if (at) answers.push({ id: f.id, label: f.label, type: f.type, value: `Marked on the photo of ${at.area.name}`, pick: `${at.lon},${at.lat}` });
+          else problem('Put the pin on the photo again, or take it off.');
           break;
         }
         default: {
@@ -182,6 +189,7 @@ export function requestFrom(def: FormDef, answers: Answer[], about: AboutPerson)
   const subject = answers.find((a) => a.id === def.subject);
   const title = subject ? `${def.title}: ${answerText(subject)}` : def.title;
   const pick = (type: FormField['type']) => answers.find((a) => a.type === type)?.pick;
+  const [lon, lat] = pick('spot')?.split(',').map(Number) || [];
   return {
     kind: def.kind as Kind,
     title: title.length > 140 ? `${title.slice(0, 139).trimEnd()}…` : title,
@@ -193,6 +201,7 @@ export function requestFrom(def: FormDef, answers: Answer[], about: AboutPerson)
     partId: pick('part'),
     urgency: (pick('urgency') as Urgency | undefined) ?? 'routine',
     form: { id: def.id, answers: JSON.stringify(answers) },
+    ...(lon !== undefined && { spot: { lon, lat } }),
   };
 }
 

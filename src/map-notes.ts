@@ -1,11 +1,12 @@
-// What staff add to the 3D map: pins, the condition of a fence section, and where a request
-// is. It lives in the records database and only the desk's map shows it. The pack's own map
-// files never change here, and nothing in this file renders HTML.
+// What people add to the 3D map: staff's pins, the condition of a fence section, and where a
+// request is, which its sender can mark on a form's photo. It lives in the records database and
+// only the desk's map shows it. The pack's own map files never change here, and nothing in this
+// file renders HTML.
 
 import { local, lonlat } from '../viewer/geo.js';
 import type { Database } from './db.ts';
 import { splitAddress } from './homes.ts';
-import { nearestHome, type BuiltMap, type MapArea, type MapLayer, type Spot } from './map.ts';
+import { nearestHome, type BuiltMap, type FlatPhoto, type MapArea, type MapLayer, type Spot } from './map.ts';
 import { KINDS, STATUSES, type Kind, type RequestRow, type Status, type Urgency } from './requests.ts';
 
 export const PIN_KINDS = {
@@ -54,6 +55,7 @@ export interface PlaceRow {
   lat: number;
   source: 'map' | 'address' | 'photo';
   at: string;
+  /** Who put it there, or 'requester' when the sender marked it. */
   actor: string;
 }
 
@@ -94,6 +96,29 @@ export function spotOn(map: BuiltMap, lon: number, lat: number): { area: MapArea
     if (spot[0] >= 0 && spot[1] >= 0 && spot[0] <= area.size[0] && spot[1] <= area.size[1]) return { area, spot };
   }
   return null;
+}
+
+/** The flat photo a spot is on, if any. */
+export function photoOf(map: BuiltMap | undefined, lon: number, lat: number): { area: MapArea; photo: FlatPhoto; spot: Spot } | null {
+  if (!map || !Number.isFinite(lon) || !Number.isFinite(lat)) return null;
+  for (const area of map.manifest.areas) {
+    const photo = map.manifest.flat?.areas[area.id];
+    const spot = local(area, [lon, lat]) as Spot;
+    if (photo && onPhoto(photo, spot)) return { area, photo, spot };
+  }
+  return null;
+}
+
+const onPhoto = ({ from, to }: FlatPhoto, [x, y]: Spot) => x >= from[0] && y >= from[1] && x <= to[0] && y <= to[1];
+
+/** A spot someone marked on a form's photo, sent as "area:x,y" in the area's meters. Null when it isn't on one. */
+export function markedSpot(map: BuiltMap | undefined, sent: string): { area: MapArea; lon: number; lat: number } | null {
+  const [, id, x, y] = /^([a-z0-9-]{1,64}):(\d{1,5}(?:\.\d{1,2})?),(\d{1,5}(?:\.\d{1,2})?)$/.exec(sent) || [];
+  const area = map?.manifest.areas.find((a) => a.id === id);
+  const photo = area && map!.manifest.flat?.areas[area.id];
+  if (!photo || !onPhoto(photo, [Number(x), Number(y)])) return null;
+  const [lon, lat] = lonlat(area, [Number(x), Number(y)]);
+  return { area, lon: round(lon), lat: round(lat) };
 }
 
 export function nearWords(map: BuiltMap, lon: number, lat: number): string | undefined {

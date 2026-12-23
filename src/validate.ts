@@ -294,15 +294,15 @@ export function formProblems(pack: Pack): string[] {
       bad('needs sections, each with a list of fields');
       continue;
     }
-    fieldProblems(f, bad, Boolean(pack.maintenance?.parts?.length));
+    fieldProblems(f, bad, { parts: Boolean(pack.maintenance?.parts?.length), photos: Boolean(pack.map?.manifest.flat) });
   }
   return errors;
 }
 
-/** A request has one list of files, one part of the house and one urgency. */
-const ONE_EACH: FieldType[] = ['files', 'part', 'urgency'];
+/** What a request has one of: a list of files, a part of the house, an urgency and a spot. */
+const ONE_EACH: FieldType[] = ['files', 'part', 'urgency', 'spot'];
 
-function fieldProblems(form: FormDef, bad: (text: string) => void, hasParts: boolean): void {
+function fieldProblems(form: FormDef, bad: (text: string) => void, has: { parts: boolean; photos: boolean }): void {
   const before = new Map<string, FormField>();
   const all = new Set<string>();
   const used = new Set<FieldType>();
@@ -336,8 +336,10 @@ function fieldProblems(form: FormDef, bad: (text: string) => void, hasParts: boo
         if (form.becomes !== 'request') bad(`${name} takes files, which only request forms can`);
         else if (q.required || q.only || section.only) bad(`${name} takes files, so it can't be required or have "only"`);
       }
-      if ((q.type === 'part' || q.type === 'urgency') && form.becomes !== 'request') bad(`${name} has type "${q.type}", which only request forms can use`);
-      if (q.type === 'part' && !hasParts) bad(`${name} lists the parts of the house, so the pack needs maintenance.json`);
+      if (['part', 'urgency', 'spot'].includes(q.type) && form.becomes !== 'request') bad(`${name} has type "${q.type}", which only request forms can use`);
+      if (q.type === 'part' && !has.parts) bad(`${name} lists the parts of the house, so the pack needs maintenance.json`);
+      if (q.type === 'spot' && !has.photos) bad(`${name} shows a photo from above, so the pack needs "flat" in map/map.json`);
+      if (q.type === 'spot' && q.required) bad(`${name} needs a script to answer, so it can't be required; ask for the place in words too`);
       if (ONE_EACH.includes(q.type)) {
         if (used.has(q.type)) bad(`can have one question of type "${q.type}"`);
         used.add(q.type);

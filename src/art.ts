@@ -1,6 +1,7 @@
 // Pictures from the community pack: which files a pack uses, and how big each one is.
 // scripts/build-pack.ts copies them to the site's static files; the pages only read Pack.art.
 
+import type { MapManifest } from './map.ts';
 import type { Pack } from './types.ts';
 
 /** File types a pack picture may be. SVG is checked like logo.svg and served with a sandbox policy. */
@@ -28,6 +29,12 @@ export function artReferences(pack: Pick<Pack, 'theme' | 'community' | 'maintena
   add(pack.timeline?.panorama?.file, 'timeline.panorama');
   for (const v of pack.maintenance?.views || []) add(v?.file, `maintenance view "${v?.id}"`);
   return refs;
+}
+
+/** The map's flat photos, which people see on a form, so they are public like the rest. `file` is from the pack folder. */
+export const flatFile = (file: string) => `map/${file}`;
+export function flatReferences(map: MapManifest | undefined): Array<{ file: string; where: string }> {
+  return Object.entries(map?.flat?.areas || {}).map(([id, photo]) => ({ file: flatFile(String(photo?.file)), where: `flat photo "${id}"` }));
 }
 
 /** A path inside the pack folder: relative, no "..", one of the picture types. */

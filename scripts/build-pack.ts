@@ -14,7 +14,7 @@ import type { FormsPack, LibraryManifest, Pack } from '../src/types.ts';
 import { MAP_HEADERS, type MapManifest } from '../src/map.ts';
 import { buildMap } from '../src/map-build.ts';
 import { svgProblems, validateLibrary, validatePack } from '../src/validate.ts';
-import { ART_HEADERS, ART_MAX_BYTES, artPathProblem, artReferences, extension, imageSize } from '../src/art.ts';
+import { ART_HEADERS, ART_MAX_BYTES, artPathProblem, artReferences, extension, flatReferences, imageSize } from '../src/art.ts';
 
 const READER_HEADERS = `
 /reader/*
@@ -96,14 +96,17 @@ const pack: Pack = {
   assets: logo || hero ? { logo, hero } : undefined,
 };
 
-// Pictures (theme.art, building views, timeline pictures, the assistant's avatar) are copied to
-// the static files with a content hash in the name, so a changed picture gets a new address.
+const mapSource = readJson<MapManifest>('map/map.json');
+
+// Pictures (theme.art, building views, timeline pictures, the assistant's avatar, the map's flat
+// photos) are copied to the static files with a content hash in the name, so a changed picture
+// gets a new address.
 rmSync(publicDir, { recursive: true, force: true });
 mkdirSync(join(publicDir, 'art'), { recursive: true });
 writeFileSync(join(publicDir, '_headers'), ART_HEADERS);
 const artErrors: string[] = [];
 const art: NonNullable<Pack['art']> = {};
-for (const { file, where } of artReferences(pack)) {
+for (const { file, where } of [...artReferences(pack), ...flatReferences(mapSource)]) {
   if (art[file]) continue;
   const problem = artPathProblem(file);
   if (problem) {
@@ -137,7 +140,6 @@ if (Object.keys(art).length) pack.art = art;
 
 // The 3D map (map/map.json), after the pictures: its files go beside them, under /map/.
 const mapErrors: string[] = [];
-const mapSource = readJson<MapManifest>('map/map.json');
 if (mapSource) {
   const mapDir = join(packDir, 'map');
   const built = buildMap(mapSource, pack, (file) => (existsSync(join(mapDir, file)) ? readFileSync(join(mapDir, file)) : undefined));
@@ -145,7 +147,7 @@ if (mapSource) {
   if (built.map) {
     mkdirSync(join(publicDir, 'map', 'files'), { recursive: true });
     for (const [name, bytes] of built.output) writeFileSync(join(publicDir, 'map', 'files', name), bytes);
-    pack.map = { ...built.map, viewer: bundleViewer() };
+    pack.map = { ...built.map, viewer: bundleViewer(Boolean(mapSource.flat)) };
     appendFileSync(join(publicDir, '_headers'), MAP_HEADERS);
   }
 }
@@ -171,18 +173,18 @@ function bundleReader(): { js: string; worker: string } {
   return { js, worker };
 }
 
-/** The map's script and styles, each as one file with a content hash in its name. */
-function bundleViewer(): { js: string; css: string } {
+/** The map's script and styles, and the script for marking a spot, each as one file with a content hash in its name. */
+function bundleViewer(spot: boolean): { js: string; css: string; spot?: string } {
   const dir = join(publicDir, 'map', 'viewer');
   mkdirSync(dir, { recursive: true });
-  const bundle = (entry: string, ext: 'js' | 'css'): string => {
+  const bundle = (entry: string, ext: 'js' | 'css', stem = 'viewer'): string => {
     const { outputFiles } = buildSync({ entryPoints: [join(root, 'viewer', entry)], bundle: true, minify: true, format: 'esm', target: 'es2022', legalComments: 'inline', write: false });
     const bytes = outputFiles[0].contents;
-    const name = `viewer-${createHash('sha256').update(bytes).digest('hex').slice(0, 10)}.${ext}`;
+    const name = `${stem}-${createHash('sha256').update(bytes).digest('hex').slice(0, 10)}.${ext}`;
     writeFileSync(join(dir, name), bytes);
     return name;
   };
-  return { js: bundle('main.js', 'js'), css: bundle('viewer.css', 'css') };
+  return { js: bundle('main.js', 'js'), css: bundle('viewer.css', 'css'), ...(spot ? { spot: bundle('spot.js', 'js', 'spot') } : {}) };
 }
 
 const errors = [...artErrors, ...mapErrors, ...validatePack(pack), ...formErrors, ...libraryErrors];

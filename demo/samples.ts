@@ -84,6 +84,7 @@ export const REQUESTS: SampleRequest[] = [
       typed: {
         'f-what': ['Downspout came loose in the wind'],
         'f-part': ['gutters'],
+        'f-spot': ['commons:32.8,73.6'],
         'f-home': ['Rowhome'],
         'f-describe': ['The downspout next to the front door pulled away from the wall in the storm.\nWater now runs onto the steps.'],
         'f-since': ['In the past week'],
@@ -194,7 +195,7 @@ export async function loadSamples(db: Database, pack: Pack, staff: string, now =
     const token = sampleToken(r.id);
     const home = PEOPLE.find((p) => p.id === r.person)?.home?.id ?? null;
     const def = r.form && pack.forms?.find((f) => f.id === r.form!.id);
-    const sent = def ? requestFrom(def, readAnswers(def, r.form!.typed, pack.maintenance?.parts).answers, {}) : r;
+    const sent = def ? requestFrom(def, readAnswers(def, r.form!.typed, pack).answers, {}) : r;
     add(
       `INSERT INTO requests (id, kind, tracking_hash, home_id, opened_by, where_text, part_id, title, body, urgency, contact_name, contact_email, contact_phone, status, created_at, updated_at, closed_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -202,6 +203,7 @@ export async function loadSamples(db: Database, pack: Pack, staff: string, now =
       r.name ?? null, r.email ?? null, r.phone ?? null, r.status, at(r.ago), updated, r.status === 'closed' ? updated : null,
     );
     if ('form' in sent && 'answers' in sent.form!) add('INSERT INTO request_answers (request_id, form_id, answers) VALUES (?, ?, ?)', r.id, sent.form.id, sent.form.answers);
+    if ('spot' in sent && sent.spot) add("INSERT INTO map_places (request_id, lon, lat, source, at, actor) VALUES (?, ?, ?, 'map', ?, 'requester')", r.id, sent.spot.lon, sent.spot.lat, at(r.ago));
     add('INSERT INTO demo_links (request_id, token) VALUES (?, ?)', r.id, token);
     event(r.id, at(r.ago), 'requester', 'opened', null);
 
@@ -369,7 +371,6 @@ const SAMPLE_PINS: Array<{ kind: PinKind; title: string; note?: string; spot: [n
 ];
 const SAMPLE_PLACES: Array<{ id: string; spot: [number, number]; source: 'map' | 'address' }> = [
   { id: 'M-0003', spot: [97.5, 36], source: 'map' },
-  { id: 'M-0002', spot: [35, 73], source: 'address' },
 ];
 
 function mapSamples(add: Add, at: (ago: number, minutes?: number) => string, area: MapArea, staff: string): void {

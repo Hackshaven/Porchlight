@@ -326,6 +326,23 @@ for (const t of trees) {
 shadows.data.forEach((v, i) => v && (picture.data[i] = Math.round(picture.data[i] * 0.62)));
 picture.save('ground.png');
 
+// The same picture with roofs and treetops, as a photo from a plane would show it. People mark a
+// spot on it when they send a repair request.
+picture.paint(MAIN_STREET, '#8B8D90');
+picture.line([[2, 6.5], [158, 6.5]], 0.3, '#E3B23C');
+for (const { x, y, half: [a, b], units } of HOMES) {
+  const [sunny, shaded] = units.length > 1 ? ['#7C6B5E', '#665649'] : ['#868A8E', '#6F7377'];
+  picture.paint(box(x - a - 0.5, y - b - 0.5, x + a + 0.5, y), sunny);
+  picture.paint(box(x - a - 0.5, y, x + a + 0.5, y + b + 0.5), shaded);
+  if (units.length > 1) for (let i = 1; i < units.length; i++) picture.line([[x - a + (2 * a * i) / units.length, y - b - 0.5], [x - a + (2 * a * i) / units.length, y + b + 0.5]], 0.2, '#574A3F');
+}
+picture.paint(box(KIOSK[0] - 2, KIOSK[1] - 1.4, KIOSK[0] + 2, KIOSK[1] + 1.4), '#56707A');
+for (const t of trees) {
+  picture.paint(circle(t.x, t.y, t.r), t.c);
+  picture.paint(circle(t.x + t.r * 0.2, t.y - t.r * 0.25, t.r * 0.55), '#A9BF7E', 0.75); // the sunny side
+}
+picture.save('flat.png');
+
 // Shingles: brown for the rowhomes in the bottom half, gray for the houses in the top half.
 const roofs = new Picture(64, 64, 8, '#6B5D50');
 for (let row = 0; row < 32; row++) {
@@ -513,6 +530,7 @@ const manifest: MapManifest = {
   ],
   trust: ['Nothing here is real. The land, homes, trees and records were made up to show how the map works.'],
   credits: 'Drawn by scripts/demo-map.ts. Viewer: three.js.',
+  flat: { areas: { [area]: { file: 'flat.png', from: [0, 0], to: [WIDE, HIGH] } }, credit: 'The picture is drawn by a script for the demo.' },
 };
 save('garden.json', collection([{ type: 'Polygon', coordinates: ring(circle(24, 22, 9)), properties: { title: 'Rain garden', what: 'Holds water for a day after a storm' } }]));
 writeFileSync(join(out, 'map.json'), `${JSON.stringify(manifest, null, 2)}\n`);

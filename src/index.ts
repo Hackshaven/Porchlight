@@ -10,7 +10,7 @@ import { customPage, explorer, hasForms, notFound, paint, porch } from './render
 import { deskUser, type DeskUser } from './access.ts';
 import { FEED_PATH, feedFor } from './feeds.ts';
 import { deskFormRoutes, FORM_PATH, formRoutes, type FormHttp, type Sending } from './form-routes.ts';
-import { formForKind, partField, waitingFor } from './forms.ts';
+import { fieldOf, formForKind, waitingFor } from './forms.ts';
 import { boardCalendarFile, boardRoutes, ICS_TYPE, type BoardHttp } from './board-routes.ts';
 import {
   addRequesterMessage,
@@ -179,12 +179,22 @@ function html(body: string, status = 200, extra: Record<string, string> = {}): R
   });
 }
 
-// Pages that show the Turnstile check may load its one script and frame, and nothing else.
-const CHECK_HEADERS: Record<string, string> = {
-  'content-security-policy': SECURITY_HEADERS['content-security-policy'].replace("script-src 'none'", `script-src ${TURNSTILE_ORIGIN}; frame-src ${TURNSTILE_ORIGIN}`),
-};
+// Most pages run no script. One that shows the Turnstile check may load that script and its frame.
+// A form that asks for a spot may run the site's own (viewer/spot.js) and ask where the phone is.
+interface PageNeeds {
+  check?: boolean;
+  spot?: boolean;
+}
+function scriptHeaders({ check, spot }: PageNeeds): Record<string, string> {
+  if (!check && !spot) return {};
+  const from = [spot ? "'self'" : '', check ? TURNSTILE_ORIGIN : ''].filter(Boolean).join(' ');
+  return {
+    'content-security-policy': SECURITY_HEADERS['content-security-policy'].replace("script-src 'none'", `script-src ${from}${check ? `; frame-src ${TURNSTILE_ORIGIN}` : ''}`),
+    ...(spot ? { 'permissions-policy': SECURITY_HEADERS['permissions-policy'].replace('geolocation=()', 'geolocation=(self)') } : {}),
+  };
+}
 
-// The map page is the only one that runs the site's own script, and it may fetch only from this site.
+// The map page runs the site's own script, and it may fetch only from this site.
 const MAP_HEADERS: Record<string, string> = {
   'content-security-policy': SECURITY_HEADERS['content-security-policy'].replace("script-src 'none'", "script-src 'self'; connect-src 'self'"),
 };
@@ -195,8 +205,8 @@ const READER_HEADERS: Record<string, string> = {
   'content-security-policy': SECURITY_HEADERS['content-security-policy'].replace("script-src 'none'", "script-src 'self'; worker-src 'self'; connect-src 'self'"),
 };
 
-function privateHtml(body: string, status = 200, check = false): Response {
-  return html(body, status, check ? { ...PRIVATE_HEADERS, ...CHECK_HEADERS } : PRIVATE_HEADERS);
+function privateHtml(body: string, status = 200, needs: PageNeeds = {}): Response {
+  return html(body, status, { ...PRIVATE_HEADERS, ...scriptHeaders(needs) });
 }
 
 function redirect(location: string, cookies: string[] = []): Response {
@@ -417,7 +427,7 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
   if (path === '/signin') {
     const siteKey = turnstileKey(env);
     const check = siteKey ? turnstileField(siteKey) : '';
-    const page = (options: { email?: string; problem?: string; notice?: string }, status = 200) => privateHtml(signinPage(pack, { ...options, check }), status, Boolean(check));
+    const page = (options: { email?: string; problem?: string; notice?: string }, status = 200) => privateHtml(signinPage(pack, { ...options, check }), status, { check: Boolean(check) });
     if (!isPost) {
       if (await currentPerson(db, request, now)) return redirect('/me');
       const key = url.searchParams.get('notice') || '';
@@ -595,7 +605,7 @@ function answerHttp(pack: Pack): AnswerHttp {
   return {
     // Browsers ask again each time, so an answer staff just changed is never an old copy.
     open: (body, status = 200) => html(body, status, { 'cache-control': 'public, no-cache' }),
-    page: privateHtml,
+    page: (body, status, check) => privateHtml(body, status, { check }),
     text: (body) => new Response(body, { headers: { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'public, no-cache', ...SECURITY_HEADERS } }),
     redirect: (location) => redirect(location),
     refused,
@@ -697,12 +707,12 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     if (!env.DB) return privateHtml(notSetUp(pack));
     const s = await sending(request, env, env.DB, pack, signinOn, notices, later);
     const formPage = (values: Record<string, string>, problems: string[], status = 200) =>
-      privateHtml(requestForm(pack, values, problems, s.person?.email, s.emailsSender, s.check, s.uploads), status, Boolean(s.check));
+      privateHtml(requestForm(pack, values, problems, s.person?.email, s.emailsSender, s.check, s.uploads), status, { check: Boolean(s.check) });
     if (!isPost) {
       // A kind of request with a form of its own is asked for there, unless the link brings words to fill in here.
       const own = formForKind(pack, url.searchParams.get('kind') || '');
       const part = url.searchParams.get('part') || '';
-      if (own && (!part || partField(own)) && !['title', 'body'].some((k) => url.searchParams.get(k))) {
+      if (own && (!part || fieldOf(own, 'part')) && !['title', 'body'].some((k) => url.searchParams.get(k))) {
         return redirect(`/forms/${own.id}${part ? `?part=${encodeURIComponent(part.slice(0, 64))}` : ''}`);
       }
       // Links can fill in the form, such as the Ask page's "send your question".
@@ -940,9 +950,9 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     const siteKey = turnstileKey(env);
     const check = siteKey ? turnstileField(siteKey) : '';
     // A link can fill the question in, but only the button asks it.
-    if (!isPost) return html(askPage(pack, (url.searchParams.get('q') || '').trim().slice(0, QUESTION_MAX), null, undefined, check), 200, check ? CHECK_HEADERS : {});
+    if (!isPost) return html(askPage(pack, (url.searchParams.get('q') || '').trim().slice(0, QUESTION_MAX), null, undefined, check), 200, scriptHeaders({ check: Boolean(check) }));
     const answer = (q: string, result: Parameters<typeof askPage>[2], problem?: Parameters<typeof askPage>[3], status = 200) =>
-      privateHtml(askPage(pack, q, result, problem, check), status, Boolean(check));
+      privateHtml(askPage(pack, q, result, problem, check), status, { check: Boolean(check) });
     const form = await readForm(request);
     if (!form) return refused(400, 'That form could not be read.');
     const question = String(form.get('q') || '').replace(/\s+/g, ' ').trim();

@@ -21,6 +21,7 @@ import { addressChoice, addressChoices, nearWords, spotOn, type PlaceRow } from 
 import type { EmailLogRow, NoticeKind } from './notices.ts';
 import { FILE_ACCEPT, FILE_LIMITS, type FileRow } from './files.ts';
 import { answerText, formForKind, parseAnswers, type Answer } from './forms.ts';
+import { spotPicture } from './pages-spot.ts';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
 
@@ -205,16 +206,16 @@ function clockList(pack: Pack, clocks: ClockRow[]): string {
 }
 
 /** What someone answered on a form, question by question. */
-export function answerList(answers: Answer[]): string {
+export function answerList(pack: Pack, answers: Answer[]): string {
   const said = answers.filter((a) => a.type !== 'agree');
   const agreed = answers.filter((a) => a.type === 'agree');
-  return `<dl class="qa">${said.map((a) => `<div${answerText(a).length > 60 || answerText(a).includes('\n') ? ' class="long"' : ''}><dt>${inline(a.label)}</dt><dd class="pre">${e(answerText(a))}</dd></div>`).join('')}${agreed.length ? `<div class="long"><dt>Agreed to</dt><dd><ul>${agreed.map((a) => `<li>${inline(a.label)}</li>`).join('')}</ul></dd></div>` : ''}</dl>`;
+  return `<dl class="qa">${said.map((a) => `<div${answerText(a).length > 60 || answerText(a).includes('\n') ? ' class="long"' : ''}><dt>${inline(a.label)}</dt><dd class="pre">${e(answerText(a))}</dd>${a.type === 'spot' ? spotPicture(pack, a.pick) : ''}</div>`).join('')}${agreed.length ? `<div class="long"><dt>Agreed to</dt><dd><ul>${agreed.map((a) => `<li>${inline(a.label)}</li>`).join('')}</ul></dd></div>` : ''}</dl>`;
 }
 
 /** The request itself: the answers when it came in on a form, otherwise what the person wrote. */
-function requestBody(req: RequestRow): string {
+function requestBody(pack: Pack, req: RequestRow): string {
   const answers = parseAnswers(req.answers);
-  return answers ? `<div class="card">${answerList(answers)}</div>` : `<div class="card pre">${e(req.body)}</div>`;
+  return answers ? `<div class="card">${answerList(pack, answers)}</div>` : `<div class="card pre">${e(req.body)}</div>`;
 }
 
 /**
@@ -233,7 +234,7 @@ export function trackingPage(pack: Pack, action: string, req: RequestRow, events
 ${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}
 ${extra}
 ${running.length ? `<section aria-labelledby="h-dl"><h2 id="h-dl" style="font-size:21px">Deadlines</h2>${clockList(pack, running)}</section>` : ''}
-<section aria-labelledby="h-what"><h2 id="h-what" style="font-size:21px">What you sent</h2>${requestBody(req)}${files.sent}</section>
+<section aria-labelledby="h-what"><h2 id="h-what" style="font-size:21px">What you sent</h2>${requestBody(pack, req)}${files.sent}</section>
 <section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(events, false, files.forEvent)}</section>
 ${req.status === 'closed' ? '<p>This request is closed. To follow up, send a new request.</p>' : `<section aria-labelledby="h-add"><h2 id="h-add" style="font-size:21px">Add details</h2>
 ${problemsBox(attach.problems || [])}
@@ -312,7 +313,7 @@ function mapCard(req: RequestRow, { map, place }: OnMap, files: FileRow[], homes
   const elsewhere = `${form('map-address', `<label for="map-address" class="sr">Address</label><select id="map-address" name="address" required><option value="">Choose an address</option>${addressChoices(map).map((c) => `<option value="${e(c.value)}"${c.value === picked ? ' selected' : ''}>${e(c.name)}</option>`).join('')}</select><button class="btn outline" type="submit">Put it there</button>`)}
 ${photos.map((f) => form('map-photo', `<input type="hidden" name="file" value="${e(f.id)}"><button class="btn outline" type="submit">Use where photo ${files.filter((q) => q.kind === 'photo').indexOf(f) + 1} was taken</button>`)).join('')}`;
   const body = place
-    ? `<p>${PLACED[place.source]}${near ? `, near ${e(near)}` : ''}, by ${e(place.actor)}, ${e(stampText(place.at))}.</p>
+    ? `<p>${place.actor === 'requester' ? 'Marked by the person who sent this' : PLACED[place.source]}${near ? `, near ${e(near)}` : ''}${place.actor === 'requester' ? '' : `, by ${e(place.actor)}`}, ${e(stampText(place.at))}.</p>
 ${open ? `<p><a class="btn" href="/desk/map?request=${e(req.id)}">See it on the map</a></p>` : ''}
 ${canAct ? `<details><summary>Move it or take it off</summary>${open ? `<p><a href="${pick}">Pick another spot on the map</a></p>${elsewhere}` : ''}${form('map-remove', '<button class="btn outline" type="submit">Take it off the map</button>')}</details>` : ''}`
     : `<p>This request isn't on the map yet. Only staff see where it is.</p>
@@ -345,7 +346,7 @@ export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: 
 <h1>${e(req.title)}</h1>
 ${problem ? `<div class="problems" role="alert">${e(problem)}</div>` : ''}
 <div class="cols" style="margin-top:16px"><div>
-<section aria-labelledby="h-req"><h2 id="h-req" style="font-size:21px">Request</h2>${requestBody(req)}${files.sent}</section>
+<section aria-labelledby="h-req"><h2 id="h-req" style="font-size:21px">Request</h2>${requestBody(pack, req)}${files.sent}</section>
 <section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(events, true, files.forEvent)}</section>
 ${canAct ? `<section aria-labelledby="h-reply"><h2 id="h-reply" style="font-size:21px">Reply or note</h2>
 <form class="stack" method="post" action="/desk/r/${e(req.id)}"><div><label for="text">Message <span class="hint">A reply shows on the requester's tracking page. A note stays with staff.</span></label><textarea id="text" name="text" maxlength="5000" required></textarea></div>

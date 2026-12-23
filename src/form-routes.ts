@@ -13,7 +13,7 @@ import { toCsv } from './csv.ts';
 import { homeLabels, homesFor, type HomeRow } from './homes.ts';
 import { timeZoneOf } from './requests.ts';
 import {
-  answerCounts, answersFor, answerTable, changeForm, closedForms, closeForm, earlierAnswers, findForm, homeForStaff, homesThatCount, inputName, openForms, partField, perHome, readAbout, readAnswers,
+  answerCounts, answersFor, answerTable, changeForm, closedForms, closeForm, earlierAnswers, fieldOf, findForm, homeForStaff, homesThatCount, inputName, openForms, perHome, readAbout, readAnswers,
   removeAnswer, reopenForm, requestCounts, requestFrom, saveAnswers, startForm, totals, typedAgain, typedFrom, whoFor, type LiveForm, type Typed,
 } from './forms.ts';
 import { addPage, deskForm, deskForms, fillPage, formsPage, shutPage, startPage, thanksPage } from './pages-forms.ts';
@@ -22,8 +22,8 @@ export const FORM_PATH = /^\/forms(?:\/([a-z0-9][a-z0-9-]{0,63}(?:\/[a-z0-9][a-z
 const DESK_PATH = /^\/desk\/forms\/([a-z0-9][a-z0-9-]{0,63}(?:\/[a-z0-9][a-z0-9-]{0,63})?)(\.csv)?$/;
 
 export interface FormHttp {
-  /** `check` lets the page load the check that the sender is a person. */
-  page(body: string, status?: number, check?: boolean): Response;
+  /** `check` lets the page load the check that the sender is a person, and `spot` the script for marking a spot. */
+  page(body: string, status?: number, needs?: { check?: boolean; spot?: boolean }): Response;
   redirect(location: string): Response;
   refused(status: number, text: string): Response;
   readForm(request: Request): Promise<FormData | null>;
@@ -81,7 +81,7 @@ export async function formRoutes(request: Request, url: URL, key: string | undef
   const isRequest = form.def.becomes === 'request';
   const earlier = person && !isRequest ? await earlierAnswers(db, form, person.id, homes) : [];
   const page = (typed: Typed, problems: string[], status = 200) =>
-    http.page(fillPage(pack, form, { typed, problems, signedInAs: person?.email, homes, earlier, personId: person?.id, check: sending.check, uploads: sending.uploads, emailsSender: sending.emailsSender }), status, Boolean(sending.check));
+    http.page(fillPage(pack, form, { typed, problems, signedInAs: person?.email, homes, earlier, personId: person?.id, check: sending.check, uploads: sending.uploads, emailsSender: sending.emailsSender }), status, { check: Boolean(sending.check), spot: Boolean(fieldOf(form.def, 'spot')) });
 
   if (!isPost) {
     // People see their own earlier answer to change it, never someone else's in the same home.
@@ -96,7 +96,7 @@ export async function formRoutes(request: Request, url: URL, key: string | undef
     }
     // "Report a problem with this" brings the part it was pressed for.
     const part = url.searchParams.get('part');
-    const asks = partField(form.def);
+    const asks = fieldOf(form.def, 'part');
     if (part && asks) typed[inputName(asks)] = [part];
     return page(typed, []);
   }
@@ -108,7 +108,7 @@ export async function formRoutes(request: Request, url: URL, key: string | undef
   const again = sending.chooseAgain(got.form);
   const tooMany = await sending.tooMany();
   if (tooMany.length) return page(typed, [...tooMany, ...again], 429);
-  const { answers, problems } = readAnswers(form.def, typed, pack.maintenance?.parts);
+  const { answers, problems } = readAnswers(form.def, typed, pack);
   const { about, problems: aboutProblems } = readAbout(form.def, typed);
   problems.unshift(...aboutProblems);
   const home = perHome(form.def) ? homes.find((h) => h.id === typed.home?.[0]) : undefined;
