@@ -81,11 +81,12 @@ export function closedAt(parts: Part[]): Part | null {
 
 // ---- Votes by name
 
-const plain = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+/** "account ... attorney" finds the two in that order, with anything between them in the same sentence. */
+const pattern = (phrase: string) => phrase.trim().split(/\s*(?:\.{3}|…)\s*/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')).join('[^.]*(?<![\\p{L}\\d])');
 
 /** Whether a decision is one the community records by name, and doesn't yet. */
 export function needsNames(words: string, named: NamedVotes | undefined): boolean {
-  if (!named || !named.words.some((w) => new RegExp(`(?<![\\p{L}\\d])${plain(w)}`, 'iu').test(words))) return false;
+  if (!named || !named.words.some((w) => new RegExp(`(?<![\\p{L}\\d])${pattern(w)}`, 'iu').test(words))) return false;
   const how = [...words.matchAll(VOTERS)].map((m) => m[1].toLowerCase());
   return !how.includes('voting yes') && !(how.includes('voting no') && /\b(?:failed|defeated|did(?: not|n['’]t) pass)\b/i.test(words));
 }

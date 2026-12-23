@@ -350,7 +350,7 @@ export interface BoardReportsPack {
 
 /** The board room: the board's projects, calendar, decisions and feedback, on the staff desk (docs/board.md). */
 export interface NamedVotes {
-  /** Words that mark such a decision, such as "collection agency". The start of a word is enough. */
+  /** Words that mark such a decision, such as "collection agency" or "account ... attorney". The start of a word is enough. */
   words: string[];
   /** The rule that asks for it, shown to whoever checks the minutes. */
   source: string;

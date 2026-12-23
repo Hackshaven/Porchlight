@@ -354,6 +354,10 @@ test('a decision that needs votes by name says so until it has them', () => {
   assert.equal(needsNames('Motion to send it to the collection agency. Failed, 0 to 3. Voting no: Riley, Casey and Morgan.', named), false);
   assert.equal(needsNames('Motion to buy benches. Passed.', named), false);
   assert.equal(needsNames(sent, undefined), false);
+  const attorney = { ...named, words: ['account ... attorney'] };
+  assert.equal(needsNames("Motion to send one account to the association's attorney. Passed.", attorney), true);
+  assert.equal(needsNames('Motion to send the contract to the attorney. Passed.', attorney), false);
+  assert.equal(needsNames('Motion to close the savings account. Passed. The attorney was told.', attorney), false);
   assert.match(finishMinutes(`# Accounts\n! ${sent} [P1]`, said('Riley: I move to send one account to the collection agency.\nMorgan: Second.\nRiley: Two to one, it passes.'), { named }), /\[check: how each director voted, by name \(Sample policy, section 4\)\]$/);
   assert.deepEqual(asideProblems(minutesTopics(`# Accounts\n! ${sent}\n# Executive session\nThe vendor wants out.`), named), { votes: [sent], closed: true });
   assert.deepEqual(asideProblems(minutesTopics('# Executive session\n- The board met in executive session on a contract.\n# Benches\n- They came in.'), named), { votes: [], closed: false });
@@ -382,7 +386,7 @@ test('an unticked closed session reaches the draft as one line, and never the AI
   const [made] = await listMinutes(db);
   assert.match(made.text, /# Closed session\n- The board met in closed session\. \[4:00 to 8:00\]/);
   assert.doesNotMatch(calls[0].messages[1].content, /attorney called|going into executive/);
-  assert.match(calls[0].messages[1].content, /Decisions that need every director's vote by name: collection agency, to the attorney, foreclos/);
+  assert.match(calls[0].messages[1].content, /Decisions that need every director's vote by name: collection agency, account \.\.\. attorney, foreclos/);
 });
 
 test('minutes read back as topics, decisions and tasks', () => {

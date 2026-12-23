@@ -97,13 +97,13 @@ Some decisions have to be recorded with each director's vote, such as sending an
 ```json
 "minutes": {
   "namedVotes": {
-    "words": ["collection agency", "to the attorney", "foreclos"],
+    "words": ["collection agency", "account ... attorney", "foreclos"],
     "source": "Maple Commons collection policy, section 4"
   }
 }
 ```
 
-The start of a word is enough, so "foreclos" finds "foreclosure". A decision with one of those words and no "Voting yes" gets a note in an AI's draft, and a reminder on the page until the board approves the minutes, whoever wrote them. Check the rule with the association's attorney: the app only reminds.
+The start of a word is enough, so "foreclos" finds "foreclosure". Three dots stand for any words between, so "account ... attorney" finds "send one account to the association's attorney" and not "send the contract to the attorney". A decision with one of those words and no "Voting yes" gets a note in an AI's draft, and a reminder on the page until the board approves the minutes, whoever wrote them. Check the rule with the association's attorney: the app only reminds.
 
 ### The AI
 
