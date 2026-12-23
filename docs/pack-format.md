@@ -210,4 +210,4 @@ The build also writes a `_headers` file there: pictures are sent with `nosniff`,
 
 ## Safety
 
-All pack text is escaped before it reaches the page. Links may only point at `https:`, `mailto:`, `tel:` or the site itself. Pages run with a Content Security Policy that allows no scripts. A few pages need one and may run only the site's own: the [3D map](map.md), a [form](forms.md) that asks people to mark a spot on a photo, and the board room pages that read a PDF.
+All pack text is escaped before it reaches the page. Links may only point at `https:`, `mailto:`, `tel:` or the site itself. Pages run with a Content Security Policy that allows no scripts. A few pages need one and may run only the site's own: the [3D map](map.md), the forms where people can [mark a spot on a photo](forms.md#marking-a-spot-on-a-photo), and the board room pages that read a PDF.

@@ -484,15 +484,60 @@ test('a pin comes back after a problem, and one that is not on the photo is refu
   assert.equal(await db.prepare('SELECT * FROM map_places').first(), null);
 });
 
-test('only a form that asks for a spot may run the site’s script or ask where the phone is', async () => {
+test('the general form can come with a spot too, shown beside what the person wrote', async () => {
+  const { db, env } = setup();
+  const camper: Fields = { kind: 'concern', title: 'Camper in a guest space', body: 'It has been there\nsince last week.', where: 'Guest spaces', urgency: 'routine', email: 'pat@example.org' };
+  const form = (await call(env, '/request')).body;
+  assert.match(form, /id="where"[^>]*><\/div>\s*<fieldset class="field spot noprint" hidden><legend>Mark the spot/, 'right under the address');
+  assert.match(form, /<script type="module" src="\/map\/viewer\/spot-[0-9a-f]{10}\.js">/);
+
+  const sent = await call(env, '/request', { fields: { ...camper, spot: 'commons:86,69.4' } });
+  assert.equal(sent.status, 303, sent.body);
+  const place = (await db.prepare('SELECT * FROM map_places').first<Record<string, unknown>>())!;
+  assert.deepEqual([place.request_id, place.source, place.actor], ['C-0001', 'map', 'requester']);
+  const { spot } = spotOn(pack.map!, Number(place.lon), Number(place.lat))!;
+  assert.deepEqual(spot.map((n) => Math.round(n * 10) / 10), [86, 69.4]);
+  for (const path of [sent.to, '/desk/r/C-0001']) {
+    assert.match((await call(env, path)).body, /It has been there\nsince last week\..*Marked on the photo of Maple Commons.*alt="Photo from above with a pin at the spot"/s, path);
+  }
+  assert.doesNotMatch((await call(env, '/desk/forms')).body, /href="[^"]*\/request"[^>]*>1/, 'and it is not counted as an answer to one of the forms');
+
+  const again = await call(env, '/request', { fields: { ...camper, title: '', spot: 'commons:86,69.4' } });
+  assert.equal(again.status, 422);
+  assert.match(again.body, /name="spot" value="commons:86,69\.4"[^>]*>\s*<details open>/, 'a pin comes back after a problem');
+  const off = await call(env, '/request', { fields: { ...camper, spot: 'commons:900,36' } });
+  assert.equal(off.status, 422);
+  assert.match(off.body, /Put the pin on the photo again, or take it off/);
+
+  const plain = await call(env, '/request', { fields: { ...camper, spot: '' } });
+  assert.equal(plain.status, 303);
+  assert.doesNotMatch((await call(env, plain.to)).body, /Photo from above/);
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM map_places').first<{ n: number }>())!.n, 1);
+});
+
+test('without photos in the pack, the general form has no spot to mark and runs no script', async () => {
+  const { db, env } = setup();
+  const p = structuredClone(pack);
+  delete p.map!.manifest.flat;
+  const { body, headers } = await call(env, '/request', { p });
+  assert.doesNotMatch(body, /class="field spot|<script/);
+  assert.match(headers.get('content-security-policy')!, /script-src 'none'/);
+  const sent = await call(env, '/request', { p, fields: { kind: 'concern', title: 'T', body: 'B', urgency: 'routine', spot: 'commons:86,69.4' } });
+  assert.equal(sent.status, 303);
+  assert.equal(await db.prepare('SELECT * FROM map_places').first(), null);
+});
+
+test('only a form where people can mark a spot may run the site’s script or ask where the phone is', async () => {
   const { env } = setup();
   const policies = async (path: string, e = env) => {
     const { headers } = await call(e, path);
     return [headers.get('content-security-policy')!, headers.get('permissions-policy')!];
   };
-  const [scripts, permissions] = await policies('/forms/repair');
-  assert.match(scripts, /script-src 'self';/);
-  assert.match(permissions, /geolocation=\(self\)/);
+  for (const path of ['/forms/repair', '/request']) {
+    const [scripts, permissions] = await policies(path);
+    assert.match(scripts, /script-src 'self';/);
+    assert.match(permissions, /geolocation=\(self\)/);
+  }
   const [others, nothing] = await policies('/forms/exterior-change');
   assert.match(others, /script-src 'none'/);
   assert.match(nothing, /geolocation=\(\)/);

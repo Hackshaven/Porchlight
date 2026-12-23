@@ -6,7 +6,7 @@ import type { FormDef, FormField, FormWho, OnlyWhen, Pack } from './types.ts';
 import type { Database } from './db.ts';
 import { showDate, today } from './clocks.ts';
 import { cleanAddress, type HomeRow } from './homes.ts';
-import { markedSpot } from './map-notes.ts';
+import { hasPhotos, markedSpot } from './map-notes.ts';
 import { timeZoneOf, URGENCIES, type Kind, type NewRequest, type Urgency } from './requests.ts';
 import { stamp } from './signin.ts';
 
@@ -129,9 +129,9 @@ export function readAnswers(def: FormDef, typed: Typed, { maintenance, map }: Pi
           break;
         }
         case 'spot': {
-          const at = markedSpot(map, one);
-          if (at) answers.push({ id: f.id, label: f.label, type: f.type, value: `Marked on the photo of ${at.area.name}`, pick: `${at.lon},${at.lat}` });
-          else problem('Put the pin on the photo again, or take it off.');
+          const at = spotAnswer(map, f, one);
+          if (at) answers.push(at);
+          else problem(SPOT_PROBLEM);
           break;
         }
         default: {
@@ -143,6 +143,29 @@ export function readAnswers(def: FormDef, typed: Typed, { maintenance, map }: Pi
     }
   }
   return { answers, problems };
+}
+
+/** A pin someone put on a photo, as an answer. Null when it isn't on one. */
+function spotAnswer(map: Pack['map'], f: Pick<FormField, 'id' | 'label'>, sent: string): Answer | null {
+  const at = markedSpot(map, sent);
+  return at && { id: f.id, label: f.label, type: 'spot', value: `Marked on the photo of ${at.area.name}`, pick: `${at.lon},${at.lat}` };
+}
+export const SPOT_PROBLEM = 'Put the pin on the photo again, or take it off.';
+
+/** Where the general form at /request keeps a marked spot, among the answers of the pack's own forms. No form in a pack can have this id. */
+export const GENERAL_FORM = '/request';
+
+/** What a pin on the general form adds to its request. Null when the pin isn't on a photo. */
+export function generalSpot(pack: Pack, sent: string): Pick<NewRequest, 'form' | 'spot'> | null {
+  if (!sent || !hasPhotos(pack.map)) return {};
+  const answer = spotAnswer(pack.map, { id: 'spot', label: 'The spot' }, sent);
+  return answer && { form: { id: GENERAL_FORM, answers: JSON.stringify([answer]) }, spot: spotOf([answer]) };
+}
+
+/** The longitude and latitude of the spot among some answers, if there is one. */
+function spotOf(answers: Answer[]): NewRequest['spot'] {
+  const [lon, lat] = answers.find((a) => a.type === 'spot')?.pick?.split(',').map(Number) || [];
+  return lon === undefined ? undefined : { lon, lat };
 }
 
 /** A repair can be at someone's home or anywhere in the neighborhood, so its form asks for the spot. */
@@ -189,7 +212,6 @@ export function requestFrom(def: FormDef, answers: Answer[], about: AboutPerson)
   const subject = answers.find((a) => a.id === def.subject);
   const title = subject ? `${def.title}: ${answerText(subject)}` : def.title;
   const pick = (type: FormField['type']) => answers.find((a) => a.type === type)?.pick;
-  const [lon, lat] = pick('spot')?.split(',').map(Number) || [];
   return {
     kind: def.kind as Kind,
     title: title.length > 140 ? `${title.slice(0, 139).trimEnd()}…` : title,
@@ -201,7 +223,7 @@ export function requestFrom(def: FormDef, answers: Answer[], about: AboutPerson)
     partId: pick('part'),
     urgency: (pick('urgency') as Urgency | undefined) ?? 'routine',
     form: { id: def.id, answers: JSON.stringify(answers) },
-    ...(lon !== undefined && { spot: { lon, lat } }),
+    spot: spotOf(answers),
   };
 }
 

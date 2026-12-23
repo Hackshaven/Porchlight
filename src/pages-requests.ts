@@ -20,8 +20,8 @@ import type { BuiltMap } from './map.ts';
 import { addressChoice, addressChoices, nearWords, spotOn, type PlaceRow } from './map-notes.ts';
 import type { EmailLogRow, NoticeKind } from './notices.ts';
 import { FILE_ACCEPT, FILE_LIMITS, type FileRow } from './files.ts';
-import { answerText, formForKind, parseAnswers, type Answer } from './forms.ts';
-import { spotPicture } from './pages-spot.ts';
+import { answerText, formForKind, GENERAL_FORM, parseAnswers, type Answer } from './forms.ts';
+import { SPOT_STYLE, spotField, spotPicture, spotScript } from './pages-spot.ts';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
 
@@ -63,6 +63,7 @@ export function requestForm(pack: Pack, values: Record<string, string>, problems
         .map((p) => `<option value="${e(p.id)}"${values.part === p.id ? ' selected' : ''}>${e(p.label)}</option>`)
         .join('')}</select></div>`
     : '';
+  const spot = spotField(pack, { name: 'spot', value: v('spot'), cls: '', legend: 'Mark the spot on a photo <span class="hint">Optional. Helps when the place has no address.</span>', note: '' });
   const urg = (Object.keys(URGENCIES) as Array<keyof typeof URGENCIES>)
     .map((u) => `<label class="radio"><input type="radio" name="urgency" value="${u}"${(values.urgency || 'routine') === u ? ' checked' : ''}> ${e(URGENCIES[u])}</label>`)
     .join('');
@@ -91,6 +92,7 @@ ${archNote}
 <div><label for="title">Short title</label><input id="title" name="title" type="text" maxlength="140" required value="${v('title')}"></div>
 <div><label for="body">What do you need? <span class="hint">Say what, where and since when. Please don't include anyone else's private details.</span></label><textarea id="body" name="body" maxlength="5000" required>${v('body')}</textarea></div>
 <div><label for="where">Address or place <span class="hint">Your address, or where in the neighborhood.</span></label><input id="where" name="where" type="text" maxlength="200" value="${v('where')}" autocomplete="street-address"></div>
+${spot}
 ${partOptions}
 ${uploads ? fileField() : ''}
 <fieldset><legend>How soon?</legend>${urg}</fieldset>
@@ -100,11 +102,11 @@ ${uploads ? fileField() : ''}
 <div class="trap" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
 ${check}
 <div><button class="btn" type="submit">Send the request</button></div>
-</form>` : ''}`);
+</form>${spot && spotScript(pack)}` : ''}`);
   return layout(pack, 'Send a request', '/request', body, {
     title: 'Send a request',
     intro: `Your request goes to the board and the manager${offerBoardOnly ? ', or only to the board if you choose that' : ''}. You'll get a private link to follow it and add details. Keep that link: anyone who has it can read the request.`,
-  });
+  }, spot && SPOT_STYLE);
 }
 
 export function statusBadge(status: keyof typeof STATUSES): string {
@@ -218,10 +220,11 @@ export function answerList(pack: Pack, answers: Answer[]): string {
   return `<dl class="qa">${said.map((a) => `<div${answerText(a).length > 60 || answerText(a).includes('\n') ? ' class="long"' : ''}><dt>${inline(a.label)}</dt><dd class="pre">${e(answerText(a))}</dd>${a.type === 'spot' ? spotPicture(pack, a.pick) : ''}</div>`).join('')}${agreed.length ? `<div class="long"><dt>Agreed to</dt><dd><ul>${agreed.map((a) => `<li>${inline(a.label)}</li>`).join('')}</ul></dd></div>` : ''}</dl>`;
 }
 
-/** The request itself: the answers when it came in on a form, otherwise what the person wrote. */
+/** The request itself: the answers when it came in on one of the pack's forms, otherwise what the person wrote and the spot they marked. */
 function requestBody(pack: Pack, req: RequestRow): string {
   const answers = parseAnswers(req.answers);
-  return answers ? `<div class="card">${answerList(pack, answers)}</div>` : `<div class="card pre">${e(req.body)}</div>`;
+  const words = !answers || req.form_id === GENERAL_FORM ? `<div class="card pre">${e(req.body)}</div>` : '';
+  return words + (answers ? `<div class="card"${words ? ' style="margin-top:12px"' : ''}>${answerList(pack, answers)}</div>` : '');
 }
 
 /**
