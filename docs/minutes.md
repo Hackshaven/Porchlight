@@ -61,12 +61,19 @@ To draft them from a recording:
 4. **Check the draft against the recording.** Each line says where in the recording it came from. Every motion and decision has a `[check: …]` note, because the vote is what minutes are for. So does a line with an amount or a date that wasn't said there, in words or in numbers, and a line that doesn't say where it came from. The minutes can't be marked checked while a note is left.
 
    Small AIs like to fill in what usually happens at a meeting, so rules check each decision against the words in that part. When nobody makes a motion there, "Motion to approve…" becomes "The board agreed to approve…". If it failed or was put off, the new words say so. Asking for a motion ("Do I have a motion?") isn't making one, and "All in favor?" isn't a result. A mover, a second or a vote count that the recording doesn't show is taken out, and the note says which. That includes a mover whose voice nobody named. If someone moved to adjourn and the draft left it out, it's added (`src/minutes-heard.ts`).
+
+   Three more things get a note, because boards have to be careful with them (`src/minutes-aside.ts`):
+   - **Someone stepping aside.** If a person says they have a conflict of interest, or leaves for part of the meeting, and the draft has no line about it, one is added. A line that says someone did, when nobody says so there, is marked.
+   - **A closed session.** The minutes say that it was held and its general subject. Anything else the draft says about it is left out, except a decision, which gets a note asking whether it belongs. If someone says the board is going into closed session and the draft doesn't mention it, a line is added. That works even when the part is unticked: the AI never reads it, and only the time is taken from it.
+   - **Who voted no or abstained.** The draft can name them after the result. A name the recording doesn't show voting that way is taken out, and the note names anyone who seems to vote no or abstain and isn't listed.
 5. **I've checked it** makes them ready for the board. The page then offers each decision to the decision log and each task to a project, one form at a time, filled in and not saved.
 6. When the board has approved them, **Record the approval** with the day. Approved minutes can't be changed until someone opens them for a correction, and then the board has to approve them again. They keep the meeting's name and day as approved, even if the calendar changes.
 
 The finished minutes leave out the places in the recording. **Download for Word or Google Docs** gives an `.html` file that both open, with headings and a table of action items.
 
 To write them by hand, choose **Write the minutes yourself**. The page starts from the projects that came to the meeting and the decisions already in the log. Without an AI binding this is the only way, and the rest works the same.
+
+A draft that came from somewhere else, such as an assistant that a director or the manager uses, can go in the same way: ask for it in the format below, and paste it over what's in the box. It's kept as a draft like any other, so a person still checks it and the board still approves it. The rules that check a draft against the recording don't run on it, because the app has no recording to compare. Ask for a `[check: …]` note on each motion and vote, and the page won't let anyone mark it checked while one is left.
 
 ### How they're written
 
@@ -80,6 +87,23 @@ Minutes are plain text with a mark at the start of a line, and people edit them 
 ```
 
 `#` starts a topic, `-` is something the board heard, `!` is a motion or a decision, and `>` is a task and who has it.
+
+Who voted which way goes after the result: `Passed, 2 to 1. Voting yes: Riley and Morgan. Voting no: Casey.` or `Abstaining: Casey.`
+
+### Votes by name
+
+Some decisions have to be recorded with each director's vote, such as sending an owner's account to a collection agency in some states. List the words that mark them in `board.json`, with the rule that asks for it:
+
+```json
+"minutes": {
+  "namedVotes": {
+    "words": ["collection agency", "to the attorney", "foreclos"],
+    "source": "Maple Commons collection policy, section 4"
+  }
+}
+```
+
+The start of a word is enough, so "foreclos" finds "foreclosure". A decision with one of those words and no "Voting yes" gets a note in an AI's draft, and a reminder on the page until the board approves the minutes, whoever wrote them. Check the rule with the association's attorney: the app only reminds.
 
 ### The AI
 

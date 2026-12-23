@@ -247,6 +247,12 @@ export function boardProblems(board: BoardPack): string[] {
     if (reports.known !== undefined && (!Array.isArray(reports.known) || !reports.known.every(str))) errors.push('board.reports.known must be a list of names');
     if (reports.insuredLimit !== undefined && !(Number(reports.insuredLimit) > 0)) errors.push('board.reports.insuredLimit must be an amount in dollars');
   }
+  const named = board.minutes?.namedVotes;
+  if (board.minutes !== undefined && (!board.minutes || typeof board.minutes !== 'object' || Array.isArray(board.minutes))) errors.push('board.minutes must be a group of settings, such as {}');
+  if (named !== undefined) {
+    if (!Array.isArray(named?.words) || !named.words.length || named.words.length > 30 || !named.words.every((w) => str(w) && w.trim().length > 2 && w.length <= 60)) errors.push('board.minutes.namedVotes.words must be a list of 1 to 30 words or phrases, each of 3 to 60 characters');
+    if (!str(named?.source) || named.source.length > 160 || /[[\]\n]/.test(named.source)) errors.push('board.minutes.namedVotes.source must name the rule in 160 characters or fewer, without square brackets');
+  }
   if (board.coming !== undefined && !Array.isArray(board.coming)) {
     errors.push('board.coming must be a list of ideas');
     return errors;

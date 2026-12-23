@@ -7,6 +7,8 @@ import { editableColumns, meetingHref, type BoardItem, type DecisionRow } from '
 import type { FiledRow } from './intake.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { meetingFor, MINUTES_MAX, minutesTopics, outcomeOf, peopleIn, withoutPlaces, type CleanPart, type FollowUp, type MinutesDetails, type MinutesRow, type MinutesTopic, type NamedMeeting } from './minutes.ts';
+import { asideProblems } from './minutes-aside.ts';
+import { CHECK } from './packets.ts';
 import { clip, problemsBox, projectHref, shell, type BoardContext } from './pages-board.ts';
 import { stampText } from './pages-requests.ts';
 import { mayName } from './private-text.ts';
@@ -132,7 +134,7 @@ ${whole ? `${short('ended', 'When it ended', '')}${short('next', 'Next meeting',
 
 const hiddenDetails = (d: MinutesDetails) => Object.entries(d).map(([k, v]) => `<textarea name="${k}" hidden aria-hidden="true">\n${e(v)}</textarea>`).join('');
 
-const FORMAT_HINT = 'Start a topic with #, a motion or decision with !, a point with a dash, and an action item with &gt; and who has it, such as "&gt; Riley: get a second bid".';
+const FORMAT_HINT = 'Start a topic with #, a motion or decision with !, a point with a dash, and an action item with &gt; and who has it, such as "&gt; Riley: get a second bid". Of a closed session, say only that it was held and its general subject.';
 
 const textField = (label: string, hint: string, text: string) => `<div><label for="m-text">${label}<span class="hint">${hint}</span></label><textarea id="m-text" name="text" maxlength="${MINUTES_MAX}" required style="min-height:460px">\n${e(text)}</textarea></div>`;
 
@@ -162,7 +164,7 @@ ${source}
 
 export function writeMinutesPage(pack: Pack, ctx: BoardContext, m: BoardItem, details: MinutesDetails, text: string, problems: string[] = []): string {
   const inner = `${crumb(m)}<h1>Write the minutes</h1>${problemsBox(problems)}
-<p>This starts from the projects that came to the meeting and the decisions already in the log. Fill in the rest, and take out each [check: …] note as you go.</p>
+<p>This starts from the projects that came to the meeting and the decisions already in the log. Fill in the rest, and take out each [check: …] note as you go. If you have a draft from somewhere else, paste it over this one.</p>
 <form method="post" action="${e(newMinutesHref(m, { by: 'hand' }))}" enctype="multipart/form-data" class="stack"><input type="hidden" name="step" value="hand">
 ${detailFields(details, true)}
 ${textField('The minutes', `${FORMAT_HINT} Leave out owners' names.`, text)}
@@ -246,6 +248,8 @@ export function minutesPage(pack: Pack, ctx: BoardContext, m: MinutesRow, v: Min
       ? `<p class="callout noprint"${news}>Checked by ${e(m.checked_by || '')} ${e(stampText(pack, m.checked_at || m.updated_at))}. The board can approve them now.</p>`
       : `<p class="callout noprint"${news}>Approved by the board on ${e(showDate(m.approved_on!))}. Recorded by ${e(m.approved_by || '')} ${e(stampText(pack, m.approved_at!))}.</p>`;
   const names = v.names && m.status !== 'approved' ? '<p class="callout noprint"><strong>This may name an owner, or give an address.</strong> Minutes usually say "an owner" and leave the address out.</p>' : '';
+  const { votes, closed } = m.status === 'approved' ? { votes: [], closed: false } : asideProblems(minutesTopics(m.text), pack.board?.minutes?.namedVotes);
+  const care = `${votes.length ? `<p class="callout noprint"><strong>${votes.length === 1 ? 'One decision needs' : `${votes.length} decisions need`} each director's vote by name</strong> (${e(pack.board!.minutes!.namedVotes!.source)}). Add who voted after the result, such as "Voting yes: Riley and Morgan. Voting no: Casey." ${votes.length === 1 ? 'It is' : 'They are'}: ${votes.map((t) => `"${e(clip(withoutPlaces(t).replace(CHECK, '').trim(), 120))}"`).join('; ')}</p>` : ''}${closed ? '<p class="callout noprint"><strong>The closed session may say too much.</strong> Minutes usually say only that it was held and its general subject. What was said there stays out.</p>' : ''}`;
   const files = `<div class="actions noprint"><a class="btn outline" href="${here}.html">Download for Word or Google Docs</a></div>`;
   const now = v.typed || m;
   const edit = ctx.canAct && m.status !== 'approved'
@@ -264,7 +268,7 @@ ${detailFields(now.details, true)}
     ? `<details class="noprint"><summary>Delete these minutes</summary><form method="post" action="${here}"><input type="hidden" name="form-action" value="remove"><button class="btn outline" type="submit">Delete them</button></form></details>`
     : '';
   const inner = `${v.meeting ? crumb(v.meeting) : `<p class="label"><a href="${MINUTES}">Minutes</a></p>`}<h1 class="noprint">Minutes ${badge(m)}</h1>${v.notice ? `<p role="status" class="callout noprint">${e(v.notice)}</p>` : ''}${problemsBox(v.problems || [])}
-${state}${names}
+${state}${names}${care}
 <article class="minutes">${minutesDocument(pack, v.meeting, m, m.status === 'draft')}</article>
 <p class="meta noprint">${m.drafted_by === 'ai' ? 'Drafted by an AI' : 'Written'} ${e(stampText(pack, m.created_at))} for ${e(m.created_by)}. Last changed ${e(stampText(pack, m.updated_at))} by ${e(m.updated_by)}.</p>
 ${files}${approve}${m.status === 'draft' ? '' : followUpSection(ctx, m, v.links)}${edit}${reopen}${remove}`;

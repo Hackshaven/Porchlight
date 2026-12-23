@@ -486,6 +486,10 @@ test('the pack check wants board ideas as a list', async () => {
   assert.match(boardProblems({ coming: { id: 'x' } as unknown as [] }).join(' '), /must be a list/);
   assert.match(boardProblems({ coming: [{ id: 3, title: 'X', text: 'x' } as unknown as { id: string; title: string; text: string }] }).join(' '), /needs an id/);
   assert.match(boardProblems({ projects: { columns: [{ key: 'id', label: 'ID' }, { key: 'title', label: 'Project' }, { key: 'owner', label: ' project ' }] } }).join(' '), /label " project " twice/);
+  assert.match(boardProblems({ minutes: [] as unknown as object }).join(' '), /board\.minutes must be a group/);
+  assert.match(boardProblems({ minutes: { namedVotes: { words: ['a'], source: 'Policy [4]' } } }).join(' '), /namedVotes\.words must be .*namedVotes\.source must name the rule/);
+  assert.match(boardProblems({ minutes: { namedVotes: null as unknown as { words: string[]; source: string } } }).join(' '), /namedVotes\.words must be/);
+  assert.deepEqual(boardProblems({ minutes: { namedVotes: { words: ['foreclos'], source: 'State law, section 4' } } }), []);
 });
 
 test('past four request deadlines, one more card counts the rest, and a reply after a waiting status counts', async () => {

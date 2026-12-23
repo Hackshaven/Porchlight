@@ -5,7 +5,7 @@
 import { soundOf } from './private-text.ts';
 import type { Part } from './transcript.ts';
 
-interface Said {
+export interface Said {
   /** Empty when the recorder didn't name who spoke. */
   who: string;
   text: string;
@@ -13,7 +13,7 @@ interface Said {
 
 const NUMBERED = /^(?:speaker|participant|person|voice) ?\d{1,2}$/i;
 
-function linesOf(parts: Part[]): Said[] {
+export function linesOf(parts: Part[]): Said[] {
   return parts.flatMap((p) => p.text.split('\n')).map((l) => {
     const m = /^(\p{L}[\p{L}\p{N} .'’()-]{0,58}?): (.*)$/u.exec(l);
     return m ? { who: NUMBERED.test(m[1]) ? '' : m[1], text: m[2] } : { who: '', text: l };
@@ -24,7 +24,7 @@ function linesOf(parts: Part[]): Said[] {
 export const speakersOf = (parts: Part[]): string[] => [...new Set(linesOf(parts).map((l) => l.who).filter(Boolean))];
 
 /** A person's name as minutes write it: "Riley", "Riley Stone" or "Riley J. Stone". */
-const NAME = String.raw`(?!(?:The|An?)\b)\p{Lu}[\p{L}'’-]+(?: (?:\p{Lu}[\p{L}'’-]+|\p{Lu}\.(?= \p{Lu})))*`;
+export const NAME = String.raw`(?!(?:The|An?)\b)\p{Lu}[\p{L}'’-]+(?: (?:\p{Lu}[\p{L}'’-]+|\p{Lu}\.(?= \p{Lu})))*`;
 /** Words that make what follows a question or a maybe: "Should I move to…", "if we have a motion". */
 const NOT_YET = String.raw`(?<!\b(?:do|did|does|can|could|may|might|shall|should|would|will|if|unless|until|before|whether) )`;
 /** What people move to do, so that "Riley moved to the lake" isn't a motion. */
@@ -62,6 +62,8 @@ function actsIn(lines: Said[], mine: (sentence: string, asks: boolean) => boolea
   }));
 }
 const movesIn = (lines: Said[]) => actsIn(lines, (s, asks) => I_MOVE.test(s) || (!asks && MOVED.test(s)), THEY_MOVED, WAS_MADE);
+/** Whether this person makes a motion here, rather than saying that there is one. */
+const makesOne = (l: Said) => movesIn([l]).length > 0 && (l.text.match(/[^.?!]+[.?!]*/g) || []).some((s) => I_MOVE.test(s.trim()) || (!s.trim().endsWith('?') && MOVED.test(s.trim())));
 const secondsIn = (lines: Said[]) => actsIn(lines, (s, asks) => !asks && I_SECOND.test(s), THEY_SECONDED, WAS_SECONDED);
 
 const OPENED = /\bto order\b|\bquorum\b|\b(?:let['’]?s|we(?:['’]ll| can| will)?|I(?:['’]ll| will)?) (?:go ahead and )?(?:get )?(?:start|started|begin|going)\b/i;
@@ -120,11 +122,71 @@ const wordsOf = (name: string): string[] => (name.toLowerCase().match(/\p{L}+/gu
 const alike = (a: string, b: string) => a === b || (soundOf(a) !== '' && soundOf(a) === soundOf(b));
 const within = (some: string[], all: string[]) => some.length > 0 && some.every((w) => all.some((x) => alike(w, x)));
 /** Whether two names are one person: the same words, or a short form that fits nobody else who spoke. A shared last name isn't enough. */
-function samePerson(a: string, b: string, everyone: string[]): boolean {
+export function samePerson(a: string, b: string, everyone: string[]): boolean {
   const [short, long] = [wordsOf(a), wordsOf(b)].sort((x, y) => x.length - y.length);
   if (short.join(' ') === long.join(' ')) return short.length > 0;
   return within(short, long) && !everyone.map(wordsOf).some((p) => p.length > short.length && p.join(' ') !== long.join(' ') && within(short, p));
 }
+
+const ASKS_FOR = /\b(?:in favor|roll call|call the roll|how do you vote|your vote|ayes?)\b/i;
+const ASKS_AGAINST = /\b(?:opposed|opposition|against|nays?)\b/i;
+const YES = /^(?:aye|yea|i vote (?:yes|aye|for (?:it|that|this))|i(?:['’]m| am) (?:in favor|for it)|in favor)$/i;
+const NO = /^(?:nay|i vote (?:no|nay|against(?: (?:it|that|this))?)|i(?:['’]m| am) (?:opposed|against (?:it|that|this)|(?:voting|a) no)|i oppose (?:it|that|this))$/i;
+const ABSTAINS = /^(?:abstain(?:ing)?|i(?:['’]ll| will|['’]m going to| am going to|['’]m| am| have to|['’]ll have to| need to)? abstain(?:ing)?)\b/i;
+
+export interface Votes {
+  yes: string[];
+  no: string[];
+  abstain: string[];
+}
+
+/**
+ * Who says how they vote, once someone asks for the vote. A bare "Yes" or "No" counts only as an answer
+ * to that, because "Any opposed?" "No." is nobody voting no, and so is "Any questions?" "No."
+ */
+export function votesIn(lines: Said[]): Votes {
+  const votes: Votes = { yes: [], no: [], abstain: [] };
+  let asked: 'for' | 'against' | 'else' | '' = '';
+  let asker = '';
+  for (const l of lines) {
+    for (const raw of l.text.match(/[^.?!]+[.?!]*/g) || []) {
+      const said = raw.trim().replace(/[\s.,!?]+$/, '').replace(/^(?:(?:um|uh|well|okay|ok|and|so)\b,? )+/i, '');
+      const asks = raw.trim().endsWith('?');
+      // "Morgan?" passes the question on.
+      const passes = asks && new RegExp(`^(?:and )?${NAME}$`, 'u').test(said);
+      const how = asks || !asked ? '' : YES.test(said) || (asked === 'for' && /^(?:yes|yeah|yep)$/i.test(said)) ? 'yes'
+        : NO.test(said) || (asked === 'for' && /^no$/i.test(said)) || (/^opposed$/i.test(said) && l.who !== asker) ? 'no' : ABSTAINS.test(said) ? 'abstain' : '';
+      if (how) {
+        if (l.who && !votes[how].includes(l.who)) votes[how].push(l.who);
+      } else if (ASKS_AGAINST.test(said) && asked && (asks || /^(?:all |any(?:one|body)? |those )*opposed$/i.test(said))) asked = 'against';
+      else if (ASKS_FOR.test(said) && (asks || /^(?:all|those|let['’]?s|roll)\b/i.test(said))) [asked, asker] = ['for', l.who];
+      else if (asks && asked && !passes) asked = 'else';
+    }
+  }
+  return votes;
+}
+
+/** How each director voted, as minutes say it after the result: "Voting no: Casey. Abstaining: Riley and Morgan." */
+export const VOTERS = /\s*\b(Voting (?:yes|no)|Abstaining): ((?:[^.;]|(?<=\b\p{Lu})\.)+)[.;]?/giu;
+/**
+ * Takes out each name the recording doesn't show voting that way, or shows voting two ways, since
+ * two votes can be close together. `unsaid` is who votes no or abstains there with no word of it.
+ */
+function heardVoters(words: string, votes: Votes, everyone: string[]): { text: string; gone: boolean; unsaid: string[] } {
+  let gone = false;
+  const ways = (name: string) => [votes.yes, votes.no, votes.abstain].filter((v) => v.includes(name)).length;
+  const text = [...words.matchAll(VOTERS)].map(([, how, list]) => {
+    const said = votes[/yes$/i.test(how) ? 'yes' : /no$/i.test(how) ? 'no' : 'abstain'].filter((n) => ways(n) === 1);
+    const names = list.split(/,\s*(?:and\s+)?|\s+and\s+/).map((n) => n.trim()).filter(Boolean);
+    const kept = names.filter((n) => said.some((s) => samePerson(s, n, everyone)));
+    gone ||= kept.length < names.length;
+    return kept.length ? ` ${how}: ${kept.length > 1 ? `${kept.slice(0, -1).join(', ')} and ${kept[kept.length - 1]}` : kept[0]}.` : '';
+  }).join('');
+  const listed = [...text.replace(/Voting yes: [^.;]*/gi, '').matchAll(new RegExp(NAME, 'gu'))].map((m) => m[0]);
+  const against = [...new Set([...votes.no, ...votes.abstain])];
+  return { text, gone, unsaid: against.filter((n) => !listed.some((l) => samePerson(l, n, everyone))) };
+}
+
 const byThem = (acts: Act[], name: string, everyone: string[]) => acts.some((a) => a.who !== '' && samePerson(a.who, name, everyone));
 
 /** ", by Casey", "made by Casey" or "Motion by Casey". "The proposal by Example Tree Care" isn't who moved it. */
@@ -155,13 +217,17 @@ export function heardMotion(words: string, parts: Part[], next?: Part, everyone:
   const lines = close < 0 ? all : all.slice(0, close);
   const text = lines.map((l) => l.text).join('\n');
   const [moves, seconds] = [movesIn(lines), secondsIn(lines)];
-  let out = words;
+  const votes = votesIn(stretchFor(words, lines, everyone));
+  const voters = heardVoters(words, votes, everyone);
+  let out = words.replace(VOTERS, '').trim();
   const gone: string[] = [];
   const count = TALLY.exec(out);
-  if (count && !(count[4] ? UNANIMOUS.test(text) : saysCount(Number(count[2]), Number(count[3]), text))) {
+  const byRoll = (yes: number, no: number) => votes.yes.length === yes && votes.no.length === no;
+  if (count && !(count[4] ? UNANIMOUS.test(text) : saysCount(Number(count[2]), Number(count[3]), text) || byRoll(Number(count[2]), Number(count[3])))) {
     out = out.replace(TALLY, '$1');
     gone.push('the count');
   }
+  if (voters.gone) gone.push('how each one voted');
   if (isMotion && !moves.length && !seconds.length) {
     // Nobody made a motion, so all the minutes can say is what was agreed, or wasn't.
     out = out.replace(TALLY, '$1').replace(SECONDER, '').replace(MOVER, '').replace(MOVED_IT, 'Motion $2 ');
@@ -170,7 +236,7 @@ export function heardMotion(words: string, parts: Part[], next?: Part, everyone:
       : ['The board agreed to', 'The board agreed that'];
     const start = /^(?:an? |the )?motion (?:was made )?(to|that) /i;
     if (start.test(out)) out = out.replace(LOST, '.').replace(PUT_OFF, '.').replace(WON, '.').replace(/\.{2,}$/, '.').replace(start, (_, w: string) => `${w.toLowerCase() === 'to' ? agreed : that} `);
-    return { words: out, note: 'how the board decided. Nobody makes a motion there' };
+    return { words: out + voters.text, note: 'how the board decided. Nobody makes a motion there' };
   }
   if (isMotion) {
     const seconder = SECONDER.exec(out);
@@ -185,7 +251,25 @@ export function heardMotion(words: string, parts: Part[], next?: Part, everyone:
     }
   }
   const what = isMotion ? 'the motion and the vote' : 'how the board decided';
-  return { words: out, note: gone.length ? `${what}. The recording doesn't back up ${gone.join(' or ')}` : what };
+  const heard = [gone.length ? `The recording doesn't back up ${gone.join(' or ')}` : '', voters.unsaid.length ? `${voters.unsaid.join(' and ')} may have voted no or abstained` : ''].filter(Boolean);
+  return { words: out + voters.text, note: [what, ...heard].join('. ') };
+}
+
+/**
+ * The stretch about this motion, from where someone makes it to where the next one is made, so that
+ * nobody's vote on another motion counts. With more than one, it's the one that shares the most words.
+ */
+function stretchFor(words: string, lines: Said[], everyone: string[]): Said[] {
+  const starts = lines.flatMap((l, i) => (makesOne(l) ? [i] : []));
+  const wordsIn = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu));
+  const mover = MOVER.exec(words)?.[1] || MOVED_IT.exec(words)?.[1] || '';
+  const about = wordsIn(words);
+  const stretches = starts.map((from, k) => {
+    const made = lines[from];
+    const shared = [...wordsIn(made.text)].filter((w) => about.has(w)).length;
+    return { said: lines.slice(from, starts[k + 1]), score: shared + (mover && made.who && samePerson(made.who, mover, everyone) ? 1 : 0) };
+  });
+  return stretches.length ? stretches.reduce((best, s) => (s.score > best.score ? s : best)).said : lines;
 }
 
 /** Whether someone says a time of day, in digits or in words: "6:02", "six oh two", "six o'clock". */

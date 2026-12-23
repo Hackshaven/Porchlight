@@ -349,6 +349,13 @@ export interface BoardReportsPack {
 }
 
 /** The board room: the board's projects, calendar, decisions and feedback, on the staff desk (docs/board.md). */
+export interface NamedVotes {
+  /** Words that mark such a decision, such as "collection agency". The start of a word is enough. */
+  words: string[];
+  /** The rule that asks for it, shown to whoever checks the minutes. */
+  source: string;
+}
+
 export interface BoardPack {
   /** Shows this note, with a feedback box, at the top of every board page while the board tries it out. */
   prototype?: string;
@@ -368,6 +375,10 @@ export interface BoardPack {
   };
   /** The manager's monthly reports and packet summaries (docs/reports.md). Without it those pages are off. */
   reports?: BoardReportsPack;
+  minutes?: {
+    /** Decisions the minutes have to record with each director's vote by name (docs/minutes.md). */
+    namedVotes?: NamedVotes;
+  };
   /** Ideas that aren't built yet, each shown with a way to say whether it would help. */
   coming?: Array<{ id: string; title: string; text: string }>;
 }

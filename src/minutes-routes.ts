@@ -92,7 +92,7 @@ async function newMinutes(form: FormData | null, url: URL, db: Database, pack: P
     if (size > PACKET_MAX) return back(`That's more than the AI can read at once, by about ${Math.ceil(((size - PACKET_MAX) / size) * chosen.length)} parts. Untick the ones that matter least.`);
     const called = new Map(speakers.map((s, i) => [s.name, who[i]]));
     const started = Date.now();
-    const { text, neurons } = await draftMinutes(ai.ai, meeting, details, projects, chosen.map((p) => ({ ...p, text: nameSpeakers(p.text, called) })), ai.model);
+    const { text, neurons } = await draftMinutes(ai.ai, meeting, details, projects, chosen.map((p) => ({ ...p, text: nameSpeakers(p.text, called) })), ai.model, { unread: parts.filter((p) => !p.use), named: pack.board?.minutes?.namedVotes });
     ai.log({ event: 'minutes', step: text ? 'drafted' : 'failed', parts: chosen.length, characters: size, neurons, ms: Date.now() - started });
     if (!text) return back("The AI didn't answer this time. Try again in a minute, or write the minutes yourself from the meeting's page.", 502);
     return http.redirect(minutesHref(await addMinutes(db, { meetingId: meeting.id, details, text, by: 'ai' }, ctx.staff, now)));

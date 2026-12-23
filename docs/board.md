@@ -98,6 +98,7 @@ The board room is on when the community pack has a `board.json`. Every part of i
 - `waiting` and `done`: statuses that mean a project is paused or finished. Any other status counts as active. Defaults: on hold, paused, waiting, tabled, deferred; done, closed, complete, completed, finished, cancelled, canceled.
 - `meetings`: calendar categories that mean a board meeting. Default: Meeting and Meetings. **Add a meeting** asks only for the day, the time, the place and a name, and sets the first of these as the category.
 - `reports`: turns on the Reports pages and says when the manager's reports are expected ([reports.md](reports.md#turning-it-on)).
+- `minutes`: which decisions the minutes have to record with each director's vote by name ([minutes.md](minutes.md#votes-by-name)).
 - `coming`: ideas that aren't built yet, each shown on the front page with a link to say whether it would help. Without it, the front page has no ideas.
 
 `links` turns each `https://` address into a link, named by the words before it on the same line ("Bid sheet: https://…").
