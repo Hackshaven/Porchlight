@@ -126,7 +126,7 @@ Every layer has an `id`, `group`, `name`, `kind` and `audience`. `on` turns it o
 | Kind | What it draws | Needs |
 | --- | --- | --- |
 | `addresses`, `streets` | House numbers and street names from the area | |
-| `shapes` | Flat color on the ground: walks, snow routes, land | `data`; `color`, or `by` and `colors`; optional `mask` pictures |
+| `shapes` | Flat color on the ground: walks, snow routes, land, flood zones | `data`; `color`, or `by` and `colors`; optional `mask` pictures, `edge` (an outline) and `homes` (below) |
 | `points` | Pins, numbered by `n`, such as the items of a bid | `data`, `color` |
 | `path` | A line in the air at height `z` | `data`, `by`, `colors`; `rows` for the card on each line |
 | `grid` | A value for each square meter, such as hours of sun | `data`: one gray picture per area (white is no value); `scale`, `ramp`, `legend` |
@@ -140,7 +140,27 @@ Every layer has an `id`, `group`, `name`, `kind` and `audience`. `on` turns it o
 
 `facts` keeps the private part of a layer in its own file: `{ "F5": { "state": "Needs repair", "note": "..." } }`, joined to the items in `data` by their `id`. That way everyone can see a fence, and only the board sees its condition.
 
+`homes` is for shapes that matter to the homes on them, such as flood zones. With `"homes": true`, a home's card says which of the layer's shapes its building stands on while the layer is on, and the plain list says which homes each shape has. It is worked out from the building's outline on the map, so say in the layer's `note` that it isn't a survey.
+
+`/map?layer=flood` (or `/desk/map?layer=flood`) opens the map with that layer on, by its `id`. Name several with commas between them. The board's climate notes can link to it.
+
 Anyone can also open a GeoJSON file of their own from the map page. It stays in their browser.
+
+## Flood zones
+
+FEMA's flood map covers most of the US, and it is free to use. With an area in `map/map.json`, this brings in the zones on its land:
+
+```sh
+PACK_DIR=../my-settings/pack npm run flood-map
+```
+
+It writes `map/flood-zones.json`, cut to your areas, and prints the layer to add to `map.json`. FEMA's server drops connections often, so it tries a few times. Run it again when FEMA puts a new map in force; it says what to change in the layer. The date of the map in force is also on the board's climate page ([climate.md](climate.md)), which checks it daily.
+
+- **The zones are FEMA's. Which homes are in them is worked out here,** from the building shapes on your map. FEMA's own answer for one address is at its [map service](https://msc.fema.gov/portal/search).
+- **A FEMA letter can take a building out of a zone** (a letter of map amendment or revision), and the lines don't show it. Look for letters under your community's name at the map service. A `points` layer is a good place for them, with a pin on each building.
+- FEMA's lines can be off by several feet, and the map doesn't show drains that back up.
+
+The layer starts with the map's own `audience`. The zones are public, but which homes stand in one is a subject owners will ask about, so decide who sees it first.
 
 ## Making a map
 
@@ -149,6 +169,7 @@ What a real map needs, and where communities usually find it:
 - **Ground, trees and roof shapes**: many states and counties publish laser scans (lidar) and aerial photos. Check the license and put the credit in `credits`.
 - **Building outlines and addresses**: the county, or OpenStreetMap (credit required).
 - **Walls**: photos the association took itself.
+- **Flood zones**: FEMA, with one command (above).
 - **Fences, walks, tree lists, snow routes**: contracts, reserve studies and a walk around.
 
 Don't copy from commercial map apps. Their pictures and 3D models can't be reused.

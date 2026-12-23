@@ -82,9 +82,9 @@ function paintGround() {
   const px = now.px;
   const high = area.size[1];
   const spot = ([u, v]) => [u * px, (high - v) * px];
-  const trace = (points, open) => {
-    points.forEach((p, i) => x[i ? 'lineTo' : 'moveTo'](...spot(p)));
-    if (!open) x.closePath();
+  const trace = (points, open, on = x) => {
+    points.forEach((p, i) => on[i ? 'lineTo' : 'moveTo'](...spot(p)));
+    if (!open) on.closePath();
   };
   const fill = (color, rings) => {
     x.fillStyle = color;
@@ -190,6 +190,32 @@ function paintShapes(x, l, { px, trace }) {
     }
     x.lineWidth = w;
     x.stroke();
+  }
+  if (l.edge) outline(x, l, { px, trace });
+}
+
+/** A line around a layer's polygons, just outside them. Where two of the same color meet, there is none between them. */
+function outline(x, l, { px, trace }) {
+  const shapes = singles(l.geo).filter((f) => f.geometry.type === 'Polygon');
+  if (!shapes.length) return;
+  const sheet = el('canvas', { width: x.canvas.width, height: x.canvas.height });
+  const line = sheet.getContext('2d');
+  line.lineWidth = 1.4 * px;
+  line.lineJoin = 'round';
+  x.globalAlpha = 1;
+  for (const color of new Set(shapes.map((f) => colorOf(l, f)))) {
+    line.clearRect(0, 0, sheet.width, sheet.height);
+    line.strokeStyle = color;
+    const own = shapes.filter((f) => colorOf(l, f) === color).map((f) => {
+      const path = new Path2D();
+      for (const ring of f.geometry.coordinates) trace(ring.map((p) => local(area, p)), false, path);
+      return path;
+    });
+    line.globalCompositeOperation = 'source-over';
+    own.forEach((path) => line.stroke(path));
+    line.globalCompositeOperation = 'destination-out';
+    own.forEach((path) => line.fill(path, 'evenodd'));
+    x.drawImage(sheet, 0, 0);
   }
 }
 

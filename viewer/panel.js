@@ -18,8 +18,16 @@ export function turnOn(l) {
   if (oneAtATime(l)) for (const other of layers) if (other !== l && other.kind === l.kind) other.on = false;
 }
 
-/** The groups that are folded open. The first starts that way. */
+/** The groups that are folded open. The first starts that way, unless a link asks for another. */
 const unfolded = new Set();
+
+/** Turns on the layers a link names (?layer=flood or ?layer=flood,trees), with their groups folded open. */
+export function askedFor(ids) {
+  for (const l of layers.filter((q) => ids?.split(',').includes(q.id))) {
+    turnOn(l);
+    unfolded.add(l.group);
+  }
+}
 
 function row(l) {
   const box = el('input', { type: 'checkbox', checked: Boolean(l.on), id: 'layer-' + l.id });
@@ -39,7 +47,7 @@ export function panel() {
   const side = $('.map .side');
   const scroll = side.scrollTop;
   const names = [...new Set(layers.map((l) => l.group))];
-  if (!$('#layers').children.length) unfolded.add(names[0]);
+  if (!$('#layers').children.length && !unfolded.size) unfolded.add(names[0]);
   const groups = names.map((name) => {
     const own = layers.filter((l) => l.group === name);
     const on = own.filter((l) => l.on).length;

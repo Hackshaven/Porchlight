@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { deflateSync, crc32 } from 'node:zlib';
 import type { MapManifest } from '../src/map.ts';
 import { groundAt, inside, toPath } from '../viewer/geo.js';
+import { RISKS, zoneOf } from './flood-map.ts';
 
 type P = [number, number];
 type P3 = [number, number, number];
@@ -439,6 +440,13 @@ save('water-shutoffs.json', collection([
   { type: 'Point', coordinates: lonLat([18, 76]), properties: { title: 'Water shutoff, Building A', detail: 'Green lid by the west corner. Turns with a curb key.' } },
   { type: 'Point', coordinates: lonLat([18, 45]), properties: { title: 'Water shutoff, Building B', detail: 'Green lid by the west corner. Turns with a curb key.' } },
 ]));
+// The brook that fed the mill, as FEMA might map it. A real community's zones come from scripts/flood-map.ts.
+const FLOOD: P[] = [[6, 14], [52, 14], [58, 20], [54, 28], [45, 35], [38, 43], [27, 45], [16, 42], [6, 44]];
+const HIGH_WATER: P[] = [[6, 14], [70, 14], [73, 22], [64, 33], [52, 42], [42, 50], [27, 53], [14, 50], [6, 53]];
+save('flood-zones.json', collection([
+  { type: 'Polygon', coordinates: [...ring(HIGH_WATER), ...ring(FLOOD)], properties: { ...zoneOf({ FLD_ZONE: 'X', ZONE_SUBTY: '0.2 PCT ANNUAL CHANCE FLOOD HAZARD', SFHA_TF: 'F' }) } },
+  { type: 'Polygon', coordinates: ring(FLOOD), properties: { ...zoneOf({ FLD_ZONE: 'AE', SFHA_TF: 'T' }) } },
+]));
 const loop: P[] = [[12, 30], [80, 30], [100, 60], [80, 104], [20, 104], [10, 70], [12, 30]];
 save('photo-flight.json', collection([{ type: 'LineString', coordinates: loop.map(lonLat), properties: { n: 1, title: 'Roof photo loop', pass: 'High', z: 32, rows: [['Height', '100 ft above takeoff'], ['Length', `${Math.round(length(loop) * 3.28084).toLocaleString('en-US')} ft`]] } }]));
 
@@ -509,6 +517,7 @@ const manifest: MapManifest = {
     { id: 'tree-bid', group: 'Proposals and projects', name: 'Tree care bid', kind: 'points', audience: 'board', data: 'tree-bid.json', color: '#7A3E32', note: 'A bid the board is deciding on, with each item where it would happen.', ...made },
     { id: 'snow', group: 'Snow', name: 'Who clears the snow', kind: 'shapes', audience: 'everyone', data: 'snow.json', by: 'who', colors: { Association: '#2B62C9', 'Example City': '#D98A1F' }, opacity: 0.72, ...made },
     { id: 'winter-sun', group: 'Snow', name: 'Winter sun on the ground', kind: 'grid', audience: 'everyone', data: { [area]: 'winter-sun.png' }, scale: 20, ramp: [[0, '#1F3F8F'], [1, '#2F62B8'], [3, '#8FB4D9'], [5, '#F1DFA0'], [7, '#F0B63F']], opacity: 0.78, legend: { title: 'Hours of sun on the shortest day', ticks: ['0', '3', '7'] }, note: 'Ice lasts longest where the ground is blue.', source: 'Worked out from the homes’ shapes' },
+    { id: 'flood', group: 'Water', name: 'FEMA flood zones', kind: 'shapes', audience: 'everyone', data: 'flood-zones.json', by: 'risk', colors: { 'High risk': RISKS['High risk'], 'Moderate risk': RISKS['Moderate risk'] }, opacity: 0.55, edge: true, homes: true, note: 'Tap a home to see which zone its building stands on.', source: 'Made up for the demo', asOf: '2018-03-16' },
     { id: 'common-ground', group: 'Trees and landscape', name: 'Landscape the association looks after', kind: 'shapes', audience: 'everyone', data: 'garden.json', mask: { [area]: 'common-ground.png' }, color: '#2E8B4F', opacity: 0.55, ...made },
     { id: 'grasses', group: 'Trees and landscape', name: 'Ornamental grasses', kind: 'grass', audience: 'everyone', on: true, data: 'grasses.json', by: 'kind', colors: { 'Feather reed grass': '#E3C58C' }, cardNote: 'Cut back once a year, in late winter.', ...made },
     { id: 'inventory', group: 'Trees and landscape', name: 'Tree inventory, 2019', kind: 'trees', audience: 'everyone', mode: 'list', list: 'inventory-2019', ...made, asOf: '2019-06-01' },

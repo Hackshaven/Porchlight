@@ -97,7 +97,7 @@ export function demoWeather(today: string): DemoWeather {
   const hail = HAIL.filter(([day]) => day <= posted);
   const facts: DemoWeather['facts'] = [
     { id: 'storms', value: { at: [0, 0], from: FIRST, hail: 3, flood: 5, files: {} } satisfies WeatherFacts['storms'], through: posted },
-    { id: 'flood', value: { at: [0, 0], feet: 1000, zones: [{ zone: 'X', note: 'moderate', high: false }, { zone: 'X', note: 'low', high: false }], panel: '00000C0000X', effective: '2018-03-16' } satisfies WeatherFacts['flood'], through: null },
+    { id: 'flood', value: { at: [0, 0], feet: 1000, zones: [{ zone: 'AE', note: '', high: true }, { zone: 'X', note: 'moderate', high: false }, { zone: 'X', note: 'low', high: false }], panel: '00000C0000X', effective: '2018-03-16' } satisfies WeatherFacts['flood'], through: null },
     { id: 'wind', value: { airports } satisfies WeatherFacts['wind'], through },
   ];
   const found = { gauges: gaugeFacts(gauges, 1.5), rain: rainFacts(gauges), season: seasonFacts(gauges, thermometers), freeze: freezeFacts(thermometers), work: workFacts(gauges, thermometers) };
