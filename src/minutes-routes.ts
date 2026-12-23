@@ -38,7 +38,7 @@ async function startingDetails(db: Database, pack: Pack, meeting: BoardItem): Pr
   const ahead = (await listItems(db, 'date')).find((d) => d.on_date! > meeting.on_date! && isMeeting(pack, d));
   const last = (await listMinutes(db))[0];
   return {
-    time: startOf(meeting.fields.time || ''), place: '', present: last?.details.present || '', absent: '', ended: '',
+    time: startOf(meeting.fields.time || ''), place: meeting.fields.place || '', present: last?.details.present || '', absent: '', ended: '',
     next: ahead ? `${showDate(ahead.on_date!)}${ahead.fields.time ? `, ${ahead.fields.time}` : ''}` : '',
   };
 }
@@ -79,7 +79,7 @@ async function newMinutes(form: FormData | null, url: URL, db: Database, pack: P
       const at = /^(\d+)-(\d*)$/.exec(field(form, `at-${i}`));
       parts.push({
         page: i + 1, text: field(form, `text-${i}`), ...(at ? { from: Number(at[1]), to: Number(at[2] || at[1]) } : {}),
-        removed: 0, closed: Boolean(field(form, `closed-${i}`)), use: form.has(`use-${i}`),
+        removed: 0, closed: Boolean(field(form, `closed-${i}`)), unsure: Boolean(field(form, `unsure-${i}`)), use: form.has(`use-${i}`),
       });
     }
     const chosen = parts.filter((p) => p.use && p.text.trim());

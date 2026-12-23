@@ -14,7 +14,7 @@ Both come with the board room, on when the pack has a `board.json`. Forwarding e
 
 Each item waits until its owner files it or deletes it. **File it** shows the copy the rest of the staff will see, before anyone does:
 
-- Names, addresses, emails and phone numbers are taken out where the rules find them, and so are whole lines about one owner's account. Directors, the manager and vendors on the board's projects stay (`reports.known` in [board.json](reports.md#turning-it-on)).
+- Names, addresses, emails and phone numbers are taken out where the rules find them, and so are whole lines about one owner's account. Directors, the manager and vendors on the board's projects stay (`reports.known` in [board.json](reports.md#turning-it-on)). So do the first names of those people on their own, even when a recorder spells "Kacey" as "Casey", unless the text also names an owner with that first name. Two of their first names side by side, "Riley Morgan", are taken for two people unless the words around them speak of an owner, and that part is marked **May name someone**.
 - A note says when it may still name someone, or sounds like a closed session. The rules miss things, so the person reads it through and changes what they like.
 - A project or meeting is suggested: the last board meeting for a recording, or the one project the text names by ID, vendor or title. Rules do this, not an AI.
 
@@ -59,6 +59,8 @@ To draft them from a recording:
 2. **Choose what the AI reads.** The page shows the whole transcript in parts of about three minutes, with names and contact details already taken out. Untick closed sessions, talk from before and after the meeting, and anything about one owner. Parts that sound private start unticked. If the recorder numbered the speakers, say who they are.
 3. **Write the draft** sends the ticked parts to the AI, as shown (`src/minutes.ts` has its instructions).
 4. **Check the draft against the recording.** Each line says where in the recording it came from. Every motion and decision has a `[check: …]` note, because the vote is what minutes are for. So does a line with an amount or a date that wasn't said there, in words or in numbers, and a line that doesn't say where it came from. The minutes can't be marked checked while a note is left.
+
+   Small AIs like to fill in what usually happens at a meeting, so rules check each decision against the words in that part. When nobody makes a motion there, "Motion to approve…" becomes "The board agreed to approve…". If it failed or was put off, the new words say so. Asking for a motion ("Do I have a motion?") isn't making one, and "All in favor?" isn't a result. A mover, a second or a vote count that the recording doesn't show is taken out, and the note says which. That includes a mover whose voice nobody named. If someone moved to adjourn and the draft left it out, it's added (`src/minutes-heard.ts`).
 5. **I've checked it** makes them ready for the board. The page then offers each decision to the decision log and each task to a project, one form at a time, filled in and not saved.
 6. When the board has approved them, **Record the approval** with the day. Approved minutes can't be changed until someone opens them for a correction, and then the board has to approve them again. They keep the meeting's name and day as approved, even if the calendar changes.
 
@@ -81,7 +83,7 @@ Minutes are plain text with a mark at the start of a line, and people edit them 
 
 ### The AI
 
-It uses the Workers AI binding that [the Ask page](ask.md) uses, and the same `AI_MODEL`. It gets the ticked parts, the list of who was there and the names of the board's projects. In a trial with a made-up meeting of about 70 minutes (40,000 characters), a draft took 13 seconds and 128 neurons, of the 10,000 a day that Workers AI gives for free. It got the votes, amounts and tasks right, and missed only the motion to adjourn. A real recording is messier: recorders mishear names and amounts, and the AI can only be as right as the transcript. Cloudflare says it doesn't keep or train on what is sent ([Workers AI data usage](https://developers.cloudflare.com/workers-ai/platform/data-usage/)).
+It uses the Workers AI binding that [the Ask page](ask.md) uses, and the same `AI_MODEL`. It gets the ticked parts, the list of who was there and the names of the board's projects. In a trial with a made-up meeting of about 70 minutes (40,000 characters), a draft took 13 seconds and 128 neurons, of the 10,000 a day that Workers AI gives for free. It got the votes, amounts and tasks right, and missed only the motion to adjourn. A real recording is messier: recorders mishear names and amounts, boards decide without a motion, and the AI made some up. The rules above came from that, and they can't catch everything. Cloudflare says it doesn't keep or train on what is sent ([Workers AI data usage](https://developers.cloudflare.com/workers-ai/platform/data-usage/)).
 
 At most 150,000 characters go in one draft. A longer meeting has to leave some parts out.
 

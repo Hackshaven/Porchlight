@@ -6,6 +6,7 @@
 import { DEFAULT_MODEL, neuronsOf, replyText, withTimeout, type AiBinding } from './ask.ts';
 import type { BoardItem, DecisionRow } from './board.ts';
 import type { Database } from './db.ts';
+import { adjournment, heardMotion, heardOpening, saysAmount, speakersOf } from './minutes-heard.ts';
 import { answerLines, CHECK, headingOf, readLine } from './packets.ts';
 import { cleanTexts, HELD_LINE, soundsPrivate } from './private-text.ts';
 import { stamp } from './signin.ts';
@@ -63,12 +64,14 @@ export interface CleanPart extends Part {
   removed: number;
   /** It sounds like something a board talks about in a closed session, so a person has to tick it. */
   closed: boolean;
+  /** Two directors' first names together could be one owner's name. */
+  unsure: boolean;
 }
 
 /** Takes owners' names and details out of each part, and marks the ones that may not belong in minutes. */
 export function cleanParts(parts: Part[], known: string[]): CleanPart[] {
   const lines = parts.map((p) => p.text.split('\n'));
-  const cleaned = cleanTexts(lines.flat(), { known });
+  const cleaned = cleanTexts(lines.flat(), { known, spoken: true });
   let at = 0;
   return parts.map((p, i) => {
     const mine = cleaned.slice(at, (at += lines[i].length));
@@ -77,6 +80,7 @@ export function cleanParts(parts: Part[], known: string[]): CleanPart[] {
       text: mine.map((l) => (l.hold ? HELD_LINE : l.text)).join('\n'),
       removed: mine.reduce((n, l) => n + l.removed, 0),
       closed: soundsPrivate(p.text) || mine.some((l) => l.hold),
+      unsure: mine.some((l) => l.unsure),
     };
   });
 }
@@ -101,17 +105,21 @@ const PROMPT = `You draft the minutes of a homeowners association's board meetin
 Use this format and nothing else:
 # Topic name
 - What the board heard, reviewed or discussed, in one or two sentences [P2]
-! Motion to approve the proposal from a company for $1,000, by Name, seconded by Name. Passed, 3 to 0. [P3]
-> Name: what they agreed to do, and by when [P3]
+! The board agreed to ask a company for another bid. Agreed by consensus. [P3]
+! Motion to approve the proposal from a company for $1,000, by Name, seconded by Name. Passed. [P4]
+> Name: what they agreed to do, and by when [P4]
 
 Rules:
 - One topic for each subject, in the order they came up. Start with "# Call to order" if the transcript says who opened the meeting or whether there was a quorum.
-- Use "!" only for a motion that was made or something the board plainly agreed to. Say who moved and seconded and how the vote came out only if the transcript says so. If the board agreed without a vote, start with what was agreed and end with "Agreed by consensus." If someone only suggested it, use "-".
+- Use "!" only for a motion that was made or something the board plainly agreed to, put off or turned down. If someone only suggested it, use "-". Work a person did on their own, such as approving an invoice in a portal, isn't a board decision.
+- Many boards decide without a motion. Write "Motion" only when someone in the transcript says "I move" or "motion". Name who moved or who seconded only when the transcript says it, and put the count after "Passed" only when someone says it. Otherwise write "The board agreed to" and end with "Agreed by consensus." Never fill these in because meetings usually have them.
+- When the board fills its offices, give every office and who took it, the president first.
+- If someone moves to adjourn, end with "# Adjournment" and that motion.
 - Use ">" for each task someone took on or was given. Start with the person's name, or "Manager", or "Unassigned". The date of the next meeting isn't a task.
 - Minutes record what was decided, not who said what. Write in the past tense and the third person, with no opinions, jokes, praise, blame or quotes. Leave out small talk and talk about the recording itself.
 - End every line with the part it came from in square brackets, such as [P3], or [P3][P4] for two. Use only part labels you were given.
 - Copy amounts, dates and company names exactly as the transcript gives them. Transcripts mishear words: if one makes no sense, leave it out rather than guess.
-- Name only the people on the list of who was there, and companies. Call anyone else "an owner".
+- Name only the people on the list of who was there, and companies. Recorders misspell names, so when one on the list sounds the same, use the list's spelling. Call anyone else "an owner".
 - "[name removed]", "[address removed]" and "[contact removed]" stand for owners. Never guess who they are.
 - Leave out anything about one owner's account, violations or a legal matter.
 - Use only what the transcript says. Don't add what usually happens at a meeting.
@@ -149,10 +157,12 @@ const withoutMarks = (words: string) => words
 /**
  * The model's text in the minutes' own format. Every motion gets a [check: …] note, so a person
  * listens for the vote. So does a line that says nothing of where it came from, or that has an
- * amount or a date that wasn't said there.
+ * amount or a date that wasn't said there. A mover, a second or a count that nobody says is taken
+ * out, and a motion to adjourn that the model missed is added.
  */
 export function finishMinutes(text: string, parts: Part[]): string {
   const lines: string[] = [];
+  const everyone = speakersOf(parts);
   for (const line of answerLines(text)) {
     const heading = headingOf(line);
     if (heading !== null) {
@@ -164,11 +174,24 @@ export function finishMinutes(text: string, parts: Part[]): string {
     if (!words) continue;
     // "The board decided to wait" is a decision, whatever the model marked it as.
     const kind = m?.[1] ?? (/^the board (?:decided|agreed|voted|approved|chose)\b/i.test(words) ? '!' : '-');
+    const there = named.map((n) => parts[n - 1]);
+    const heard = kind === '!' ? heardMotion(words, there.length ? there : parts, there.length ? parts[Math.max(...named)] : undefined, everyone) : null;
+    const opening = named.length ? heardOpening(words, there, everyone) : null;
+    const unsaid = missing.filter((f) => !saysAmount(f, there));
     const notes = [
-      kind !== '!' ? '' : /\bmotion\b/i.test(words) ? 'the motion and the vote' : 'how the board decided',
-      !named.length ? 'where this was said' : missing.length ? `${missing.join(' and ')} not heard there` : '',
+      heard?.note || '',
+      opening ? 'who opened the meeting, and when' : '',
+      !named.length ? 'where this was said' : unsaid.length ? `${unsaid.join(' and ')} not heard there` : '',
     ].filter(Boolean);
-    lines.push(`${kind} ${withoutMarks(words)}${named.length ? ` ${cite(named, parts)}` : ''}${notes.map((n) => ` [check: ${n}]`).join('')}`);
+    lines.push(`${kind} ${withoutMarks(opening || heard?.words || words)}${named.length ? ` ${cite(named, parts)}` : ''}${notes.map((n) => ` [check: ${n}]`).join('')}`);
+  }
+  // A heading, or when the meeting ended, isn't the motion.
+  const close = lines.length && !lines.some((l) => /^! .*\badjourn/i.test(l)) ? adjournment(parts) : null;
+  if (close) {
+    const motion = `! ${close.words} [${partName(parts[close.at])}] [check: the motion and the vote]`;
+    const under = lines.findIndex((l) => /^\n?# .*\badjourn/i.test(l));
+    if (under < 0) lines.push('\n# Adjournment', motion);
+    else lines.splice(under + 1, 0, motion);
   }
   return lines.join('\n').slice(0, MINUTES_MAX);
 }

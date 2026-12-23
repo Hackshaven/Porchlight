@@ -57,7 +57,7 @@ The board room is on when the community pack has a `board.json`. Every part of i
       { "key": "title", "label": "Project" },
       { "key": "vendor", "label": "Vendor" },
       { "key": "owner", "label": "Lead" },
-      { "key": "status", "label": "Status" },
+      { "key": "status", "label": "Status", "choices": ["Open", "In progress", "On hold", "Tabled", "Done", "Closed"] },
       { "key": "next", "label": "Next step", "long": true },
       { "key": "due", "label": "Due" },
       { "key": "updated", "label": "Updated" },
@@ -72,9 +72,10 @@ The board room is on when the community pack has a `board.json`. Every part of i
       { "key": "day", "label": "Weekday" },
       { "key": "time", "label": "Time" },
       { "key": "title", "label": "What" },
-      { "key": "category", "label": "Kind" },
-      { "key": "note", "label": "Notes", "long": true },
-      { "key": "owner", "label": "Lead" },
+      { "key": "place", "label": "Place" },
+      { "key": "category", "label": "Kind", "choices": ["Board meeting", "Deadline"] },
+      { "key": "note", "label": "Notes", "long": true, "more": true },
+      { "key": "owner", "label": "Lead", "choices": [] },
       { "key": "reminder", "label": "Reminder", "skip": true }
     ],
     "meetings": ["Board meeting"]
@@ -88,12 +89,14 @@ The board room is on when the community pack has a `board.json`. Every part of i
 - `prototype`: a note shown at the top of every board page, with the feedback box. Leave it out once the board has settled on the board room.
 - `columns`: the spreadsheet's headings, in its order. `label` is the heading as written; imports match it (ignoring case and extra spaces) and downloads write it. `key` says what the column holds:
   - projects: `id`, `title` (required), `owner`, `status`, `next`, `due`, `links` and `updated` (the date a project last changed, filled in by the board room)
-  - calendar: `date` and `title` (both required), `day` (the weekday, filled in), `time`, `category`, `owner`, `note` and `source`. `time` is a time of day in the community's time zone, such as "6 PM", "6:30 PM", "18:00" or "6 to 8 PM"; without an end, it lasts an hour. A date with an empty `time` (or no `time` column) uses a time written in its title, such as "Board meeting (6 PM, online)", and otherwise lasts all day. The form refuses a time it can't read.
+  - calendar: `date` and `title` (both required), `day` (the weekday, filled in), `time`, `place`, `category`, `owner`, `note` and `source`. `time` is a time of day in the community's time zone, such as "6 PM", "6:30 PM", "18:00" or "6 to 8 PM"; without an end, it lasts an hour. A date with an empty `time` (or no `time` column) uses a time written in its title, such as "Board meeting (6 PM, online)", and otherwise lasts all day. The form has a start and an end to pick, and a spreadsheet with a time that can't be read is refused.
   - any other key, such as `vendor` or `amount`, is kept as plain text.
+
+  `choices` makes a column's box a menu, so the same thing is always written the same way and the list can be sorted. The menu offers these values in this order, then any others already in use, then "Something else" for a new one. A choice can have its own words: `{ "value": "14", "label": "2 weeks" }`. An empty list (`[]`) offers what's in use, which suits people's names. Spreadsheets aren't held to the menu. `more` puts a column under **More details** on the form.
 
   `long` makes a column a paragraph instead of one line. `skip` leaves a column out of imports and downloads, for one a spreadsheet formula fills in. Without `columns`, projects use ID, Project, Owner, Status, Next step, Due, Documents, and the calendar uses Date, Time, Item, Category, Lead, Notes, Source.
 - `waiting` and `done`: statuses that mean a project is paused or finished. Any other status counts as active. Defaults: on hold, paused, waiting, tabled, deferred; done, closed, complete, completed, finished, cancelled, canceled.
-- `meetings`: calendar categories that mean a board meeting. Default: Meeting and Meetings.
+- `meetings`: calendar categories that mean a board meeting. Default: Meeting and Meetings. **Add a meeting** asks only for the day, the time, the place and a name, and sets the first of these as the category.
 - `reports`: turns on the Reports pages and says when the manager's reports are expected ([reports.md](reports.md#turning-it-on)).
 - `coming`: ideas that aren't built yet, each shown on the front page with a link to say whether it would help. Without it, the front page has no ideas.
 

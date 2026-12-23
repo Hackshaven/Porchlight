@@ -166,6 +166,10 @@ test("owners' names, addresses and contact details are taken out, and vendors an
   const both = cleanTexts(['Dana Reed asked about the gate.', "Fixed Dana's gate."]);
   assert.equal(both[1].text, "Fixed [name removed]'s gate.", 'a name found in one item is taken out of the others');
   assert.equal(cleanTexts(['Sent Dana Reed a payment plan.'])[0].hold, true, "an owner's money is held back whole");
+  assert.equal(clean("I'm sure. Don't ask Dana Reed, I'm told she's away. I'm sorry."), "I'm sure. Don't ask [name removed], I'm told she's away. I'm sorry.");
+  assert.equal(clean('Hi Dana, thanks. Okay Riley, over to you.', ['Riley Stone']), 'Hi [name removed], thanks. Okay Riley, over to you.', 'a greeting and an owner');
+  assert.equal(clean('Riley called. Met Riley Brooks, and Riley paid.', ['Riley Stone']), '[name removed] called. Met [name removed], and [name removed] paid.', "a director's first name isn't kept when an owner has it, too");
+  assert.equal(clean('Got a bid from Otter River.'), 'Got a bid from Otter River.');
   assert.equal(mayName('The gate code went to Dana today.'), true);
   assert.equal(mayName('The gate code went to the crew today.'), false);
 });

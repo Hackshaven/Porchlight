@@ -3,10 +3,10 @@
 
 import type { Pack } from './types.ts';
 import { showDate } from './clocks.ts';
-import { meetingHref, type BoardItem, type DecisionRow } from './board.ts';
+import { editableColumns, meetingHref, type BoardItem, type DecisionRow } from './board.ts';
 import type { FiledRow } from './intake.ts';
 import { escapeHtml as e } from './markdown.ts';
-import { meetingFor, MINUTES_MAX, minutesTopics, outcomeOf, peopleIn, withoutPlaces, type CleanPart, type FollowUp, type MinutesDetails, type MinutesRow, type NamedMeeting } from './minutes.ts';
+import { meetingFor, MINUTES_MAX, minutesTopics, outcomeOf, peopleIn, withoutPlaces, type CleanPart, type FollowUp, type MinutesDetails, type MinutesRow, type MinutesTopic, type NamedMeeting } from './minutes.ts';
 import { clip, problemsBox, projectHref, shell, type BoardContext } from './pages-board.ts';
 import { stampText } from './pages-requests.ts';
 import { mayName } from './private-text.ts';
@@ -71,7 +71,7 @@ export function minutesDocument(pack: Pack, item: NamedMeeting | null, m: Omit<M
     ['Present', peopleIn(d.present).join('\n')], ['Absent', peopleIn(d.absent).join('\n')],
   ];
   const actions: Array<{ who: string; text: string }> = [];
-  const topics = minutesTopics(m.text)
+  const topicHtml = (list: MinutesTopic[]) => list
     .map((t) => {
       let html = t.title ? h(1, line(t.title)) : '';
       let points: string[] = [];
@@ -97,13 +97,17 @@ export function minutesDocument(pack: Pack, item: NamedMeeting | null, m: Omit<M
     })
     .join('');
   const state = m.status === 'approved' && m.approved_on ? `Approved by the board on ${e(longDay(m.approved_on))}.` : 'Draft for the board to review. Not approved yet.';
+  // The motion to adjourn goes last, with when the meeting ended.
+  const all = minutesTopics(m.text);
+  const closing = all.filter((t) => /^adjourn(?:ment|ed)?$/i.test(t.title) && t.lines.every((l) => l.kind !== 'action'));
+  const topics = topicHtml(all.filter((t) => !closing.includes(t)));
   const end = [d.ended ? `The meeting ended at ${e(d.ended.replace(/\.$/, ''))}.` : '', d.next ? `Next meeting: ${e(d.next.replace(/\.$/, ''))}.` : ''].filter(Boolean);
   return `${h(0, `${e(meeting?.title || 'Board meeting')}: minutes${m.status === 'approved' ? '' : ' (DRAFT)'}`)}
 <p><strong>${e(pack.community.name)}</strong><br>${state}</p>
 <dl>${facts.filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${e(v)}</dd>`).join('')}</dl>
 ${topics}
 ${actions.length ? `${h(1, 'Action items')}<table><thead><tr><th scope="col">Who</th><th scope="col">What</th></tr></thead><tbody>${actions.map((a) => `<tr><td>${a.who}</td><td>${a.text}</td></tr>`).join('')}</tbody></table>` : ''}
-${end.length ? `${h(1, 'Adjournment')}<p>${end.join(' ')}</p>` : ''}`;
+${topicHtml(closing)}${end.length ? `${closing.length ? '' : h(1, 'Adjournment')}<p>${end.join(' ')}</p>` : ''}`;
 }
 
 /** The document on its own, as a file Word and Google Docs open with its headings and table. */
@@ -174,7 +178,7 @@ export function choosePartsPage(pack: Pack, ctx: BoardContext, m: BoardItem, det
   const removed = parts.reduce((n, p) => n + p.removed, 0);
   const closed = parts.filter((p) => p.closed).length;
   const list = parts
-    .map((p, i) => `<li><input type="hidden" name="at-${i}" value="${p.from ?? ''}-${p.to ?? ''}"><input type="hidden" name="closed-${i}" value="${p.closed ? 1 : ''}"><label class="check"><input type="checkbox" name="use-${i}" value="1"${p.use ? ' checked' : ''}> ${e(partName(p))}${p.closed ? ' <span class="badge waiting">May be private</span>' : ''}${mayName(p.text, known) ? ' <span class="badge waiting">May name someone</span>' : ''}</label>
+    .map((p, i) => `<li><input type="hidden" name="at-${i}" value="${p.from ?? ''}-${p.to ?? ''}"><input type="hidden" name="closed-${i}" value="${p.closed ? 1 : ''}">${p.unsure ? `<input type="hidden" name="unsure-${i}" value="1">` : ''}<label class="check"><input type="checkbox" name="use-${i}" value="1"${p.use ? ' checked' : ''}> ${e(partName(p))}${p.closed ? ' <span class="badge waiting">May be private</span>' : ''}${p.unsure || mayName(p.text, known) ? ' <span class="badge waiting">May name someone</span>' : ''}</label>
 <details><summary>${e(clip(p.text.replace(/\s+/g, ' '), 90) || 'No text')}</summary><label for="t-${i}" class="sr">Text of ${e(partName(p))}</label><textarea id="t-${i}" name="text-${i}" style="min-height:260px">\n${e(p.text)}</textarea></details></li>`)
     .join('');
   const people = speakers.length
@@ -222,7 +226,7 @@ function followUpSection(ctx: BoardContext, m: MinutesRow, links: FollowUpLink[]
 export interface MinutesView {
   meeting: BoardItem | null;
   links: FollowUpLink[];
-  /** It may name someone who isn't on the list of who was there. */
+  /** It may name an owner, or give an address. */
   names: boolean;
   /** Who wrote what's typed in the form, when a save was turned down. */
   typed?: { details: MinutesDetails; text: string };
@@ -241,7 +245,7 @@ export function minutesPage(pack: Pack, ctx: BoardContext, m: MinutesRow, v: Min
     : m.status === 'checked'
       ? `<p class="callout noprint"${news}>Checked by ${e(m.checked_by || '')} ${e(stampText(pack, m.checked_at || m.updated_at))}. The board can approve them now.</p>`
       : `<p class="callout noprint"${news}>Approved by the board on ${e(showDate(m.approved_on!))}. Recorded by ${e(m.approved_by || '')} ${e(stampText(pack, m.approved_at!))}.</p>`;
-  const names = v.names && m.status !== 'approved' ? '<p class="callout noprint"><strong>This may name someone who isn\'t on the list of who was there.</strong> Minutes usually say "an owner" instead.</p>' : '';
+  const names = v.names && m.status !== 'approved' ? '<p class="callout noprint"><strong>This may name an owner, or give an address.</strong> Minutes usually say "an owner" and leave the address out.</p>' : '';
   const files = `<div class="actions noprint"><a class="btn outline" href="${here}.html">Download for Word or Google Docs</a></div>`;
   const now = v.typed || m;
   const edit = ctx.canAct && m.status !== 'approved'
@@ -274,7 +278,7 @@ export function minutesHome(pack: Pack, ctx: BoardContext, all: Array<{ minutes:
     : '';
   const inner = `<h1>Minutes</h1>${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}
 <p>An AI can draft a meeting's minutes from its recording's transcript. A person checks the draft, and it stays a draft until the board approves it.</p>
-${all.length ? `<ul class="dates">${all.map(row).join('')}</ul>` : '<p>No minutes here yet.</p>'}${without}`;
+${all.length ? `<ul class="dates">${all.map(row).join('')}</ul>` : '<p>No minutes here yet.</p>'}${without}${ctx.canAct && editableColumns(pack, 'date').some((c) => c.key === 'category') ? '<p><a href="/desk/board/calendar/new?kind=meeting&amp;then=minutes">Draft minutes for a meeting that isn\'t on the calendar</a></p>' : ''}`;
   return shell(pack, ctx, MINUTES, 'Minutes', inner, STYLE);
 }
 
@@ -282,5 +286,5 @@ ${all.length ? `<ul class="dates">${all.map(row).join('')}</ul>` : '<p>No minute
 export function minutesSection(ctx: BoardContext, meeting: BoardItem, minutes: MinutesRow[]): string {
   if (!minutes.length && (!ctx.canAct || meeting.on_date! > ctx.today)) return '';
   const list = minutes.map((m) => `<p>${badge(m)} <a href="${minutesHref(m.id)}">${m.status === 'draft' ? 'Check the draft' : 'Read the minutes'}</a>${m.status === 'approved' ? ` <span class="meta">Approved ${e(showDate(m.approved_on!))}</span>` : ''}</p>`).join('');
-  return `<section aria-labelledby="h-minutes"><h2 id="h-minutes">Minutes</h2>${list || `<p>No minutes yet.</p><p><a class="btn outline" href="${e(newMinutesHref(meeting))}">Draft the minutes</a></p>`}</section>`;
+  return `<section aria-labelledby="h-minutes"><h2 id="h-minutes">Minutes</h2>${list || `<p>No minutes yet.</p><p><a class="btn outline" href="${e(newMinutesHref(meeting))}">Draft the minutes</a></p>`}${minutes.length && ctx.canAct && minutes.every((m) => m.status === 'draft') ? `<p><a href="${e(newMinutesHref(meeting))}">Draft them again</a> <span class="meta">The one above stays until you remove it.</span></p>` : ''}</section>`;
 }

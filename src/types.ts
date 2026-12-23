@@ -308,8 +308,8 @@ export interface LibraryManifest {
 export interface BoardColumn {
   /**
    * What the column holds. Projects know id, title, owner, status, next, due, links and updated (the date
-   * a project last changed); the calendar knows date, day (its weekday), time (a time of day such as 6 PM), title, category, owner,
-   * note and source. Any other key is kept as plain text.
+   * a project last changed); the calendar knows date, day (its weekday), time (a time of day such as 6 PM), place, title, category,
+   * owner, note and source. Any other key is kept as plain text.
    */
   key: string;
   /** The column's heading in the spreadsheet. Imports match it and exports write it. */
@@ -318,6 +318,13 @@ export interface BoardColumn {
   long?: boolean;
   /** Left out of imports and exports, such as a column a spreadsheet formula fills in. */
   skip?: boolean;
+  /**
+   * Makes the box on the form a menu of these, then of any other values already in use. "Something else"
+   * lets a person type a new one. An empty list offers only what's in use.
+   */
+  choices?: Array<string | { value: string; label: string }>;
+  /** Kept under "More details" on the form, for a box most people can skip. */
+  more?: boolean;
 }
 
 /** When a kind of monthly report is expected. */

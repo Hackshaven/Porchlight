@@ -8,9 +8,9 @@ import type { Pack } from './types.ts';
 import { showDate, today } from './clocks.ts';
 import { timeZoneOf } from './requests.ts';
 import {
-  addDecision, addFeedback, addItem, applyImport, changesFor, columnLabel, editableColumns, getItem, itemsCsv, listDecisions, listFeedback, listItems, meetingOn,
-  openFeedbackCount, planImport, readCsv, readDecision, readValues, removeDecision, setArchived, setFeedbackDone, STALE_EDIT, statusGroup, updateItem,
-  boardSummary, calendarEntries, calendarEvents, isMeeting, type BoardItem, type ItemKind,
+  addDecision, addFeedback, addItem, applyImport, changesFor, checkValues, columnLabel, editableColumns, formValues, getItem, itemsCsv, listDecisions, listFeedback, listItems, meetingOn,
+  openFeedbackCount, planImport, readCsv, readDecision, removeDecision, setArchived, setFeedbackDone, STALE_EDIT, statusGroup, updateItem,
+  boardSummary, calendarEntries, calendarEvents, isMeeting, valueOf, type BoardItem, type ItemKind,
 } from './board.ts';
 import { calendarFile } from './ics.ts';
 import { QUESTIONS, questionsTooBig, reportRoutes, suggestedNext, TEXT_LIMIT, type PacketAi } from './report-routes.ts';
@@ -24,7 +24,7 @@ import { filedSection, INBOX } from './pages-intake.ts';
 import { capital, MINUTES, minutesHref, minutesSection } from './pages-minutes.ts';
 import { createFeed, feedPath, listFeeds, turnOffFeed } from './feeds.ts';
 import {
-  boardHome, calendarPage, datePage, decisionsPage, feedbackPage, feedsPage, importPage, meetingPage, newItemPage, projectPage, projectsPage,
+  boardHome, calendarPage, datePage, decisionsPage, feedbackPage, feedsPage, importPage, meetingPage, newItemPage, newMeetingPage, projectPage, projectsPage,
   type BoardContext, type MeetingParts, type ProjectFilter,
 } from './pages-board.ts';
 
@@ -74,13 +74,21 @@ async function decisionProjects(db: Database, live: BoardItem[]): Promise<BoardI
   return [...live, ...(await listItems(db, 'project', true))];
 }
 
-function lists(projects: BoardItem[], dates: BoardItem[]): Record<string, string[]> {
-  return {
-    owner: distinct([...projects.map((p) => p.owner), ...dates.map((d) => d.owner)]),
-    status: distinct(projects.map((p) => p.status)),
-    category: distinct(dates.map((d) => d.fields.category)),
-  };
+/** What each box suggests: a menu's own choices first, in their order, then other values already in use. */
+function lists(pack: Pack, kind: ItemKind, projects: BoardItem[], dates: BoardItem[]): Record<string, string[]> {
+  const items = kind === 'project' ? projects : dates;
+  const out: Record<string, string[]> = {};
+  for (const c of editableColumns(pack, kind)) {
+    if (!c.choices && !['owner', 'status', 'category'].includes(c.key)) continue;
+    const used = distinct(c.key === 'owner' ? [...projects, ...dates].map((i) => i.owner) : items.map((i) => valueOf(i, c.key)));
+    const own = (c.choices || []).map((x) => (typeof x === 'string' ? x : x.value));
+    out[c.key] = [...own, ...used.filter((u) => !own.some((o) => o.toLowerCase() === u.toLowerCase()))];
+  }
+  return out;
 }
+
+/** The short form for a meeting works only when the calendar has a category to set. */
+const meetingForm = (pack: Pack) => editableColumns(pack, 'date').some((c) => c.key === 'category');
 
 /** The meeting page's parts about its packet, its minutes, and what's filed with it. */
 async function meetingParts(db: Database, pack: Pack, ctx: BoardContext, meeting: BoardItem): Promise<MeetingParts> {
@@ -166,13 +174,25 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
 
   if (path === '/desk/board/projects/new' || path === '/desk/board/calendar/new') {
     const kind: ItemKind = path.includes('projects') ? 'project' : 'date';
-    const l = lists(await listItems(db, 'project'), await listItems(db, 'date'));
+    const l = lists(pack, kind, await listItems(db, 'project'), await listItems(db, 'date'));
+    const short = kind === 'date' && url.searchParams.get('kind') === 'meeting' && meetingForm(pack);
+    const forMinutes = short && url.searchParams.get('then') === 'minutes';
+    if (short) {
+      if (!isPost) return http.page(newMeetingPage(pack, ctx, forMinutes, [], { title: 'Board meeting' }));
+      const read = formValues(pack, kind, field, l);
+      const values = { ...read.values, category: pack.board?.calendar?.meetings?.[0] || 'Meeting' };
+      const problems = [...read.problems, ...checkValues('date', values, true)];
+      const added = problems.length ? { problems } : await addItem(db, 'date', values, staff, now);
+      if (!('id' in added) || !added.id) return http.page(newMeetingPage(pack, ctx, forMinutes, added.problems, values), 422);
+      return http.redirect(forMinutes ? `${MINUTES}/new?meeting=${encodeURIComponent(added.id)}` : `/desk/board/calendar/${encodeURIComponent(added.id)}?saved=1`);
+    }
     if (!isPost) {
       // From the minutes: an action item as a new project, for a person to edit and add.
       const from = kind === 'project' ? await fromMinutes(db, url.searchParams.get('minutes')) : null;
       return http.page(newItemPage(pack, ctx, kind, l, [], from ? { title: capital(from.line.text).replace(/\.$/, '').slice(0, 200), owner: from.line.who || '', next: capital(from.line.text) } : {}));
     }
-    const values = readValues(pack, kind, (k) => field(k));
+    const { values, problems } = formValues(pack, kind, field, l);
+    if (problems.length) return http.page(newItemPage(pack, ctx, kind, l, [...problems, ...checkValues(kind, values, true)], values), 422);
     const result = await addItem(db, kind, values, staff, now);
     if (result.id) return http.redirect(`/desk/board/${kind === 'project' ? 'projects' : 'calendar'}/${encodeURIComponent(result.id)}?saved=1`);
     return http.page(newItemPage(pack, ctx, kind, l, result.problems, values), 422);
@@ -238,14 +258,15 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
         await setArchived(db, kind, id, itemAction === 'archive', staff, now);
         return http.redirect(here);
       }
-      values = readValues(pack, kind, (k) => field(k));
+      const read = formValues(pack, kind, field, lists(pack, kind, await listItems(db, 'project'), await listItems(db, 'date')), item);
+      values = read.values;
       const seen = field('form-seen');
-      problems = await updateItem(db, kind, id, values, staff, now, seen === null ? undefined : String(seen));
+      problems = read.problems.length ? read.problems : await updateItem(db, kind, id, values, staff, now, seen === null ? undefined : String(seen));
       if (!problems.length) return http.redirect(`${here}?saved=1`);
     }
     const fresh = await getItem(db, kind, id);
     if (!fresh) return http.notFound();
-    const l = lists(await listItems(db, 'project'), await listItems(db, 'date'));
+    const l = lists(pack, kind, await listItems(db, 'project'), await listItems(db, 'date'));
     const saved = url.searchParams.has('saved');
     const whole = url.searchParams.get('history') === 'all';
     const changes = await changesFor(db, kind, id, whole ? 0 : undefined);

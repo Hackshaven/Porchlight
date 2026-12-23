@@ -169,13 +169,15 @@ export interface Cleaned {
   removed: number;
   /** Lines left out whole, because they're about one owner's account. */
   held: number;
+  /** Two directors' first names together could be one owner's name. */
+  unsure: boolean;
 }
 
 /** An item the way the app suggests filing it: names and contact details out, a transcript as one line for each turn. */
 export function cleanItem(item: Pick<IntakeItem, 'title' | 'sender' | 'text'>, known: string[]): Cleaned {
   const turns = readTranscript(item.text);
   const lines = turns ? turnLines(turns) : item.text.replace(/\r\n?/g, '\n').split('\n');
-  const [title, sender, ...rest] = cleanTexts([item.title, item.sender || '', ...lines], { known });
+  const [title, sender, ...rest] = cleanTexts([item.title, item.sender || '', ...lines], { known, spoken: Boolean(turns) });
   return {
     title: title.text,
     // An address left behind by a name that stayed says nothing.
@@ -183,6 +185,7 @@ export function cleanItem(item: Pick<IntakeItem, 'title' | 'sender' | 'text'>, k
     text: rest.map((l) => (l.hold ? HELD_LINE : l.text)).join('\n').replace(/\n{3,}/g, '\n\n').trim(),
     removed: [title, sender, ...rest].reduce((n, l) => n + l.removed, 0),
     held: rest.filter((l) => l.hold).length,
+    unsure: rest.some((l) => l.unsure),
   };
 }
 

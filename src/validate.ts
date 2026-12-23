@@ -214,6 +214,15 @@ export function boardProblems(board: BoardPack): string[] {
       else if (keys.has(col.key)) errors.push(`board.${part}.columns has "${col.key}" twice`);
       if (!col || !str(col.label) || col.label.length > 80) errors.push(`board.${part}.columns: "${col?.key}" needs a label of 80 characters or fewer`);
       else if (labels.has(heading(col.label))) errors.push(`board.${part}.columns has the label "${col.label}" twice`);
+      if (col?.choices !== undefined) {
+        const value = (c: unknown) => (typeof c === 'string' ? c : (c as { value?: unknown } | null)?.value);
+        const label = (c: unknown) => (typeof c === 'string' ? c : (c as { label?: unknown } | null)?.label);
+        const list = Array.isArray(col.choices) ? col.choices : null;
+        if (!list || list.length > 60 || !list.every((c) => str(value(c)) && str(label(c)) && String(value(c)).length <= 400)) errors.push(`board.${part}.columns: "${col.key}" choices must be a list of up to 60 words, or of { "value", "label" }`);
+        else if (new Set(list.map((c) => String(value(c)).toLowerCase())).size < list.length) errors.push(`board.${part}.columns: "${col.key}" has the same choice twice`);
+        if (col.long || ['id', 'title', 'date', 'time', 'due', 'links'].includes(col.key)) errors.push(`board.${part}.columns: "${col.key}" can't be a menu`);
+      }
+      if (col?.more && ['id', 'title', 'date'].includes(col.key)) errors.push(`board.${part}.columns: "${col.key}" can't be under More details`);
       if (col?.key) keys.add(col.key);
       if (str(col?.label)) labels.add(heading(col.label));
     }
