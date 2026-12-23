@@ -13,6 +13,8 @@ import { testDatabase } from './helpers/d1.ts';
 
 const pack = JSON.parse(readFileSync(new URL('../src/generated/pack.json', import.meta.url), 'utf8')) as Pack;
 const origin = 'http://localhost:8787';
+/** The demo's pack with an idea that isn't built yet. */
+const withIdea = { ...pack, board: { ...pack.board!, coming: [{ id: 'votes', title: 'Votes between meetings', text: 'A place to vote by email.' }] } } as Pack;
 const staff = 'manager@example.org';
 const day = (ahead: number) => dueDate(today(timeZoneOf(pack)), ahead, 'calendar');
 const written = (date: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(`${date}T00:00:00Z`));
@@ -135,7 +137,8 @@ test('the board room needs the pack, a database and a staff sign-in', async () =
   const body = await res.text();
   assert.match(body, /Nothing needs the board right now/);
   assert.match(body, /Prototype/);
-  assert.match(body, /Ideas for later/);
+  assert.doesNotMatch(body, /Ideas for later/, 'only the ideas a pack lists');
+  assert.match(await (await get(env, '/desk/board', withIdea)).text(), /Ideas for later[\s\S]*Votes between meetings/);
   assert.match(await (await get(env, '/desk')).text(), /href="\/desk\/board"/, 'the desk links to it');
 });
 
@@ -182,10 +185,10 @@ test('feedback goes back to the page it came from, and only to a board page', as
   assert.match(await (await get(env, '/desk/board/calendar?thanks=1')).text(), /Your note is saved/);
   const away = await post(env, '/desk/board/feedback', { text: 'Elsewhere', page: 'https://example.org/' });
   assert.equal(away.headers.get('location'), '/desk/board?thanks=1');
-  await post(env, '/desk/board/feedback', { text: 'Would help', page: '/desk/board', about: 'minutes' });
-  let list = await (await get(env, '/desk/board/feedback')).text();
+  await post(env, '/desk/board/feedback', { text: 'Would help', page: '/desk/board', about: 'votes' });
+  let list = await (await get(env, '/desk/board/feedback', withIdea)).text();
   assert.match(list, /Show last meeting too/);
-  assert.match(list, /about Minutes drafts/);
+  assert.match(list, /about Votes between meetings/);
   assert.match(list, /aria-label="3 not done"/);
   await post(env, '/desk/board/feedback', { action: 'done', id: '1' });
   list = await (await get(env, '/desk/board/feedback')).text();

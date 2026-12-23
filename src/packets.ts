@@ -4,7 +4,7 @@
 
 import type { Database } from './db.ts';
 import { neuronsOf, replyText, withTimeout, DEFAULT_MODEL, type AiBinding } from './ask.ts';
-import { cleanTexts, fileWords } from './private-text.ts';
+import { cleanTexts, fileWords, HELD_LINE } from './private-text.ts';
 import { managementPages, pageKind, sortPages, type ReportPage, type Sorted } from './report-text.ts';
 import { stamp } from './signin.ts';
 
@@ -35,7 +35,6 @@ export interface PacketRow {
 export const SUMMARY_MAX = 12_000;
 /** About 40 full pages. */
 export const PACKET_MAX = 150_000;
-const OWNER_LINE = "[left out: about one owner's account]";
 
 /** A page's lines put back into paragraphs, so a name that wraps onto the next line is still seen. */
 export function paragraphs(text: string): string[] {
@@ -86,7 +85,7 @@ export function readPacket(pages: ReportPage[], known: string[] = []): { pages: 
   let at = docs.length;
   const out = words.map((p, i): CleanPage => {
     const mine = cleaned.slice(at, (at += split[i].length));
-    return { ...named(p), text: mine.map((c) => (c.hold ? OWNER_LINE : c.text)).join('\n'), removed: mine.reduce((n, c) => n + c.removed, 0), ...(reports.has(p) ? { report: true } : {}) };
+    return { ...named(p), text: mine.map((c) => (c.hold ? HELD_LINE : c.text)).join('\n'), removed: mine.reduce((n, c) => n + c.removed, 0), ...(reports.has(p) ? { report: true } : {}) };
   });
   return { pages: out, figures: figures.map(named), left: left.map(named) };
 }
@@ -139,16 +138,28 @@ export function packetMessages(pages: ReportPage[]) {
 const LABEL = /\s*[[(]\s*P\d{1,3}(?:\s*(?:,|;|&|and|-|–)\s*P?\d{1,3})*\s*[\])]/g;
 const NUMBER = String.raw`(\d[\d,]*(?:\.\d+)?|\.\d+)`;
 const MONTH = '(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
-const FIGURE = String.raw`\$\s?${NUMBER}(?:\s?(thousand|million|billion|[KMB])\b)?|${NUMBER}\s?(?:%|percent\b)|\b${MONTH}\.?\s+(\d{1,2})\b(?:,?\s+(\d{4})\b)?`;
+const FIGURE = [
+  String.raw`\$\s?${NUMBER}(?:\s?(thousand|million|billion|[KMB])\b)?`,
+  String.raw`${NUMBER}\s?(?:%|percent\b)`,
+  String.raw`\b${MONTH}\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4})\b)?`,
+  // 2027-01-05, then 1/5/27 or 1/5, which can also be a fraction or a size.
+  String.raw`(?<![\d/.-])(\d{4})-(\d{1,2})-(\d{1,2})(?![\d/-])`,
+  String.raw`(?<![\d/.$-])(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?![\d/-])`,
+  String.raw`(?<![\d/.$-])(\d{1,2})/(\d{1,2})(?:/(\d{2}))?(?![\d/]|[\s-]?(?:inch|in\.|"|”|hp|horse|of\b|mile|yard|cup))`,
+].join('|');
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const TIMES: Record<string, number> = { thousand: 1e3, k: 1e3, million: 1e6, m: 1e6, billion: 1e9, b: 1e9 };
 
-/** The amounts, percentages and dates in a text, each whole and written one way, so "$2,400" is "$2,400.00" but never part of "$2,400,000". */
+/** The amounts, percentages and dates in a text, each whole and written one way, so "$2,400" is "$2,400.00" but never part of "$2,400,000", and "1/5" is "January 5". */
 function figuresIn(text: string, flags = 'g'): Array<{ as: string; is: string; year?: string }> {
-  return [...text.matchAll(new RegExp(FIGURE, flags))].map((m) => {
+  return [...text.matchAll(new RegExp(FIGURE, flags))].flatMap((m) => {
     const value = (s: string) => Number(s.replace(/,/g, ''));
-    if (m[1]) return { as: m[0], is: `$${Math.round(value(m[1]) * (TIMES[m[2]?.toLowerCase()] || 1) * 100)}` };
-    if (m[3]) return { as: m[0], is: `${value(m[3])}%` };
-    return { as: m[0], is: `${m[4].slice(0, 3).toLowerCase()} ${Number(m[5])}`, year: m[6] };
+    if (m[1]) return [{ as: m[0], is: `$${Math.round(value(m[1]) * (TIMES[m[2]?.toLowerCase()] || 1) * 100)}` }];
+    if (m[3]) return [{ as: m[0], is: `${value(m[3])}%` }];
+    if (m[4]) return [{ as: m[0], is: `${m[4].slice(0, 3).toLowerCase()} ${Number(m[5])}`, year: m[6] }];
+    const [year, month, day] = m[7] ? [m[7], m[8], m[9]] : m[10] ? [m[12], m[10], m[11]] : [m[15] && `20${m[15]}`, m[13], m[14]];
+    const name = MONTHS[Number(month) - 1];
+    return name && Number(day) >= 1 && Number(day) <= 31 ? [{ as: m[0], is: `${name} ${Number(day)}`, year }] : [];
   });
 }
 export const CHECK = /\s*\[check: [^\]]*\]/g;
@@ -160,32 +171,46 @@ function cite(numbers: number[], pages: ReportPage[]): string {
 }
 
 /**
+ * A line the model wrote, without its page labels: the pages it names, and the amounts and dates in it
+ * that none of those pages has.
+ */
+export function readLine(body: string, pages: ReportPage[]): { words: string; named: number[]; missing: string[] } {
+  const named = [...new Set([...body.matchAll(LABEL)].flatMap((m) => {
+    const n = [...m[0].matchAll(/\d+/g)].map((d) => Number(d[0]));
+    // "P3-P5" means the pages between, too.
+    return n.length === 2 && /\d\s*[-–]\s*P?\d/.test(m[0]) ? Array.from({ length: Math.max(1, Math.min(20, n[1] - n[0] + 1)) }, (_, i) => n[0] + i) : n;
+  }))].filter((n) => n >= 1 && n <= pages.length);
+  const words = body.replace(LABEL, '').replace(/\s+([.,;:])/g, '$1').trim();
+  const there = named.flatMap((n) => figuresIn(pages[n - 1].text, 'gi'));
+  // A date given without its year on either side is still the same date.
+  const found = (f: { is: string; year?: string }) => there.some((t) => t.is === f.is && (!f.year || !t.year || f.year === t.year));
+  return { words, named, missing: named.length ? [...new Set(figuresIn(words).filter((f) => !found(f)).map((f) => f.as))] : [] };
+}
+
+/** The lines of a model's answer, without code fences and bold marks. */
+export const answerLines = (text: string) => text.replace(/\r/g, '').replace(/\*\*/g, '').split('\n').map((l) => l.trim()).filter((l) => l && !/^```/.test(l));
+
+/** A heading's words, or null for any other line. */
+export function headingOf(line: string): string | null {
+  const heading = /^#{1,6}\s*(.+)$/.exec(line);
+  return heading ? heading[1].replace(LABEL, '').trim() : null;
+}
+
+/**
  * The model's text in the summary's own format. A line that names no page, or has an amount or a
  * date that isn't on the page it names, gets a [check: …] note for the person who checks it.
  */
 export function finishSummary(text: string, pages: ReportPage[]): string {
   const lines: string[] = [];
-  for (const raw of text.replace(/\r/g, '').replace(/\*\*/g, '').split('\n')) {
-    const line = raw.trim();
-    if (!line || /^```/.test(line)) continue;
-    const heading = /^#{1,6}\s*(.+)$/.exec(line);
-    if (heading) {
-      lines.push(`${lines.length ? '\n' : ''}# ${heading[1].replace(LABEL, '').trim()}`);
+  for (const line of answerLines(text)) {
+    const heading = headingOf(line);
+    if (heading !== null) {
+      lines.push(`${lines.length ? '\n' : ''}# ${heading}`);
       continue;
     }
     const decide = /^(?:[-*•]\s*)?!\s*(.+)$/.exec(line);
-    const body = decide ? decide[1] : line.replace(/^(?:[-*•]|\d{1,2}[.)])\s+/, '');
-    const named = [...new Set([...body.matchAll(LABEL)].flatMap((m) => {
-      const n = [...m[0].matchAll(/\d+/g)].map((d) => Number(d[0]));
-      // "P3-P5" means the pages between, too.
-      return n.length === 2 && /\d\s*[-–]\s*P?\d/.test(m[0]) ? Array.from({ length: Math.max(1, Math.min(20, n[1] - n[0] + 1)) }, (_, i) => n[0] + i) : n;
-    }))].filter((n) => n >= 1 && n <= pages.length);
-    const words = body.replace(LABEL, '').replace(/\s+([.,;:])/g, '$1').trim();
+    const { words, named, missing } = readLine(decide ? decide[1] : line.replace(/^(?:[-*•]|\d{1,2}[.)])\s+/, ''), pages);
     if (!words) continue;
-    const there = named.flatMap((n) => figuresIn(pages[n - 1].text, 'gi'));
-    // A date given without its year on either side is still the same date.
-    const found = (f: { is: string; year?: string }) => there.some((t) => t.is === f.is && (!f.year || !t.year || f.year === t.year));
-    const missing = named.length ? [...new Set(figuresIn(words).filter((f) => !found(f)).map((f) => f.as))] : [];
     const note = !named.length ? ' [check: no page given]' : missing.length ? ` [check: ${missing.join(' and ')} not found on that page]` : '';
     lines.push(`${decide ? '!' : '-'} ${words}${named.length ? ` ${cite(named, pages)}` : ''}${note}`);
   }

@@ -1,0 +1,96 @@
+# Your inbox and the minutes
+
+Two parts of the [board room](board.md): a private inbox where each person brings in their own email and recordings, and minutes drafted from a meeting's recording. They work together. A recording goes from someone's inbox to a meeting, and the draft starts from there.
+
+Both come with the board room, on when the pack has a `board.json`. Forwarding email and drafting with an AI each need one more step, below. Without them, people paste or add files and write the minutes by hand.
+
+## Your inbox
+
+**Your inbox** (`/desk/board/inbox`) belongs to the person signed in. Nobody else on staff can open it, and a read-only viewer has none. Three things end up there:
+
+- email they forward to their own address
+- transcripts and notes they add as a text file (`.txt`, `.srt`, `.vtt` or `.md`)
+- anything they paste
+
+Each item waits until its owner files it or deletes it. **File it** shows the copy the rest of the staff will see, before anyone does:
+
+- Names, addresses, emails and phone numbers are taken out where the rules find them, and so are whole lines about one owner's account. Directors, the manager and vendors on the board's projects stay (`reports.known` in [board.json](reports.md#turning-it-on)).
+- A note says when it may still name someone, or sounds like a closed session. The rules miss things, so the person reads it through and changes what they like.
+- A project or meeting is suggested: the last board meeting for a recording, or the one project the text names by ID, vendor or title. Rules do this, not an AI.
+
+Filing puts that copy on the project's or meeting's page under **Email and recordings** and deletes the original from the inbox. Staff can move a filed copy or take it off, which deletes its text and keeps a line that it was there.
+
+Attached PDFs, photos and Word files aren't kept, only named, so their owner knows to look in their own email. An inbox holds 200 items and an item about four hours of talk.
+
+Anyone who can read the records database can read what's in it, the inboxes too. In most communities that's the person who runs the Cloudflare account. Tell staff who that is.
+
+### Recordings from Plaud and others
+
+The app reads transcripts, not sound. It knows the text files that Plaud, Zoom and Otter export, subtitle files, and any text with a name in front of what each person said.
+
+With [Plaud](https://support.plaud.ai/hc/en-us/articles/50835453223705-Export-files), open a recording, export the transcript as TXT, and add the file. Or let Plaud send it: its [AutoFlow](https://support.plaud.ai/hc/en-us/articles/50835520394009-AutoFlow) can email each new transcript, and the person's inbox address works as the recipient. Limit the rule to board meetings, so nothing else ends up here.
+
+The app doesn't sign in to anyone's email or recorder. People choose what to send, one thing at a time.
+
+## Forwarding email
+
+Each person makes an address of their own on the inbox page, such as `boardroom+k3v7…@example.org`. The part after the plus sign is random and says whose inbox it is. Whoever has the address can send to that inbox and can't read it. A new address turns the old one off right away.
+
+Email Routing, which is free, hands the messages to the Worker. To turn it on:
+
+1. In the Cloudflare dashboard, open **Compute**, **Email Service**, **Email Routing** and [add the domain](https://developers.cloudflare.com/email-service/configuration/domains/). This adds MX, SPF and DKIM records to the domain. If the domain already gets email somewhere else, stop here: moving its MX records would send that mail to Cloudflare. Use [a subdomain](https://developers.cloudflare.com/email-service/configuration/subdomains/) instead.
+2. Under **Settings**, turn on [subaddressing](https://developers.cloudflare.com/email-service/configuration/email-routing-addresses/#subaddressing).
+3. Add a routing rule that sends one address, such as `boardroom@example.org`, to the Worker.
+4. Set `INTAKE_ADDRESS` to that address in `vars` in `wrangler.jsonc`, and deploy.
+
+Then make an address on the inbox page and send it a message to test.
+
+The Worker keeps a message's words and each text file that came with it, and nothing else. It never answers, forwards, opens links or loads pictures. These are turned away, and the sender's mail system says so: an address that was never made or is off, the address of someone no longer on staff, a message over 5 MB, and one that doesn't fit whole in what's left of an inbox. The logs hold the size and the number of items, never an address, a subject or words.
+
+A message whose sender Cloudflare couldn't confirm is kept with a note to check with them. So is a forwarded one: the app can confirm who forwarded it, but who wrote it first is only what its text says. Email is only ever text to read here. Nothing in a message can change the board room or give the AI an instruction that does.
+
+## Minutes
+
+**Minutes** (`/desk/board/minutes`) lists every meeting's minutes and the recent meetings that have none. A meeting's page links to its own.
+
+To draft them from a recording:
+
+1. On the meeting's page, press **Draft the minutes**. List who was there, and choose a transcript filed with the meeting, a text file, or pasted text.
+2. **Choose what the AI reads.** The page shows the whole transcript in parts of about three minutes, with names and contact details already taken out. Untick closed sessions, talk from before and after the meeting, and anything about one owner. Parts that sound private start unticked. If the recorder numbered the speakers, say who they are.
+3. **Write the draft** sends the ticked parts to the AI, as shown (`src/minutes.ts` has its instructions).
+4. **Check the draft against the recording.** Each line says where in the recording it came from. Every motion and decision has a `[check: …]` note, because the vote is what minutes are for. So does a line with an amount or a date that wasn't said there, in words or in numbers, and a line that doesn't say where it came from. The minutes can't be marked checked while a note is left.
+5. **I've checked it** makes them ready for the board. The page then offers each decision to the decision log and each task to a project, one form at a time, filled in and not saved.
+6. When the board has approved them, **Record the approval** with the day. Approved minutes can't be changed until someone opens them for a correction, and then the board has to approve them again. They keep the meeting's name and day as approved, even if the calendar changes.
+
+The finished minutes leave out the places in the recording. **Download for Word or Google Docs** gives an `.html` file that both open, with headings and a table of action items.
+
+To write them by hand, choose **Write the minutes yourself**. The page starts from the projects that came to the meeting and the decisions already in the log. Without an AI binding this is the only way, and the rest works the same.
+
+### How they're written
+
+Minutes are plain text with a mark at the start of a line, and people edit them that way:
+
+```
+# Pond fountain pump
+- The board has two bids, from $2,400 to $2,780.
+! Motion to approve the bid for $2,400, by Casey, seconded by Morgan. Passed, 3 to 0.
+> Manager: schedule the work and tell owners.
+```
+
+`#` starts a topic, `-` is something the board heard, `!` is a motion or a decision, and `>` is a task and who has it.
+
+### The AI
+
+It uses the Workers AI binding that [the Ask page](ask.md) uses, and the same `AI_MODEL`. It gets the ticked parts, the list of who was there and the names of the board's projects. In a trial with a made-up meeting of about 70 minutes (40,000 characters), a draft took 13 seconds and 128 neurons, of the 10,000 a day that Workers AI gives for free. It got the votes, amounts and tasks right, and missed only the motion to adjourn. A real recording is messier: recorders mishear names and amounts, and the AI can only be as right as the transcript. Cloudflare says it doesn't keep or train on what is sent ([Workers AI data usage](https://developers.cloudflare.com/workers-ai/platform/data-usage/)).
+
+At most 150,000 characters go in one draft. A longer meeting has to leave some parts out.
+
+## Before a board uses this
+
+- Recording a meeting has rules of its own. Check your state's law and your association's, and tell people at the start.
+- Decide how long recordings and transcripts are kept. Once minutes are approved, many boards delete them. Take the transcript off the meeting's page then, and out of the recorder.
+- The approved minutes belong with the association's records. The app's copy is for working on them.
+
+## Records
+
+`migrations/0013_intake_minutes.sql` adds `intake_addresses`, `intake_items` (every query names the owner, and filing or deleting an item deletes its row), `board_filed` (the cleaned copies staff can read) and `board_minutes`. They hold people's words, so they belong in the records database and never in the pack or in git.

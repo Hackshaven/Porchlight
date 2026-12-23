@@ -24,6 +24,8 @@ export interface BoardContext {
   today: string;
   /** Live calendar links are turned on (CALENDAR_FEEDS). */
   feeds?: boolean;
+  /** What waits in this person's own inbox. */
+  inbox?: number;
 }
 
 const STYLE = `
@@ -111,14 +113,7 @@ input[type=date]{min-height:48px;padding:10px 12px;border:1px solid var(--muted)
 .fb p{margin:0 0 8px;white-space:pre-line}
 `;
 
-const DEFAULT_COMING = [
-  { id: 'minutes', title: 'Minutes drafts', text: 'Turn a meeting recording into draft minutes for the secretary to correct and approve.' },
-  { id: 'connectors', title: 'Email and recordings in', text: 'Forward an email or a meeting recording into the board room and file it to a project.' },
-];
-
-function coming(pack: Pack) {
-  return pack.board?.coming?.length ? pack.board.coming : DEFAULT_COMING;
-}
+const coming = (pack: Pack) => pack.board?.coming || [];
 
 const REPORTS = '/desk/board/reports';
 const NAV: Array<[string, string]> = [
@@ -126,7 +121,9 @@ const NAV: Array<[string, string]> = [
   ['/desk/board/projects', 'Projects'],
   ['/desk/board/calendar', 'Calendar'],
   ['/desk/board/decisions', 'Decisions'],
+  ['/desk/board/minutes', 'Minutes'],
   [REPORTS, 'Reports'],
+  ['/desk/board/inbox', 'Your inbox'],
   ['/desk/board/feedback', 'Feedback'],
 ];
 
@@ -148,7 +145,8 @@ function prototypeNote(pack: Pack, ctx: BoardContext): string {
 
 export function shell(pack: Pack, ctx: BoardContext, active: string, title: string, inner: string, style = ''): string {
   const nav = NAV.filter(([href]) => href !== REPORTS || pack.board?.reports).map(([href, label]) => {
-    const count = href === '/desk/board/feedback' && ctx.openFeedback ? ` <span class="count" aria-label="${ctx.openFeedback} not done">${ctx.openFeedback}</span>` : '';
+    const [n, what] = href === '/desk/board/feedback' ? [ctx.openFeedback, 'not done'] : href === '/desk/board/inbox' ? [ctx.inbox, 'waiting'] : [0, ''];
+    const count = n ? ` <span class="count" aria-label="${n} ${what}">${n}</span>` : '';
     return `<a href="${href}"${href === active ? ' aria-current="page"' : ''}>${e(label)}${count}</a>`;
   }).join('');
   const body = `<main id="content"><div class="wrap">
@@ -221,7 +219,7 @@ ${projectTable(pack, s.projects, ctx.today, 'Open projects, soonest due first')}
 <section class="card" aria-labelledby="h-clocks"><h2 id="h-clocks">Clocks running</h2><p class="meta">Deadlines on requests, from the rule each one names.</p>${clocks}</section>
 <section class="card" aria-labelledby="h-changed"><h2 id="h-changed">What changed this week</h2>${changes}</section>
 </div>
-<section aria-labelledby="h-coming"><h2 id="h-coming">Ideas for later</h2><p>Not built yet. Say which would help and how.</p><ul class="coming">${ideas}</ul></section>`;
+${ideas ? `<section aria-labelledby="h-coming"><h2 id="h-coming">Ideas for later</h2><p>Not built yet. Say which would help and how.</p><ul class="coming">${ideas}</ul></section>` : ''}`;
   return shell(pack, ctx, '/desk/board', 'Needs the board', inner);
 }
 
@@ -342,7 +340,7 @@ function decisionList(decisions: DecisionRow[], withProject = true): string {
   return `<div class="table-wrap"><table><thead><tr><th scope="col">Date</th><th scope="col">Decision</th><th scope="col">Result</th>${withProject ? '<th scope="col">Project</th>' : ''}<th scope="col">Source</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
-export function projectPage(pack: Pack, ctx: BoardContext, item: BoardItem, changes: ChangeRow[], decisions: DecisionRow[], lists: Record<string, string[]>, problems: string[] = [], values: Record<string, string> = {}, saved = false, wholeHistory = false, suggested = ''): string {
+export function projectPage(pack: Pack, ctx: BoardContext, item: BoardItem, changes: ChangeRow[], decisions: DecisionRow[], lists: Record<string, string[]>, problems: string[] = [], values: Record<string, string> = {}, saved = false, wholeHistory = false, suggested = '', filed = ''): string {
   const archive = ctx.canAct
     ? `<form method="post" action="${projectHref(item.id)}"><input type="hidden" name="form-action" value="${item.archived ? 'restore' : 'archive'}"><button class="btn outline" type="submit">${item.archived ? 'Bring back to the list' : 'Archive this project'}</button></form>`
     : '';
@@ -356,6 +354,7 @@ ${item.archived ? '<p class="callout">This project is archived.</p>' : ''}${save
 ${edit}
 <div class="actions">${archive}</div>
 <section aria-labelledby="h-dec"><h2 id="h-dec">Decisions</h2>${decisionList(decisions, false)}${ctx.canAct ? `<p><a href="/desk/board/decisions?project=${encodeURIComponent(item.id)}#record">Record a decision about ${e(item.id)}</a></p>` : ''}</section>
+${filed}
 <section aria-labelledby="h-hist"><h2 id="h-hist">History</h2>${historyList(pack, 'project', changes, wholeHistory ? null : `${projectHref(item.id)}?history=all#h-hist`)}</section>`;
   return shell(pack, ctx, '/desk/board/projects', `${item.id} ${item.title}`, inner);
 }
@@ -582,7 +581,14 @@ function decisionForm(ctx: BoardContext, projects: BoardItem[], values: Record<s
 <div><button class="btn" type="submit">Record the decision</button></div></form>`;
 }
 
-export function meetingPage(pack: Pack, ctx: BoardContext, m: Meeting, decisions: DecisionRow[], projects: BoardItem[], others: BoardItem[], problems: string[] = [], values: Record<string, string> = {}, packet: { html: string; style: string } = { html: '', style: '' }): string {
+/** What other parts of the board room add to a meeting's page: before its projects, and at its end. */
+export interface MeetingParts {
+  top: string;
+  end: string;
+  style: string;
+}
+
+export function meetingPage(pack: Pack, ctx: BoardContext, m: Meeting, decisions: DecisionRow[], projects: BoardItem[], others: BoardItem[], problems: string[] = [], values: Record<string, string> = {}, parts: MeetingParts = { top: '', end: '', style: '' }): string {
   const date = m.item.on_date!;
   const left = daysBetween(ctx.today, date);
   const when = left > 1 ? `in ${left} days` : left === 1 ? 'tomorrow' : left === 0 ? 'today' : `${-left} days ago`;
@@ -600,16 +606,17 @@ export function meetingPage(pack: Pack, ctx: BoardContext, m: Meeting, decisions
 <p class="meta">${e(showDate(date))}${m.item.fields.time ? `, ${e(m.item.fields.time)}` : ''}, ${e(when)}.${m.item.owner ? ` ${e(columnLabel(pack, 'date', 'owner'))}: ${e(m.item.owner)}.` : ''}</p>
 <div class="actions" style="margin-bottom:16px"><a class="btn outline" href="${dateHref(m.item.id)}.ics">Add to your calendar<span class="sr">: ${e(m.item.title)}</span></a></div>
 ${note}
-${packet.html}
+${parts.top}
 <section aria-labelledby="h-agenda"><h2 id="h-agenda">Projects that come to this meeting (${m.projects.length})</h2>${cards}</section>
 ${sameDay}
 <section aria-labelledby="h-dec"><h2 id="h-dec">Decisions recorded for this date</h2>${decisionList(decisions)}${record}</section>
+${parts.end}
 ${more ? `<p>Other meetings: ${more}</p>` : ''}`;
-  return shell(pack, ctx, '/desk/board/calendar', m.item.title, inner, packet.style);
+  return shell(pack, ctx, '/desk/board/calendar', m.item.title, inner, parts.style);
 }
 
-export function decisionsPage(pack: Pack, ctx: BoardContext, decisions: DecisionRow[], projects: BoardItem[], problems: string[] = [], values: Record<string, string> = {}, notice = ''): string {
-  const record = ctx.canAct ? `<details${problems.length || values.project_id ? ' open' : ''}><summary>Record a decision</summary>${decisionForm(ctx, projects, values, problems, '/desk/board/decisions')}</details>` : '';
+export function decisionsPage(pack: Pack, ctx: BoardContext, decisions: DecisionRow[], projects: BoardItem[], problems: string[] = [], values: Record<string, string> = {}, notice = '', back = '/desk/board/decisions'): string {
+  const record = ctx.canAct ? `<details${problems.length || values.project_id || values.text ? ' open' : ''}><summary>Record a decision</summary>${decisionForm(ctx, projects, values, problems, back)}</details>` : '';
   const rows = decisions.length
     ? `<div class="table-wrap"><table><thead><tr><th scope="col">Date</th><th scope="col">Decision</th><th scope="col">Result</th><th scope="col">Project</th><th scope="col">Source</th><th scope="col"><span class="sr">Remove</span></th></tr></thead><tbody>${decisions
         .map((d) => `<tr><td>${e(short(d.decided_on))}</td><td>${e(d.text)}<br><small>Recorded by ${e(d.created_by)}</small></td><td>${e(d.result)}${d.vote ? `<br><small>${e(d.vote)}</small>` : ''}</td><td>${d.project_id ? `<a href="${projectHref(d.project_id)}">${e(d.project_id)}</a>` : ''}</td><td>${e(d.source || '')}</td><td>${ctx.canAct ? `<form method="post" action="/desk/board/decisions"><input type="hidden" name="action" value="remove"><input type="hidden" name="id" value="${d.id}"><button class="btn outline" type="submit" style="min-height:44px;font-size:14px;padding:0 12px">Remove<span class="sr"> the decision of ${e(short(d.decided_on))}</span></button></form>` : ''}</td></tr>`)

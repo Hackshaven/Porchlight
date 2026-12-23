@@ -13,7 +13,7 @@ Phase 1 adds requests from owners and residents, a private tracking page for eac
 A community manager often answers requests but shouldn't read the board's own work, such as draft questions about the manager's reports. Put their email in `REQUEST_STAFF_EMAILS` instead of `STAFF_EMAILS`, and allow it in the Access application.
 
 - **What opens:** the list at `/desk`, each request's page with its files, and everything staff do there: reply, save an internal note, change the status, start and stop clocks, and remove a file. Each action is logged under their email.
-- **What stays closed:** every other address under `/desk`, including the board room, reports, forms, questions and answers, people and homes, and the map. `mayOpenDesk` in `src/access.ts` lists what is open, so a page added to the desk later starts closed.
+- **What stays closed:** every other address under `/desk`, including the board room with its minutes and inboxes, reports, forms, questions and answers, people and homes, and the map. `mayOpenDesk` in `src/access.ts` lists what is open, so a page added to the desk later starts closed.
 - **Where a request is:** they see the closest address and a link to the spot in Google Maps, instead of the board's map. Only the whole desk can move it.
 - **Internal notes are shared.** They read every note on every request, old ones included. Once the list has someone on it, the note box tells the board so. Read the notes already there before you add the first person.
 - **Someone on both lists** gets requests only. To see what a manager sees, add your own second address for a few minutes.
