@@ -24,6 +24,9 @@ import { dayMarks } from './pages-weather.ts';
 import { notesIn, weatherBetween } from './weather.ts';
 import { weatherRoutes } from './weather-routes.ts';
 import { filedSection, INBOX } from './pages-intake.ts';
+import { RECORDING_STYLE, recordingSection } from './pages-recordings.ts';
+import { recordingRoutes } from './recording-routes.ts';
+import { recordingOf, type RecordingRow } from './recordings.ts';
 import { capital, MINUTES, minutesHref, minutesSection } from './pages-minutes.ts';
 import { createFeed, feedPath, listFeeds, turnOffFeed } from './feeds.ts';
 import {
@@ -43,6 +46,8 @@ export interface BoardHttp {
   files?: FileStore;
   /** The address forwarded email comes in at. Each person's own address is made from it. Without it they can only add things by hand. */
   intake?: string;
+  /** Sends a meeting's recording, or the stretch of it that a player asks for. */
+  play(recording: RecordingRow, range: string | null): Promise<Response>;
   sendFile(key: string, file: { kind: FileKind; content_type: string }, name: string): Promise<Response>;
   notFound(): Response;
   /** `inline` lets a phone open the file in its own app (a calendar file in Calendar) rather than save it. */
@@ -94,11 +99,12 @@ function lists(pack: Pack, kind: ItemKind, projects: BoardItem[], dates: BoardIt
 const meetingForm = (pack: Pack) => editableColumns(pack, 'date').some((c) => c.key === 'category');
 
 /** The meeting page's parts about its packet, its minutes, and what's filed with it. */
-async function meetingParts(db: Database, pack: Pack, ctx: BoardContext, meeting: BoardItem): Promise<MeetingParts> {
+async function meetingParts(db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, url: URL, meeting: BoardItem): Promise<MeetingParts> {
+  const recording = http.files && isMeeting(pack, meeting) ? recordingSection(pack, ctx, meeting, await recordingOf(db, meeting.id), url.searchParams.get('recording') || '') : '';
   return {
     top: packetSection(pack, ctx, meeting, await packetsFor(db, meeting.id)) + minutesSection(pack, ctx, meeting, await listMinutes(db, meeting.id)),
-    end: filedSection(pack, ctx, await filedFor(db, 'date', meeting.id)),
-    style: PACKET_STYLE,
+    end: recording + filedSection(pack, ctx, await filedFor(db, 'date', meeting.id)),
+    style: PACKET_STYLE + RECORDING_STYLE,
   };
 }
 
@@ -115,6 +121,8 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     feeds,
     inbox: user.canAct ? await countItems(db, staff) : 0,
   };
+  const recording = await recordingRoutes(request, url, path, db, pack, ctx, http, now);
+  if (recording) return recording;
   const longText = path === '/desk/board/reports/add' || path === '/desk/board/packets/new' || path.startsWith(INBOX) || path.startsWith(MINUTES);
   const upload = isPost && path === QUESTIONS && http.files ? await http.readUpload(request) : null;
   if (upload?.tooBig) return questionsTooBig(db, pack, ctx, http);
@@ -321,7 +329,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     const m = meetingOn(pack, projects, dates, next ? ctx.today : meeting[1], !next, id);
     if (!m) return http.notFound();
     const choices = await decisionProjects(db, projects);
-    return http.page(meetingPage(pack, ctx, m, await listDecisions(db, { on: m.item.on_date! }), choices, dates.filter((d) => isMeeting(pack, d)), [], {}, await meetingParts(db, pack, ctx, m.item)));
+    return http.page(meetingPage(pack, ctx, m, await listDecisions(db, { on: m.item.on_date! }), choices, dates.filter((d) => isMeeting(pack, d)), [], {}, await meetingParts(db, pack, ctx, http, url, m.item)));
   }
 
   if (path === '/desk/board/decisions') {
@@ -343,7 +351,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
       if (m) {
         const dates = await listItems(db, 'date');
         const found = meetingOn(pack, live, dates, m[1], true, m[2]);
-        if (found) return http.page(meetingPage(pack, ctx, found, await listDecisions(db, { on: m[1] }), projects, dates.filter((d) => isMeeting(pack, d)), problems, values, await meetingParts(db, pack, ctx, found.item)), 422);
+        if (found) return http.page(meetingPage(pack, ctx, found, await listDecisions(db, { on: m[1] }), projects, dates.filter((d) => isMeeting(pack, d)), problems, values, await meetingParts(db, pack, ctx, http, url, found.item)), 422);
       }
       return http.page(decisionsPage(pack, ctx, await listDecisions(db), projects, problems, values, '', back), 422);
     }

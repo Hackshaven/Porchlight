@@ -8,8 +8,10 @@ import { base64url } from './requests.ts';
 
 /** The small part of an R2 bucket binding that Porchlight uses. Tests pass a stand-in. */
 export interface FileStore {
-  put(key: string, value: Uint8Array, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
-  get(key: string): Promise<{ body: ReadableStream; size: number } | null>;
+  /** A stream needs a length known ahead, as a request's body has. */
+  put(key: string, value: Uint8Array | ReadableStream, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
+  /** `size` is the whole file's, even when only a `range` of it is asked for. */
+  get(key: string, options?: { range?: { offset: number; length: number } }): Promise<{ body: ReadableStream; size: number } | null>;
   delete(key: string): Promise<unknown>;
 }
 

@@ -65,6 +65,13 @@ export function wordsFor(line: Pick<MinutesLine, 'kind' | 'text'>, turns: Turn[]
   }, []);
 }
 
+/** Where in the recording to start listening for a line, in seconds: the time its note gives, or else the line's own. */
+export function startOf(text: string): number | null {
+  const place = (s: string[]) => stretchesIn(s.join(' '))[0]?.from;
+  const from = place(text.match(CHECK) || []) ?? place(text.replace(CHECK, '').match(/\[[^\]]*\]/g) || []);
+  return from === undefined ? null : Math.max(0, from);
+}
+
 /** Where in the transcript a place such as "[3:15 to 6:18]" starts: the first turn at or after it. */
 export function turnAt(place: string, turns: Turn[]): number | null {
   const start = stretchesIn(place.replace(/^\[?(?!from)/i, 'from '))[0]?.from;

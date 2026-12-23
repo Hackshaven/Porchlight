@@ -12,8 +12,10 @@ import { asideProblems } from './minutes-aside.ts';
 import { CHECK } from './packets.ts';
 import { clip, problemsBox, projectHref, shell, type BoardContext } from './pages-board.ts';
 import { stampText } from './pages-requests.ts';
+import { player, RECORDING_STYLE, recordingSpot } from './pages-recordings.ts';
 import { mayName } from './private-text.ts';
-import { turnAt, wordsFor } from './minutes-words.ts';
+import type { RecordingRow } from './recordings.ts';
+import { startOf, turnAt, wordsFor } from './minutes-words.ts';
 import { clock, partName, withoutTimes, type Turn } from './transcript.ts';
 
 export const MINUTES = '/desk/board/minutes';
@@ -73,21 +75,35 @@ export interface Words {
   turns: Turn[] | null;
 }
 
-/** What was said about a line that has something to check, folded away under it. */
-function saidAbout(line: MinutesLine, words: Words): string {
-  const runs = line.text.match(CHECK) && words.turns ? wordsFor(line, words.turns) : [];
-  if (!runs.length) return '';
+/** What there is to check a draft against, on its page. */
+export interface Sources {
+  /** The transcript, or null when none is filed. */
+  words: Words | null;
+  /** The recording, for the people who may play it. */
+  recording: RecordingRow | null;
+}
+
+/** What was said about a line that has something to check, to read and to play, folded away under it. */
+function saidAbout(line: MinutesLine, { words, recording }: Sources): string {
+  if (!line.text.match(CHECK)) return '';
+  const runs = words?.turns ? wordsFor(line, words.turns) : [];
+  const listen = (at: number) => (recording ? player(recording, at) : '');
+  if (!words || !runs.length) {
+    const at = recording ? startOf(line.text) : null;
+    return at === null ? '' : `<details class="said noprint"><summary>Listen from ${clock(at)}</summary><div>${listen(at)}</div></details>`;
+  }
   const [first, last] = [runs[0][0].at!, runs[runs.length - 1].at(-1)!.at!];
   const turn = (t: Turn) => `<p><span class="at">${clock(t.at!)}</span> ${t.speaker ? `<strong>${e(t.speaker)}:</strong> ` : ''}${e(t.text)}</p>`;
-  return `<details class="said noprint"><summary>What was said, ${clock(first)}${last > first ? ` to ${clock(last)}` : ''}</summary><div>${runs.map((r) => r.map(turn).join('')).join('<p class="meta">Some talk is left out here.</p>')}<p><a href="${filedHref(words.id)}#t-${first}">Read it in the whole transcript</a></p></div></details>`;
+  return `<details class="said noprint"><summary>What was said, ${clock(first)}${last > first ? ` to ${clock(last)}` : ''}</summary><div>${runs.map((r) => listen(r[0].at!) + r.map(turn).join('')).join('<p class="meta">Some talk is left out here.</p>')}<p><a href="${filedHref(words.id)}#t-${first}">Read it in the whole transcript</a></p></div></details>`;
 }
 
 /**
  * The minutes as a document. For the person checking, it keeps the places in the recording, marks
- * the [check: …] notes and shows what was said there when the transcript is filed; the copy for
- * everyone else leaves all of that out.
+ * the [check: …] notes and shows what was said there, from the transcript and the recording; the
+ * copy for everyone else leaves all of that out.
  */
-export function minutesDocument(pack: Pack, item: NamedMeeting | null, m: Omit<MinutesRow, 'id'>, checking: boolean, level = 2, words: Words | null = null): string {
+export function minutesDocument(pack: Pack, item: NamedMeeting | null, m: Omit<MinutesRow, 'id'>, checking: boolean, level = 2, from: Sources = { words: null, recording: null }): string {
+  const { words } = from;
   const meeting = meetingFor(m, item);
   const d = m.details;
   const h = (n: number, text: string) => `<h${level + n}>${text}</h${level + n}>`;
@@ -98,7 +114,7 @@ export function minutesDocument(pack: Pack, item: NamedMeeting | null, m: Omit<M
         const at = words?.turns ? turnAt(place, words.turns) : null;
         return at === null ? `<span class="at">${place}</span>` : `<a class="at" href="${filedHref(words!.id)}#t-${at}">${place}</a>`;
       });
-  const said = (l: MinutesLine) => (checking && words ? saidAbout(l, words) : '');
+  const said = (l: MinutesLine) => (checking ? saidAbout(l, from) : '');
   const facts: Array<[string, string]> = [
     ['Date', meeting?.on_date ? longDay(meeting.on_date) : ''], ['Time', d.time], ['Place', d.place],
     ['Present', peopleIn(d.present).join('\n')], ['Absent', peopleIn(d.absent).join('\n')],
@@ -256,15 +272,15 @@ function followUpSection(ctx: BoardContext, m: MinutesRow, links: FollowUpLink[]
   return `<section class="noprint" aria-labelledby="h-follow"><h2 id="h-follow">Put the decisions and tasks where they belong</h2><p>Each link opens a form that's already filled in. Nothing is saved until you press its button.</p><ul class="follow">${items}</ul></section>`;
 }
 
-export interface MinutesView {
+export interface MinutesView extends Sources {
   meeting: BoardItem | null;
   links: FollowUpLink[];
   /** Whether to offer another draft beside this one. */
   again?: boolean;
   /** It may name an owner, or give an address. */
   names: boolean;
-  /** The transcript to check it against, or null when none is filed. */
-  words: Words | null;
+  /** The meeting can take a recording, which people play from its page and from here. */
+  takesRecording?: boolean;
   /** Who wrote what's typed in the form, when a save was turned down. */
   typed?: { details: MinutesDetails; text: string };
   notice?: string;
@@ -273,15 +289,36 @@ export interface MinutesView {
   problems?: string[];
 }
 
+/** What to check a draft against, given what the meeting has: its transcript, its recording, both or neither. */
+function howToCheck(ctx: BoardContext, m: MinutesRow, v: MinutesView): string {
+  const { words, recording, meeting } = v;
+  const parts = [`Check it against ${words || recording ? 'what was said' : 'the recording'}, above all the motions, votes and amounts.`];
+  if (words?.turns) {
+    parts.push(recording
+      ? 'Under each "check" note you can read the words and play the recording from there. A recorder can mishear, so listen when the words don\'t settle it.'
+      : 'Under each "check" note you can read the words from the transcript. A recorder can mishear, so listen to the recording when they don\'t settle it.');
+  } else {
+    if (words) parts.push(`<a href="${filedHref(words.id)}">Read what it came from</a>.`);
+    if (recording) parts.push('Under each "check" note with a time you can play the recording from there.');
+    else if (!words && m.drafted_by === 'ai') parts.push('The times after each line say where to listen.');
+  }
+  parts.push("Fix what's off, then mark it checked.");
+  if (meeting && ctx.canAct) {
+    if (!words) parts.push('To read the words here too, <a href="/desk/board/inbox">add the recording\'s transcript to your inbox</a> and file it with this meeting.');
+    if (!recording && v.takesRecording) parts.push(`To play it from here, <a href="${recordingSpot(meeting)}">add the recording to the meeting's page</a>.`);
+  }
+  return parts.join(' ');
+}
+
 export function minutesPage(pack: Pack, ctx: BoardContext, m: MinutesRow, v: MinutesView): string {
   const here = minutesHref(m.id);
   const seen = `<input type="hidden" name="seen" value="${m.revision}">`;
   const news = v.fresh ? ' role="status"' : '';
   const state = m.status === 'draft'
-    ? `<p class="callout noprint"><strong>${m.drafted_by === 'ai' ? 'An AI wrote this draft, and it can be wrong.' : 'This is a draft.'}</strong> Check it against ${v.words ? 'what was said' : 'the recording'}, above all the motions, votes and amounts. ${v.words?.turns ? 'Under each "check" note you can open the words from the transcript. A recorder can mishear, so listen to the recording if they don\'t settle it. ' : v.words ? `<a href="${filedHref(v.words.id)}">Read what it came from</a>. ` : m.drafted_by === 'ai' ? 'The times after each line say where to listen. ' : ''}Fix what's off, then mark it checked.${!v.words && v.meeting && ctx.canAct ? ` To read the words here instead, <a href="/desk/board/inbox">add the recording's transcript to your inbox</a> and file it with this meeting.` : ''}</p>`
+    ? `<p class="callout noprint"><strong>${m.drafted_by === 'ai' ? 'An AI wrote this draft, and it can be wrong.' : 'This is a draft.'}</strong> ${howToCheck(ctx, m, v)}</p>`
     : m.status === 'checked'
       ? `<p class="callout noprint"${news}>Checked by ${e(m.checked_by || '')} ${e(stampText(pack, m.checked_at || m.updated_at))}. The board can approve them now.</p>`
-      : `<p class="callout noprint"${news}>Approved by the board on ${e(showDate(m.approved_on!))}. Recorded by ${e(m.approved_by || '')} ${e(stampText(pack, m.approved_at!))}.${v.words && ctx.canAct ? ` The transcript is still filed with the meeting. If the board doesn\'t keep transcripts once minutes are approved, <a href="${filedHref(v.words.id)}">open it to take it off</a>.` : ''}</p>`;
+      : `<p class="callout noprint"${news}>Approved by the board on ${e(showDate(m.approved_on!))}. Recorded by ${e(m.approved_by || '')} ${e(stampText(pack, m.approved_at!))}.${v.words && ctx.canAct ? ` The transcript is still filed with the meeting. If the board doesn\'t keep transcripts once minutes are approved, <a href="${filedHref(v.words.id)}">open it to take it off</a>.` : ''}${v.recording && v.meeting ? ` The recording is still kept too: <a href="${recordingSpot(v.meeting)}">delete it on the meeting's page</a>.` : ''}</p>`;
   const names = v.names && m.status !== 'approved' ? '<p class="callout noprint"><strong>This may name an owner, or give an address.</strong> Minutes usually say "an owner" and leave the address out.</p>' : '';
   const { votes, closed } = m.status === 'approved' ? { votes: [], closed: false } : asideProblems(minutesTopics(m.text), pack.board?.minutes?.namedVotes);
   const care = `${votes.length ? `<p class="callout noprint"><strong>${votes.length === 1 ? 'One decision needs' : `${votes.length} decisions need`} each director's vote by name</strong> (${e(pack.board!.minutes!.namedVotes!.source)}). Add who voted after the result, such as "Voting yes: Riley and Morgan. Voting no: Casey." ${votes.length === 1 ? 'It is' : 'They are'}: ${votes.map((t) => `"${e(clip(withoutPlaces(t).replace(CHECK, '').trim(), 120))}"`).join('; ')}</p>` : ''}${closed ? '<p class="callout noprint"><strong>The closed session may say too much.</strong> Minutes usually say only that it was held and its general subject. What was said there stays out.</p>' : ''}`;
@@ -294,7 +331,7 @@ ${detailFields(now.details, true)}
 <div class="actions"><button class="btn" type="submit" name="form-action" value="check">${m.status === 'draft' ? "I've checked it" : 'Save, still checked'}</button><button class="btn outline" type="submit" name="form-action" value="save">Save as a draft</button></div></form></section>`
     : '';
   const approve = ctx.canAct && m.status === 'checked'
-    ? `<section class="card noprint" aria-labelledby="h-approve"><h2 id="h-approve">When the board approves them</h2><form method="post" action="${here}" class="stack">${seen}<input type="hidden" name="form-action" value="approve"><div><label for="m-on">The day the board approved them<span class="hint">Usually the next meeting. If the board asked for corrections, make them first.</span></label><input id="m-on" name="on" type="date" value="${e(ctx.today)}" max="${e(ctx.today)}" required></div><div><button class="btn" type="submit">Record the approval</button></div></form></section>`
+    ? `<section class="card noprint" aria-labelledby="h-approve"><h2 id="h-approve">When the board approves them</h2><form method="post" action="${here}" class="stack">${seen}<input type="hidden" name="form-action" value="approve"><div><label for="m-on">The day the board approved them<span class="hint">Usually the next meeting. If the board asked for corrections, make them first.</span></label><input id="m-on" name="on" type="date" value="${e(ctx.today)}" max="${e(ctx.today)}" required></div>${v.recording ? "<p>This also deletes the meeting's recording from the app.</p>" : ''}<div><button class="btn" type="submit">Record the approval</button></div></form></section>`
     : '';
   const reopen = ctx.canAct && m.status === 'approved'
     ? `<details class="noprint"><summary>Correct approved minutes</summary><form method="post" action="${here}"><input type="hidden" name="form-action" value="reopen"><p>The board has to approve them again after a correction.</p><button class="btn outline" type="submit">Open them for a correction</button></form></details>`
@@ -304,10 +341,10 @@ ${detailFields(now.details, true)}
     : '';
   const inner = `${v.meeting ? crumb(v.meeting) : `<p class="label"><a href="${MINUTES}">Minutes</a></p>`}<h1 class="noprint">Minutes ${badge(m)}</h1>${v.notice ? `<p role="status" class="callout noprint">${e(v.notice)}</p>` : ''}${problemsBox(v.problems || [])}
 ${state}${names}${care}
-<article class="minutes">${minutesDocument(pack, v.meeting, m, m.status === 'draft', 2, v.words)}</article>
+<article class="minutes">${minutesDocument(pack, v.meeting, m, m.status === 'draft', 2, v)}</article>
 <p class="meta noprint">${draftedBy(m)} ${e(stampText(pack, m.created_at))} for ${e(m.created_by)}. Last changed ${e(stampText(pack, m.updated_at))} by ${e(m.updated_by)}.</p>
 ${files}${approve}${m.status === 'draft' ? '' : followUpSection(ctx, m, v.links)}${edit}${reopen}${remove}`;
-  return shell(pack, ctx, MINUTES, 'Minutes', inner, STYLE);
+  return shell(pack, ctx, MINUTES, 'Minutes', inner, STYLE + RECORDING_STYLE);
 }
 
 export function minutesHome(pack: Pack, ctx: BoardContext, all: Array<{ minutes: MinutesRow; meeting: NamedMeeting | null }>, missing: BoardItem[], notice = ''): string {

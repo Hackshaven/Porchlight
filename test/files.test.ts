@@ -190,10 +190,11 @@ function memoryStore(): FileStore & { items: Map<string, { bytes: Uint8Array; ty
   const items = new Map<string, { bytes: Uint8Array; type?: string }>();
   return {
     items,
-    put: async (key, bytes, options) => void items.set(key, { bytes, type: options?.httpMetadata?.contentType }),
-    get: async (key) => {
+    put: async (key, value, options) => void items.set(key, { bytes: value instanceof Uint8Array ? value : new Uint8Array(await new Response(value).arrayBuffer()), type: options?.httpMetadata?.contentType }),
+    get: async (key, options) => {
       const item = items.get(key);
-      return item ? { body: new Blob([item.bytes]).stream(), size: item.bytes.length } : null;
+      const { offset = 0, length = Infinity } = options?.range || {};
+      return item ? { body: new Blob([item.bytes.slice(offset, offset + length)]).stream(), size: item.bytes.length } : null;
     },
     delete: async (key) => void items.delete(key),
   };

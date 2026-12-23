@@ -26,7 +26,7 @@ Anyone who can read the records database can read what's in it, the inboxes too.
 
 ### Recordings from Plaud and others
 
-The app reads transcripts, not sound. It knows the text files that Plaud, Zoom and Otter export, subtitle files, and any text with a name in front of what each person said.
+The AI and the inbox read transcripts, not sound. To play the recording itself, see [below](#playing-the-recording). The app knows the text files that Plaud, Zoom and Otter export, subtitle files, and any text with a name in front of what each person said.
 
 With [Plaud](https://support.plaud.ai/hc/en-us/articles/50835453223705-Export-files), open a recording, export the transcript as TXT, and add the file. Or let Plaud send it: its [AutoFlow](https://support.plaud.ai/hc/en-us/articles/50835520394009-AutoFlow) can email each new transcript, and the person's inbox address works as the recipient. Limit the rule to board meetings, so nothing else ends up here.
 
@@ -70,6 +70,18 @@ To draft them from a recording:
    - **Who voted no or abstained.** The draft can name them after the result. A name the recording doesn't show voting that way is taken out, and the note names anyone who seems to vote no or abstain and isn't listed. "I vote no" counts whenever it's said. "No" and "I'm opposed" count only after someone calls for the vote. When someone who votes has no name in the transcript, the count has to be said out loud to stay.
 5. **I've checked it** makes them ready for the board. The page then offers each decision to the decision log and each task to a project, one form at a time, filled in and not saved.
 6. When the board has approved them, **Record the approval** with the day. Approved minutes can't be changed until someone opens them for a correction, and then the board has to approve them again. They keep the meeting's name and day as approved, even if the calendar changes.
+
+### Playing the recording
+
+A transcript doesn't always settle who said yes. With a [file bucket](requests.md) (the `FILES` binding), a meeting's page takes its recording too: an MP3, M4A, WAV or Ogg of up to 95 MB, which is about six hours of an MP3 at 32 kbps, or 100 minutes at 128. Each note on a draft then has a player that starts at that moment, and nobody needs the recorder's app or the person who owns it. Nothing loads until someone presses play, and then only the part they listen to.
+
+- Nothing can be taken out of a recording here, so only people who can make changes in the board room can play it. A read-only viewer can't. Silence a closed session before you add it, because cutting it out would put the times after it off.
+- A meeting has one recording. Adding another replaces it.
+- Recording the board's approval deletes it, and so does **Delete the recording** at any time. The page says so before either one.
+
+The file goes to the bucket as it arrives, inside the form that brought it, because a Worker is too small to take it apart. `src/recordings.ts` finds the sound in it and plays only that. Cloudflare's free plan turns away anything over 100 MB with a page of its own.
+
+### The finished minutes
 
 The finished minutes leave out the places in the recording. **Download for Word or Google Docs** gives an `.html` file that both open, with headings and a table of action items.
 
@@ -123,4 +135,4 @@ At most 150,000 characters go in one draft. A longer meeting has to leave some p
 
 ## Records
 
-`migrations/0013_intake_minutes.sql` adds `intake_addresses`, `intake_items` (every query names the owner, and filing or deleting an item deletes its row), `board_filed` (the cleaned copies staff can read) and `board_minutes`. They hold people's words, so they belong in the records database and never in the pack or in git. `migrations/0017_minutes_transcript.sql` adds which filed transcript a draft came from. An older draft shows the words of the transcript filed with its meeting, if there's only one.
+`migrations/0013_intake_minutes.sql` adds `intake_addresses`, `intake_items` (every query names the owner, and filing or deleting an item deletes its row), `board_filed` (the cleaned copies staff can read) and `board_minutes`. They hold people's words, so they belong in the records database and never in the pack or in git. `migrations/0017_minutes_transcript.sql` adds which filed transcript a draft came from. An older draft shows the words of the transcript filed with its meeting, if there's only one. `migrations/0018_recordings.sql` adds `board_recordings`: whose meeting a recording is, who added it and when it was deleted. The sound is in the bucket, under `recordings/`.
