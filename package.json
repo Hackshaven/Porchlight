@@ -19,6 +19,9 @@
     "library": "node scripts/build-library.ts",
     "deny-check": "node scripts/check-deny-list.ts"
   },
+  "dependencies": {
+    "postal-mime": "^4.3.0"
+  },
   "devDependencies": {
     "esbuild": "0.28.2",
     "pdfjs-dist": "6.5.438",

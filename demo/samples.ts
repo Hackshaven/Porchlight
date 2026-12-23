@@ -16,6 +16,7 @@ import { readFinancials } from '../src/financials.ts';
 import { readManagement } from '../src/management.ts';
 import { sortPages, splitPages } from '../src/report-text.ts';
 import { lonlat } from '../viewer/geo.js';
+import { SAMPLE_DETAILS, SAMPLE_EMAIL, SAMPLE_FILED_EMAIL, SAMPLE_MINUTES, SAMPLE_TRANSCRIPT, SAMPLE_WALK, SAMPLE_WALK_TITLE } from './minutes.ts';
 import { SAMPLE_CHECKED, SAMPLE_CHECKED_DOCS, SAMPLE_PACKET_DOCS, SAMPLE_SUMMARY, sampleFinancials, sampleManagement } from './reports.ts';
 
 /** The made-up owner a visitor can sign in as. */
@@ -408,6 +409,17 @@ function boardSamples(add: Add, at: (ago: number, minutes?: number) => string, d
     day(79), 'Asked for a third bid on the fountain pump before deciding.', 'By consensus', null, 'G-1', 'Minutes of the meeting', at(78, 5), staff);
   add('INSERT INTO feedback (page, about, text, actor, created_at) VALUES (?, ?, ?, ?, ?)',
     '/desk/board', null, 'Could the meeting page also show what we decided last time?', staff, at(1));
+
+  // The visitor's own inbox, what's been filed, and the last meeting's minutes, waiting to be checked.
+  const inbox = 'INSERT INTO intake_items (owner, kind, title, sender, forwarder, sent_on, text, attachments, via, trusted, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+  add(inbox, staff, 'recording', SAMPLE_WALK_TITLE, null, null, day(1), SAMPLE_WALK, '[]', 'added', null, at(1, 20));
+  add(inbox, staff, 'email', 'Fountain pump bid', 'Harbor Aquatics (sample) <bids@example.org>', 'casey@example.org', day(0), SAMPLE_EMAIL, JSON.stringify(['pump-bid.pdf']), 'email', 1, at(0));
+  const filed = 'INSERT INTO board_filed (kind, title, sender, sent_on, text, about_kind, about_id, filed_at, filed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)';
+  add(filed, 'recording', 'Board meeting recording', null, day(79), SAMPLE_TRANSCRIPT, 'date', 'D-1', at(77), staff);
+  add(filed, 'email', 'Fountain pump: repair or replace', 'Pondside Pumps (sample)', day(82), SAMPLE_FILED_EMAIL, 'project', 'G-1', at(81), staff);
+  const next = `${written(meeting)}, 6 PM`;
+  add("INSERT INTO board_minutes (meeting_id, details, text, drafted_by, status, created_at, created_by, updated_at, updated_by) VALUES ('D-1', ?, ?, 'ai', 'draft', ?, ?, ?, ?)",
+    JSON.stringify({ ...SAMPLE_DETAILS, next }), SAMPLE_MINUTES, at(4), staff, at(4), staff);
 }
 
 /** Questions the board already has, beside the ones the sample reports raise. Ages in days. */

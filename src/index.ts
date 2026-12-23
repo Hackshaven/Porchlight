@@ -7,10 +7,11 @@ import packJson from './generated/pack.json' with { type: 'json' };
 import type { Pack } from './types.ts';
 import type { Database } from './db.ts';
 import { customPage, explorer, hasForms, notFound, paint, porch } from './render.ts';
-import { deskUser, type DeskUser } from './access.ts';
+import { deskUser, staffList, type DeskUser } from './access.ts';
 import { FEED_PATH, feedFor } from './feeds.ts';
 import { deskFormRoutes, FORM_PATH, formRoutes, type FormHttp, type Sending } from './form-routes.ts';
 import { fieldOf, formForKind, waitingFor } from './forms.ts';
+import { receiveEmail, type InboundMessage } from './intake-email.ts';
 import { boardCalendarFile, boardRoutes, ICS_TYPE, type BoardHttp } from './board-routes.ts';
 import {
   addRequesterMessage,
@@ -23,6 +24,7 @@ import {
   parseRequestForm,
   createRequest,
   openedEventId,
+  timeZoneOf,
   type RequestRow,
   type StaffAction,
   type Status,
@@ -117,6 +119,11 @@ export interface Env {
    * address, /feed/board/, must skip Cloudflare Access: turn this on only once it does.
    */
   CALENDAR_FEEDS?: string;
+  /**
+   * The address staff forward email to, such as boardroom@example.org (docs/minutes.md). Email Routing
+   * must send it to this Worker, with subaddressing on, before this is set.
+   */
+  INTAKE_ADDRESS?: string;
   /** The Workers AI model for the Ask page. Defaults to DEFAULT_MODEL in ask.ts. */
   AI_MODEL?: string;
   /** Optional Workers rate limiter for the Ask page, keyed by visitor address. */
@@ -396,6 +403,8 @@ function boardHttp(pack: Pack, env: Env): BoardHttp {
     readForm,
     readUpload: readUploadForm,
     files: env.FILES,
+    // A plus sign starts the part that says whose inbox it is, so the address itself can't have one.
+    intake: /^[^\s@+]+@[^\s@+]+$/.test(env.INTAKE_ADDRESS || '') ? env.INTAKE_ADDRESS : undefined,
     async sendFile(key, file, name) {
       const object = await env.FILES?.get(key);
       // A header takes plain letters only; the page shows the whole name.
@@ -1026,5 +1035,9 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     return handle(request, env, builtPack, (work) => ctx.waitUntil(work));
+  },
+  /** Email forwarded to someone's private inbox address. An error here makes the sender's mail system try again later. */
+  async email(message: InboundMessage, env: Env): Promise<void> {
+    await receiveEmail(message, env.INTAKE_ADDRESS ? env.DB : undefined, staffList({ staffEmails: env.STAFF_EMAILS }), log, timeZoneOf(builtPack));
   },
 } satisfies ExportedHandler<Env>;

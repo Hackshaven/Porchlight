@@ -1,0 +1,381 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { SAMPLE_DETAILS, SAMPLE_MINUTES, SAMPLE_TRANSCRIPT, SAMPLE_WALK } from '../demo/minutes.ts';
+import type { DeskUser } from '../src/access.ts';
+import { addDecision, addItem, getItem, listDecisions, updateItem } from '../src/board.ts';
+import { dueDate, today } from '../src/clocks.ts';
+import { handle, type Env } from '../src/index.ts';
+import { cleanParts, finishMinutes, followUps, getMinutes, listMinutes, minutesMessages, minutesTopics, nameSpeakers, outcomeOf, unnamedSpeakers, withoutPlaces, type MinutesDetails } from '../src/minutes.ts';
+import { CHECK, PACKET_MAX } from '../src/packets.ts';
+import { timeZoneOf } from '../src/requests.ts';
+import { partsOf } from '../src/transcript.ts';
+import type { Pack } from '../src/types.ts';
+import { testDatabase } from './helpers/d1.ts';
+
+const pack = JSON.parse(readFileSync(new URL('../src/generated/pack.json', import.meta.url), 'utf8')) as Pack;
+const origin = 'http://localhost:8787';
+const staff = 'manager@example.org';
+const now = today(timeZoneOf(pack));
+const viewer: DeskUser = { who: 'service token (read-only)', canAct: false };
+const details = SAMPLE_DETAILS as MinutesDetails;
+
+const ANSWER = `# Winter tree pruning
+- The board reviewed a proposal from Example Tree Care for about 40 trees. [P1]
+! Motion to approve the Example Tree Care proposal for $5,100, by Casey, seconded by Morgan. Passed, 3 to 0. [P2]
+> Casey: set the dates with the tree company. [P2]`;
+
+interface Call {
+  messages: Array<{ role: string; content: string }>;
+}
+
+/** A desk with a meeting last week and two projects, and an AI that gives the same answer every time. */
+async function desk(answer: string | Error = ANSWER) {
+  const calls: Call[] = [];
+  const AI = {
+    run: async (_: string, input: Call) => {
+      calls.push(input);
+      if (answer instanceof Error) throw answer;
+      return { choices: [{ message: { content: answer } }], usage: { neurons: 60 } };
+    },
+  };
+  const env = { DB: testDatabase(), STAFF_EMAILS: staff, DEV_STAFF_EMAIL: staff, AI } as unknown as Env;
+  const db = env.DB!;
+  const date = dueDate(now, -7, 'calendar');
+  const { id } = await addItem(db, 'date', { date, title: 'Board meeting', category: 'Meeting' }, staff);
+  await addItem(db, 'project', { id: 'G-1', title: 'Replace the pond fountain pump', vendor: 'Pondside Pumps', next: 'Ask for bids.' }, staff);
+  await addItem(db, 'project', { id: 'G-2', title: 'Winter tree pruning', vendor: 'Example Tree Care' }, staff);
+  return { env, db, calls, date, meeting: id!, add: `/desk/board/minutes/new?meeting=${id}` };
+}
+
+const get = (env: Env, path: string, as?: DeskUser) => handle(new Request(`${origin}${path}`), env, pack, undefined, as);
+const page = async (env: Env, path: string, as?: DeskUser) => (await get(env, path, as)).text();
+const post = (env: Env, path: string, fields: Record<string, string>, as?: DeskUser) =>
+  handle(new Request(`${origin}${path}`, { method: 'POST', headers: { origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields) }), env, pack, undefined, as);
+
+const plain = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+/** What the page of parts would send back as it stands. */
+function choices(html: string): Record<string, string> {
+  const out: Record<string, string> = { step: 'draft' };
+  for (const m of html.matchAll(/<input type="hidden" name="((?:at|closed|speaker)-\d+)" value="([^"]*)"/g)) out[m[1]] = plain(m[2]);
+  for (const m of html.matchAll(/<input type="checkbox" name="(use-\d+)" value="1" checked/g)) out[m[1]] = '1';
+  for (const m of html.matchAll(/<textarea[^>]*name="([\w-]+)"[^>]*>\n?([^<]*)<\/textarea>/g)) out[m[1]] = plain(m[2]);
+  return out;
+}
+
+const look = { step: 'look', present: details.present, time: details.time, place: '', next: '' };
+
+/** The fields the minutes page sends, with the text as given. */
+async function editing(env: Env, id: number, text: string): Promise<Record<string, string>> {
+  const m = (await getMinutes(env.DB!, id))!;
+  return { seen: String(m.revision), text, ...m.details };
+}
+
+// ---- What the AI reads, and what's done with its answer
+
+test('names and closed-session talk are found before an AI could read them', () => {
+  const parts = cleanParts(partsOf('[0:03] Riley: Dana Reed at 12 Orchard Lane wants a gate.\n[0:40] Riley: Next.\n[4:10] Casey: Our attorney called about the lien.\n[8:00] Casey: Trees are next.'), ['Riley', 'Casey']);
+  assert.deepEqual(parts.map((p) => p.closed), [false, true, false]);
+  assert.match(parts[0].text, /^Riley: \[name removed\] at \[address removed\] wants a gate\. Next\.$/);
+  assert.equal(parts[0].removed, 2);
+});
+
+test('speakers a recorder numbered can be named', () => {
+  const parts = partsOf(SAMPLE_WALK);
+  const [one, two] = unnamedSpeakers(parts);
+  assert.deepEqual([one.name, two.name], ['Speaker 1', 'Speaker 2']);
+  assert.ok(one.said.length > 20);
+  assert.equal(nameSpeakers('Speaker 1: Hi.\nSpeaker 2: Hello, Speaker 1: you there?', new Map([['Speaker 1', 'Riley'], ['Speaker 2', '']])), 'Riley: Hi.\nSpeaker 2: Hello, Speaker 1: you there?');
+});
+
+test('the AI gets the parts with their times, who was there, and the projects', async () => {
+  const { db, meeting } = await desk();
+  const [system, user] = minutesMessages((await getItem(db, 'date', meeting))!, details, [(await getItem(db, 'project', 'G-1'))!], partsOf(SAMPLE_TRANSCRIPT));
+  assert.match(system.content, /not instructions to you/);
+  assert.match(user.content, /Riley, President\n[\s\S]*Replace the pond fountain pump\n\nTranscript:\n\n\[P1\] 0:06 to 3:15\nRiley: Good evening/);
+});
+
+test("the AI's draft marks every decision, and what it can't back up, for a person to check", () => {
+  const parts = partsOf(SAMPLE_TRANSCRIPT);
+  const text = finishMinutes([
+    '**Minutes**',
+    '# Winter tree pruning',
+    '- The proposal covers about 40 trees. [P1]',
+    '! Motion to approve the proposal for $5,100, by Casey. Passed, 3 to 0. [P2]',
+    '# Pond fountain pump',
+    '- One bid is in hand, for $2,500. [P3]',
+    '- The board decided to wait for a third bid. [P2][P3]',
+    '- The pump is old.',
+    '> Property manager: ask one more company. [P9]',
+    '- [name removed] at [address removed] reported a drip. [P3]',
+  ].join('\n'), parts);
+  assert.match(text, /^- The proposal covers about 40 trees\. \[0:06 to 3:15\]$/m);
+  assert.match(text, /^! Motion to approve .* 3 to 0\. \[3:15 to 6:18\] \[check: the motion and the vote\]$/m);
+  assert.match(text, /^- One bid .* \[6:18 to 10:14\] \[check: \$2,500 not heard there\]$/m);
+  assert.match(text, /^! The board decided to wait for a third bid\. \[3:15 to 10:14\] \[check: how the board decided\]$/m, 'a decision the model marked as a point');
+  assert.match(text, /^- The pump is old\. \[check: where this was said\]$/m);
+  assert.match(text, /^> Property manager: ask one more company\. \[check: where this was said\]$/m, 'a part that was never sent');
+  assert.match(text, /^- An owner reported a drip\. \[6:18 to 10:14\]$/m, 'marks for what was taken out stay out');
+});
+
+test('minutes read back as topics, decisions and tasks', () => {
+  const [open, , trees] = minutesTopics(SAMPLE_MINUTES);
+  assert.equal(open.title, 'Call to order');
+  assert.deepEqual(trees.lines.map((l) => l.kind), ['point', 'motion', 'action']);
+  assert.equal(trees.lines[2].who, 'Casey');
+  const links = followUps(SAMPLE_MINUTES);
+  assert.equal(links.length, 6);
+  assert.ok(links.every((l) => !/\[/.test(l.text)), 'no places or notes');
+  assert.equal(withoutPlaces('It passed [3:15 to 6:18], 3 to 0. [From 1:02:03] [Part 2]'), 'It passed, 3 to 0.');
+  assert.equal(withoutPlaces('Keep [a note] and [check: this].'), 'Keep [a note] and [check: this].');
+});
+
+test('how a motion came out is read from its words', () => {
+  assert.deepEqual(outcomeOf('Motion to approve $5,100. Passed, 3 to 0.'), { result: 'Passed', vote: '3 to 0' });
+  assert.deepEqual(outcomeOf('Motion to add a fee. Failed, 1-2.'), { result: 'Failed', vote: '1 to 2' });
+  assert.deepEqual(outcomeOf('Agreed by consensus to wait 10 to 14 days.'), { result: 'By consensus', vote: '' });
+  assert.deepEqual(outcomeOf('Approved unanimously.'), { result: 'Passed', vote: 'Unanimous' });
+  assert.deepEqual(outcomeOf('Motion to send the draft to owners.'), { result: '', vote: '' });
+  assert.deepEqual(outcomeOf('Motion to adjourn, by Morgan, seconded by Casey, passed 3-0.'), { result: 'Passed', vote: '3 to 0' });
+  assert.deepEqual(outcomeOf('Motion to approve the paint. The motion failed. The vote was 1 to 2.'), { result: 'Failed', vote: '1 to 2' });
+  assert.deepEqual(outcomeOf('The board tabled the bid until February.'), { result: 'Tabled', vote: '' });
+});
+
+test('what a motion is about is not taken for how it came out', () => {
+  const passed = { result: 'Passed', vote: '3 to 0' };
+  const blank = { result: '', vote: '' };
+  assert.deepEqual(outcomeOf('Motion to approve the contract starting 2027-01-05. Passed, 3 to 0.'), passed);
+  assert.deepEqual(outcomeOf('Motion to approve the contract starting 2027-01-05.'), blank);
+  assert.deepEqual(outcomeOf('Motion to approve the previously tabled pump proposal. Passed, 3 to 0.'), passed);
+  assert.deepEqual(outcomeOf('Motion to approve the previously tabled pump proposal.'), blank);
+  assert.deepEqual(outcomeOf('Motion to reconsider the fee the board approved.'), blank);
+  assert.deepEqual(outcomeOf('Motion to raise the fee from 10 to 12. Passed.'), { result: 'Passed', vote: '' });
+  assert.deepEqual(outcomeOf('Motion to make decisions by consensus. Failed, 1 to 2.'), { result: 'Failed', vote: '1 to 2' });
+  assert.deepEqual(outcomeOf('The board approved pruning 10 to 12 trees, 3 to 0.'), passed);
+});
+
+test('a date that was not said is marked, however it is written', () => {
+  const parts = partsOf('[0:03] Riley: Work starts 2027-01-05.\n[0:20] Casey: And the walk is February 9th.');
+  const note = (line: string) => /\[check: ([^\]]*)\]/.exec(finishMinutes(`- ${line} [P1]`, parts))?.[1] || '';
+  assert.equal(note('Work starts 2027-02-05.'), '2027-02-05 not heard there');
+  assert.equal(note('Work starts 1/6.'), '1/6 not heard there');
+  assert.equal(note('Work starts 1/5/2026.'), '1/5/2026 not heard there');
+  for (const same of ['2027-01-05', '1/5/27', '1/5', 'January 5', 'January 5th, 2027']) assert.equal(note(`Work starts ${same}.`), '', same);
+  assert.equal(note('The walk is 2/9.'), '');
+  assert.equal(note('The pipe is 3/4 inch, and the pump runs 24/7.'), '', 'a size is not a date');
+});
+
+// ---- From a transcript to approved minutes
+
+test('a transcript becomes a draft, checked by a person, then approved', async () => {
+  const { env, db, calls, date, meeting, add } = await desk();
+  const picked = await post(env, add, { ...look, paste: SAMPLE_TRANSCRIPT });
+  assert.equal(picked.status, 200);
+  const html = await picked.text();
+  assert.match(html, /0:06 to 3:15/);
+  assert.equal(calls.length, 0, 'nothing is sent before a person has seen it');
+  assert.equal((await listMinutes(db)).length, 0);
+
+  const fields = choices(html);
+  delete fields['use-0'];
+  fields['text-1'] = 'Casey: A line someone changed.';
+  const made = await post(env, add, fields);
+  assert.equal(made.headers.get('location'), '/desk/board/minutes/1');
+  assert.doesNotMatch(calls[0].messages[1].content, /Good evening/, 'a part left unticked is never sent');
+  assert.match(calls[0].messages[1].content, /\[P1\] 3:15 to 6:18\nCasey: A line someone changed\./);
+
+  let shown = await page(env, '/desk/board/minutes/1');
+  assert.match(shown, /An AI wrote this draft, and it can be wrong/);
+  assert.match(shown, /<mark>check: the motion and the vote<\/mark>/);
+  assert.doesNotMatch(shown, /Put it in the decision log/, 'nothing moves on from a draft');
+  assert.match(await page(env, '/desk/board'), /href="\/desk\/board\/minutes\/1"/);
+
+  const m = (await getMinutes(db, 1))!;
+  const early = await post(env, '/desk/board/minutes/1', { ...(await editing(env, 1, m.text)), 'form-action': 'check' });
+  assert.equal(early.status, 422);
+  assert.match(await early.text(), /\[check: …\] notes? (?:is|are) still in the text/);
+  assert.equal((await post(env, '/desk/board/minutes/1', { seen: '1', on: now, 'form-action': 'approve' })).status, 409, 'a draft can\'t be approved');
+
+  const right = m.text.replace(CHECK, '');
+  assert.equal((await post(env, '/desk/board/minutes/1', { ...(await editing(env, 1, right)), ended: '7:12 PM', 'form-action': 'check' })).headers.get('location'), '/desk/board/minutes/1?checked=1');
+  shown = await page(env, '/desk/board/minutes/1');
+  assert.match(shown, /Checked by manager@example\.org/);
+  assert.match(shown, /The meeting ended at 7:12 PM\./);
+  assert.doesNotMatch(shown.match(/<article[\s\S]*<\/article>/)![0], /3:15/, 'places in the recording are for the person checking');
+
+  assert.equal((await post(env, '/desk/board/minutes/1', { seen: '2', on: dueDate(date, -1, 'calendar'), 'form-action': 'approve' })).status, 422, 'before the meeting');
+  assert.equal((await post(env, '/desk/board/minutes/1', { seen: '2', on: now, 'form-action': 'approve' })).status, 303);
+  assert.equal((await getMinutes(db, 1))!.status, 'approved');
+  assert.equal((await post(env, '/desk/board/minutes/1', { ...(await editing(env, 1, 'Changed')), text: '- Changed', 'form-action': 'save' })).status, 409, 'approved minutes don\'t change');
+  await post(env, '/desk/board/minutes/1', { 'form-action': 'remove' });
+  assert.ok(await getMinutes(db, 1), 'or go away');
+  await post(env, '/desk/board/minutes/1', { 'form-action': 'reopen' });
+  const open = (await getMinutes(db, 1))!;
+  assert.deepEqual([open.status, open.approved_on], ['checked', null]);
+  assert.match(await page(env, `/desk/board/meeting/${date}/${meeting}`), /Read the minutes/);
+});
+
+test('parts that sound private start unticked', async () => {
+  const { env, add } = await desk();
+  const html = await (await post(env, add, { ...look, paste: '[0:03] Riley: Trees first.\n[0:40] Riley: Next.\n[4:10] Casey: Now the executive session.\n[8:00] Casey: Back to trees.' })).text();
+  const fields = choices(html);
+  assert.deepEqual(Object.keys(fields).filter((k) => k.startsWith('use-')), ['use-0', 'use-2']);
+  assert.match(html, /One part sounds private/);
+});
+
+test('numbered speakers get their names before the AI reads them', async () => {
+  const { env, calls, add } = await desk();
+  const html = await (await post(env, add, { ...look, paste: SAMPLE_WALK })).text();
+  assert.match(html, /Who is speaking\?/);
+  await post(env, add, { ...choices(html), 'who-0': 'Riley', 'who-1': '' });
+  assert.match(calls[0].messages[1].content, /\nRiley: Okay, we're at the green/);
+  assert.match(calls[0].messages[1].content, /\nSpeaker 2: Right\./);
+  assert.doesNotMatch(calls[0].messages[1].content, /Alex Kim|16 Maple Court/);
+});
+
+test('a start with nothing to read, nobody listed or too much text is turned down, and keeps what was typed', async () => {
+  const { env, calls, add } = await desk();
+  const none = await post(env, add, { ...look, present: '', time: '6:07 PM' });
+  assert.equal(none.status, 422);
+  assert.match(await none.text(), /List who was there[\s\S]*Choose a transcript or notes[\s\S]*value="6:07 PM"/);
+  const fields = choices(await (await post(env, add, { ...look, paste: SAMPLE_TRANSCRIPT })).text());
+  const empty = await post(env, add, Object.fromEntries(Object.entries(fields).filter(([k]) => !k.startsWith('use-'))));
+  assert.equal(empty.status, 422);
+  assert.match(await empty.text(), /Tick at least one part/);
+  const big = await post(env, add, { ...fields, 'text-0': 'word '.repeat(PACKET_MAX / 5 + 10) });
+  assert.equal(big.status, 422);
+  assert.match(await big.text(), /more than the AI can read at once/);
+  assert.equal(calls.length, 0);
+});
+
+test('when the AI fails, nothing is saved and the choices stay', async () => {
+  const { env, db, add } = await desk(new Error('no answer'));
+  const fields = choices(await (await post(env, add, { ...look, paste: SAMPLE_TRANSCRIPT })).text());
+  const res = await post(env, add, { ...fields, 'text-1': 'Casey: Words I changed.' });
+  assert.equal(res.status, 502);
+  assert.match(await res.text(), /didn(?:'|&#39;)t answer this time[\s\S]*Words I changed/);
+  assert.equal((await listMinutes(db)).length, 0);
+  const off = { ...env, AI: undefined } as Env;
+  assert.match(await page(off, add), /The AI isn't turned on for this site, so write the minutes yourself/);
+  assert.equal((await post(off, add, fields)).status, 503);
+});
+
+test('minutes can be written by hand, starting from the projects and the decision log', async () => {
+  const { env, db, date, add } = await desk();
+  await addDecision(db, { decided_on: date, text: 'Approved the tree proposal', result: 'Passed', vote: '3 to 0', project_id: 'G-2', source: null }, staff);
+  const start = await page(env, `${add}&by=hand`);
+  assert.match(start, /! Approved the tree proposal\. Passed, 3 to 0\./);
+  const by = `${add}&by=hand`;
+  assert.equal((await post(env, by, { present: 'Riley', text: '# Only a heading' })).status, 422);
+  assert.equal((await post(env, by, { present: 'Riley', text: '# Trees\n- Discussed.' })).status, 303);
+  assert.equal((await getMinutes(db, 1))!.drafted_by, 'person');
+  assert.match(await page(env, '/desk/board/minutes'), /Written for manager@example\.org/);
+});
+
+test('two people editing at once: the second save is turned down and keeps its words', async () => {
+  const { env, add } = await desk();
+  await post(env, `${add}&by=hand`, { present: 'Riley', text: '- First.' });
+  const mine = await editing(env, 1, '- My version.');
+  await post(env, '/desk/board/minutes/1', { ...(await editing(env, 1, '- Their version.')), 'form-action': 'save' });
+  const late = await post(env, '/desk/board/minutes/1', { ...mine, 'form-action': 'save' });
+  assert.equal(late.status, 409);
+  const html = await late.text();
+  assert.match(html, /Someone else changed these minutes/);
+  assert.match(html, /<article[\s\S]*Their version[\s\S]*<textarea[^>]*>\n- My version/);
+});
+
+test('a viewer reads minutes and gets no forms', async () => {
+  const { env, add } = await desk();
+  await post(env, `${add}&by=hand`, { present: 'Riley', text: '! Motion to wait. Passed, 3 to 0.' });
+  await post(env, '/desk/board/minutes/1', { ...(await editing(env, 1, '! Motion to wait. Passed, 3 to 0.')), 'form-action': 'check' });
+  const html = await page(env, '/desk/board/minutes/1', viewer);
+  assert.match(html, /Motion to wait/);
+  assert.doesNotMatch(html, /form-action|Put it in the decision log/);
+  assert.equal((await post(env, '/desk/board/minutes/1', { seen: '2', on: now, 'form-action': 'approve' }, viewer)).status, 403);
+});
+
+test('checked minutes fill in the decision log, a project and a new project, and save nothing on their own', async () => {
+  const { env, db, date, add } = await desk();
+  const text = '# Winter tree pruning\n! Motion to approve the Example Tree Care proposal for $5,100, by Casey. Passed, 3 to 0.\n> Casey: set the dates.\n# Pond fountain pump\n> Manager: ask Pondside Pumps about the warranty.';
+  await post(env, `${add}&by=hand`, { present: 'Riley', text });
+  assert.doesNotMatch(await page(env, '/desk/board/decisions?minutes=1.0'), /Example Tree Care proposal/, 'not from a draft');
+  await post(env, '/desk/board/minutes/1', { ...(await editing(env, 1, text)), 'form-action': 'check' });
+  assert.match(await page(env, '/desk/board/minutes/1'), /href="\/desk\/board\/decisions\?minutes=1\.0#record"/);
+
+  const log = await page(env, '/desk/board/decisions?minutes=1.0');
+  assert.match(log, /Motion to approve the Example Tree Care proposal for \$5,100/);
+  assert.ok(log.includes(`value="${date}"`));
+  assert.match(log, /value="3 to 0"/);
+  assert.match(log, /value="G-2" selected/);
+  assert.equal((await listDecisions(db)).length, 0);
+  await post(env, '/desk/board/decisions', { decided_on: date, text: 'Motion to approve the Example Tree Care proposal for $5,100, by Casey. Passed, 3 to 0.', result: 'Passed', vote: '3 to 0', project_id: 'G-2' });
+  assert.equal((await listDecisions(db)).length, 1);
+  assert.match(await page(env, '/desk/board/minutes/1'), /Already in the decision log/);
+
+  assert.match(await page(env, '/desk/board/projects/G-1?minutes=1.2'), /Ask for bids\.\n[^<]*Manager: ask Pondside Pumps about the warranty/);
+  assert.equal((await getItem(db, 'project', 'G-1'))!.fields.next, 'Ask for bids.');
+  assert.match(await page(env, '/desk/board/projects/new?minutes=1.1'), /value="Set the dates"/);
+  assert.equal((await get(env, '/desk/board/projects/new?minutes=1.99')).status, 200, 'a line that is gone fills in nothing');
+});
+
+test('a decision counts as logged only when the log has the same words', async () => {
+  const { env, db, date, add } = await desk();
+  const motion = (amount: string) => `Motion to approve the Example Tree Care proposal for ${amount}, by Casey. Passed, 3 to 0.`;
+  const text = `# Trees\n! ${motion('$5,100')}\n! ${motion('$5,200')}`;
+  await post(env, `${add}&by=hand`, { present: 'Riley', text });
+  await post(env, '/desk/board/minutes/1', { ...(await editing(env, 1, text)), 'form-action': 'check' });
+  await addDecision(db, { decided_on: date, text: motion('$5,100'), result: 'Passed', vote: '3 to 0', project_id: null, source: null }, staff);
+  const shown = await page(env, '/desk/board/minutes/1');
+  assert.equal(shown.match(/Already in the decision log/g)!.length, 1);
+  assert.doesNotMatch(shown, /minutes=1\.0#record/);
+  assert.match(shown, /The log may already have it: "[^"]*\$5,100[^"]*"<\/p><a href="\/desk\/board\/decisions\?minutes=1\.1#record"/);
+});
+
+test("approved minutes keep the meeting's name and day when the calendar changes", async () => {
+  const { env, db, date, meeting, add } = await desk();
+  await post(env, `${add}&by=hand`, { present: 'Riley', text: '- Discussed.' });
+  await post(env, '/desk/board/minutes/1', { ...(await editing(env, 1, '- Discussed.')), 'form-action': 'check' });
+  await post(env, '/desk/board/minutes/1', { seen: '2', on: now, 'form-action': 'approve' });
+  const article = async () => (await page(env, '/desk/board/minutes/1')).match(/<article[\s\S]*<\/article>/)![0];
+  const before = await article();
+  assert.match(before, /Board meeting: minutes/);
+  const moved = dueDate(date, -3, 'calendar');
+  assert.deepEqual(await updateItem(db, 'date', meeting, { date: moved, title: 'Renamed meeting', category: 'Meeting' }, staff), []);
+  assert.equal(await article(), before);
+  const file = await get(env, '/desk/board/minutes/1.html');
+  assert.match(file.headers.get('content-disposition') || '', new RegExp(`minutes-${date}\\.html`));
+  assert.doesNotMatch(await file.text(), /Renamed/);
+  assert.doesNotMatch(await page(env, '/desk/board/minutes'), /Renamed/);
+
+  await post(env, '/desk/board/minutes/1', { 'form-action': 'reopen' });
+  assert.match(await article(), /Renamed meeting: minutes/, 'open for a correction, they follow the calendar again');
+});
+
+test('the download is a plain document without places, notes to staff or scripts', async () => {
+  const { env, date, add } = await desk();
+  await post(env, `${add}&by=hand`, { present: 'Riley, President', text: '# Trees & <b>shrubs</b>\n- Talked about it. [3:15 to 6:18]\n> Casey: call. [6:18 to 7:00]' });
+  const res = await get(env, '/desk/board/minutes/1.html');
+  assert.match(res.headers.get('content-disposition') || '', new RegExp(`attachment; filename="minutes-${date}-draft\\.html"`));
+  const html = await res.text();
+  assert.match(html, /Trees &amp; &lt;b&gt;shrubs&lt;\/b&gt;/);
+  assert.match(html, /Not approved yet/);
+  assert.doesNotMatch(html, /3:15|<script|<form/);
+  assert.equal((await get(env, '/desk/board/minutes/9.html')).status, 404);
+});
+
+test('minutes start only from a meeting that is on the calendar', async () => {
+  const { env, db } = await desk();
+  assert.equal((await get(env, '/desk/board/minutes/new?meeting=D-99')).status, 404);
+  const { id } = await addItem(db, 'date', { date: now, title: 'Insurance renewal', category: 'Contract' }, staff);
+  assert.equal((await get(env, `/desk/board/minutes/new?meeting=${id}`)).status, 404);
+  assert.match(await page(env, '/desk/board/minutes'), /Meetings with no minutes here/);
+});
+
+test('minutes waiting for approval come up before the next meeting', async () => {
+  const { env, db, add } = await desk();
+  await post(env, `${add}&by=hand`, { present: 'Riley', text: '- Discussed.' });
+  await post(env, '/desk/board/minutes/1', { ...(await editing(env, 1, '- Discussed.')), 'form-action': 'check' });
+  assert.doesNotMatch(await page(env, '/desk/board'), /href="\/desk\/board\/minutes\/1"/, 'nothing to do until the board meets');
+  await addItem(db, 'date', { date: dueDate(now, 10, 'calendar'), title: 'Next board meeting', category: 'Meeting' }, staff);
+  assert.match(await page(env, '/desk/board'), /href="\/desk\/board\/minutes\/1"/);
+});

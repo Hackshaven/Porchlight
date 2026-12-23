@@ -6,10 +6,12 @@ Only staff signed in through Cloudflare Access can open it, like the rest of the
 
 ## What it shows
 
-- **Needs the board** (`/desk/board`): cards for what needs attention, late first. The next board meeting within 45 days and how many projects come to it; projects due in the next two weeks or overdue (paused ones are left out); calendar deadlines in the next 30 days; request clocks due in the next two weeks; requests that have waited two days or more for a reply; and, once the board adds reports, months that haven't come, a new report to look over and packet summaries to check. Below them: open projects soonest first, what's coming up, the request clocks that are running, what changed in the last week, and ideas that aren't built yet.
+- **Needs the board** (`/desk/board`): cards for what needs attention, late first. The next board meeting within 45 days and how many projects come to it; projects due in the next two weeks or overdue (paused ones are left out); calendar deadlines in the next 30 days; request clocks due in the next two weeks; requests that have waited two days or more for a reply; and, once the board adds reports, months that haven't come, a new report to look over and packet summaries to check; draft minutes to check, and checked ones for the board to approve when it meets within two weeks. Below them: open projects soonest first, what's coming up, the request clocks that are running, what changed in the last week, and ideas that aren't built yet, if the pack lists any.
 - **Projects** (`/desk/board/projects`): one row per project, filtered by owner and by active, paused, finished or archived. Each project page shows every column, the decisions that name it, and a history of every change: who, when, the old text and the new. Staff add, edit and archive projects there. Nothing is deleted. If someone else saved the same project while a form was open, the save stops and shows the latest version with what was typed, so no change is lost without a trace.
 - **Calendar** (`/desk/board/calendar`): a month at a time, as a grid of weeks, with the projects due on days that have no meeting. Each day with something on it links to that day in the month's list below the grid. Meeting days have a bar across the top; on a phone, days show how many things they hold instead of their titles. `?month=2027-02` picks a month and `?view=list` shows every date ahead as one list, as before. A meeting's page (`/desk/board/meeting/<date>/<id>`, or `/desk/board/meeting/<date>` for the first meeting that day, or `/desk/board/meeting/next`) lists the projects due that day, other deadlines on the same day and the decisions recorded for it, with a form to record more.
 - **Decisions** (`/desk/board/decisions`): a running log of what the board decided, with the result, the vote, the project and where it's recorded. The minutes stay the official record. Removing a decision keeps the row, marked removed.
+- **Minutes** (`/desk/board/minutes`): drafted by an AI from a recording's transcript or written by hand, checked by a person, then approved by the board. [minutes.md](minutes.md) covers them.
+- **Your inbox** (`/desk/board/inbox`): forwarded email and recordings, private to each person until they file them with a project or a meeting ([minutes.md](minutes.md#your-inbox)).
 - **Reports** (`/desk/board/reports`): the manager's monthly reports together: what stands out, the money month by month, and questions to ask. A meeting's page can also hold a one-page summary of its packet. [reports.md](reports.md) covers both. Reports are on when `board.json` has `reports`.
 - **Feedback** (`/desk/board/feedback`): notes sent from the box at the top of each board page, with the page each came from. Staff mark them done.
 
@@ -78,7 +80,7 @@ The board room is on when the community pack has a `board.json`. Every part of i
     "meetings": ["Board meeting"]
   },
   "coming": [
-    { "id": "minutes", "title": "Minutes drafts", "text": "Turn a meeting recording into draft minutes for the secretary to correct." }
+    { "id": "votes", "title": "Votes between meetings", "text": "A place for directors to vote by email and keep the record." }
   ]
 }
 ```
@@ -93,7 +95,7 @@ The board room is on when the community pack has a `board.json`. Every part of i
 - `waiting` and `done`: statuses that mean a project is paused or finished. Any other status counts as active. Defaults: on hold, paused, waiting, tabled, deferred; done, closed, complete, completed, finished, cancelled, canceled.
 - `meetings`: calendar categories that mean a board meeting. Default: Meeting and Meetings.
 - `reports`: turns on the Reports pages and says when the manager's reports are expected ([reports.md](reports.md#turning-it-on)).
-- `coming`: ideas that aren't built yet, each shown on the front page with a link to say whether it would help. Without it, the board room shows its own.
+- `coming`: ideas that aren't built yet, each shown on the front page with a link to say whether it would help. Without it, the front page has no ideas.
 
 `links` turns each `https://` address into a link, named by the words before it on the same line ("Bid sheet: https://…").
 
@@ -101,4 +103,4 @@ The board room is on when the community pack has a `board.json`. Every part of i
 
 Projects, dates, decisions and feedback live in the records database (`migrations/0006_board.sql`), never in the pack or in git, because they hold names, amounts and the board's working notes. `board.json` holds only the column headings and lists of words.
 
-The tables are `board_items` (projects and dates, with columns a community adds kept as JSON in `fields`), `board_changes` (one row per changed field), `board_decisions` and `feedback`. Live calendar links are in `calendar_feeds` (`migrations/0008_calendar_feeds.sql`): whose each link is, its settings and a hash of its secret, never the secret.
+The tables are `board_items` (projects and dates, with columns a community adds kept as JSON in `fields`), `board_changes` (one row per changed field), `board_decisions` and `feedback`. Live calendar links are in `calendar_feeds` (`migrations/0008_calendar_feeds.sql`): whose each link is, its settings and a hash of its secret, never the secret. [minutes.md](minutes.md#records) lists the tables for the inbox and the minutes.

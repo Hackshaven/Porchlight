@@ -306,6 +306,26 @@ test('the sample reports, questions and packets are there to try', async () => {
   assert.match((await go('/desk/board/packets/1')).body, /Checked by/);
 });
 
+test('the sample inbox, recording and minutes are there to try', async () => {
+  const { env } = setup();
+  const { go } = visitor(env);
+  const inbox = await go('/desk/board/inbox');
+  assert.match(inbox.body, /Fountain pump bid[\s\S]*Walk with the tree company/);
+  assert.match(inbox.body, /Forwarding isn(?:'|&#39;)t turned on/);
+  const email = await go('/desk/board/inbox/2');
+  assert.match(email.body, /value="project:G-1" selected/);
+  assert.doesNotMatch(email.body.match(/<textarea id="f-text"[^>]*>([^<]*)</)![1], /Jordan Lee|Orchard Lane|555-01/);
+  assert.match((await go('/desk/board/filed/1')).body, /I move that we approve the Example Tree Care proposal for \$5,100/);
+  const draft = await go('/desk/board/minutes/1');
+  assert.match(draft.body, /check: \$2,500 not heard there/);
+  assert.match((await go('/desk/board')).body, /href="\/desk\/board\/minutes\/1"/);
+  assert.match((await go('/desk/board/filed/2')).body, /Fountain pump: repair or replace/);
+  const file = await go('/desk/board/minutes/1.html');
+  assert.doesNotMatch(file.body, /class="demobar"/, 'a download has only the minutes in it');
+  assert.equal((await go('/desk/board/inbox/2', { 'form-action': 'file', about: 'project:G-1', kind: 'email', title: 'Third bid', text: 'The price is $2,780.' })).location, '/desk/board/filed/3?filed=1');
+  assert.match((await visitor(env).go('/desk/board/inbox')).body, /Fountain pump bid/, "another visitor's inbox is their own");
+});
+
 test("a visitor's packet draft uses the same daily share of AI as every question", async () => {
   let calls = 0;
   const AI = { run: async () => (calls++, { choices: [{ message: { content: '# Pump\n- Two bids [P2]' } }] }) } as unknown as NonNullable<DemoEnv['AI']>;
