@@ -79,7 +79,7 @@ async function oneItem(form: FormData | null, id: number, db: Database, pack: Pa
   if (!form) {
     const cleaned = cleanItem(item, known);
     const place = suggestPlace(pack, item, projects, dates);
-    return http.page(itemPage(pack, ctx, item, { ...cleaned, kind: item.kind, about: place ? `${place.kind}:${place.id}` : '' }, mayName(`${cleaned.title}\n${cleaned.text}`, known), projects, dates));
+    return http.page(itemPage(pack, ctx, item, { ...cleaned, kind: item.kind, about: place ? `${place.kind}:${place.id}` : '' }, cleaned.unsure || mayName(`${cleaned.title}\n${cleaned.text}`, known), projects, dates));
   }
   const action = field(form, 'form-action');
   if (action === 'delete') {
@@ -95,7 +95,7 @@ async function oneItem(form: FormData | null, id: number, db: Database, pack: Pa
     typed.title ? '' : 'Give it a title.',
     typed.text ? '' : 'There is no text to file. Delete the item instead.',
   ].filter(Boolean);
-  if (problems.length) return http.page(itemPage(pack, ctx, item, { ...typed, removed: 0, held: 0, about: field(form, 'about') }, mayName(typed.text, known), projects, dates, problems), 422);
+  if (problems.length) return http.page(itemPage(pack, ctx, item, { ...typed, removed: 0, held: 0, unsure: false, about: field(form, 'about') }, mayName(typed.text, known), projects, dates, problems), 422);
   const filed = await fileItem(db, ctx.staff, id, typed, about!, now);
   return filed === null ? http.notFound() : http.redirect(`${filedHref(filed)}?filed=1`);
 }

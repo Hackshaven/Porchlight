@@ -291,7 +291,8 @@ function factList(pack: Pack, kind: ItemKind, item: BoardItem): string {
   return `<dl class="facts">${rows}</dl>`;
 }
 
-function field(c: BoardColumn, value: string, id: string, lists: Record<string, string[]>): string {
+/** One column's box. `end` is set on the calendar, whose time has two pickers: null, or the end as it was sent when the two didn't make sense. */
+function field(c: BoardColumn, value: string, id: string, lists: Record<string, string[]>, end?: string | null): string {
   const list = lists[c.key];
   const listAttr = list?.length ? ` list="${id}-list"` : '';
   const datalist = list?.length ? `<datalist id="${id}-list">${list.map((o) => `<option value="${e(o)}"></option>`).join('')}</datalist>` : '';
@@ -300,11 +301,11 @@ function field(c: BoardColumn, value: string, id: string, lists: Record<string, 
     : c.key === 'links' ? '<span class="hint">One per line. Write a name before each address, such as "Bid scorecard: https://…".</span>'
     : c.key === 'id' ? '<span class="hint">Leave empty to get one made up.</span>'
     : '';
-  if (c.key === 'time') {
+  if (c.key === 'time' && end !== undefined) {
     // Two pickers, so nobody has to know how to write a time. What was typed before still shows if it can be read.
     const t = readTime(value);
     const at = (n: number | null | undefined) => (n === null || n === undefined ? '' : pickerTime(n));
-    return `<div class="times"><div><label for="${id}">Starts</label><input id="${id}" name="time" type="time" value="${at(t?.start)}"></div><div><label for="${id}-end">Ends <span class="opt">(optional)</span></label><input id="${id}-end" name="time-end" type="time" value="${at(t?.end)}"></div></div>`;
+    return `<div class="times"><div><label for="${id}">Starts</label><input id="${id}" name="time" type="time" value="${at(t?.start)}"></div><div><label for="${id}-end">Ends <span class="opt">(optional)</span></label><input id="${id}-end" name="time-end" type="time" value="${at(end === null ? t?.end : readTime(end)?.start)}"></div></div>`;
   }
   if (c.choices) {
     const labels = new Map(c.choices.map((x): [string, string] => (typeof x === 'string' ? [x, x] : [x.value, x.label])));
@@ -322,7 +323,7 @@ function field(c: BoardColumn, value: string, id: string, lists: Record<string, 
 function itemForm(pack: Pack, kind: ItemKind, item: BoardItem | null, values: Record<string, string>, action: string, lists: Record<string, string[]>, button: string): string {
   const cols = editableColumns(pack, kind).filter((c) => !(item && c.key === 'id'));
   const valueIn = (c: BoardColumn) => (c.key in values ? values[c.key] : item ? valueOf(item, c.key) : '');
-  const boxes = (list: BoardColumn[]) => list.map((c) => field(c, valueIn(c), `f-${c.key}`, lists)).join('');
+  const boxes = (list: BoardColumn[]) => list.map((c) => field(c, valueIn(c), `f-${c.key}`, lists, kind === 'date' ? values['time-end'] ?? null : undefined)).join('');
   const more = cols.filter((c) => c.more);
   const fields = boxes(cols.filter((c) => !c.more))
     + (more.length ? `<details${more.some(valueIn) ? ' open' : ''}><summary><span>More details <span class="opt">(optional)</span></span></summary><div class="stack">${boxes(more)}</div></details>` : '');
@@ -390,7 +391,7 @@ export function newItemPage(pack: Pack, ctx: BoardContext, kind: ItemKind, lists
 export function newMeetingPage(pack: Pack, ctx: BoardContext, forMinutes: boolean, problems: string[] = [], values: Record<string, string> = {}): string {
   const cols = editableColumns(pack, 'date');
   const boxes = ['date', 'time', 'place', 'title'].flatMap((key) => cols.filter((c) => c.key === key))
-    .map((c) => field(c.key === 'title' ? { ...c, label: 'What to call it' } : c.key === 'date' ? { ...c, label: 'Date' } : { ...c, choices: undefined }, values[c.key] || '', `f-${c.key}`, {})).join('');
+    .map((c) => field(c.key === 'title' ? { ...c, label: 'What to call it' } : c.key === 'date' ? { ...c, label: 'Date' } : { ...c, choices: undefined }, values[c.key] || '', `f-${c.key}`, {}, values['time-end'] ?? null)).join('');
   const inner = `<p class="label"><a href="${forMinutes ? '/desk/board/minutes' : '/desk/board/calendar'}">${forMinutes ? 'Minutes' : 'Calendar'}</a></p>
 <h1>Add a meeting</h1>${forMinutes ? '<p>This puts the meeting on the calendar. Then you can draft its minutes.</p>' : ''}${problemsBox(problems)}
 <form method="post" action="/desk/board/calendar/new?kind=meeting${forMinutes ? '&amp;then=minutes' : ''}" class="stack"><input type="hidden" name="form-action" value="save">${boxes}<div><button class="btn" type="submit">${forMinutes ? 'Add it and draft the minutes' : 'Add the meeting'}</button></div></form>

@@ -5,6 +5,8 @@
 export interface CleanOptions {
   /** Names that stay where they're written in full: directors, the manager, vendors, and what the community itself is called. */
   known?: string[];
+  /** The words were spoken and written down by a recorder, which can put two people's names side by side: "Riley Morgan". */
+  spoken?: boolean;
 }
 
 export interface CleanText {
@@ -13,6 +15,8 @@ export interface CleanText {
   removed: number;
   /** It's about one owner's money, so the whole of it is better left out. */
   hold: boolean;
+  /** Two directors' first names stood together, "Riley Morgan", which could also be one owner. A person should look. */
+  unsure: boolean;
 }
 
 export const NAME_REMOVED = '[name removed]';
@@ -150,7 +154,7 @@ function tokensOf(text: string): Token[] {
 const COMPANY_ENDING = new Set(['llc', 'inc', 'co', 'corp', 'ltd', 'company', 'corporation']);
 
 /** How a name sounds, more or less, so that a recorder's "Catherine" is still "Kathryn". Too short a name says nothing. */
-function soundOf(word: string): string {
+export function soundOf(word: string): string {
   const first = /^[aeiou]/.test(word) ? word[0] : '';
   const key = first + word.replace(/ph/g, 'f').replace(/gh/g, '').replace(/ck/g, 'k').replace(/c(?=[eiy])/g, 's').replace(/g(?=[eiy])/g, 'j').replace(/[cq]/g, 'k').replace(/z/g, 's').replace(/[^a-z]|[aeiouyh]/g, '').replace(/(.)\1+/g, '$1');
   return key.length > 1 ? key : '';
@@ -268,13 +272,19 @@ export function mayName(text: string, known: string[] = []): boolean {
   return tokensOf(text).some((t) => t.capital && !t.first && GIVEN.has(t.word) && !NOT_A_PERSON.has(t.word) && !usual.has(t.word));
 }
 
+/** Words just before or after a name that make it an owner's: "our neighbor Dana Morgan", "Dana Morgan at 4 Orchard Lane". */
+const OWNER = String.raw`(?:(?:home|unit |town ?home )?owners?|residents?|neighbou?rs?|tenants?|renters?|seller|buyer)`;
+const OWNER_BEFORE = new RegExp(String.raw`(?:\b${OWNER}\b[,:]?(?: (?:is|was|named|called|name is))?|\b(?:mr|mrs|ms|miss|dr)\.?) $`, 'i');
+const OWNER_AFTER = new RegExp(String.raw`^(?:['’]s\b)?,?\s+(?:(?:who|that)\s+)?(?:(?:is|was)\s+)?(?:(?:an?|the|our|one of the)\s+)?(?:${OWNER}\b|owns\b|lives\b|rents\b|(?:at|of|from|in|over at|over on)\s+\[address removed\]|['’]?s?\s*(?:house|home|unit|townhome|cottage|yard|fence|account)\b)`, 'i');
+
 /** Takes names and addresses out of each of several texts. A name found in one is taken out of all, given name alone included. */
-export function cleanTexts(texts: string[], { known = [] }: CleanOptions = {}): CleanText[] {
+export function cleanTexts(texts: string[], { known = [], spoken = false }: CleanOptions = {}): CleanText[] {
   const knownIn = knownFinder(known);
   const first = firstNamesOf(known);
   const counts = texts.map(() => 0);
   let out = texts.map((t, i) => takeAddresses(t.replace(CONTACT, () => ((counts[i] += 1), CONTACT_REMOVED)), () => (counts[i] += 1)));
   const people = new Set<string>();
+  const unsure = texts.map(() => false);
   out = out.map((t, i) => {
     let next = '';
     let at = 0;
@@ -282,8 +292,12 @@ export function cleanTexts(texts: string[], { known = [] }: CleanOptions = {}): 
       next += t.slice(at, n.from) + NAME_REMOVED;
       at = n.to;
       counts[i] += 1;
-      // Two directors' names with nothing between them, "Riley Morgan", are most likely the two of them.
-      if (n.words.every((w) => first.words.has(w) || first.sounds.has(soundOf(w)))) continue;
+      // Spoken, two directors' names with nothing between them, "Riley Morgan", are most likely the two of them, unless
+      // the words around them speak of an owner. Taking both names out everywhere would lose who said what.
+      if (spoken && n.words.every((w) => first.words.has(w) || first.sounds.has(soundOf(w))) && !OWNER_BEFORE.test(t.slice(0, n.from)) && !OWNER_AFTER.test(t.slice(n.to))) {
+        unsure[i] = true;
+        continue;
+      }
       for (const w of n.words) people.add(w);
     }
     return next + t.slice(at);
@@ -303,5 +317,5 @@ export function cleanTexts(texts: string[], { known = [] }: CleanOptions = {}): 
       return next + t.slice(at);
     });
   }
-  return out.map((text, i) => ({ text, removed: counts[i], hold: counts[i] > 0 && ACCOUNT_MATTER.test(text) }));
+  return out.map((text, i) => ({ text, removed: counts[i], hold: counts[i] > 0 && ACCOUNT_MATTER.test(text), unsure: unsure[i] }));
 }

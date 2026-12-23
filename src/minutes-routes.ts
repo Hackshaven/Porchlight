@@ -79,7 +79,7 @@ async function newMinutes(form: FormData | null, url: URL, db: Database, pack: P
       const at = /^(\d+)-(\d*)$/.exec(field(form, `at-${i}`));
       parts.push({
         page: i + 1, text: field(form, `text-${i}`), ...(at ? { from: Number(at[1]), to: Number(at[2] || at[1]) } : {}),
-        removed: 0, closed: Boolean(field(form, `closed-${i}`)), use: form.has(`use-${i}`),
+        removed: 0, closed: Boolean(field(form, `closed-${i}`)), unsure: Boolean(field(form, `unsure-${i}`)), use: form.has(`use-${i}`),
       });
     }
     const chosen = parts.filter((p) => p.use && p.text.trim());

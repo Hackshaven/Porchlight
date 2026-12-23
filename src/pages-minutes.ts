@@ -178,7 +178,7 @@ export function choosePartsPage(pack: Pack, ctx: BoardContext, m: BoardItem, det
   const removed = parts.reduce((n, p) => n + p.removed, 0);
   const closed = parts.filter((p) => p.closed).length;
   const list = parts
-    .map((p, i) => `<li><input type="hidden" name="at-${i}" value="${p.from ?? ''}-${p.to ?? ''}"><input type="hidden" name="closed-${i}" value="${p.closed ? 1 : ''}"><label class="check"><input type="checkbox" name="use-${i}" value="1"${p.use ? ' checked' : ''}> ${e(partName(p))}${p.closed ? ' <span class="badge waiting">May be private</span>' : ''}${mayName(p.text, known) ? ' <span class="badge waiting">May name someone</span>' : ''}</label>
+    .map((p, i) => `<li><input type="hidden" name="at-${i}" value="${p.from ?? ''}-${p.to ?? ''}"><input type="hidden" name="closed-${i}" value="${p.closed ? 1 : ''}">${p.unsure ? `<input type="hidden" name="unsure-${i}" value="1">` : ''}<label class="check"><input type="checkbox" name="use-${i}" value="1"${p.use ? ' checked' : ''}> ${e(partName(p))}${p.closed ? ' <span class="badge waiting">May be private</span>' : ''}${p.unsure || mayName(p.text, known) ? ' <span class="badge waiting">May name someone</span>' : ''}</label>
 <details><summary>${e(clip(p.text.replace(/\s+/g, ' '), 90) || 'No text')}</summary><label for="t-${i}" class="sr">Text of ${e(partName(p))}</label><textarea id="t-${i}" name="text-${i}" style="min-height:260px">\n${e(p.text)}</textarea></details></li>`)
     .join('');
   const people = speakers.length

@@ -275,9 +275,25 @@ test('times are picked, and saving something else leaves the time as it was writ
   const save = (fields: Record<string, string>) => post(env, `/desk/board/calendar/${id}`, { 'form-action': 'save', date: day(5), title: 'Board meeting', category: 'Meeting', time: '18:00', 'time-end': '19:30', ...fields });
   await save({ note: 'Online' });
   assert.deepEqual((await changesFor(env.DB!, 'date', id!)).filter((c) => c.what === 'changed').map((c) => c.field), ['note']);
-  assert.equal((await save({ 'time-end': '17:00' })).status, 422);
+  const early = await save({ 'time-end': '17:00' });
+  assert.equal(early.status, 422);
+  assert.match(await early.text(), /name="time" type="time" value="18:00"[\s\S]*name="time-end" type="time" value="17:00"/, 'both times are still there to fix');
+  for (const path of ['new', 'new?kind=meeting']) {
+    const half = await post(env, `/desk/board/calendar/${path}`, { 'form-action': 'save', date: day(6), title: 'Walk', time: '', 'time-end': '17:00' });
+    assert.equal(half.status, 422);
+    assert.match(await half.text(), /name="time" type="time" value=""[\s\S]*name="time-end" type="time" value="17:00"/, 'an end without a start is kept');
+  }
   await save({ 'time-end': '' });
   assert.equal((await getItem(env.DB!, 'date', id!))!.fields.time, '6 PM');
+});
+
+test("a project's own time column stays plain text", async () => {
+  const env = envWithDb();
+  const custom = { ...pack, board: { ...pack.board!, projects: { ...pack.board!.projects, columns: [...pack.board!.projects!.columns!, { key: 'time', label: 'Time spent' }] } } } as Pack;
+  await addItem(env.DB!, 'project', { id: 'G-9', title: 'Paint the gate', time: 'two weekends' }, staff);
+  const form = await (await get(env, '/desk/board/projects/G-9', custom)).text();
+  assert.match(form, /name="time" type="text"[^>]*value="two weekends"/);
+  assert.doesNotMatch(form, /time-end/);
 });
 
 test('a meeting is added from a short form, and can go straight to its minutes', async () => {

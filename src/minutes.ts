@@ -6,7 +6,7 @@
 import { DEFAULT_MODEL, neuronsOf, replyText, withTimeout, type AiBinding } from './ask.ts';
 import type { BoardItem, DecisionRow } from './board.ts';
 import type { Database } from './db.ts';
-import { adjournment, heardMotion, heardOpening, saysAmount } from './minutes-heard.ts';
+import { adjournment, heardMotion, heardOpening, saysAmount, speakersOf } from './minutes-heard.ts';
 import { answerLines, CHECK, headingOf, readLine } from './packets.ts';
 import { cleanTexts, HELD_LINE, soundsPrivate } from './private-text.ts';
 import { stamp } from './signin.ts';
@@ -64,12 +64,14 @@ export interface CleanPart extends Part {
   removed: number;
   /** It sounds like something a board talks about in a closed session, so a person has to tick it. */
   closed: boolean;
+  /** Two directors' first names together could be one owner's name. */
+  unsure: boolean;
 }
 
 /** Takes owners' names and details out of each part, and marks the ones that may not belong in minutes. */
 export function cleanParts(parts: Part[], known: string[]): CleanPart[] {
   const lines = parts.map((p) => p.text.split('\n'));
-  const cleaned = cleanTexts(lines.flat(), { known });
+  const cleaned = cleanTexts(lines.flat(), { known, spoken: true });
   let at = 0;
   return parts.map((p, i) => {
     const mine = cleaned.slice(at, (at += lines[i].length));
@@ -78,6 +80,7 @@ export function cleanParts(parts: Part[], known: string[]): CleanPart[] {
       text: mine.map((l) => (l.hold ? HELD_LINE : l.text)).join('\n'),
       removed: mine.reduce((n, l) => n + l.removed, 0),
       closed: soundsPrivate(p.text) || mine.some((l) => l.hold),
+      unsure: mine.some((l) => l.unsure),
     };
   });
 }
@@ -159,6 +162,7 @@ const withoutMarks = (words: string) => words
  */
 export function finishMinutes(text: string, parts: Part[]): string {
   const lines: string[] = [];
+  const everyone = speakersOf(parts);
   for (const line of answerLines(text)) {
     const heading = headingOf(line);
     if (heading !== null) {
@@ -171,8 +175,8 @@ export function finishMinutes(text: string, parts: Part[]): string {
     // "The board decided to wait" is a decision, whatever the model marked it as.
     const kind = m?.[1] ?? (/^the board (?:decided|agreed|voted|approved|chose)\b/i.test(words) ? '!' : '-');
     const there = named.map((n) => parts[n - 1]);
-    const heard = kind === '!' ? heardMotion(words, there.length ? there : parts, there.length ? parts[Math.max(...named)] : undefined) : null;
-    const opening = named.length ? heardOpening(words, there) : null;
+    const heard = kind === '!' ? heardMotion(words, there.length ? there : parts, there.length ? parts[Math.max(...named)] : undefined, everyone) : null;
+    const opening = named.length ? heardOpening(words, there, everyone) : null;
     const unsaid = missing.filter((f) => !saysAmount(f, there));
     const notes = [
       heard?.note || '',
@@ -181,8 +185,14 @@ export function finishMinutes(text: string, parts: Part[]): string {
     ].filter(Boolean);
     lines.push(`${kind} ${withoutMarks(opening || heard?.words || words)}${named.length ? ` ${cite(named, parts)}` : ''}${notes.map((n) => ` [check: ${n}]`).join('')}`);
   }
-  const close = lines.length && !/\badjourn/i.test(lines.join('\n')) ? adjournment(parts) : null;
-  if (close) lines.push(`${/^\n?# Adjournment$/i.test(lines[lines.length - 1]) ? '' : '\n# Adjournment\n'}! ${close.words} [${partName(parts[close.at])}] [check: the motion and the vote]`);
+  // A heading, or when the meeting ended, isn't the motion.
+  const close = lines.length && !lines.some((l) => /^! .*\badjourn/i.test(l)) ? adjournment(parts) : null;
+  if (close) {
+    const motion = `! ${close.words} [${partName(parts[close.at])}] [check: the motion and the vote]`;
+    const under = lines.findIndex((l) => /^\n?# .*\badjourn/i.test(l));
+    if (under < 0) lines.push('\n# Adjournment', motion);
+    else lines.splice(under + 1, 0, motion);
+  }
   return lines.join('\n').slice(0, MINUTES_MAX);
 }
 

@@ -173,10 +173,12 @@ export const OTHER = '+';
 
 /**
  * The values an item's form sends. A menu's "Something else" is read from the box beside it, in the
- * spelling already in use, and two time pickers become one time.
+ * spelling already in use, and two time pickers become one time. When the two don't make sense, both
+ * come back as they were sent (`time` and `time-end`), so the form can show them again.
  */
 export function formValues(pack: Pack, kind: ItemKind, field: (key: string) => unknown, lists: Record<string, string[]>, item: BoardItem | null = null): { values: Record<string, string>; problems: string[] } {
   const problems: string[] = [];
+  let sent: Record<string, string> = {};
   const values = readValues(pack, kind, (key) => {
     const v = field(key);
     if (v === OTHER) {
@@ -188,10 +190,13 @@ export function formValues(pack: Pack, kind: ItemKind, field: (key: string) => u
     const end = kind === 'date' && key === 'time' ? field('time-end') : null;
     if (typeof v !== 'string' || typeof end !== 'string') return v;
     const { text, problem } = pickedTime(v, end, item ? valueOf(item, 'time') : '');
-    if (problem) problems.push(problem);
+    if (problem) {
+      problems.push(problem);
+      sent = { time: v, 'time-end': end };
+    }
     return text;
   });
-  return { values, problems };
+  return { values: { ...values, ...sent }, problems };
 }
 
 /** The first full date written in some text, such as "Mar 4, 2027 meeting" or "2027-03-04". */

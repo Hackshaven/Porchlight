@@ -6,7 +6,7 @@ import type { DeskUser } from '../src/access.ts';
 import { addDecision, addItem, getItem, listDecisions, updateItem } from '../src/board.ts';
 import { dueDate, today } from '../src/clocks.ts';
 import { handle, type Env } from '../src/index.ts';
-import { saysAmount } from '../src/minutes-heard.ts';
+import { adjournment, heardMotion, heardOpening, saysAmount } from '../src/minutes-heard.ts';
 import { addMinutes, cleanParts, finishMinutes, followUps, getMinutes, listMinutes, minutesMessages, minutesTopics, nameSpeakers, outcomeOf, unnamedSpeakers, withoutPlaces, type MinutesDetails } from '../src/minutes.ts';
 import { CHECK, PACKET_MAX } from '../src/packets.ts';
 import { timeZoneOf } from '../src/requests.ts';
@@ -181,6 +181,82 @@ test('amounts are heard however people say them', () => {
   assert.ok(!said('$4,200', 'one hundred forty two hundred'));
   assert.ok(!said('$4,200', 'forty two'));
   assert.ok(!said('$4,200.50', 'forty two hundred'));
+  assert.ok(!said('$4,200', 'four thousand two hundred one'), 'a dollar more');
+});
+
+/** What is left of a decision, and what the note says the recording doesn't back up. */
+const heard = (words: string, said: string) => {
+  const { words: left, note } = heardMotion(words, partsOf(said));
+  return [left, /back up (.*)$/.exec(note)?.[1] || (/Nobody makes/.test(note) ? 'no motion' : '')];
+};
+
+test('a motion nobody made keeps how it came out', () => {
+  const talk = '[0:03] Riley: Do we want the tree plan?\n[0:09] Casey: No, let\'s not.';
+  assert.deepEqual(heard('Motion to approve the tree plan. Failed.', talk), ['The board did not agree to approve the tree plan.', 'no motion']);
+  assert.deepEqual(heard('Motion to approve the tree plan, by Casey. The motion was rejected, 1 to 2.', talk), ['The board did not agree to approve the tree plan.', 'no motion']);
+  assert.deepEqual(heard('Motion that the board wait for spring. Tabled.', talk), ['The board put off deciding whether the board wait for spring.', 'no motion']);
+  assert.deepEqual(heard('Motion to replace the failed pump, by Casey, seconded by Riley. Passed.', talk), ['The board agreed to replace the failed pump.', 'no motion'], 'what it is about is not how it came out');
+  assert.deepEqual(heard('Casey moved to approve the bid, seconded by Riley. Passed.', talk), ['The board agreed to approve the bid.', 'no motion']);
+});
+
+test('asking for a motion or a vote is not making one', () => {
+  const ask = '[0:03] Riley: Do I have a motion to approve the paint?\n';
+  const paint = 'Motion to approve the paint, by Morgan. Passed.';
+  assert.deepEqual(heard(paint, `${ask}[0:09] Morgan: No, not yet.`), ['The board agreed to approve the paint.', 'no motion']);
+  assert.deepEqual(heard(paint, `${ask}[0:09] Morgan: So moved.`), [paint, '']);
+  assert.deepEqual(heard(paint, '[0:03] Riley: We have a motion on the table.\n[0:09] Morgan: Good.'), ['Motion to approve the paint. Passed.', 'who moved it']);
+  assert.deepEqual(heard(paint, '[0:03] Riley: So Morgan moved to approve it.\n[0:09] Casey: Good.'), [paint, ''], 'said by someone else');
+  assert.deepEqual(heard(paint, '[0:03] Riley: Morgan moved to the lake.\n[0:09] Casey: Good.')[1], 'no motion');
+
+  const all = 'Motion to approve the paint, by Casey. Passed unanimously.';
+  const move = '[0:03] Casey: I move to approve the paint.\n';
+  assert.deepEqual(heard(all, `${move}[0:08] Riley: All in favor?\n[0:09] Morgan: No.`), ['Motion to approve the paint, by Casey. Passed.', 'the count']);
+  assert.deepEqual(heard(all, `${move}[0:08] Riley: It's unanimous.`), [all, '']);
+  assert.deepEqual(heard('Motion to approve the paint, by Casey. Passed, 9 to 0.', `${move}[0:08] Riley: It passed unanimously.`), ['Motion to approve the paint, by Casey. Passed.', 'the count'], 'everyone is not a number');
+});
+
+test('a mover and a second are the people the recording shows', () => {
+  const line = 'Motion to approve the paint, by Riley Stone, seconded by Morgan. Passed.';
+  assert.deepEqual(heard(line, '[0:03] Casey Stone: I move to approve the paint.\n[0:08] Morgan: Second.'), ['Motion to approve the paint, seconded by Morgan. Passed.', 'who moved it'], 'a shared last name');
+  assert.deepEqual(heard(line, '[0:03] Speaker 1: I move to approve the paint.\n[0:08] Speaker 4: Second.'), ['Motion to approve the paint. Passed.', 'who moved it or who seconded it'], 'voices nobody named');
+  assert.deepEqual(heard(line, '[0:03] Riley: I move to approve the paint.\n[0:08] Morgan: Second.'), [line, ''], 'a short form');
+  assert.deepEqual(heard('Motion to approve the paint, by Riley. Passed.', '[0:03] Riley Stone: I move to approve the paint.\n[0:08] Riley Brooks: Fine.'), ['Motion to approve the paint. Passed.', 'who moved it'], 'a short form of two people');
+  const bid = 'Motion to approve the proposal by Example Tree Care, by Casey, seconded by Morgan. Passed.';
+  assert.deepEqual(heard(bid, '[0:03] Casey: I move to approve the bid.\n[0:08] Morgan: I second that.'), [bid, ''], 'a company is not who moved it');
+});
+
+test('the opening keeps only the person and the time the recording backs up', () => {
+  const line = 'The meeting was called to order by Morgan at 6 PM. A quorum was present.';
+  const opening = (said: string, words = line) => heardOpening(words, partsOf(said));
+  assert.equal(opening("[0:03] Riley: Let's get started.\n[0:09] Morgan: Good."), 'The meeting was called to order. A quorum was present.');
+  assert.equal(opening("[0:03] Morgan: It's six o'clock, so let's get started.\n[0:09] Riley: Good."), null);
+  assert.equal(opening("[0:03] Morgan: Let's get started.\n[0:09] Riley: Good."), 'The meeting was called to order by Morgan. A quorum was present.');
+  assert.equal(opening("[0:03] Riley: It's six oh two, so let's start.\n[0:09] Morgan: Good.", 'Morgan called the meeting to order at 6:02 p.m.'), 'The meeting was called to order at 6:02 p.m.');
+});
+
+test('a motion to adjourn is added only when someone made one, under a heading that is there', () => {
+  const ask = '[0:03] Riley: Do I have a motion to adjourn?\n';
+  assert.equal(adjournment(partsOf(`${ask}[0:05] Casey: No, there is more business.`)), null);
+  assert.equal(adjournment(partsOf(`${ask}[0:05] Casey: I move to approve the paint first.`)), null);
+  assert.equal(adjournment(partsOf('[0:03] Riley: Then we can vote to adjourn after this.\n[0:05] Casey: Okay.')), null);
+  const parts = partsOf(`${ask}[0:05] Casey: So moved.\n[0:07] Morgan: Second.`);
+  assert.equal(adjournment(parts)?.words, 'Motion to adjourn, by Casey, seconded by Morgan.');
+  assert.equal(finishMinutes('# Trees\n- The board looked at bids. [P1]\n# Adjournment\n- The meeting adjourned at 7 PM. [P1]', parts), [
+    '# Trees', '- The board looked at bids. [0:03 to 0:07]', '',
+    '# Adjournment', '! Motion to adjourn, by Casey, seconded by Morgan. [0:03 to 0:07] [check: the motion and the vote]', '- The meeting adjourned at 7 PM. [0:03 to 0:07]',
+  ].join('\n'));
+});
+
+test("two directors' first names together stay theirs, unless the words around them speak of an owner", () => {
+  const known = ['Dana Reed', 'Morgan Stone'];
+  const read = (said: string) => cleanParts(partsOf(said), known)[0];
+  const owner = read('[0:03] Speaker 1: Owner Dana Morgan asked about the gate.\n[0:09] Speaker 2: Dana wants a reply.');
+  assert.doesNotMatch(owner.text, /Dana|Morgan/);
+  assert.ok(!owner.unsure);
+  assert.doesNotMatch(read('[0:03] Speaker 1: Dana Morgan at 4 Orchard Lane wrote.\n[0:09] Speaker 2: Dana wants a reply.').text, /Dana/);
+  const two = read('[0:03] Speaker 1: Unless Dana Morgan had brought it up.\n[0:09] Speaker 2: Thanks, Dana.');
+  assert.match(two.text, /Unless \[name removed\] had[\s\S]*Thanks, Dana\./);
+  assert.ok(two.unsure, 'so a person looks');
 });
 
 test('the motion to adjourn is shown once, at the end, with when the meeting ended', async () => {
