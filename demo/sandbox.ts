@@ -262,8 +262,8 @@ export class DemoSandbox {
     }
     const onDesk = /^\/desk\/r\/([A-Z]-\d{4,})$/.exec(path);
     if (onDesk) {
-      const row = one('SELECT token FROM demo_links WHERE request_id = ?', onDesk[1]);
-      return row ? SIDES.deskRequest(`/r/${row.token}`) : SIDES.desk;
+      const row = one('SELECT l.token, r.board_only FROM demo_links l JOIN requests r ON r.id = l.request_id WHERE l.request_id = ?', onDesk[1]);
+      return row ? SIDES.deskRequest(`/r/${row.token}`, Boolean(row.board_only)) : SIDES.desk;
     }
     if (path === '/desk') return SIDES.deskHome;
     return path.startsWith('/desk/') ? SIDES.desk : '';

@@ -155,7 +155,9 @@ test('a visitor can see the desk the way a requests-only sign-in does, and go ba
   assert.equal((await v.go('/desk/r/C-0002')).status, 404, 'the one only the board sees');
   assert.equal((await v.go('/demo/desk')).location, '/desk');
   assert.equal((await v.go('/desk/board')).status, 200);
-  assert.match((await v.go('/desk/r/C-0002')).body, /asked for that, so it can't be shared/);
+  const boardOnly = (await v.go('/desk/r/C-0002')).body;
+  assert.match(boardOnly, /asked for that, so it can't be shared/);
+  assert.match(boardOnly, /This is what the board sees\. The manager's sign-in can't open it\./);
   assert.deepEqual([...copies.keys()].map((k) => k.split('/')[1]), ['shared'], 'looking starts no private copy');
 });
 
