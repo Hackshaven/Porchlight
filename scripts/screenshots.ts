@@ -160,8 +160,8 @@ async function photograph(browser: Browser, url: string): Promise<Map<string, Sh
       const response = await page.goto(url + p.path, { waitUntil: 'load' });
       // Pictures further down load only when they are near the screen.
       await page.evaluate(() => Promise.all([...document.images].map((img) => ((img.loading = 'eager'), img.decode().catch(() => undefined)))));
-      // A form's photo opens with a press. Its picture loads then.
-      if (p.name === 'form-spot') {
+      // A form's photo opens with a press. Its picture loads then. The version before may not have one.
+      if (p.name === 'form-spot' && (await page.$('.spot summary'))) {
         await page.click('.spot summary');
         await page.evaluate(() => Promise.all([...document.images].map((img) => img.decode().catch(() => undefined))));
         await page.click('.spot-window');
