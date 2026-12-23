@@ -10,7 +10,7 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSy
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildSync } from 'esbuild';
-import type { LibraryManifest, Pack } from '../src/types.ts';
+import type { FormsPack, LibraryManifest, Pack } from '../src/types.ts';
 import { MAP_HEADERS, type MapManifest } from '../src/map.ts';
 import { buildMap } from '../src/map-build.ts';
 import { svgProblems, validateLibrary, validatePack } from '../src/validate.ts';
@@ -73,6 +73,14 @@ const hero = readSvg('hero.svg');
 const library = readJson<LibraryManifest>('library.json');
 const libraryErrors = library ? validateLibrary(library, (f) => existsSync(join(packDir, f))) : [];
 
+// forms.json: the community's own forms. One can stand in for a document in the library.
+const formsFile = readJson<FormsPack>('forms.json');
+const forms = formsFile && (Array.isArray(formsFile.forms) ? formsFile.forms : []);
+const formErrors = (forms || []).flatMap((f) =>
+  // validatePack says what's wrong with a list that isn't one.
+  (Array.isArray(f?.replaces) ? f.replaces : []).filter((id) => !library?.documents?.some((d) => d.id === id)).map((id) => `form "${f.id}" replaces "${id}", which isn't in library.json`),
+);
+
 const pack: Pack = {
   community,
   theme: readJson<Pack['theme']>('theme.json', true)!,
@@ -80,6 +88,7 @@ const pack: Pack = {
   paint: readJson('paint.json'),
   timeline: readJson('timeline.json'),
   board: readJson('board.json'),
+  forms,
   faq: readText(packDir, 'faq.md'),
   pages,
   law,
@@ -176,7 +185,7 @@ function bundleViewer(): { js: string; css: string } {
   return { js: bundle('main.js', 'js'), css: bundle('viewer.css', 'css') };
 }
 
-const errors = [...artErrors, ...mapErrors, ...validatePack(pack), ...libraryErrors];
+const errors = [...artErrors, ...mapErrors, ...validatePack(pack), ...formErrors, ...libraryErrors];
 if (errors.length) {
   console.error(`The pack in ${packDir} has ${errors.length} problem(s):`);
   for (const e of errors) console.error(`  - ${e}`);
@@ -185,4 +194,4 @@ if (errors.length) {
 
 mkdirSync(dirname(outFile), { recursive: true });
 writeFileSync(outFile, JSON.stringify(pack, null, 2));
-console.log(`Built the "${community.shortName}" pack: ${pack.maintenance?.parts.length ?? 0} house parts, ${Object.keys(art).length} picture(s), ${pack.map ? `a map with ${pack.map.manifest.layers.length} layers, ` : ''}${Object.keys(pages).length} page(s), ${pack.library?.documents ?? 0} library document(s), law pack ${law?.id ?? 'none'}.`);
+console.log(`Built the "${community.shortName}" pack: ${pack.maintenance?.parts.length ?? 0} house parts, ${Object.keys(art).length} picture(s), ${pack.map ? `a map with ${pack.map.manifest.layers.length} layers, ` : ''}${Object.keys(pages).length} page(s), ${pack.library?.documents ?? 0} library document(s), ${pack.forms?.length ?? 0} form(s), law pack ${law?.id ?? 'none'}.`);

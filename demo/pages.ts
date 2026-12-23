@@ -32,6 +32,8 @@ export function withDemoBar(html: string, pack: Pack, side = ''): string {
 
 export const SIDES = {
   request: '<p>Please use made-up details. No email is really sent.</p>',
+  forms: '<p>Please use made-up details. No email is really sent.</p><a href="/desk/forms">See what staff see</a>',
+  deskForms: '<p>This is what the board and the manager see. Start a form from a template, then answer it yourself.</p><a href="/forms">See what residents see</a>',
   desk: '<p>This is what the board and the manager see. On a real site, only people on the staff list can open it.</p>',
   deskRequest: (link: string) => `<p>This is what the manager sees. Post a reply or change the status, then look at the other side.</p><a href="${e(link)}">See what the resident sees</a>`,
   tracking: (id: string) => `<p>This is the private page a resident gets for a request.</p><a href="/desk/r/${e(id)}">Open it on the staff desk</a>`,
@@ -84,6 +86,7 @@ export const PACKAGE: PackageFile[] = [
   { match: /^library(\.json$|\/)/, name: 'library.json, library/', does: 'The searchable documents. The AI helper answers only from these.', gather: 'The text of the public documents: declaration, bylaws, rules, design guidelines and policies. Never owner records.', see: [['Documents', '/library'], ['Ask', '/ask']] },
   { match: /^map\//, name: 'map/', does: 'The 3D map: homes, ground, trees, fences and walks, plus layers that only residents or only the board can see.', gather: 'Public laser scans and aerial photos, the county\'s building outlines, and the association\'s own records of fences, trees and snow routes. Most of the work is here, so leave it for last.', see: [['Map', '/map'], ['The board\'s map', '/desk/map']] },
   { match: /^board\.json$/, name: 'board.json', does: 'Turns on the board room on the staff desk: the columns of the board\'s project tracker and compliance calendar, which statuses mean paused or finished, when the manager\'s monthly reports are due, and a prototype note asking for feedback.', gather: 'The headings of the spreadsheets the board already keeps. The projects, dates, decisions and reports themselves go in the records database, not in the package.', see: [['Board room', '/desk/board'], ['Next meeting', '/desk/board/meeting/next'], ['Reports', '/desk/board/reports']] },
+  { match: /^forms\.json$/, name: 'forms.json', does: 'Forms people fill in online: requests that get a number and a private link, and templates staff start again for each event or question.', gather: 'The paper forms the association uses now, with outdated names and deadlines fixed, and a list of what staff keep asking people for.', see: [['Forms', '/forms'], ['An exterior change request', '/forms/exterior-change'], ['Forms on the desk', '/desk/forms']] },
   { match: /^timeline\.json$/, name: 'timeline.json', does: 'Dates in the neighborhood\'s history.', gather: 'A few dates, each with a source.', see: [['Home', '/'], ['Our story', '/p/our-story']] },
   { match: /^pages\//, name: 'pages/', does: 'Any extra pages, written in Markdown.', gather: 'Whatever the neighborhood wants to say about itself.', see: [['Our story', '/p/our-story']] },
 ];
@@ -106,6 +109,7 @@ export function aboutPage(pack: Pack, packFiles: string[]): string {
 <ul>
 <li><a href="/request?kind=maintenance&amp;part=gutters&amp;title=Loose%20gutter&amp;where=8%20Orchard%20Lane&amp;body=The%20gutter%20over%20the%20garage%20is%20hanging%20loose.">Send a request</a>, then answer it from the <a href="/desk">staff desk</a>. The bar at the top takes you from one side to the other.</li>
 <li>Open <a href="/desk/r/A-0002">a solar panel application</a> and mark it complete. That starts the board's ${pack.community.clocks.architecturalDecisionDays ?? 45}-day clock.</li>
+${pack.forms ? '<li>Fill in <a href="/forms/exterior-change">an exterior change request</a>: pick a fence or solar panels and the form asks about them. Then <a href="/desk/forms">start an RSVP or a straw poll</a> from a template and watch the totals.</li>' : ''}
 <li>See <a href="/me">an owner's page</a> as Jordan Lee, with their paint colors and requests.</li>
 <li><a href="/desk/people">Link a new owner to their home</a>, the way a manager would after checking the owner list.</li>
 ${helper ? `<li><a href="/ask">Ask ${e(helper)}</a> how tall a fence can be, in any language. The answer shows where it comes from.</li>` : ''}

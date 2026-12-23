@@ -345,8 +345,83 @@ export interface BoardPack {
   coming?: Array<{ id: string; title: string; text: string }>;
 }
 
+/** What a form can ask for. */
+export const FIELD_TYPES = ['text', 'paragraph', 'choice', 'choices', 'date', 'number', 'agree', 'files'] as const;
+export type FieldType = (typeof FIELD_TYPES)[number];
+
+/** Shows a section or a question only when a choice earlier in the form has one of these answers. */
+export interface OnlyWhen {
+  field: string;
+  is: string[];
+}
+
+export interface FormField {
+  /** Lowercase letters, digits and dashes. Keep it when you reword a question. */
+  id: string;
+  type: FieldType;
+  /** The question. For "agree", the statement the person ticks; it may hold links like [this](/library). */
+  label: string;
+  hint?: string;
+  required?: boolean;
+  /** The answers to pick from, for "choice" (one) and "choices" (any number). */
+  options?: string[];
+  /** The most characters (text, paragraph) or the largest number. */
+  max?: number;
+  only?: OnlyWhen;
+  /** On a template: staff can reword this question, and its options, each time they start the form. */
+  edit?: boolean;
+}
+
+export interface FormSection {
+  title?: string;
+  /** Shown under the title. May hold links like [this](/library). */
+  text?: string;
+  only?: OnlyWhen;
+  fields: FormField[];
+}
+
+export type FormWho = 'anyone' | 'residents' | 'owners' | 'staff';
+
+/** One form, or a template staff start again for each event or question (docs/forms.md). */
+export interface FormDef {
+  /** The last part of its address, /forms/<id>. */
+  id: string;
+  title: string;
+  summary: string;
+  /**
+   * What a filled-in form becomes: a "request" with a number, a private link and a place on the
+   * staff desk, or one of the "answers" staff see together, with totals.
+   */
+  becomes: 'request' | 'answers';
+  /** For a request: which kind, such as "architectural". The form then takes that kind's place on /request. */
+  kind?: string;
+  /** For a request: the question whose answer finishes its title, such as "Exterior change: Fence". */
+  subject?: string;
+  /** For answers: who can fill it in. "residents" and "owners" sign in and answer once per home. Default "anyone". */
+  who?: FormWho;
+  /** Staff start it from the desk, each time with its own title, details and closing date. */
+  template?: boolean;
+  /** What to ask about the person. Anything left out isn't asked. */
+  about?: Partial<Record<'name' | 'place' | 'email' | 'phone', 'required' | 'optional'>>;
+  /** Something to know before starting. May hold links like [this](/library). */
+  note?: string;
+  /** Shown after the answers are in. */
+  thanks?: string;
+  /** The words on the button. */
+  button?: string;
+  /** Library documents this form stands in for, by id. Their pages point here. */
+  replaces?: string[];
+  sections: FormSection[];
+}
+
+export interface FormsPack {
+  forms: FormDef[];
+}
+
 export interface Pack {
   community: Community;
+  /** The community's forms, when the pack has a forms.json (docs/forms.md). */
+  forms?: FormDef[];
   /** The board room, when the pack has a board.json. */
   board?: BoardPack;
   theme: Theme;

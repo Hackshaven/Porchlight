@@ -3,6 +3,7 @@
 // are added after escaping (see library.ts).
 
 import type { LibraryKind, Pack } from './types.ts';
+import { formForDocument } from './forms.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { layout } from './render.ts';
 import { partFor, type LibraryDocument, type LibraryResults, type PagePassage } from './library.ts';
@@ -18,6 +19,13 @@ const KIND_LABEL: Record<LibraryKind, string> = {
 };
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
+
+/** For a paper form the site has a real form for: where to fill it in. */
+function fillInstead(pack: Pack, doc: LibraryDocument): string {
+  const form = formForDocument(pack, doc.id);
+  if (!form) return '';
+  return `<div class="callout"><p style="margin-top:0"><strong>You can fill this in online.</strong> The text below is a copy of the paper form, kept for searching.</p><p style="margin:0"><a class="btn" href="/forms/${e(form.id)}">Open the form</a></p></div>`;
+}
 
 const CHECK_ORIGINAL = 'These are copies for searching. The original documents control.';
 
@@ -55,7 +63,7 @@ export function libraryEmpty(pack: Pack): string {
   return layout(pack, 'Documents', '/library', main(`<h1>Documents</h1><p>No documents are loaded yet. Try the <a href="/faq">questions and answers</a>.</p>`));
 }
 
-function documentList(docs: LibraryDocument[]): string {
+function documentList(pack: Pack, docs: LibraryDocument[]): string {
   const groups = new Map<LibraryKind, LibraryDocument[]>();
   for (const d of docs) groups.set(d.kind, [...(groups.get(d.kind) || []), d]);
   return [...groups.entries()]
@@ -66,6 +74,8 @@ function documentList(docs: LibraryDocument[]): string {
           if (d.pages) bits.push(`${d.pages} ${d.pages === 1 ? 'page' : 'pages'}`);
           if (d.textFrom === 'ocr') bits.push('read from a scan');
           if (d.sourceUrl) bits.push(`<a href="${e(d.sourceUrl)}">Open the original</a>`);
+          const form = formForDocument(pack, d.id);
+          if (form) bits.unshift(`<a href="/forms/${e(form.id)}"><strong>Fill it in online</strong></a>`);
           return `<li class="card"><h3><a href="/library/${e(d.id)}">${e(d.title)}</a></h3>${d.summary ? `<p>${e(d.summary)}</p>` : ''}<p class="meta">${bits.join(' · ')}</p></li>`;
         })
         .join('');
@@ -116,7 +126,7 @@ function resultsBlock(q: string, results: LibraryResults, docs: LibraryDocument[
 export function libraryHome(pack: Pack, docs: LibraryDocument[], q: string, results: LibraryResults | null, docId: string | null): string {
   const scoped = docId ? docs.find((d) => d.id === docId) : undefined;
   const body = `${searchForm(q, scoped)}
-${results ? `<section aria-labelledby="h-results" style="margin-top:24px"><h2 id="h-results" class="sr">Search results</h2>${resultsBlock(q, results, docs, docId)}</section>` : `<div style="margin-top:32px">${documentList(docs)}</div>`}
+${results ? `<section aria-labelledby="h-results" style="margin-top:24px"><h2 id="h-results" class="sr">Search results</h2>${resultsBlock(q, results, docs, docId)}</section>` : `<div style="margin-top:32px">${documentList(pack, docs)}</div>`}
 <p class="label" style="text-transform:none;letter-spacing:0;margin-top:32px">${CHECK_ORIGINAL} ${e(pack.community.disclaimer)}</p>`;
   return layout(pack, q ? `“${q}” in the documents` : 'Documents', '/library', main(body), {
     title: 'Documents',
@@ -148,6 +158,7 @@ export function documentPage(pack: Pack, doc: LibraryDocument, q: string, passag
 <h1>${e(doc.title)}</h1>
 ${doc.summary ? `<p style="max-width:720px">${e(doc.summary)}</p>` : ''}
 <p class="meta">${facts(doc)}${doc.sourceUrl ? ` · ${originalLink(doc)}` : ''}</p>
+${fillInstead(pack, doc)}
 ${doc.note ? `<div class="callout"><p class="label">Before you rely on this</p><p style="margin:0">${e(doc.note)}</p></div>` : ''}
 ${ocrNote(doc)}
 ${searchForm(q, doc)}
@@ -169,6 +180,7 @@ export function pageView(pack: Pack, doc: LibraryDocument, page: number, passage
   const body = `<p class="meta"><a href="/library">Documents</a> · <a href="/library/${e(doc.id)}">${e(doc.title)}</a>${q ? ` · <a href="/library?q=${encodeURIComponent(q)}&amp;doc=${e(doc.id)}">back to results</a>` : ''}</p>
 <h1>${e(doc.title)}, page ${page} <span class="meta" style="font-family:var(--body);font-size:17px">of ${total}</span></h1>
 ${part ? `<p class="badge">${e(part)}</p>` : ''}
+${fillInstead(pack, doc)}
 ${doc.note ? `<div class="callout"><p class="label">Before you rely on this</p><p style="margin:0">${e(doc.note)}</p></div>` : ''}
 ${ocrNote(doc)}
 <article class="prose">${text}</article>

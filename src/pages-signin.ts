@@ -144,12 +144,13 @@ function requestList(pack: Pack, rows: DeskRow[]): string {
     .join('')}</ul>`;
 }
 
-export function homePage(pack: Pack, person: Person, homes: HomeRow[], requests: DeskRow[], notice = ''): string {
+export function homePage(pack: Pack, person: Person, homes: HomeRow[], requests: DeskRow[], notice = '', waiting = ''): string {
   const portal = pack.community.contacts.portal;
   const body = main(`<div class="titlebar"><div><p class="label">Signed in as ${e(person.email)}</p><h1>Your home</h1></div>
 <form method="post" action="/signout"><button class="btn outline" type="submit">Sign out</button></form></div>
 ${noticeBox(notice)}
 <div class="cols" style="margin-top:16px"><div>
+${waiting}
 ${homes.length ? homes.map((h, i) => homeCard(pack, h, i)).join('') : notLinked()}
 <section aria-labelledby="h-reqs" style="margin-top:32px">${h2('h-reqs', 'Your requests')}
 ${requestList(pack, requests)}

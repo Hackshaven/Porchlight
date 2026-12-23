@@ -44,6 +44,7 @@ async function round(): Promise<void> {
     ['/library?q=fence', 'Declaration'],
     ['/map/map.json', 'walks'],
     ['/desk', 'A-0001'],
+    ['/forms/exterior-change', 'What do you want to change?'],
     ['/demo/inbox', 'Emails'],
   ]) {
     const { status, text } = await visit(path);

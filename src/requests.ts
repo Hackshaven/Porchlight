@@ -47,6 +47,8 @@ export interface RequestRow {
   created_at: string;
   updated_at: string;
   closed_at: string | null;
+  /** When it came in on one of the pack's forms: each question with its answer, as JSON (forms.ts). */
+  answers?: string | null;
 }
 
 export interface EventRow {
@@ -82,6 +84,8 @@ export interface NewRequest {
   openedBy?: string;
   /** Their home, when they're linked to exactly one. */
   homeId?: string;
+  /** The form it came in on, with the answers as JSON (forms.ts). */
+  form?: { id: string; answers: string };
 }
 
 const LIMITS = { title: 140, body: 5000, where: 200, name: 120, email: 200, phone: 40 };
@@ -157,6 +161,7 @@ export async function createRequest(db: Database, pack: Pack, r: NewRequest, now
       .bind(id, r.kind, await hashToken(token), r.homeId ?? null, r.openedBy ?? null, r.where ?? null, r.partId ?? null, r.title, r.body, r.urgency, r.name ?? null, r.email ?? null, r.phone ?? null, at, at),
     db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) VALUES (?, ?, 'requester', 'opened', 1, NULL)`).bind(id, at),
   ];
+  if (r.form) statements.push(db.prepare('INSERT INTO request_answers (request_id, form_id, answers) VALUES (?, ?, ?)').bind(id, r.form.id, r.form.answers));
   // A records request starts its legal clock on receipt.
   const clock = r.kind === 'records' ? pack.law?.clocks.find((c) => c.id === 'records-request') : undefined;
   if (clock) {
@@ -171,13 +176,16 @@ export async function createRequest(db: Database, pack: Pack, r: NewRequest, now
   return { id, token };
 }
 
+/** A request with the answers behind it, when it came in on a form. */
+export const REQUEST_ROW = 'SELECT r.*, (SELECT a.answers FROM request_answers a WHERE a.request_id = r.id) AS answers FROM requests r';
+
 export async function findByToken(db: Database, token: string): Promise<RequestRow | null> {
   if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null;
-  return db.prepare('SELECT * FROM requests WHERE tracking_hash = ?').bind(await hashToken(token)).first<RequestRow>();
+  return db.prepare(`${REQUEST_ROW} WHERE r.tracking_hash = ?`).bind(await hashToken(token)).first<RequestRow>();
 }
 
 export async function findById(db: Database, id: string): Promise<RequestRow | null> {
-  return db.prepare('SELECT * FROM requests WHERE id = ?').bind(id).first<RequestRow>();
+  return db.prepare(`${REQUEST_ROW} WHERE r.id = ?`).bind(id).first<RequestRow>();
 }
 
 export async function eventsFor(db: Database, id: string, publicOnly: boolean): Promise<EventRow[]> {

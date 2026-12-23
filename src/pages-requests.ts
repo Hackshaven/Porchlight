@@ -2,7 +2,7 @@
 // All text from people is escaped; descriptions keep their line breaks.
 
 import type { Pack } from './types.ts';
-import { escapeHtml as e } from './markdown.ts';
+import { escapeHtml as e, inline } from './markdown.ts';
 import { layout } from './render.ts';
 import { daysBetween, showDate, today } from './clocks.ts';
 import {
@@ -20,10 +20,11 @@ import type { BuiltMap } from './map.ts';
 import { addressChoice, addressChoices, nearWords, spotOn, type PlaceRow } from './map-notes.ts';
 import type { EmailLogRow, NoticeKind } from './notices.ts';
 import { FILE_ACCEPT, FILE_LIMITS, type FileRow } from './files.ts';
+import { answerText, formForKind, parseAnswers, type Answer } from './forms.ts';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
 
-function problemsBox(problems: string[]): string {
+export function problemsBox(problems: string[]): string {
   if (!problems.length) return '';
   return `<div class="problems" role="alert"><p style="margin-top:0"><strong>Please fix ${problems.length === 1 ? 'this' : 'these'}:</strong></p><ul>${problems.map((p) => `<li>${e(p)}</li>`).join('')}</ul></div>`;
 }
@@ -38,15 +39,19 @@ export function notSetUp(pack: Pack): string {
   return layout(pack, 'Requests', '/request', main(`<h1>Requests</h1><p>Requests aren't turned on for this site yet.${contact}</p>`));
 }
 
-/** The file field on the request form and the "add details" form. */
-function fileField(): string {
-  return `<div><label for="files">Photos or PDFs <span class="hint">Optional. Up to ${FILE_LIMITS.perSend} files, ${FILE_LIMITS.eachBytes / 1_000_000} MB each: photos (JPEG, PNG or WebP) or PDFs. Before a photo is saved, the hidden details phones add to it, such as the camera and where it was taken, are removed. If a photo has a location, the board and manager can see it, to help find the spot.</span></label><input id="files" name="files" type="file" multiple accept="${FILE_ACCEPT}"></div>`;
+/** The file field on the request form, the "add details" form and the pack's request forms. */
+/** Where someone picks files to send. `hint` may hold Markdown links, so it must come from code or the pack. */
+export function fileField(label = 'Photos or PDFs', hint = 'Optional.'): string {
+  return `<div><label for="files">${e(label)} <span class="hint">${inline(hint)} <span class="noprint">Up to ${FILE_LIMITS.perSend} files, ${FILE_LIMITS.eachBytes / 1_000_000} MB each: photos (JPEG, PNG or WebP) or PDFs. Before a photo is saved, the hidden details phones add to it, such as the camera and where it was taken, are removed. If a photo has a location, the board and manager can see it, to help find the spot.</span></span></label><input class="noprint" id="files" name="files" type="file" multiple accept="${FILE_ACCEPT}"></div>`;
 }
 
 export function requestForm(pack: Pack, values: Record<string, string>, problems: string[] = [], signedInAs = '', emailsSender = false, check = '', uploads = false): string {
   const v = (k: string) => e(values[k] || '');
   const kindChoice = (values.kind || '') as Kind | '';
+  // A kind with a form of its own is asked about there. A link that filled this page in may still pick it.
+  const own = (Object.keys(KINDS) as Kind[]).flatMap((k) => formForKind(pack, k) ?? []);
   const kinds = (Object.keys(KINDS) as Kind[])
+    .filter((k) => k === kindChoice || !own.some((f) => f.kind === k))
     .map((k) => `<label class="radio"><input type="radio" name="kind" value="${k}"${k === kindChoice ? ' checked' : ''} required> ${e(KINDS[k].label)}</label>`)
     .join('');
   const parts = pack.maintenance?.parts || [];
@@ -59,14 +64,16 @@ export function requestForm(pack: Pack, values: Record<string, string>, problems
   const urg = (Object.keys(URGENCIES) as Array<keyof typeof URGENCIES>)
     .map((u) => `<label class="radio"><input type="radio" name="urgency" value="${u}"${(values.urgency || 'routine') === u ? ' checked' : ''}> ${e(URGENCIES[u])}</label>`)
     .join('');
-  const days = pack.community.clocks?.architecturalDecisionDays;
+  const forms = own.map((f) => `<p class="card"><a href="/forms/${e(f.id)}"><strong>${e(f.title)}</strong></a> has a form of its own. ${e(f.summary)}</p>`).join('');
+  const days = own.some((f) => f.kind === 'architectural') ? undefined : pack.community.clocks?.architecturalDecisionDays;
   const archNote = days
     ? `<p>For an exterior change, the board has ${days} days to decide once the application is complete. Describe the change, the materials and colors, and where on the home it goes. ${uploads ? 'Add drawings, photos or a PDF below.' : 'The manager will tell you where to send drawings or photos.'}</p>`
     : '';
   const body = main(`${signedInAs ? `<p class="card">You're signed in as <strong>${e(signedInAs)}</strong>. This request will also be on <a href="/me">your home page</a>.</p>` : ''}
 ${emergencyNote(pack)}
 ${problemsBox(problems)}
-<form class="stack" method="post" action="/request"${uploads ? ' enctype="multipart/form-data"' : ''}>
+${forms}
+${kinds ? `<form class="stack" method="post" action="/request"${uploads ? ' enctype="multipart/form-data"' : ''}>
 <fieldset><legend>What is it about?</legend>${kinds}</fieldset>
 ${archNote}
 <div><label for="title">Short title</label><input id="title" name="title" type="text" maxlength="140" required value="${v('title')}"></div>
@@ -81,7 +88,7 @@ ${uploads ? fileField() : ''}
 <div class="trap" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
 ${check}
 <div><button class="btn" type="submit">Send the request</button></div>
-</form>`);
+</form>` : ''}`);
   return layout(pack, 'Send a request', '/request', body, {
     title: 'Send a request',
     intro: "Your request goes to the board and the manager. You'll get a private link to follow it and add details. Keep that link: anyone who has it can read the request.",
@@ -195,6 +202,19 @@ function clockList(pack: Pack, clocks: ClockRow[]): string {
     .join('')}</ul>`;
 }
 
+/** What someone answered on a form, question by question. */
+export function answerList(answers: Answer[]): string {
+  const said = answers.filter((a) => a.type !== 'agree');
+  const agreed = answers.filter((a) => a.type === 'agree');
+  return `<dl class="qa">${said.map((a) => `<div${answerText(a).length > 60 || answerText(a).includes('\n') ? ' class="long"' : ''}><dt>${inline(a.label)}</dt><dd class="pre">${e(answerText(a))}</dd></div>`).join('')}${agreed.length ? `<div class="long"><dt>Agreed to</dt><dd><ul>${agreed.map((a) => `<li>${inline(a.label)}</li>`).join('')}</ul></dd></div>` : ''}</dl>`;
+}
+
+/** The request itself: the answers when it came in on a form, otherwise what the person wrote. */
+function requestBody(req: RequestRow): string {
+  const answers = parseAnswers(req.answers);
+  return answers ? `<div class="card">${answerList(answers)}</div>` : `<div class="card pre">${e(req.body)}</div>`;
+}
+
 /**
  * One request as its sender sees it. `action` is where the "add details" form posts: the
  * private link (/r/<token>) or the signed-in page (/me/r/<id>). `extra` is safe HTML shown
@@ -211,7 +231,7 @@ export function trackingPage(pack: Pack, action: string, req: RequestRow, events
 ${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}
 ${extra}
 ${running.length ? `<section aria-labelledby="h-dl"><h2 id="h-dl" style="font-size:21px">Deadlines</h2>${clockList(pack, running)}</section>` : ''}
-<section aria-labelledby="h-what"><h2 id="h-what" style="font-size:21px">What you sent</h2><div class="card pre">${e(req.body)}</div>${files.sent}</section>
+<section aria-labelledby="h-what"><h2 id="h-what" style="font-size:21px">What you sent</h2>${requestBody(req)}${files.sent}</section>
 <section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(events, false, files.forEvent)}</section>
 ${req.status === 'closed' ? '<p>This request is closed. To follow up, send a new request.</p>' : `<section aria-labelledby="h-add"><h2 id="h-add" style="font-size:21px">Add details</h2>
 ${problemsBox(attach.problems || [])}
@@ -238,7 +258,7 @@ export function desk(pack: Pack, staff: string, rows: DeskRow[], show: 'open' | 
         )
         .join('')}</tbody></table></div>`
     : `<p>No ${show} requests.</p>`;
-  const links = [pack.board ? '<a href="/desk/board">Board room</a>' : '', withPeople ? '<a href="/desk/people">People and homes</a>' : '', pack.map ? '<a href="/desk/map">Map</a>' : ''].filter(Boolean);
+  const links = [pack.board ? '<a href="/desk/board">Board room</a>' : '', withPeople ? '<a href="/desk/people">People and homes</a>' : '', pack.forms ? '<a href="/desk/forms">Forms</a>' : '', pack.map ? '<a href="/desk/map">Map</a>' : ''].filter(Boolean);
   const more = links.length ? `<p>${links.join(' · ')}</p>` : '';
   const body = main(`<p class="label">Staff desk · signed in as ${e(staff)}</p><div class="titlebar"><h1>Requests</h1>${more}</div>${tabs}${table}`);
   return layout(pack, 'Staff desk', '/desk', body);
@@ -323,7 +343,7 @@ export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: 
 <h1>${e(req.title)}</h1>
 ${problem ? `<div class="problems" role="alert">${e(problem)}</div>` : ''}
 <div class="cols" style="margin-top:16px"><div>
-<section aria-labelledby="h-req"><h2 id="h-req" style="font-size:21px">Request</h2><div class="card pre">${e(req.body)}</div>${files.sent}</section>
+<section aria-labelledby="h-req"><h2 id="h-req" style="font-size:21px">Request</h2>${requestBody(req)}${files.sent}</section>
 <section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(events, true, files.forEvent)}</section>
 ${canAct ? `<section aria-labelledby="h-reply"><h2 id="h-reply" style="font-size:21px">Reply or note</h2>
 <form class="stack" method="post" action="/desk/r/${e(req.id)}"><div><label for="text">Message <span class="hint">A reply shows on the requester's tracking page. A note stays with staff.</span></label><textarea id="text" name="text" maxlength="5000" required></textarea></div>

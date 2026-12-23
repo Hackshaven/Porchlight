@@ -1,0 +1,131 @@
+{
+  "forms": [
+    {
+      "id": "exterior-change",
+      "title": "Exterior change request",
+      "summary": "Ask for approval before you change the outside of your home: paint, fences, windows, solar panels or the yard.",
+      "becomes": "request",
+      "kind": "architectural",
+      "subject": "change",
+      "replaces": ["exterior-change-form"],
+      "about": { "name": "required", "place": "required", "email": "required", "phone": "optional" },
+      "note": "Please don't start work until you have the approval in writing. The rules are in the [Declaration, Article 3](/library/declaration/2).",
+      "sections": [
+        {
+          "title": "The change",
+          "fields": [
+            {
+              "id": "change",
+              "type": "choices",
+              "label": "What do you want to change?",
+              "hint": "Pick all that apply.",
+              "required": true,
+              "options": ["Paint", "Fence or gate", "Windows or doors", "Solar panels", "Plants, trees or grading", "Something else"]
+            },
+            { "id": "describe", "type": "paragraph", "label": "Describe the change", "hint": "What it is, where on the home or lot it goes, its size, and the materials.", "required": true },
+            { "id": "start", "type": "date", "label": "When would you like to start?" }
+          ]
+        },
+        {
+          "title": "Paint",
+          "only": { "field": "change", "is": ["Paint"] },
+          "fields": [
+            { "id": "paint-approved", "type": "choice", "label": "Are the colors on the approved sheet?", "hint": "See [paint colors](/paint).", "required": true, "options": ["Yes", "No, I'm asking for a different color"] },
+            { "id": "paint-colors", "type": "text", "label": "Which colors, and where does each one go?", "required": true }
+          ]
+        },
+        {
+          "title": "Fence or gate",
+          "only": { "field": "change", "is": ["Fence or gate"] },
+          "fields": [
+            { "id": "fence-height", "type": "text", "label": "How tall is it, and what is it made of?", "hint": "Back yard fences can be up to five feet tall, in the cedar style.", "required": true },
+            { "id": "fence-shared", "type": "choice", "label": "Is it on the line with a neighbor's lot?", "required": true, "options": ["Yes, and the neighbor agrees", "Yes, and I still need to ask", "No"] }
+          ]
+        },
+        {
+          "title": "Solar panels",
+          "only": { "field": "change", "is": ["Solar panels"] },
+          "fields": [
+            { "id": "solar-count", "type": "number", "label": "How many panels?", "required": true, "max": 200 },
+            { "id": "solar-where", "type": "text", "label": "Which side of the roof?", "required": true }
+          ]
+        },
+        {
+          "title": "Drawings and photos",
+          "fields": [
+            { "id": "files", "type": "files", "label": "Drawings, photos and product sheets", "hint": "A sketch on a photo is fine. For solar panels, add the installer's roof layout." }
+          ]
+        },
+        {
+          "title": "Before you send it",
+          "fields": [
+            { "id": "wait", "type": "agree", "label": "I won't start work until I have the approval in writing.", "required": true },
+            { "id": "permits", "type": "agree", "label": "I understand that this approval isn't a building permit. I'll get any permit the city asks for.", "required": true }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "rsvp",
+      "title": "RSVP",
+      "summary": "Tell us who's coming, so there's enough for everyone.",
+      "becomes": "answers",
+      "template": true,
+      "about": { "name": "required", "email": "optional" },
+      "thanks": "Thank you. If your plans change, let the manager know.",
+      "button": "Send my RSVP",
+      "sections": [
+        {
+          "fields": [
+            { "id": "coming", "type": "choice", "label": "Will you be there?", "required": true, "options": ["Yes", "Maybe", "No, sorry"] },
+            { "id": "adults", "type": "number", "label": "How many adults?", "required": true, "max": 20, "only": { "field": "coming", "is": ["Yes", "Maybe"] } },
+            { "id": "children", "type": "number", "label": "How many children?", "max": 20, "only": { "field": "coming", "is": ["Yes", "Maybe"] } },
+            { "id": "bring", "type": "text", "label": "Can you bring something?", "hint": "A dish, folding chairs, a game.", "only": { "field": "coming", "is": ["Yes", "Maybe"] } }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "poll",
+      "title": "Straw poll",
+      "summary": "A quick question from the board, to hear what owners think.",
+      "becomes": "answers",
+      "who": "owners",
+      "template": true,
+      "note": "This is not an official vote. It isn't secret: the board and the manager can see each home's answer.",
+      "thanks": "Thank you. You can change your answer until the poll closes.",
+      "sections": [
+        {
+          "fields": [
+            { "id": "question", "type": "choice", "label": "What do you think?", "required": true, "edit": true, "options": ["Yes", "No", "Not sure"] },
+            { "id": "comment", "type": "paragraph", "label": "Anything to add?", "max": 1000 }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "owner-votes",
+      "title": "Owner vote results",
+      "summary": "The result of each official owner vote, typed in by staff after the ballots are counted.",
+      "becomes": "answers",
+      "who": "staff",
+      "note": "Totals only. Don't write down how any person or home voted.",
+      "button": "Save the result",
+      "sections": [
+        {
+          "fields": [
+            { "id": "vote", "type": "text", "label": "What was the vote about?", "required": true },
+            { "id": "date", "type": "date", "label": "Date of the count", "required": true },
+            { "id": "how", "type": "choice", "label": "How did owners vote?", "required": true, "options": ["Secret ballot at a meeting", "Show of hands at a meeting", "Mailed or handed-in ballots, no meeting"] },
+            { "id": "homes", "type": "number", "label": "Homes that voted", "hint": "In person, by proxy or by ballot.", "required": true },
+            { "id": "quorum", "type": "choice", "label": "Was there a quorum?", "required": true, "options": ["Yes", "No"] },
+            { "id": "count", "type": "paragraph", "label": "The count", "hint": "One line for each choice or candidate, such as \"For: 31\".", "required": true, "max": 1500 },
+            { "id": "result", "type": "text", "label": "The result, in one sentence", "required": true, "max": 300 },
+            { "id": "counted-by", "type": "text", "label": "Who counted the ballots?", "hint": "Names or roles." },
+            { "id": "kept", "type": "text", "label": "Where are the ballots kept?", "hint": "A folder, a box or a link.", "max": 500 }
+          ]
+        }
+      ]
+    }
+  ]
+}
