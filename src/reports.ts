@@ -163,7 +163,7 @@ export interface QuestionRow {
 
 export const QUESTION_MAX = 1500;
 const KEY_MAX = 200;
-const tidy = (v: unknown) => String(v ?? '').replace(/\r\n?/g, '\n').trim().slice(0, QUESTION_MAX);
+export const tidyQuestion = (v: unknown) => String(v ?? '').replace(/\r\n?/g, '\n').trim().slice(0, QUESTION_MAX);
 
 /** Answered and left-out questions shown on the page, newest first. Open ones are always all there. */
 const MOST_CLOSED = 300;
@@ -186,7 +186,7 @@ export async function suggestedQuestions(db: Database, findings: Finding[]): Pro
 /** Keeps or leaves out suggested questions, with whatever wording the reviewer gave them. */
 export async function decideQuestions(db: Database, chosen: Array<{ key: string; text: string; keep: boolean }>, actor: string, now = new Date()): Promise<void> {
   const at = stamp(now);
-  const rows = chosen.map((c) => ({ ...c, text: tidy(c.text) })).filter((c) => c.text);
+  const rows = chosen.map((c) => ({ ...c, text: tidyQuestion(c.text) })).filter((c) => c.text);
   if (!rows.length) return;
   await db.batch(rows.map((c) =>
     // Someone else may have decided the same one a moment ago. Theirs stands.
@@ -196,7 +196,7 @@ export async function decideQuestions(db: Database, chosen: Array<{ key: string;
 
 /** Adds a question a person wrote. */
 export async function addQuestion(db: Database, text: string, actor: string, now = new Date()): Promise<boolean> {
-  const clean = tidy(text);
+  const clean = tidyQuestion(text);
   if (clean.length < 5) return false;
   await decideQuestions(db, [{ key: `own:${crypto.randomUUID()}`, text: clean, keep: true }], actor, now);
   return true;
@@ -209,15 +209,11 @@ export async function markAsked(db: Database, ids: number[], day: string, actor:
     .bind(day, stamp(now), actor, JSON.stringify(ids)).run();
 }
 
-/** Records an answer, changes the wording, or moves a question back to the list or off it. */
-export async function updateQuestion(db: Database, id: number, change: { answer: string } | { text: string } | { status: 'kept' | 'dropped' }, actor: string, now = new Date()): Promise<void> {
+/** Changes a question's wording, or moves it back to the list or off it. Answers are in question-files.ts. */
+export async function updateQuestion(db: Database, id: number, change: { text: string } | { status: 'kept' | 'dropped' }, actor: string, now = new Date()): Promise<void> {
   const at = stamp(now);
-  if ('answer' in change) {
-    const answer = tidy(change.answer);
-    if (!answer) return;
-    await db.prepare("UPDATE board_questions SET status = 'answered', answer = ?, updated_at = ?, updated_by = ? WHERE id = ?").bind(answer, at, actor, id).run();
-  } else if ('text' in change) {
-    const text = tidy(change.text);
+  if ('text' in change) {
+    const text = tidyQuestion(change.text);
     if (text.length < 5) return;
     await db.prepare("UPDATE board_questions SET text = ?, updated_at = ?, updated_by = ? WHERE id = ? AND status = 'kept'").bind(text, at, actor, id).run();
   } else await db.prepare('UPDATE board_questions SET status = ?, updated_at = ?, updated_by = ? WHERE id = ?').bind(change.status, at, actor, id).run();

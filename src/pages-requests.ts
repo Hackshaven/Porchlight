@@ -139,7 +139,7 @@ function eventList(events: EventRow[], forStaff: boolean, attached: (ev: EventRo
     .join('')}</ol>`;
 }
 
-function sizeText(bytes: number): string {
+export function sizeText(bytes: number): string {
   return bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1000))} KB`;
 }
 

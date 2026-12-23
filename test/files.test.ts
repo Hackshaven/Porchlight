@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { handle, type Env } from '../src/index.ts';
-import { cleanJpeg, cleanPng, cleanWebp, pdfProblem, prepareFiles, readCameraDetails, sniff, type FileStore } from '../src/files.ts';
+import { cleanJpeg, cleanPng, cleanWebp, findFile, pdfProblem, prepareFiles, readCameraDetails, removeFile, sniff, type FileStore } from '../src/files.ts';
+import { answerQuestion, questionFiles, tidyName } from '../src/question-files.ts';
+import { decideQuestions, listQuestions, markAsked } from '../src/reports.ts';
+import type { DeskUser } from '../src/access.ts';
 import type { Pack } from '../src/types.ts';
 import { testDatabase } from './helpers/d1.ts';
 
@@ -304,4 +307,165 @@ test('the daily limit stops files, not the request text', async () => {
   const res = await postFiles(env, '/request', fields, [file(png(), 'a.png'), file(png(), 'b.png')]);
   assert.equal(res.status, 422);
   assert.match(await res.text(), /limit of files for today/);
+});
+
+// ---------------------------------------------------------------------------
+// Answers from the manager
+
+const QUESTIONS = '/desk/board/reports/questions';
+const staff = 'manager@example.org';
+
+/** A question that has been sent to the manager. */
+async function asked(env: Env, text = 'Please send the signed snow contract.'): Promise<number> {
+  await decideQuestions(env.DB!, [{ key: `own:${text}`, text, keep: true }], staff);
+  const { id } = (await listQuestions(env.DB!)).find((q) => q.text === text)!;
+  await markAsked(env.DB!, [id], '2027-01-04', staff);
+  return id;
+}
+const question = async (env: Env, id: number) => (await listQuestions(env.DB!)).find((q) => q.id === id)!;
+const removeForm = (env: Env, id: number, fileId: string, as?: DeskUser) => handle(
+  new Request(`${origin}${QUESTIONS}`, { method: 'POST', headers: { origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ 'form-action': 'remove-file', id: String(id), file: fileId }) }),
+  env, pack, undefined, as,
+);
+
+test('a file can answer a question, with its name, and only staff can open it', async () => {
+  const env = envWithFiles();
+  const id = await asked(env);
+  const form = await (await get(env, QUESTIONS)).text();
+  assert.match(form, new RegExp(`<label for="f-${id}">Photos or PDFs`));
+  assert.match(form, /enctype="multipart\/form-data"/);
+  const res = await postFiles(env, QUESTIONS, { 'form-action': 'answer', id: String(id), answer: '' }, [file(pdf(), 'Snow_contract 2027 "signed".pdf'), file(phoneJpeg(), 'IMG_2231.jpg')]);
+  assert.equal(res.status, 303);
+  const q = await question(env, id);
+  assert.deepEqual([q.status, q.answer], ['answered', null]);
+  assert.ok([...env.FILES.items.keys()].every((k) => k.startsWith(`questions/${id}/f_`)));
+  assert.ok([...env.FILES.items.values()].every((f) => !text(f.bytes).includes('2026:12:03')), 'no camera details are stored');
+  const page = await (await get(env, QUESTIONS)).text();
+  const link = /<a href="([^"]+\/f\/f_[^"]+)" download>Snow contract 2027 &quot;signed&quot;<\/a>/.exec(page);
+  assert.ok(link, 'the PDF is listed by its name');
+  const doc = await get(env, link[1]);
+  assert.equal(doc.headers.get('content-disposition'), 'attachment; filename="Snow contract 2027 signed.pdf"');
+  assert.match(doc.headers.get('content-security-policy')!, /sandbox/);
+  assert.equal(doc.headers.get('cache-control'), 'no-store');
+  assert.equal((await get(env, link[1].replace(`questions/${id}/`, 'questions/999/'))).status, 404);
+  assert.equal((await get({ ...env, DEV_STAFF_EMAIL: '' }, link[1])).status, 403, 'nobody else can open it');
+});
+
+test('part of an answer can be saved while the rest is still awaited', async () => {
+  const env = envWithFiles();
+  const id = await asked(env, 'Please send the certificate and the policy.');
+  await postFiles(env, QUESTIONS, { 'form-action': 'answer', id: String(id), answer: 'The certificate came.', waiting: '1' }, [file(pdf(), 'certificate.pdf')]);
+  assert.deepEqual([(await question(env, id)).status, (await question(env, id)).answer], ['asked', 'The certificate came.']);
+  assert.match(await (await get(env, QUESTIONS)).text(), />The certificate came\.<\/textarea>/, 'what was saved is there to add to');
+  await postFiles(env, QUESTIONS, { 'form-action': 'answer', id: String(id), answer: 'Both came.' }, [file(pdf(), 'policy.pdf')]);
+  assert.equal((await question(env, id)).status, 'answered');
+  assert.deepEqual((await questionFiles(env.DB!, [id])).map((f) => f.name), ['certificate', 'policy']);
+});
+
+test('a refused file saves nothing and keeps what was typed', async () => {
+  const env = envWithFiles();
+  const id = await asked(env);
+  const res = await postFiles(env, QUESTIONS, { 'form-action': 'answer', id: String(id), answer: 'It came <today>.' }, [file(pdf(), 'fine.pdf'), file(pdf('1 0 obj\n<< /JS (x) >>\nendobj\n'), 'odd.pdf')]);
+  assert.equal(res.status, 422);
+  const body = await res.text();
+  assert.match(body, /&quot;odd\.pdf&quot; has scripts/);
+  assert.match(body, /Choose the files again/);
+  assert.match(body, />It came &lt;today&gt;\.<\/textarea>/);
+  assert.equal(env.FILES.items.size, 0);
+  assert.equal((await question(env, id)).status, 'asked');
+  const empty = await postFiles(env, QUESTIONS, { 'form-action': 'answer', id: String(id), answer: ' ' }, []);
+  assert.equal(empty.status, 422);
+  assert.match(await empty.text(), /Write an answer or choose a file/);
+  const big = await handle(new Request(`${origin}${QUESTIONS}`, { method: 'POST', headers: { origin, 'content-type': 'multipart/form-data; boundary=x', 'content-length': '40000000' }, body: '--x--' }), env, pack);
+  assert.equal(big.status, 413);
+  assert.match(await big.text(), /more than 30 MB/);
+});
+
+test('a file that cannot be stored or recorded leaves nothing behind', async () => {
+  const env = envWithFiles();
+  const id = await asked(env);
+  let puts = 0;
+  const failing = { ...env.FILES, put: async (...args: Parameters<FileStore['put']>) => { if (++puts === 2) throw new Error('storage is down'); return env.FILES.put(...args); } };
+  const res = await postFiles({ ...env, FILES: failing }, QUESTIONS, { 'form-action': 'answer', id: String(id), answer: 'Here they are.' }, [file(pdf(), 'one.pdf'), file(pdf(), 'two.pdf')]);
+  assert.equal(res.status, 503);
+  assert.match(await res.text(), />Here they are\.<\/textarea>/);
+  assert.equal(env.FILES.items.size, 0, 'the first copy is taken back');
+  assert.equal((await question(env, id)).status, 'asked');
+  assert.deepEqual(await questionFiles(env.DB!, [id]), []);
+  assert.match((await answerQuestion(env.DB!, env.FILES, 999, { text: 'x', files: [], waiting: false }, staff))[0], /isn't on the list/);
+});
+
+test('removing the only file of an answer without words puts the question back to waiting', async () => {
+  const env = envWithFiles();
+  const id = await asked(env);
+  await postFiles(env, QUESTIONS, { 'form-action': 'answer', id: String(id), answer: '' }, [file(pdf(), 'wrong one.pdf')]);
+  const [f] = await questionFiles(env.DB!, [id]);
+  const viewer: DeskUser = { who: 'viewer', canAct: false };
+  assert.equal((await removeForm(env, id, f.id, viewer)).status, 403);
+  assert.doesNotMatch(await (await handle(new Request(`${origin}${QUESTIONS}`), env, pack, undefined, viewer)).text(), /type="file"|remove-file/);
+  assert.equal((await removeForm(env, id, f.id)).status, 303);
+  assert.equal(env.FILES.items.size, 0);
+  assert.equal((await question(env, id)).status, 'asked');
+  assert.equal((await get(env, `${QUESTIONS}/${id}/f/${f.id}`)).status, 404);
+  assert.equal((await removeForm(env, id, f.id)).status, 303, 'a second press does no harm');
+});
+
+test('two people adding files at once cannot go past the limit', async () => {
+  const env = envWithFiles();
+  const id = await asked(env);
+  const pdfs = (n: number) => Array.from({ length: n }, (_, i) => file(pdf(), `${i}.pdf`));
+  await answerQuestion(env.DB!, env.FILES, id, { text: '', files: pdfs(6), waiting: true }, staff);
+  // The second person saves while the first one's files are being stored.
+  let other: string[] | null = null;
+  const slow: FileStore = { ...env.FILES, put: async (...args: Parameters<FileStore['put']>) => {
+    if (!other) other = await answerQuestion(env.DB!, env.FILES, id, { text: 'From the other person.', files: pdfs(6), waiting: false }, 'other@example.org');
+    return env.FILES.put(...args);
+  } };
+  assert.match((await answerQuestion(env.DB!, slow, id, { text: 'Too late.', files: pdfs(6), waiting: false }, staff))[0], /up to 12 files/);
+  assert.deepEqual(other, []);
+  assert.equal((await questionFiles(env.DB!, [id])).length, 12);
+  assert.equal(env.FILES.items.size, 12, 'the late copies are taken back');
+  assert.equal((await question(env, id)).answer, 'From the other person.', 'nor does the late answer replace the saved one');
+});
+
+test('a file whose stored copy cannot be deleted stays listed, so it can be removed again', async () => {
+  const env = envWithFiles();
+  const id = await asked(env);
+  await postFiles(env, QUESTIONS, { 'form-action': 'answer', id: String(id), answer: 'Here.' }, [file(pdf(), 'one.pdf')]);
+  const [f] = await questionFiles(env.DB!, [id]);
+  const down = { ...env, FILES: { ...env.FILES, delete: async () => { throw new Error('storage is down'); } } };
+  const res = await removeForm(down, id, f.id);
+  assert.equal(res.status, 503);
+  assert.match(await res.text(), /couldn(&#39;|')t be removed just now[\s\S]*one<\/a>/);
+  assert.equal((await removeForm(env, id, f.id)).status, 303);
+  assert.equal(env.FILES.items.size, 0);
+  assert.deepEqual(await questionFiles(env.DB!, [id]), []);
+
+  await postFiles(env, '/request', fields, [file(png(), 'a.png')]);
+  const sent = await env.DB!.prepare('SELECT id, request_id FROM request_files').first<{ id: string; request_id: string }>();
+  await assert.rejects(removeFile(env.DB!, down.FILES, sent!.request_id, sent!.id, staff));
+  assert.ok(await findFile(env.DB!, sent!.request_id, sent!.id), 'the same goes for a file sent with a request');
+  assert.equal(await removeFile(env.DB!, env.FILES, sent!.request_id, sent!.id, staff), null);
+  assert.equal(env.FILES.items.size, 0);
+});
+
+test('a question holds a limited number of files, and without storage takes none', async () => {
+  const env = envWithFiles();
+  const id = await asked(env);
+  const six = Array.from({ length: 6 }, (_, i) => file(pdf(), `${i}.pdf`));
+  for (const status of [303, 303, 422]) assert.equal((await postFiles(env, QUESTIONS, { 'form-action': 'answer', id: String(id), answer: 'More.' }, six)).status, status);
+  assert.equal(env.FILES.items.size, 12);
+  const bare: Env = { DB: testDatabase(), STAFF_EMAILS: staff, DEV_STAFF_EMAIL: staff };
+  await asked(bare);
+  const page = await (await get(bare, QUESTIONS)).text();
+  assert.doesNotMatch(page, /type="file"/);
+  assert.match(page, /<textarea id="a-\d+" name="answer" maxlength="1500" required>/);
+});
+
+test('file names are tidied', () => {
+  assert.equal(tidyName('C:\\Users\\x\\Board_minutes  2027.final.pdf', 'pdf'), 'Board minutes 2027.final');
+  assert.equal(tidyName('../../etc/invoice\u202Efdp.exe', 'pdf'), 'invoicefdp');
+  assert.equal(tidyName('.pdf', 'pdf'), 'PDF');
+  assert.equal(tidyName('', 'photo'), 'Photo');
+  assert.equal([...tidyName('é'.repeat(200), 'pdf')].length, 80);
 });

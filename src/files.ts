@@ -523,15 +523,18 @@ export async function findFile(db: Database, requestId: string, fileId: string):
   return row ?? null;
 }
 
-/** Staff remove a file: the stored copy is deleted, and the desk shows who removed it and when. */
+/**
+ * Staff remove a file: the stored copy is deleted, and the desk shows who removed it and when. The
+ * copy goes first: if either step fails the file stays listed, and removing it again finishes the job.
+ */
 export async function removeFile(db: Database, store: FileStore, requestId: string, fileId: string, actor: string, now = new Date()): Promise<string | null> {
   const row = await findFile(db, requestId, fileId);
   if (!row) return 'That file was already removed.';
+  await store.delete(fileKey(requestId, fileId));
   const at = stamp(now);
   await db.batch([
     db.prepare('UPDATE request_files SET removed_at = ?, removed_by = ? WHERE id = ?').bind(at, actor, fileId),
     db.prepare('INSERT INTO audit_log (at, actor, action, target) VALUES (?, ?, ?, ?)').bind(at, actor, 'file:remove', `${requestId}/${fileId}`),
   ]);
-  await store.delete(fileKey(requestId, fileId));
   return null;
 }

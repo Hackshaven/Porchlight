@@ -37,7 +37,7 @@ Requests hold personal details, so they live only in the database, never in file
 
 ## Photos and PDFs
 
-With an R2 bucket bound as `FILES`, the request form and the "Add details" form on the private link take photos and PDFs. Without the binding the forms take no files.
+With an R2 bucket bound as `FILES`, the request form and the "Add details" form on the private link take photos and PDFs. Without the binding the forms take no files. Answers from the manager in the board room use the same bucket and checks ([reports.md](reports.md#questions-for-the-manager)).
 
 ```jsonc
 "r2_buckets": [{ "binding": "FILES", "bucket_name": "<your bucket>" }]
