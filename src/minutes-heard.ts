@@ -61,10 +61,17 @@ function actsIn(lines: Said[], mine: (sentence: string, asks: boolean) => boolea
     return some.test(sentence) && !/\b(?:nobody|no one)\b/i.test(sentence) ? [{ who: '' }] : [];
   }));
 }
-const movesIn = (lines: Said[]) => actsIn(lines, (s, asks) => I_MOVE.test(s) || (!asks && MOVED.test(s)), THEY_MOVED, WAS_MADE);
+/** Whether whoever says this makes the motion, or the second, themselves. A question may only ask for one. */
+const iMove = (sentence: string, asks: boolean) => I_MOVE.test(sentence) || (!asks && MOVED.test(sentence));
+const iSecond = (sentence: string, asks: boolean) => !asks && I_SECOND.test(sentence);
+const doesIn = (l: Said, mine: typeof iMove) => (l.text.match(/[^.?!]+[.?!]*/g) || []).some((s) => mine(s.trim(), s.trim().endsWith('?')));
+const movesIn = (lines: Said[]) => actsIn(lines, iMove, THEY_MOVED, WAS_MADE);
 /** Whether this person makes a motion here, rather than saying that there is one. */
-const makesOne = (l: Said) => movesIn([l]).length > 0 && (l.text.match(/[^.?!]+[.?!]*/g) || []).some((s) => I_MOVE.test(s.trim()) || (!s.trim().endsWith('?') && MOVED.test(s.trim())));
-const secondsIn = (lines: Said[]) => actsIn(lines, (s, asks) => !asks && I_SECOND.test(s), THEY_SECONDED, WAS_SECONDED);
+const makesOne = (l: Said) => doesIn(l, iMove);
+const secondsIn = (lines: Said[]) => actsIn(lines, iSecond, THEY_SECONDED, WAS_SECONDED);
+
+/** Whether a voice the recorder didn't name does this. */
+const byNobodyNamed = (lines: Said[], mine: typeof iMove) => lines.some((l) => !l.who && doesIn(l, mine));
 
 const OPENED = /\bto order\b|\bquorum\b|\b(?:let['’]?s|we(?:['’]ll| can| will)?|I(?:['’]ll| will)?) (?:go ahead and )?(?:get )?(?:start|started|begin|going)\b/i;
 
@@ -268,6 +275,7 @@ export function heardMotion(words: string, parts: Part[], next?: Part, everyone:
       gone.unshift('who seconded it');
       const who = sure ? onlyOne(secondsIn(said), everyone) : '';
       if (who) instead.unshift(`${who} may have seconded it`);
+      else if (sure && byNobodyNamed(said, iSecond)) instead.unshift("The transcript doesn't name the voice that seconded it");
     }
     const [mover, moved] = [MOVER.exec(out), MOVED_IT.exec(out)];
     if ((mover && !byThem(moves, mover[1], everyone)) || (moved && !byThem(moves, moved[1], everyone))) {
@@ -275,6 +283,7 @@ export function heardMotion(words: string, parts: Part[], next?: Part, everyone:
       gone.unshift('who moved it');
       const who = sure ? onlyOne(movesIn(said), everyone) : '';
       if (who) instead.unshift(`${who} may have moved it`);
+      else if (sure && byNobodyNamed(said, iMove)) instead.unshift("The transcript doesn't name the voice that moved it");
     }
   }
   const what = isMotion ? 'the motion and the vote' : 'how the board decided';
