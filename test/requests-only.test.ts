@@ -13,7 +13,7 @@ const MANAGER = 'manager@example.org';
 
 /** The same records, opened by the board or by a manager who gets requests only. */
 function desks(extra: Partial<Env> = {}) {
-  const sent: Array<{ to: string; subject: string }> = [];
+  const sent: Array<{ to: string; subject: string; text?: string }> = [];
   const shared: Env = {
     DB: testDatabase(),
     ASSETS: { fetch: async () => new Response('no', { status: 404 }) },
@@ -118,4 +118,77 @@ test('people on both lists hear about new requests, and the board is told who re
   const chosen = desks({ NOTICE_EMAILS: 'inbox@example.org' });
   await send(chosen.board);
   assert.deepEqual(chosen.sent.map((m) => m.to), ['inbox@example.org']);
+});
+
+/** Sends a concern for the board alone, and returns its number and its private link. */
+async function sendToBoard(env: Env) {
+  const res = await post(env, '/request', { kind: 'concern', to: 'board', title: 'Calls not returned', body: 'Three calls, no answer.', urgency: 'routine', email: 'owner@example.org' });
+  assert.equal(res.status, 303);
+  const id = (await env.DB!.prepare('SELECT id FROM requests ORDER BY rowid DESC LIMIT 1').first<{ id: string }>())!.id;
+  return { id, link: res.headers.get('location')!.replace(/\?.*/, '') };
+}
+
+test("a request for only the board never reaches a requests-only sign-in, by page, list, button or email", async () => {
+  const { board, manager, sent } = desks({ NOTICES: 'staff,requester', NOTICE_EMAILS: `office@example.org,${MANAGER}` });
+  const { id, link } = await sendToBoard(board);
+  assert.deepEqual(sent.map((m) => m.to), [BOARD, 'owner@example.org'], 'not the notice list, which may reach the manager');
+  assert.match(sent[0].text!, /Only the board sees this request/);
+  assert.match(sent[1].text!, /Only the board can see it\. The manager can't\./);
+
+  assert.match(await text(board, '/desk'), new RegExp(`${id}[\\s\\S]*Only the board`));
+  for (const path of ['/desk', '/desk?show=closed']) assert.doesNotMatch(await text(manager, path), /Calls not returned|C-0001/, path);
+  const missing = await get(manager, '/desk/r/C-0999');
+  for (const path of [`/desk/r/${id}`, `/desk/r/${id}/f/f_abcdefghijklmnop`]) {
+    const res = await get(manager, path);
+    assert.equal(res.status, 404, path);
+    assert.doesNotMatch(await res.text(), /Calls not returned/);
+  }
+  assert.equal(await text(manager, `/desk/r/${id}`), await missing.text(), 'it looks like a number nobody has used');
+  for (const action of ['reply', 'note', 'status', 'share']) assert.equal((await post(manager, `/desk/r/${id}`, { action, text: 'Hello', status: 'closed' })).status, 404, action);
+  assert.equal((await board.DB!.prepare('SELECT COUNT(*) AS n FROM request_events WHERE request_id = ?').bind(id).first<{ n: number }>())!.n, 1, 'nothing was added');
+
+  const mine = await text(board, link);
+  assert.match(mine, /As you asked, only the board sees this request/);
+  assert.match(mine, /Message to the board</);
+  sent.length = 0;
+  assert.equal((await post(board, link, { message: 'One more call today.' })).status, 303);
+  assert.deepEqual(sent.map((m) => m.to), [BOARD]);
+});
+
+test("the sender's choice stands, and the board can keep any other request to itself", async () => {
+  const { board, manager } = desks();
+  const { id } = await sendToBoard(board);
+  const page = await text(board, `/desk/r/${id}`);
+  assert.match(page, /The person who sent this asked for that/);
+  assert.doesNotMatch(page, /value="share"|including anyone whose sign-in/);
+  assert.equal((await post(board, `/desk/r/${id}`, { action: 'share' })).status, 422);
+  assert.equal((await get(manager, `/desk/r/${id}`)).status, 404, 'still closed');
+
+  const other = await send(board);
+  const here = `/desk/r/${other}`;
+  assert.doesNotMatch(await text(manager, here), /value="board-only"|Who sees this/);
+  assert.equal((await post(manager, here, { action: 'board-only' })).status, 422);
+  assert.match(await text(board, here), /value="board-only"/);
+  assert.equal((await post(board, here, { action: 'board-only' })).status, 303);
+  assert.equal((await get(manager, here)).status, 404);
+  assert.match(await text(board, here), /internal notes included/, 'sharing it again says what the manager will read');
+  assert.equal((await post(board, here, { action: 'share' })).status, 303);
+  assert.equal((await get(manager, here)).status, 200);
+  assert.deepEqual((await board.DB!.prepare('SELECT action FROM audit_log ORDER BY id').all<{ action: string }>()).results.map((r) => r.action), ['board-only', 'share']);
+});
+
+test('the form offers "only the board" only when that is true', async () => {
+  const { board } = desks();
+  const form = await text(board, '/request?kind=concern&to=board');
+  assert.match(form, /name="to" value="board" checked/);
+  assert.match(form, /or only to the board if you choose that/);
+  assert.match(await text(board, '/request'), /name="to" value="all" checked/);
+  assert.equal((await post(board, '/request', { kind: 'concern', to: 'everyone', title: 'T', body: 'B', urgency: 'routine' })).status, 422);
+
+  assert.match(await text(desks({ REQUEST_STAFF_EMAILS: undefined }).board, '/request'), /name="to"/, 'the manager has no sign-in at all');
+  const whole = desks({ STAFF_EMAILS: `${BOARD}, ${MANAGER.toUpperCase()}`, REQUEST_STAFF_EMAILS: undefined });
+  assert.doesNotMatch(await text(whole.board, '/request'), /name="to"/, 'the manager opens the whole desk');
+  await post(whole.board, '/request', { kind: 'concern', to: 'board', title: 'T', body: 'B', urgency: 'routine' });
+  assert.deepEqual({ ...(await whole.board.DB!.prepare('SELECT board_only FROM requests').first()) }, { board_only: null });
+  assert.doesNotMatch(await text(desks({ STAFF_EMAILS: '', REQUEST_STAFF_EMAILS: MANAGER }).board, '/request'), /name="to"/, 'nobody on the board would see it');
 });

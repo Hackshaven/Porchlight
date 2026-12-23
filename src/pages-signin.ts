@@ -5,7 +5,7 @@ import type { Pack } from './types.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { layout, swatch, WHO_LABEL } from './render.ts';
 import { KINDS, type DeskRow } from './requests.ts';
-import { dueText, stampText, statusBadge } from './pages-requests.ts';
+import { boardOnlyBadge, dueText, stampText, statusBadge } from './pages-requests.ts';
 import { HOME_ROLES, type HomeRow } from './homes.ts';
 import { CODE_MINUTES, PER_EMAIL, type Person } from './signin.ts';
 
@@ -139,7 +139,7 @@ function requestList(pack: Pack, rows: DeskRow[]): string {
   return `<ul class="hits">${rows
     .map(
       (r) =>
-        `<li class="card"><p class="meta">${e(r.id)} · ${e(KINDS[r.kind].label)}</p><h3 style="margin:0 0 8px"><a href="/me/r/${e(r.id)}">${e(r.title)}</a></h3><p style="margin:0">${statusBadge(r.status)} · Sent ${e(stampText(pack, r.created_at))}${r.next_due && r.status !== 'closed' ? ` · Next deadline ${dueText(pack, r.next_due)}` : ''}</p></li>`,
+        `<li class="card"><p class="meta">${e(r.id)} · ${e(KINDS[r.kind].label)}</p><h3 style="margin:0 0 8px"><a href="/me/r/${e(r.id)}">${e(r.title)}</a></h3><p style="margin:0">${statusBadge(r.status)}${r.board_only ? ` ${boardOnlyBadge}` : ''} · Sent ${e(stampText(pack, r.created_at))}${r.next_due && r.status !== 'closed' ? ` · Next deadline ${dueText(pack, r.next_due)}` : ''}</p></li>`,
     )
     .join('')}</ul>`;
 }

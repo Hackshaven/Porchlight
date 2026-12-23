@@ -112,7 +112,13 @@ export class DemoSandbox {
     return sandboxDatabase(this.storage);
   }
 
-  private get staff(): string {
+  /** Someone on the board, who opens the whole desk. */
+  private get board(): string {
+    return 'board@example.org';
+  }
+
+  /** The manager, whose sign-in opens requests only. */
+  private get manager(): string {
     return this.build.pack.community.contacts.manager?.email || 'manager@example.org';
   }
 
@@ -128,7 +134,7 @@ export class DemoSandbox {
       this.storage.sql.exec(DEMO_TABLES);
       this.storage.sql.exec(this.build.library);
     });
-    await loadSamples(this.db, this.build.pack, this.staff);
+    await loadSamples(this.db, this.build.pack, this.board, this.manager);
     await this.storage.setAlarm(Date.now() + (shared ? 2 * COPY_HOURS : COPY_HOURS) * 3_600_000);
     this.storage.sql.exec('CREATE TABLE demo_ready (at TEXT)');
   }
@@ -164,7 +170,7 @@ export class DemoSandbox {
       return new Response(null, { status: 303, headers: { location: '/me', 'cache-control': 'no-store', 'set-cookie': cookie(SESSION_COOKIE, token, SESSION_DAYS * 86_400) } });
     }
 
-    const response = await handle(request, this.appEnv(copy === 'shared'), pack, undefined, { who: this.staff, canAct: true, ...(requestsOnly(request) && { requestsOnly: true }) });
+    const response = await handle(request, this.appEnv(copy === 'shared'), pack, undefined, requestsOnly(request) ? { who: this.manager, canAct: true, requestsOnly: true } : { who: this.board, canAct: true });
 
     // Remember the private link of a new request, so its desk page can point to the resident's side.
     const sent = /^\/r\/([A-Za-z0-9_-]{20,64})\?new=1$/.exec(response.headers.get('location') || '');
@@ -191,7 +197,8 @@ export class DemoSandbox {
     return {
       ASSETS: this.env.ASSETS,
       DB: this.db,
-      STAFF_EMAILS: this.staff,
+      STAFF_EMAILS: this.board,
+      REQUEST_STAFF_EMAILS: this.manager,
       EMAIL: { send },
       EMAIL_FROM: 'signin@example.org',
       NOTICE_FROM: 'requests@example.org',

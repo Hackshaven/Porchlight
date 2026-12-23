@@ -7,7 +7,7 @@ import packJson from './generated/pack.json' with { type: 'json' };
 import type { Pack } from './types.ts';
 import type { Database } from './db.ts';
 import { customPage, explorer, hasForms, notFound, paint, porch } from './render.ts';
-import { deskUser, mayOpenDesk, staffList, type DeskUser } from './access.ts';
+import { canKeepToBoard, deskUser, mayOpenDesk, staffList, type AccessSettings, type DeskUser } from './access.ts';
 import { FEED_PATH, feedFor } from './feeds.ts';
 import { deskFormRoutes, FORM_PATH, formRoutes, type FormHttp, type Sending } from './form-routes.ts';
 import { fieldOf, formForKind, waitingFor } from './forms.ts';
@@ -396,6 +396,17 @@ function refused(status: number, text: string): Response {
   return new Response(text, { status, headers: { 'content-type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS, ...PRIVATE_HEADERS } });
 }
 
+function accessSettings(env: Env): AccessSettings {
+  return {
+    teamDomain: env.ACCESS_TEAM_DOMAIN,
+    audience: env.ACCESS_AUD,
+    staffEmails: env.STAFF_EMAILS,
+    requestStaffEmails: env.REQUEST_STAFF_EMAILS,
+    viewerTokens: env.DESK_VIEWER_TOKENS,
+    devStaffEmail: env.DEV_STAFF_EMAIL,
+  };
+}
+
 /** What the board room's pages need from this file to answer. */
 function boardHttp(pack: Pack, env: Env): BoardHttp {
   return {
@@ -717,8 +728,9 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
   if (path === '/request') {
     if (!env.DB) return privateHtml(notSetUp(pack));
     const s = await sending(request, env, env.DB, pack, signinOn, notices, later);
+    const offerBoardOnly = canKeepToBoard(accessSettings(env), pack.community.contacts.manager?.email);
     const formPage = (values: Record<string, string>, problems: string[], status = 200) =>
-      privateHtml(requestForm(pack, values, problems, s.person?.email, s.emailsSender, s.check, s.uploads), status, { check: Boolean(s.check) });
+      privateHtml(requestForm(pack, values, problems, s.person?.email, s.emailsSender, s.check, s.uploads, offerBoardOnly), status, { check: Boolean(s.check) });
     if (!isPost) {
       // A kind of request with a form of its own is asked for there, unless the link brings words to fill in here.
       const own = formForKind(pack, url.searchParams.get('kind') || '');
@@ -728,7 +740,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       }
       // Links can fill in the form, such as the Ask page's "send your question".
       const values: Record<string, string> = {};
-      for (const [k, max] of [['kind', 40], ['part', 64], ['title', 140], ['body', 2000]] as const) {
+      for (const [k, max] of [['kind', 40], ['to', 8], ['part', 64], ['title', 140], ['body', 2000]] as const) {
         const v = url.searchParams.get(k);
         if (v) values[k] = v.slice(0, max);
       }
@@ -742,7 +754,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     const again = s.chooseAgain(got.form);
     const tooMany = await s.tooMany();
     if (tooMany.length) return formPage(typed, [...tooMany, ...again], 429);
-    const { request: parsed, problems } = parseRequestForm(got.form, pack);
+    const { request: parsed, problems } = parseRequestForm(got.form, pack, offerBoardOnly);
     if (parsed) problems.push(...(await s.noPerson(got.form)));
     const attached = await s.files(got.form);
     problems.push(...attached.problems);
@@ -829,14 +841,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
 
   // The staff desk, behind Cloudflare Access.
   if (path === '/desk' || path.startsWith('/desk/')) {
-    const user = demoStaff ?? await deskUser(request, {
-      teamDomain: env.ACCESS_TEAM_DOMAIN,
-      audience: env.ACCESS_AUD,
-      staffEmails: env.STAFF_EMAILS,
-      requestStaffEmails: env.REQUEST_STAFF_EMAILS,
-      viewerTokens: env.DESK_VIEWER_TOKENS,
-      devStaffEmail: env.DEV_STAFF_EMAIL,
-    });
+    const user = demoStaff ?? await deskUser(request, accessSettings(env));
     if (!user) return privateHtml(staffOnly(pack), 403);
     if (!mayOpenDesk(user, path)) return privateHtml(requestsOnlyPage(pack), 403);
     if (isPost && !user.canAct) return refused(403, 'This sign-in can look at the desk but not change anything.');
@@ -854,7 +859,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return deskAnswerRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), { ai: env.AI, model: env.AI_MODEL, log });
     if (path === '/desk' && !isPost) {
       const show = url.searchParams.get('show') === 'closed' ? 'closed' : 'open';
-      return privateHtml(desk(pack, staff, await listForDesk(env.DB, show), show, Boolean(pack.community.signIn), user.requestsOnly));
+      return privateHtml(desk(pack, staff, await listForDesk(env.DB, show, user.requestsOnly), show, Boolean(pack.community.signIn), user.requestsOnly));
     }
     if (pack.community.signIn && path === '/desk/people' && !isPost) {
       const q = (url.searchParams.get('q') || '').trim().slice(0, 100);
@@ -888,6 +893,9 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       const page = personPage(pack, staff, person, await homesFor(env.DB, person.id), await requestsFor(env.DB, person.id), await homeLabels(env.DB), user.canAct, problems, values, notice);
       return privateHtml(page, problems.length ? 422 : 200);
     }
+    // To a requests-only sign-in, a request kept to the board isn't there: not its page, its files or its buttons.
+    const about = /^\/desk\/r\/([A-Z]-\d{4,})(?:\/|$)/.exec(path);
+    if (about && user.requestsOnly && (await findById(env.DB, about[1]))?.board_only) return privateHtml(notFound(pack), 404);
     const file = /^\/desk\/r\/([A-Z]-\d{4,})\/f\/([^/]+)$/.exec(path);
     if (file) {
       const req = isPost ? null : await findById(env.DB, file[1]);
@@ -926,6 +934,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
         if (action === 'reply' || action === 'note') a = { action, text: String(form.get('text') || '') };
         else if (action === 'status') a = { action, status: String(form.get('status') || '') as Status };
         else if (action === 'start-clock') a = { action };
+        else if ((action === 'board-only' || action === 'share') && !user.requestsOnly) a = { action };
         else if (action === 'stop-clock') a = { action, clockId: Number(form.get('clock')) };
         const before = a?.action === 'status' ? (await findById(env.DB, id))?.status : undefined;
         if (!problem) problem = a ? (await applyStaffAction(env.DB, pack, id, staff, a)) || '' : 'Unknown action.';
@@ -1048,6 +1057,6 @@ export default {
   },
   /** Email forwarded to someone's private inbox address. An error here makes the sender's mail system try again later. */
   async email(message: InboundMessage, env: Env): Promise<void> {
-    await receiveEmail(message, env.INTAKE_ADDRESS ? env.DB : undefined, staffList({ staffEmails: env.STAFF_EMAILS, requestStaffEmails: env.REQUEST_STAFF_EMAILS }), log, timeZoneOf(builtPack));
+    await receiveEmail(message, env.INTAKE_ADDRESS ? env.DB : undefined, staffList(accessSettings(env)), log, timeZoneOf(builtPack));
   },
 } satisfies ExportedHandler<Env>;

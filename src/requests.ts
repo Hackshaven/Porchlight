@@ -47,6 +47,8 @@ export interface RequestRow {
   created_at: string;
   updated_at: string;
   closed_at: string | null;
+  /** Who kept it to the board: the person who sent it, or the board. Null when everyone on staff sees it. */
+  board_only: 'sender' | 'board' | null;
   /** When it came in on one of the pack's forms: each question with its answer, as JSON (forms.ts). */
   answers?: string | null;
 }
@@ -80,6 +82,8 @@ export interface NewRequest {
   name?: string;
   email?: string;
   phone?: string;
+  /** The sender chose that only the board sees it. */
+  boardOnly?: boolean;
   /** The signed-in person who sent it, so it shows on their "Your home" page. */
   openedBy?: string;
   /** Their home, when they're linked to exactly one. */
@@ -92,8 +96,11 @@ export interface NewRequest {
 
 const LIMITS = { title: 140, body: 5000, where: 200, name: 120, email: 200, phone: 40 };
 
-/** Checks a submitted form and returns the clean request, or a list of problems to show the person. */
-export function parseRequestForm(form: FormData, pack: Pack): { request?: NewRequest; problems: string[] } {
+/**
+ * Checks a submitted form and returns the clean request, or a list of problems to show the person.
+ * `offerBoardOnly`: the form asked who should see the request.
+ */
+export function parseRequestForm(form: FormData, pack: Pack, offerBoardOnly = false): { request?: NewRequest; problems: string[] } {
   const get = (k: string) => String(form.get(k) ?? '').trim();
   const problems: string[] = [];
   const kind = get('kind') as Kind;
@@ -104,6 +111,7 @@ export function parseRequestForm(form: FormData, pack: Pack): { request?: NewReq
   if (!body) problems.push('Describe what you need.');
   const urgency = (get('urgency') || 'routine') as Urgency;
   if (!(urgency in URGENCIES)) problems.push('Choose how soon it needs attention.');
+  if (offerBoardOnly && !['', 'all', 'board'].includes(get('to'))) problems.push('Choose who should see the request.');
   const email = get('email');
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) problems.push('Check the email address.');
   const partId = get('part');
@@ -125,6 +133,7 @@ export function parseRequestForm(form: FormData, pack: Pack): { request?: NewReq
       name: get('name') || undefined,
       email: email || undefined,
       phone: get('phone') || undefined,
+      boardOnly: (offerBoardOnly && get('to') === 'board') || undefined,
     },
   };
 }
@@ -157,10 +166,10 @@ export async function createRequest(db: Database, pack: Pack, r: NewRequest, now
   const statements = [
     db
       .prepare(
-        `INSERT INTO requests (id, kind, tracking_hash, home_id, opened_by, where_text, part_id, title, body, urgency, contact_name, contact_email, contact_phone, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO requests (id, kind, tracking_hash, home_id, opened_by, where_text, part_id, title, body, urgency, contact_name, contact_email, contact_phone, board_only, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .bind(id, r.kind, await hashToken(token), r.homeId ?? null, r.openedBy ?? null, r.where ?? null, r.partId ?? null, r.title, r.body, r.urgency, r.name ?? null, r.email ?? null, r.phone ?? null, at, at),
+      .bind(id, r.kind, await hashToken(token), r.homeId ?? null, r.openedBy ?? null, r.where ?? null, r.partId ?? null, r.title, r.body, r.urgency, r.name ?? null, r.email ?? null, r.phone ?? null, r.boardOnly ? 'sender' : null, at, at),
     db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) VALUES (?, ?, 'requester', 'opened', 1, NULL)`).bind(id, at),
   ];
   if (r.form) statements.push(db.prepare('INSERT INTO request_answers (request_id, form_id, answers) VALUES (?, ?, ?)').bind(id, r.form.id, r.form.answers));
@@ -204,9 +213,9 @@ export interface DeskRow extends RequestRow {
   next_due: string | null;
 }
 
-/** Requests for the staff desk, soonest deadline first, then oldest first. */
-export async function listForDesk(db: Database, show: 'open' | 'closed'): Promise<DeskRow[]> {
-  const where = show === 'open' ? "r.status <> 'closed'" : "r.status = 'closed'";
+/** Requests for the staff desk, soonest deadline first, then oldest first. A requests-only sign-in doesn't get the board's own. */
+export async function listForDesk(db: Database, show: 'open' | 'closed', requestsOnly = false): Promise<DeskRow[]> {
+  const where = `${show === 'open' ? "r.status <> 'closed'" : "r.status = 'closed'"}${requestsOnly ? ' AND r.board_only IS NULL' : ''}`;
   const sql = `SELECT r.*, (SELECT MIN(due_on) FROM clocks c WHERE c.request_id = r.id AND c.stopped_on IS NULL) AS next_due
     FROM requests r WHERE ${where}
     ORDER BY next_due IS NULL, next_due, r.created_at
@@ -243,7 +252,9 @@ export type StaffAction =
   | { action: 'note'; text: string }
   | { action: 'status'; status: Status }
   | { action: 'start-clock' }
-  | { action: 'stop-clock'; clockId: number };
+  | { action: 'stop-clock'; clockId: number }
+  | { action: 'board-only' }
+  | { action: 'share' };
 
 /** Applies one staff action and records who did it. Returns a problem to show, or null. */
 export async function applyStaffAction(db: Database, pack: Pack, id: string, actor: string, a: StaffAction, now = new Date()): Promise<string | null> {
@@ -300,6 +311,18 @@ export async function applyStaffAction(db: Database, pack: Pack, id: string, act
         event('clock', false, `${clock.label} clock stopped.`),
         touch,
         audit('clock:stop'),
+      ]);
+      return null;
+    }
+    case 'board-only':
+    case 'share': {
+      const keep = a.action === 'board-only';
+      if (Boolean(req.board_only) === keep) return null;
+      if (req.board_only === 'sender') return 'The person who sent this chose that only the board sees it, so it stays that way.';
+      await db.batch([
+        db.prepare("UPDATE requests SET board_only = ?, updated_at = ? WHERE id = ? AND board_only IS NOT 'sender'").bind(keep ? 'board' : null, at, id),
+        event('note', false, keep ? 'Kept to the board. Requests-only sign-ins no longer see this request.' : 'Shared again. Requests-only sign-ins see this request, with every note on it.'),
+        audit(a.action),
       ]);
       return null;
     }

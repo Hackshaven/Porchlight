@@ -47,7 +47,7 @@ export function fileField(label = 'Photos or PDFs', hint = 'Optional.'): string 
   return `<div><label for="files">${e(label)} <span class="hint">${inline(hint)} <span class="noprint">Up to ${FILE_LIMITS.perSend} files, ${FILE_LIMITS.eachBytes / 1_000_000} MB each: photos (JPEG, PNG or WebP) or PDFs. Before a photo is saved, the hidden details phones add to it, such as the camera and where it was taken, are removed. If a photo has a location, the board and manager can see it, to help find the spot.</span></span></label><input class="noprint" id="files" name="files" type="file" multiple accept="${FILE_ACCEPT}"></div>`;
 }
 
-export function requestForm(pack: Pack, values: Record<string, string>, problems: string[] = [], signedInAs = '', emailsSender = false, check = '', uploads = false): string {
+export function requestForm(pack: Pack, values: Record<string, string>, problems: string[] = [], signedInAs = '', emailsSender = false, check = '', uploads = false, offerBoardOnly = false): string {
   const v = (k: string) => e(values[k] || '');
   const kindChoice = (values.kind || '') as Kind | '';
   // A kind with a form of its own is asked about there. A link that filled this page in may still pick it.
@@ -66,6 +66,14 @@ export function requestForm(pack: Pack, values: Record<string, string>, problems
   const urg = (Object.keys(URGENCIES) as Array<keyof typeof URGENCIES>)
     .map((u) => `<label class="radio"><input type="radio" name="urgency" value="${u}"${(values.urgency || 'routine') === u ? ' checked' : ''}> ${e(URGENCIES[u])}</label>`)
     .join('');
+  const to = values.to === 'board' ? 'board' : 'all';
+  const who = offerBoardOnly
+    ? `<fieldset><legend>Who should see it?</legend>
+<label class="radio"><input type="radio" name="to" value="all"${to === 'all' ? ' checked' : ''} required> The board and the manager</label>
+<label class="radio"><input type="radio" name="to" value="board"${to === 'board' ? ' checked' : ''} aria-describedby="to-hint"> Only the board</label>
+<p class="hint" id="to-hint" style="margin:4px 0 0">For a concern about the manager or the management company. The manager won't see the request or get an email about it.</p></fieldset>`
+    : '';
+  const seen = offerBoardOnly ? 'Only the people your request goes to see it.' : 'Only the board and manager see it.';
   const forms = own.map((f) => `<p class="card"><a href="/forms/${e(f.id)}"><strong>${e(f.title)}</strong></a> has a form of its own. ${e(f.summary)}</p>`).join('');
   const days = own.some((f) => f.kind === 'architectural') ? undefined : pack.community.clocks?.architecturalDecisionDays;
   const archNote = days
@@ -78,6 +86,7 @@ ${forms}
 ${forms && kinds ? '<h2>For anything else</h2>' : ''}
 ${kinds ? `<form class="stack" method="post" action="/request"${uploads ? ' enctype="multipart/form-data"' : ''}>
 <fieldset><legend>What is it about?</legend>${kinds}</fieldset>
+${who}
 ${archNote}
 <div><label for="title">Short title</label><input id="title" name="title" type="text" maxlength="140" required value="${v('title')}"></div>
 <div><label for="body">What do you need? <span class="hint">Say what, where and since when. Please don't include anyone else's private details.</span></label><textarea id="body" name="body" maxlength="5000" required>${v('body')}</textarea></div>
@@ -85,30 +94,25 @@ ${archNote}
 ${partOptions}
 ${uploads ? fileField() : ''}
 <fieldset><legend>How soon?</legend>${urg}</fieldset>
-<div><label for="name">Your name <span class="hint">Optional, but the manager may need it to help.</span></label><input id="name" name="name" type="text" maxlength="120" value="${v('name')}" autocomplete="name"></div>
-<div><label for="email">Email <span class="hint">${emailsSender ? "Optional. We'll email you the private link and any updates. Only the board and manager see your address." : 'Optional. Only the board and manager see it.'}</span></label><input id="email" name="email" type="email" maxlength="200" value="${v('email')}" autocomplete="email"></div>
-<div><label for="phone">Phone <span class="hint">Optional. Only the board and manager see it.</span></label><input id="phone" name="phone" type="tel" maxlength="40" value="${v('phone')}" autocomplete="tel"></div>
+<div><label for="name">Your name <span class="hint">Optional, but ${offerBoardOnly ? 'we' : 'the manager'} may need it to help.</span></label><input id="name" name="name" type="text" maxlength="120" value="${v('name')}" autocomplete="name"></div>
+<div><label for="email">Email <span class="hint">${emailsSender ? `Optional. We'll email you the private link and any updates. ${seen}` : `Optional. ${seen}`}</span></label><input id="email" name="email" type="email" maxlength="200" value="${v('email')}" autocomplete="email"></div>
+<div><label for="phone">Phone <span class="hint">Optional. ${seen}</span></label><input id="phone" name="phone" type="tel" maxlength="40" value="${v('phone')}" autocomplete="tel"></div>
 <div class="trap" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
 ${check}
 <div><button class="btn" type="submit">Send the request</button></div>
 </form>` : ''}`);
   return layout(pack, 'Send a request', '/request', body, {
     title: 'Send a request',
-    intro: "Your request goes to the board and the manager. You'll get a private link to follow it and add details. Keep that link: anyone who has it can read the request.",
+    intro: `Your request goes to the board and the manager${offerBoardOnly ? ', or only to the board if you choose that' : ''}. You'll get a private link to follow it and add details. Keep that link: anyone who has it can read the request.`,
   });
-}
-
-export function requestSent(pack: Pack, id: string, trackingUrl: string): string {
-  const body = main(`<h1>Request ${e(id)} is in</h1>
-<p>The board and the manager can see it now. Save this private link to check on it or add details later. Anyone with the link can read the request, so don't post it publicly.</p>
-<p class="linkbox"><a href="${e(trackingUrl)}">${e(trackingUrl)}</a></p>
-<p><a class="btn" href="${e(trackingUrl)}">Open my request</a></p>`);
-  return layout(pack, `Request ${id}`, '/request', body);
 }
 
 export function statusBadge(status: keyof typeof STATUSES): string {
   return `<span class="badge${status === 'waiting' ? ' owner' : ''}">${e(STATUSES[status])}</span>`;
 }
+
+/** Marks a request the manager doesn't see. */
+export const boardOnlyBadge = '<span class="badge owner">Only the board</span>';
 
 /** The day something happened, in the community's time zone. */
 export function stampText(pack: Pack, at: string): string {
@@ -138,15 +142,15 @@ function eventText(ev: EventRow, forStaff: boolean): string {
   }
 }
 
-function eventWho(ev: EventRow, forStaff: boolean): string {
+function eventWho(ev: EventRow, forStaff: boolean, boardOnly: boolean): string {
   if (ev.actor === 'requester') return forStaff ? 'Requester' : 'You';
-  const role = ev.kind === 'note' ? 'Internal note' : 'Board or manager';
+  const role = ev.kind === 'note' ? 'Internal note' : boardOnly ? 'Board' : 'Board or manager';
   return forStaff ? `${e(ev.actor)}${ev.kind === 'note' ? ' · internal note' : ev.public ? '' : ' · staff only'}` : role;
 }
 
-function eventList(pack: Pack, events: EventRow[], forStaff: boolean, attached: (ev: EventRow) => string = () => ''): string {
+function eventList(pack: Pack, events: EventRow[], forStaff: boolean, attached: (ev: EventRow) => string = () => '', boardOnly = false): string {
   return `<ol class="events">${events
-    .map((ev) => `<li class="${ev.kind === 'note' ? 'note' : ''}"><p class="meta">${e(stampText(pack, ev.at))} · ${eventWho(ev, forStaff)}</p>${eventText(ev, forStaff)}${attached(ev)}</li>`)
+    .map((ev) => `<li class="${ev.kind === 'note' ? 'note' : ''}"><p class="meta">${e(stampText(pack, ev.at))} · ${eventWho(ev, forStaff, boardOnly)}</p>${eventText(ev, forStaff)}${attached(ev)}</li>`)
     .join('')}</ol>`;
 }
 
@@ -231,15 +235,16 @@ export function trackingPage(pack: Pack, action: string, req: RequestRow, events
   const up = attach.uploads;
   const body = main(`<p class="label">Request ${e(req.id)} · ${e(KINDS[req.kind].label)}</p>
 <h1>${e(req.title)}</h1>
-<p>${statusBadge(req.status)} · Sent ${e(stampText(pack, req.created_at))}</p>
+<p>${statusBadge(req.status)}${req.board_only ? ` ${boardOnlyBadge}` : ''} · Sent ${e(stampText(pack, req.created_at))}</p>
+${req.board_only === 'sender' ? "<p>As you asked, only the board sees this request. The manager can't.</p>" : ''}
 ${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}
 ${extra}
 ${running.length ? `<section aria-labelledby="h-dl"><h2 id="h-dl" style="font-size:21px">Deadlines</h2>${clockList(pack, running)}</section>` : ''}
 <section aria-labelledby="h-what"><h2 id="h-what" style="font-size:21px">What you sent</h2>${requestBody(pack, req)}${files.sent}</section>
-<section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(pack, events, false, files.forEvent)}</section>
+<section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(pack, events, false, files.forEvent, Boolean(req.board_only))}</section>
 ${req.status === 'closed' ? '<p>This request is closed. To follow up, send a new request.</p>' : `<section aria-labelledby="h-add"><h2 id="h-add" style="font-size:21px">Add details</h2>
 ${problemsBox(attach.problems || [])}
-<form class="stack" method="post" action="${e(action)}"${up ? ' enctype="multipart/form-data"' : ''}><div><label for="msg">Message to the board and manager${up ? ' <span class="hint">Optional when you add files.</span>' : ''}</label><textarea id="msg" name="message" maxlength="5000"${up ? '' : ' required'}></textarea></div>${up ? fileField() : ''}<div><button class="btn" type="submit">Add to my request</button></div></form></section>`}
+<form class="stack" method="post" action="${e(action)}"${up ? ' enctype="multipart/form-data"' : ''}><div><label for="msg">Message to the board${req.board_only ? '' : ' and manager'}${up ? ' <span class="hint">Optional when you add files.</span>' : ''}</label><textarea id="msg" name="message" maxlength="5000"${up ? '' : ' required'}></textarea></div>${up ? fileField() : ''}<div><button class="btn" type="submit">Add to my request</button></div></form></section>`}
 <p style="margin-top:32px"><small>${action.startsWith('/me/') ? 'Only you can see this page while signed in. Anyone with the request\'s private link can see it too.' : 'This page is private to whoever has its link.'}</small></p>`);
   return layout(pack, `Request ${req.id}`, '', body);
 }
@@ -266,7 +271,7 @@ export function desk(pack: Pack, staff: string, rows: DeskRow[], show: 'open' | 
     ? `<div class="table-wrap"><table><thead><tr><th scope="col">Request</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Urgency</th><th scope="col">Sent</th><th scope="col">Next deadline</th></tr></thead><tbody>${rows
         .map(
           (r) =>
-            `<tr><th scope="row"><a href="/desk/r/${e(r.id)}">${e(r.id)}</a></th><td>${e(r.title)}<br><small>${e(KINDS[r.kind].label)}</small></td><td>${statusBadge(r.status)}</td><td>${e(URGENCIES[r.urgency])}</td><td>${e(stampText(pack, r.created_at))}</td><td>${r.next_due ? dueText(pack, r.next_due) : '<small>None</small>'}</td></tr>`,
+            `<tr><th scope="row"><a href="/desk/r/${e(r.id)}">${e(r.id)}</a></th><td>${e(r.title)}<br><small>${e(KINDS[r.kind].label)}</small></td><td>${statusBadge(r.status)}${r.board_only ? `<br>${boardOnlyBadge}` : ''}</td><td>${e(URGENCIES[r.urgency])}</td><td>${e(stampText(pack, r.created_at))}</td><td>${r.next_due ? dueText(pack, r.next_due) : '<small>None</small>'}</td></tr>`,
         )
         .join('')}</tbody></table></div>`
     : `<p>No ${show} requests.</p>`;
@@ -341,6 +346,19 @@ ${canAct ? `<details><summary>Move it or take it off</summary>${open ? `<p><a hr
 ${body}</section>`;
 }
 
+/** Who sees a request, and the button that changes it. Someone who opens requests only never gets here for one kept to the board. */
+function audienceCard(req: RequestRow, canAct: boolean, access: DeskAccess): string {
+  if (access.requestsOnly || (!req.board_only && !access.sharedNotes)) return '';
+  const button = (action: string, label: string) => (canAct ? `<form method="post" action="/desk/r/${e(req.id)}"><input type="hidden" name="action" value="${action}"><button class="btn outline" type="submit">${label}</button></form>` : '');
+  const inner =
+    req.board_only === 'sender'
+      ? '<p style="margin-bottom:0"><strong>Only the board.</strong> The person who sent this asked for that, so it can\'t be shared from here. Don\'t forward it to the manager without asking them.</p>'
+      : req.board_only
+        ? `<p><strong>Only the board.</strong> Sign-ins that open requests only don't see it. If you share it, they can read everything on this page, internal notes included.</p>${button('share', 'Share it with the manager')}`
+        : `<p>Everyone on the staff desk, including sign-ins that open requests only. If you keep it to the board, they may already have read it or its email.</p>${button('board-only', 'Keep it to the board')}`;
+  return `<section class="card" aria-labelledby="h-who"><h2 id="h-who" style="font-size:21px">Who sees this</h2>${inner}</section>`;
+}
+
 /** What this person's sign-in changes on a request's page. */
 export interface DeskAccess {
   /** They can open requests and nothing else on the staff desk. */
@@ -375,7 +393,7 @@ ${problem ? `<div class="problems" role="alert">${e(problem)}</div>` : ''}
 <section aria-labelledby="h-req"><h2 id="h-req" style="font-size:21px">Request</h2>${requestBody(pack, req)}${files.sent}</section>
 <section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(pack, events, true, files.forEvent)}</section>
 ${canAct ? `<section aria-labelledby="h-reply"><h2 id="h-reply" style="font-size:21px">Reply or note</h2>
-<form class="stack" method="post" action="/desk/r/${e(req.id)}"><div><label for="text">Message <span class="hint">A reply shows on the requester's tracking page. A note stays with staff${access.sharedNotes && !access.requestsOnly ? ', including anyone whose sign-in opens requests only' : ''}.</span></label><textarea id="text" name="text" maxlength="5000" required></textarea></div>
+<form class="stack" method="post" action="/desk/r/${e(req.id)}"><div><label for="text">Message <span class="hint">A reply shows on the requester's tracking page. A note stays with staff${access.sharedNotes && !access.requestsOnly && !req.board_only ? ', including anyone whose sign-in opens requests only' : ''}.</span></label><textarea id="text" name="text" maxlength="5000" required></textarea></div>
 <div class="inline-form"><button class="btn" type="submit" name="action" value="reply">Post reply to requester</button><button class="btn outline" type="submit" name="action" value="note">Save internal note</button></div></form></section>` : '<p class="card"><strong>Read-only view.</strong> This sign-in can look at requests but not reply, add notes or change anything.</p>'}
 </div><aside>
 <section class="card" aria-labelledby="h-facts"><h2 id="h-facts" style="font-size:21px">Details</h2><dl class="facts">
@@ -388,6 +406,7 @@ ${part ? `<dt>Part</dt><dd><a href="/explorer?part=${e(part.id)}">${e(part.label
 ${requester ? `<dt>Signed in</dt><dd>${access.requestsOnly ? e(requester.email) : `<a href="/desk/people/${e(requester.id)}">${e(requester.email)}</a>`}<br><small>${requester.homes.length ? requester.homes.map(e).join('<br>') : 'Not linked to a home'}</small></dd>` : ''}</dl>
 ${canAct ? `<form method="post" action="/desk/r/${e(req.id)}" class="inline-form" style="margin-top:16px"><input type="hidden" name="action" value="status"><label for="status" class="sr">Status</label><select id="status" name="status">${statusOptions}</select><button class="btn outline" type="submit">Set status</button></form>` : ''}
 </section>
+${audienceCard(req, canAct, access)}
 <section class="card" aria-labelledby="h-clocks"><h2 id="h-clocks" style="font-size:21px">Deadlines</h2>${clockList(pack, clocks) || '<p>No deadlines running.</p>'}
 ${canStart ? `<form method="post" action="/desk/r/${e(req.id)}"><input type="hidden" name="action" value="start-clock"><p>When the application has everything the guidelines ask for, mark it complete. That starts the ${pack.community.clocks!.architecturalDecisionDays}-day decision clock.</p><button class="btn" type="submit">Application is complete</button></form>` : ''}
 ${stopButtons}</section>
