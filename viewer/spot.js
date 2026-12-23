@@ -30,10 +30,22 @@ function start(box) {
     return [sheet.from[0] + (v.left + v.width / 2 - s.left) / scale, sheet.to[1] - (v.top + v.height / 2 - s.top) / scale];
   };
 
+  /** Moves a street name that would be cut off at the edge of the photo back onto it. */
+  function tuck() {
+    const s = sheet.el.getBoundingClientRect();
+    const shift = (from, to, a, b) => Math.max(0, a + 3 - from) || Math.min(0, b - 3 - to);
+    for (const name of sheet.el.querySelectorAll('.spot-street')) {
+      name.style.translate = '';
+      const r = name.getBoundingClientRect();
+      name.style.translate = `${shift(r.left, r.right, s.left, s.right)}px ${shift(r.top, r.bottom, s.top, s.bottom)}px`;
+    }
+  }
+
   /** Draws the photo at this scale with a spot in the middle of the window. */
   function zoom(next, [x, y]) {
     scale = Math.min(MOST, Math.max(whole(), next));
     sheet.el.style.width = `${sheet.wide * scale}px`;
+    tuck();
     view.scrollTo((x - sheet.from[0]) * scale - view.clientWidth / 2, (sheet.to[1] - y) * scale - view.clientHeight / 2);
   }
 
