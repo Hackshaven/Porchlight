@@ -13,6 +13,7 @@ import { clip, problemsBox, projectHref, shell, type BoardContext } from './page
 import { stampText } from './pages-requests.ts';
 import { soundsPrivate } from './private-text.ts';
 import { timeZoneOf } from './requests.ts';
+import { secondsOf, STAMPED } from './transcript.ts';
 
 export const INBOX = '/desk/board/inbox';
 export const itemHref = (id: number) => `${INBOX}/${id}`;
@@ -25,6 +26,7 @@ const STYLE = `
 .inbox p{margin:0;overflow-wrap:anywhere}
 .address{font:700 17px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere;user-select:all;background:var(--tint);border-radius:6px;padding:12px 16px}
 .message{white-space:pre-line;overflow-wrap:anywhere;margin:0}
+.message :target{background:var(--warm);outline:2px solid var(--highlight);scroll-margin-top:24px}
 input[type=file]{min-height:48px;width:100%;font:17px/1.4 var(--body)}
 `;
 
@@ -126,6 +128,18 @@ ${soundsPrivate(f.text) ? '<p class="callout"><strong>Some of it sounds private.
 
 const placeLink = (about: BoardItem | null) => (about ? `<a href="${about.kind === 'project' ? projectHref(about.id) : meetingHref(about)}">${e(about.kind === 'project' ? `${about.id}: ${about.title}` : `${about.title}, ${showDate(about.on_date!)}`)}</a>` : '');
 
+/** A transcript's lines, each with a name to link to: #t-341 for the one at 5:41. */
+function withPlaces(text: string): string {
+  const seen = new Set<number>();
+  return text.split('\n').map((l) => {
+    const stamp = STAMPED.exec(l);
+    const at = stamp ? secondsOf(stamp[1]) : -1;
+    if (at < 0 || seen.has(at)) return e(l);
+    seen.add(at);
+    return `<span id="t-${at}">${e(l)}</span>`;
+  }).join('\n');
+}
+
 export function filedPage(pack: Pack, ctx: BoardContext, x: FiledRow, about: BoardItem | null, projects: BoardItem[], dates: BoardItem[], notice = '', problems: string[] = []): string {
   const draft = ctx.canAct && about?.kind === 'date' && isMeeting(pack, about) && x.kind !== 'email'
     ? `<div class="actions"><a class="btn" href="${e(newMinutesHref(about, { from: x.id }))}">Draft minutes from this</a></div>`
@@ -136,7 +150,7 @@ export function filedPage(pack: Pack, ctx: BoardContext, x: FiledRow, about: Boa
     : '';
   const inner = `<p class="label">${placeLink(about)}</p><h1>${e(x.title)}</h1>${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}
 <p class="meta"><span class="badge cat">${KIND_WORDS[x.kind]}</span> ${[from(x), `filed ${e(stampText(pack, x.filed_at))} by ${e(x.filed_by)}`].filter(Boolean).join(' · ')}</p>
-${draft}<section class="card" aria-label="Text"><p class="message">${e(x.text)}</p></section>${change}`;
+${draft}<section class="card" aria-label="Text"><p class="message">${x.kind === 'recording' ? withPlaces(x.text) : e(x.text)}</p></section>${change}`;
   return shell(pack, ctx, x.about_kind === 'project' ? '/desk/board/projects' : '/desk/board/calendar', x.title, inner, STYLE);
 }
 

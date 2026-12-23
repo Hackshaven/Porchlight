@@ -70,6 +70,14 @@ const movesIn = (lines: Said[]) => actsIn(lines, iMove, THEY_MOVED, WAS_MADE);
 const makesOne = (l: Said) => doesIn(l, iMove);
 const secondsIn = (lines: Said[]) => actsIn(lines, iSecond, THEY_SECONDED, WAS_SECONDED);
 
+/** What people say when they agree without a vote: "Everyone okay with that?", "I'm good." */
+const AGREES = /\b(?:everyone|everybody|all|you|we(?:['’]re)?|I(?:['’]m| am)?) (?:all )?(?:okay|ok|fine|good|happy|comfortable|agree(?:d|s)?)\b|\b(?:agreed|sounds good|no objections?)\b/i;
+/** Whether these words make a motion, call a vote, or are someone's vote or agreement. */
+export function decides(text: string): boolean {
+  const line = [{ who: '', text }];
+  return movesIn(line).length > 0 || secondsIn(line).length > 0 || votesIn(line).last >= 0 || UNANIMOUS.test(text) || AGREES.test(text);
+}
+
 /** Whether a voice the recorder didn't name does this. */
 const byNobodyNamed = (lines: Said[], mine: typeof iMove) => lines.some((l) => !l.who && doesIn(l, mine));
 

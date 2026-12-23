@@ -94,6 +94,12 @@ export const soundsPrivate = (text: string) => CLOSED.test(text) || text.include
 
 const CONTACT = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?<![\d-])(?:\+?1[-. ])?(?:\(\d{3}\)\s?|\d{3}[-. ])?\d{3}[-.]\d{4}(?![\d-])|(?<![\d-])\d{3}[-.]\d{3}[-.]\d{4,6}(?![\d-])/g;
 
+/**
+ * Recorders also write a phone number with only spaces, or none. In a report, digits like that are a
+ * table's or an invoice's. A comma or period with no space after it is inside an amount.
+ */
+const SPOKEN_NUMBER = /(?<![\d$-] ?|[.,])(?:\+?1[-. ]?)?(?:\(\d{3}\) ?\d{3} \d{4}|\d{3} \d{3} \d{4}|\d{10})(?!,?\d)/g;
+
 function takeAddresses(text: string, count: () => void): string {
   return text.replace(ADDRESS, (all, number: string, first: string, second: string | undefined, street: string | undefined) => {
     const next = bare(second || '');
@@ -282,7 +288,8 @@ export function cleanTexts(texts: string[], { known = [], spoken = false }: Clea
   const knownIn = knownFinder(known);
   const first = firstNamesOf(known);
   const counts = texts.map(() => 0);
-  let out = texts.map((t, i) => takeAddresses(t.replace(CONTACT, () => ((counts[i] += 1), CONTACT_REMOVED)), () => (counts[i] += 1)));
+  const contact = (i: number) => () => ((counts[i] += 1), CONTACT_REMOVED);
+  let out = texts.map((t, i) => takeAddresses((spoken ? t.replace(SPOKEN_NUMBER, contact(i)) : t).replace(CONTACT, contact(i)), () => (counts[i] += 1)));
   const people = new Set<string>();
   const unsure = texts.map(() => false);
   out = out.map((t, i) => {
