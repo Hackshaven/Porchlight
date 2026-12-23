@@ -1,0 +1,283 @@
+// The board room's minutes pages: starting a draft, choosing what the AI reads, checking and
+// approving, and the finished document. See docs/minutes.md.
+
+import type { Pack } from './types.ts';
+import { showDate } from './clocks.ts';
+import { meetingHref, type BoardItem, type DecisionRow } from './board.ts';
+import type { FiledRow } from './intake.ts';
+import { escapeHtml as e } from './markdown.ts';
+import { MINUTES_MAX, minutesTopics, outcomeOf, peopleIn, withoutPlaces, type CleanPart, type FollowUp, type MinutesDetails, type MinutesRow } from './minutes.ts';
+import { clip, problemsBox, projectHref, shell, type BoardContext } from './pages-board.ts';
+import { stampText } from './pages-requests.ts';
+import { mayName } from './private-text.ts';
+import { partName } from './transcript.ts';
+
+export const MINUTES = '/desk/board/minutes';
+export const minutesHref = (id: number) => `${MINUTES}/${id}`;
+export const newMinutesHref = (m: BoardItem, o: { from?: number; by?: 'hand' } = {}) => `${MINUTES}/new?meeting=${encodeURIComponent(m.id)}${o.from ? `&from=${o.from}` : ''}${o.by ? '&by=hand' : ''}`;
+
+const STYLE = `
+.minutes{background:var(--raised);border:1px solid var(--line);border-radius:6px;padding:20px 28px 24px;margin:0 0 20px;overflow-wrap:anywhere}
+.minutes h2{font-size:26px;margin:0 0 4px}
+.minutes h3{font-size:19px;margin:22px 0 6px}
+.minutes ul{margin:0 0 8px;padding-left:20px}
+.minutes li{margin:6px 0}
+.minutes p{margin:6px 0}
+.minutes dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 16px;margin:14px 0}
+.minutes dt{font-weight:700}
+.minutes dd{margin:0;white-space:pre-line}
+.minutes .motion{border-left:4px solid var(--brand);padding:4px 0 4px 14px;margin:10px 0}
+.minutes mark{border:1px solid var(--accent);color:var(--ink);font-weight:700;padding:0 4px;border-radius:4px;background:var(--warm)}
+.minutes .at{color:var(--muted);font-size:14px;white-space:nowrap}
+.minutes table{margin:8px 0}
+@media (max-width:520px){.minutes{padding:16px 18px}.minutes dl{grid-template-columns:1fr;gap:0}.minutes dd{margin-bottom:8px}}
+.pages{list-style:none;margin:0 0 16px;padding:0}
+.pages li{border-bottom:1px solid var(--line);padding:6px 0}
+.pages details{margin:0 0 8px 32px}
+.check{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:700}
+.check input{width:22px;height:22px;flex:none}
+.who{display:grid;gap:14px;max-width:720px;margin-bottom:20px}
+.who label{display:block;font-weight:700;margin-bottom:6px}
+.who .hint{display:block;font-weight:400;color:var(--muted);font-size:15px}
+.follow{list-style:none;margin:0 0 20px;padding:0}
+.follow li{border-bottom:1px solid var(--line);padding:10px 0}
+.follow p{margin:0}
+.follow a{display:inline-flex;align-items:center;min-height:44px;font-weight:700;margin-right:20px}
+input[type=file]{min-height:48px;width:100%;font:17px/1.4 var(--body)}
+@media print{header.site,footer.site,.footer-sky,.skip,.board-nav,.proto,.noprint,.board-main>.label,.wrap>.label{display:none!important}.board{display:block;margin:0}.minutes{border:0;padding:0;background:none}body{background:#fff}}
+`;
+
+export const STATUS_WORDS: Record<MinutesRow['status'], string> = { draft: 'Draft to check', checked: 'Ready for the board', approved: 'Approved' };
+const badge = (m: Pick<MinutesRow, 'status'>) => `<span class="badge${m.status === 'approved' ? ' done' : m.status === 'draft' ? ' waiting' : ''}">${STATUS_WORDS[m.status]}</span>`;
+
+const meetingName = (m: BoardItem) => `${m.title}, ${showDate(m.on_date!)}`;
+export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+const longDay = (date: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(`${date}T00:00:00Z`));
+
+/**
+ * The minutes as a document. For the person checking, it keeps the places in the recording and
+ * marks the [check: …] notes; the copy for everyone else leaves the places out.
+ */
+export function minutesDocument(pack: Pack, meeting: BoardItem | null, m: Pick<MinutesRow, 'details' | 'text' | 'status' | 'approved_on'>, checking: boolean, level = 2): string {
+  const d = m.details;
+  const h = (n: number, text: string) => `<h${level + n}>${text}</h${level + n}>`;
+  const line = (t: string) =>
+    e(checking ? t : withoutPlaces(t))
+      .replace(/\[check: ([^\]]*)\]/g, '<mark>check: $1</mark>')
+      .replace(/\[((?:From )?(?:\d{1,3}(?::\d\d){1,2}|Part \d+)[^\]]*)\]/gi, '<span class="at">$1</span>');
+  const facts: Array<[string, string]> = [
+    ['Date', meeting?.on_date ? longDay(meeting.on_date) : ''], ['Time', d.time], ['Place', d.place],
+    ['Present', peopleIn(d.present).join('\n')], ['Absent', peopleIn(d.absent).join('\n')],
+  ];
+  const actions: Array<{ who: string; text: string }> = [];
+  const topics = minutesTopics(m.text)
+    .map((t) => {
+      let html = t.title ? h(1, line(t.title)) : '';
+      let points: string[] = [];
+      const flush = () => {
+        if (points.length) html += `<ul>${points.map((p) => `<li>${p}</li>`).join('')}</ul>`;
+        points = [];
+      };
+      for (const l of t.lines) {
+        if (l.kind === 'point') {
+          points.push(line(l.text));
+          continue;
+        }
+        if (l.kind === 'action') {
+          actions.push({ who: line(l.who || ''), text: line(capital(l.text)) });
+          continue;
+        }
+        flush();
+        html += l.kind === 'motion' ? `<p class="motion"><strong>Decision:</strong> ${line(l.text)}</p>` : `<p>${line(l.text)}</p>`;
+      }
+      flush();
+      // A topic with nothing but tasks says where they went.
+      return t.title && t.lines.length && t.lines.every((l) => l.kind === 'action') ? `${html}<p>See the action items.</p>` : html;
+    })
+    .join('');
+  const state = m.status === 'approved' && m.approved_on ? `Approved by the board on ${e(longDay(m.approved_on))}.` : 'Draft for the board to review. Not approved yet.';
+  const end = [d.ended ? `The meeting ended at ${e(d.ended.replace(/\.$/, ''))}.` : '', d.next ? `Next meeting: ${e(d.next.replace(/\.$/, ''))}.` : ''].filter(Boolean);
+  return `${h(0, `${e(meeting?.title || 'Board meeting')}: minutes${m.status === 'approved' ? '' : ' (DRAFT)'}`)}
+<p><strong>${e(pack.community.name)}</strong><br>${state}</p>
+<dl>${facts.filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${e(v)}</dd>`).join('')}</dl>
+${topics}
+${actions.length ? `${h(1, 'Action items')}<table><thead><tr><th scope="col">Who</th><th scope="col">What</th></tr></thead><tbody>${actions.map((a) => `<tr><td>${a.who}</td><td>${a.text}</td></tr>`).join('')}</tbody></table>` : ''}
+${end.length ? `${h(1, 'Adjournment')}<p>${end.join(' ')}</p>` : ''}`;
+}
+
+/** The document on its own, as a file Word and Google Docs open with its headings and table. */
+export function minutesFile(pack: Pack, meeting: BoardItem | null, m: MinutesRow): string {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>${e(meeting?.title || 'Board meeting')}: minutes</title>
+<style>body{font:12pt/1.45 Georgia,serif;max-width:7in;margin:0.5in auto;color:#000}dt{font-weight:bold}dd{margin:0 0 8pt;white-space:pre-line}td,th{border:1px solid #888;padding:4pt 8pt;text-align:left;vertical-align:top}table{border-collapse:collapse}</style></head>
+<body>${minutesDocument(pack, meeting, m, false, 1)}</body></html>`;
+}
+
+const crumb = (m: BoardItem) => `<p class="label"><a href="${meetingHref(m)}">${e(meetingName(m))}</a></p>`;
+
+function detailFields(d: MinutesDetails, whole: boolean): string {
+  const short = (key: keyof MinutesDetails, label: string, hint: string) => `<div><label for="m-${key}">${label}${hint ? `<span class="hint">${hint}</span>` : ''}</label><input id="m-${key}" name="${key}" type="text" maxlength="200" value="${e(d[key])}"></div>`;
+  const list = (key: keyof MinutesDetails, label: string, hint: string, need = false) => `<div><label for="m-${key}">${label}<span class="hint">${hint}</span></label><textarea id="m-${key}" name="${key}" maxlength="2000"${need ? ' required' : ''} style="min-height:${need ? 130 : 80}px">\n${e(d[key])}</textarea></div>`;
+  return `${list('present', 'Who was there', 'One person on each line with their role, such as "Riley Stone, President". Only these names, and companies, stay in the draft. For owners, write a number, such as "4 owners".', true)}
+${whole ? list('absent', 'Who was absent', 'Optional. One on each line.') : ''}
+${short('time', 'When it started', 'Such as 6:05 PM.')}
+${short('place', 'Where it was', 'Such as the clubhouse, or Zoom.')}
+${whole ? `${short('ended', 'When it ended', '')}${short('next', 'Next meeting', '')}` : ''}`;
+}
+
+const hiddenDetails = (d: MinutesDetails) => Object.entries(d).map(([k, v]) => `<textarea name="${k}" hidden aria-hidden="true">\n${e(v)}</textarea>`).join('');
+
+const FORMAT_HINT = 'Start a topic with #, a motion or decision with !, a point with a dash, and an action item with &gt; and who has it, such as "&gt; Riley: get a second bid".';
+
+const textField = (label: string, hint: string, text: string) => `<div><label for="m-text">${label}<span class="hint">${hint}</span></label><textarea id="m-text" name="text" maxlength="${MINUTES_MAX}" required style="min-height:460px">\n${e(text)}</textarea></div>`;
+
+export interface NewMinutes {
+  details: MinutesDetails;
+  /** Notes and transcripts filed with the meeting. */
+  filed: FiledRow[];
+  from: number;
+  pasted?: string;
+}
+
+export function newMinutesPage(pack: Pack, ctx: BoardContext, m: BoardItem, aiOn: boolean, v: NewMinutes, problems: string[] = []): string {
+  const source = v.filed.length
+    ? `<div><label for="m-from">Use something filed with this meeting</label><select id="m-from" name="from"><option value="">None of these</option>${v.filed.map((f) => `<option value="${f.id}"${f.id === v.from ? ' selected' : ''}>${e(clip(f.title, 80))}</option>`).join('')}</select></div>`
+    : '';
+  const inner = `${crumb(m)}<h1>Draft the minutes</h1>${problemsBox(problems)}
+${aiOn ? '<p>An AI writes the draft from the transcript of the recording, or from your notes. First you see everything it will read, with owners\' names taken out, and choose what to leave out. Then you check the draft against the recording.</p>' : '<p class="callout">The AI isn\'t turned on for this site, so write the minutes yourself.</p>'}
+${aiOn ? `<form method="post" action="${e(newMinutesHref(m))}" enctype="multipart/form-data" class="stack"><input type="hidden" name="step" value="look"><input type="hidden" name="next" value="${e(v.details.next)}">
+${detailFields(v.details, false)}
+${source}
+<div><label for="m-file">${v.filed.length ? 'Or choose a text file' : 'The transcript or notes, as a text file'}<span class="hint">From Plaud, Zoom or another recorder (.txt, .srt or .vtt), or notes (.txt or .md).</span></label><input id="m-file" name="file" type="file" accept=".txt,.srt,.vtt,.md,text/plain"></div>
+<div><label for="m-paste">Or paste it here</label><textarea id="m-paste" name="paste" style="min-height:160px">\n${e(v.pasted || '')}</textarea></div>
+<div><button class="btn" type="submit">See what the AI will read</button></div></form>` : ''}
+<p><a href="${e(newMinutesHref(m, { by: 'hand' }))}">Write the minutes yourself${aiOn ? ' instead' : ''}</a></p>`;
+  return shell(pack, ctx, MINUTES, 'Draft the minutes', inner, STYLE);
+}
+
+export function writeMinutesPage(pack: Pack, ctx: BoardContext, m: BoardItem, details: MinutesDetails, text: string, problems: string[] = []): string {
+  const inner = `${crumb(m)}<h1>Write the minutes</h1>${problemsBox(problems)}
+<p>This starts from the projects that came to the meeting and the decisions already in the log. Fill in the rest, and take out each [check: …] note as you go.</p>
+<form method="post" action="${e(newMinutesHref(m, { by: 'hand' }))}" enctype="multipart/form-data" class="stack"><input type="hidden" name="step" value="hand">
+${detailFields(details, true)}
+${textField('The minutes', `${FORMAT_HINT} Leave out owners' names.`, text)}
+<div><button class="btn" type="submit">Save the draft</button></div></form>`;
+  return shell(pack, ctx, MINUTES, 'Write the minutes', inner, STYLE);
+}
+
+export interface PartChoice extends CleanPart {
+  use: boolean;
+}
+
+export function choosePartsPage(pack: Pack, ctx: BoardContext, m: BoardItem, details: MinutesDetails, parts: PartChoice[], speakers: Array<{ name: string; said: string }>, names: string[], known: string[], problems: string[] = [], who: string[] = []): string {
+  const removed = parts.reduce((n, p) => n + p.removed, 0);
+  const closed = parts.filter((p) => p.closed).length;
+  const list = parts
+    .map((p, i) => `<li><input type="hidden" name="at-${i}" value="${p.from ?? ''}-${p.to ?? ''}"><input type="hidden" name="closed-${i}" value="${p.closed ? 1 : ''}"><label class="check"><input type="checkbox" name="use-${i}" value="1"${p.use ? ' checked' : ''}> ${e(partName(p))}${p.closed ? ' <span class="badge waiting">May be private</span>' : ''}${mayName(p.text, known) ? ' <span class="badge waiting">May name someone</span>' : ''}</label>
+<details><summary>${e(clip(p.text.replace(/\s+/g, ' '), 90) || 'No text')}</summary><label for="t-${i}" class="sr">Text of ${e(partName(p))}</label><textarea id="t-${i}" name="text-${i}" style="min-height:260px">\n${e(p.text)}</textarea></details></li>`)
+    .join('');
+  const people = speakers.length
+    ? `<section aria-labelledby="h-who"><h2 id="h-who">Who is speaking?</h2><p>The recorder didn't know these voices. Naming them helps the draft say who made each motion. Leave one empty if you aren't sure or it's an owner.</p><div class="who">${speakers
+        .map((s, i) => `<div><input type="hidden" name="speaker-${i}" value="${e(s.name)}"><label for="who-${i}">${e(s.name)}<span class="hint">Said: "${e(clip(s.said, 140))}"</span></label><input id="who-${i}" name="who-${i}" type="text" maxlength="60" list="who-list" value="${e(who[i] || '')}"></div>`)
+        .join('')}</div><datalist id="who-list">${names.map((n) => `<option value="${e(n)}"></option>`).join('')}</datalist></section>`
+    : '';
+  const inner = `${crumb(m)}<h1>Choose what the AI reads</h1>${problemsBox(problems)}
+<p>${parts.length} part${parts.length === 1 ? '' : 's'} to choose from. ${removed ? `${removed} name${removed === 1 ? ' or contact detail was' : 's and contact details were'} taken out.` : parts.some((p) => /\[(?:name|address|contact) removed\]/.test(p.text)) ? 'Names and contact details were already taken out when it was filed.' : 'No names or contact details were found to take out.'}</p>
+<p class="callout"><strong>The AI reads the parts you tick, as they're shown here.</strong> Untick anything from a closed session, talk from before and after the meeting, and anything about one owner. Open a part to change its text.${closed ? ` ${closed === 1 ? 'One part sounds' : `${closed} parts sound`} private, so ${closed === 1 ? 'it starts' : 'they start'} unticked.` : ''}</p>
+<form method="post" action="${e(newMinutesHref(m))}" enctype="multipart/form-data"><input type="hidden" name="step" value="draft">${hiddenDetails(details)}
+${people}
+<h2>The recording</h2>
+<ul class="pages">${list}</ul>
+<p>It can take up to two minutes. The draft stays a draft until someone has checked it.</p>
+<div class="actions"><button class="btn" type="submit">Write the draft</button><a class="btn outline" href="${e(newMinutesHref(m))}">Start over</a></div></form>`;
+  return shell(pack, ctx, MINUTES, 'Choose what the AI reads', inner, STYLE);
+}
+
+/** A motion or action item, and what the board room already has about it. */
+export interface FollowUpLink extends FollowUp {
+  n: number;
+  project: BoardItem | null;
+  /** For a motion: the decision already in the log. */
+  decision?: DecisionRow;
+}
+
+function followUpSection(ctx: BoardContext, m: MinutesRow, links: FollowUpLink[]): string {
+  if (!links.length || !ctx.canAct) return '';
+  const ref = (l: FollowUpLink) => `minutes=${m.id}.${l.n}`;
+  const items = links
+    .map((l) => {
+      const text = `<p>${l.kind === 'motion' ? '<strong>Decision:</strong> ' : `<strong>${e(l.who || 'Unassigned')}:</strong> `}${e(capital(l.text))}</p>`;
+      if (l.kind === 'motion') {
+        return `<li>${text}${l.decision ? `<p class="meta">Already in the decision log${outcomeOf(l.text).result ? '' : `: ${e(l.decision.result)}`}.</p>` : `<a href="/desk/board/decisions?${ref(l)}#record">Put it in the decision log<span class="sr">: ${e(clip(l.text, 80))}</span></a>`}</li>`;
+      }
+      return `<li>${text}${l.project ? `<a href="${projectHref(l.project.id)}?${ref(l)}#change">Add it to ${e(l.project.id)}'s next step<span class="sr">: ${e(clip(l.text, 80))}</span></a>` : ''}<a href="/desk/board/projects/new?${ref(l)}">Start a project with it<span class="sr">: ${e(clip(l.text, 80))}</span></a></li>`;
+    })
+    .join('');
+  return `<section class="noprint" aria-labelledby="h-follow"><h2 id="h-follow">Put the decisions and tasks where they belong</h2><p>Each link opens a form that's already filled in. Nothing is saved until you press its button.</p><ul class="follow">${items}</ul></section>`;
+}
+
+export interface MinutesView {
+  meeting: BoardItem | null;
+  links: FollowUpLink[];
+  /** It may name someone who isn't on the list of who was there. */
+  names: boolean;
+  /** Who wrote what's typed in the form, when a save was turned down. */
+  typed?: { details: MinutesDetails; text: string };
+  notice?: string;
+  /** The minutes were just checked or approved, so what the page says about that is news. */
+  fresh?: boolean;
+  problems?: string[];
+}
+
+export function minutesPage(pack: Pack, ctx: BoardContext, m: MinutesRow, v: MinutesView): string {
+  const here = minutesHref(m.id);
+  const seen = `<input type="hidden" name="seen" value="${m.revision}">`;
+  const news = v.fresh ? ' role="status"' : '';
+  const state = m.status === 'draft'
+    ? `<p class="callout noprint"><strong>${m.drafted_by === 'ai' ? 'An AI wrote this draft, and it can be wrong.' : 'This is a draft.'}</strong> Check it against the recording, above all the motions, votes and amounts. ${m.drafted_by === 'ai' ? 'The times after each line say where to listen. ' : ''}Fix what's off, then mark it checked.</p>`
+    : m.status === 'checked'
+      ? `<p class="callout noprint"${news}>Checked by ${e(m.checked_by || '')} ${e(stampText(m.checked_at || m.updated_at))}. The board can approve them now.</p>`
+      : `<p class="callout noprint"${news}>Approved by the board on ${e(showDate(m.approved_on!))}. Recorded by ${e(m.approved_by || '')} ${e(stampText(m.approved_at!))}.</p>`;
+  const names = v.names && m.status !== 'approved' ? '<p class="callout noprint"><strong>This may name someone who isn\'t on the list of who was there.</strong> Minutes usually say "an owner" instead.</p>' : '';
+  const files = `<div class="actions noprint"><a class="btn outline" href="${here}.html">Download for Word or Google Docs</a></div>`;
+  const now = v.typed || m;
+  const edit = ctx.canAct && m.status !== 'approved'
+    ? `<section class="noprint" aria-labelledby="h-edit"><h2 id="h-edit">${m.status === 'draft' ? 'Fix the draft' : 'Change the minutes'}</h2><form method="post" action="${here}" enctype="multipart/form-data" class="stack">${seen}
+${textField('The minutes', `${FORMAT_HINT} Take out each [check: …] note once you've listened. The times in brackets don't show in the finished minutes.`, now.text)}
+${detailFields(now.details, true)}
+<div class="actions"><button class="btn" type="submit" name="form-action" value="check">${m.status === 'draft' ? "I've checked it" : 'Save, still checked'}</button><button class="btn outline" type="submit" name="form-action" value="save">Save as a draft</button></div></form></section>`
+    : '';
+  const approve = ctx.canAct && m.status === 'checked'
+    ? `<section class="card noprint" aria-labelledby="h-approve"><h2 id="h-approve">When the board approves them</h2><form method="post" action="${here}" class="stack">${seen}<input type="hidden" name="form-action" value="approve"><div><label for="m-on">The day the board approved them<span class="hint">Usually the next meeting. If the board asked for corrections, make them first.</span></label><input id="m-on" name="on" type="date" value="${e(ctx.today)}" max="${e(ctx.today)}" required></div><div><button class="btn" type="submit">Record the approval</button></div></form></section>`
+    : '';
+  const reopen = ctx.canAct && m.status === 'approved'
+    ? `<details class="noprint"><summary>Correct approved minutes</summary><form method="post" action="${here}"><input type="hidden" name="form-action" value="reopen"><p>The board has to approve them again after a correction.</p><button class="btn outline" type="submit">Open them for a correction</button></form></details>`
+    : '';
+  const remove = ctx.canAct && m.status !== 'approved'
+    ? `<details class="noprint"><summary>Delete these minutes</summary><form method="post" action="${here}"><input type="hidden" name="form-action" value="remove"><button class="btn outline" type="submit">Delete them</button></form></details>`
+    : '';
+  const inner = `${v.meeting ? crumb(v.meeting) : `<p class="label"><a href="${MINUTES}">Minutes</a></p>`}<h1 class="noprint">Minutes ${badge(m)}</h1>${v.notice ? `<p role="status" class="callout noprint">${e(v.notice)}</p>` : ''}${problemsBox(v.problems || [])}
+${state}${names}
+<article class="minutes">${minutesDocument(pack, v.meeting, m, m.status === 'draft')}</article>
+<p class="meta noprint">${m.drafted_by === 'ai' ? 'Drafted by an AI' : 'Written'} ${e(stampText(m.created_at))} for ${e(m.created_by)}. Last changed ${e(stampText(m.updated_at))} by ${e(m.updated_by)}.</p>
+${files}${approve}${m.status === 'draft' ? '' : followUpSection(ctx, m, v.links)}${edit}${reopen}${remove}`;
+  return shell(pack, ctx, MINUTES, 'Minutes', inner, STYLE);
+}
+
+export function minutesHome(pack: Pack, ctx: BoardContext, all: Array<{ minutes: MinutesRow; meeting: BoardItem | null }>, missing: BoardItem[], notice = ''): string {
+  const row = ({ minutes: m, meeting }: { minutes: MinutesRow; meeting: BoardItem | null }) => `<li><time datetime="${e(meeting?.on_date || '')}">${meeting?.on_date ? e(showDate(meeting.on_date).replace(/^\w+, /, '')) : ''}</time><div><a href="${minutesHref(m.id)}">${e(meeting?.title || 'Minutes')}</a> ${badge(m)}${m.status === 'approved' ? `<small>Approved ${e(showDate(m.approved_on!))}</small>` : m.status === 'checked' ? `<small>Checked by ${e(m.checked_by || '')}</small>` : `<small>${m.drafted_by === 'ai' ? 'Drafted by an AI' : 'Written'} for ${e(m.created_by)}</small>`}</div></li>`;
+  const without = missing.length && ctx.canAct
+    ? `<section aria-labelledby="h-missing"><h2 id="h-missing">Meetings with no minutes here</h2><ul class="dates">${missing.map((d) => `<li><time datetime="${e(d.on_date!)}">${e(showDate(d.on_date!).replace(/^\w+, /, ''))}</time><div><a href="${e(newMinutesHref(d))}">Draft the minutes<span class="sr"> of the ${e(d.title)}</span></a><small>${e(d.title)}</small></div></li>`).join('')}</ul></section>`
+    : '';
+  const inner = `<h1>Minutes</h1>${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}
+<p>An AI can draft a meeting's minutes from its recording's transcript. A person checks the draft, and it stays a draft until the board approves it.</p>
+${all.length ? `<ul class="dates">${all.map(row).join('')}</ul>` : '<p>No minutes here yet.</p>'}${without}`;
+  return shell(pack, ctx, MINUTES, 'Minutes', inner, STYLE);
+}
+
+/** The part of a meeting's page about its minutes. Nothing before the meeting's day. */
+export function minutesSection(ctx: BoardContext, meeting: BoardItem, minutes: MinutesRow[]): string {
+  if (!minutes.length && (!ctx.canAct || meeting.on_date! > ctx.today)) return '';
+  const list = minutes.map((m) => `<p>${badge(m)} <a href="${minutesHref(m.id)}">${m.status === 'draft' ? 'Check the draft' : 'Read the minutes'}</a>${m.status === 'approved' ? ` <span class="meta">Approved ${e(showDate(m.approved_on!))}</span>` : ''}</p>`).join('');
+  return `<section aria-labelledby="h-minutes"><h2 id="h-minutes">Minutes</h2>${list || `<p>No minutes yet.</p><p><a class="btn outline" href="${e(newMinutesHref(meeting))}">Draft the minutes</a></p>`}</section>`;
+}

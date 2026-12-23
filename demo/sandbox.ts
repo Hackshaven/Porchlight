@@ -165,7 +165,8 @@ export class DemoSandbox {
     if (sent && (path === '/request' || path.startsWith('/forms/'))) {
       this.storage.sql.exec('INSERT INTO demo_links (request_id, token) SELECT id, ? FROM requests ORDER BY rowid DESC LIMIT 1', sent[1]);
     }
-    if (!(response.headers.get('content-type') || '').startsWith('text/html')) return response;
+    // Minutes are downloaded as HTML, and the bar isn't part of them.
+    if (!(response.headers.get('content-type') || '').startsWith('text/html') || response.headers.has('content-disposition')) return response;
     return new Response(withDemoBar(await response.text(), pack, this.side(path, request)), response);
   }
 

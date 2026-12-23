@@ -7,6 +7,7 @@ import { daysBetween, dueDate, wallTime } from './clocks.ts';
 import { CsvError, parseCsv, toCsv } from './csv.ts';
 import type { CalendarEvent } from './ics.ts';
 import { dayLabel, listWords, monthLabel } from './findings.ts';
+import { openMinutes } from './minutes.ts';
 import { draftPackets } from './packets.ts';
 import { REPORT_WORDS, reportsWaiting } from './reports.ts';
 
@@ -966,6 +967,33 @@ export async function boardSummary(db: Database, pack: Pack, day: string): Promi
       when: m.on_date,
     });
   }
+  const minutes = await openMinutes(db);
+  // The board approves minutes at its next meeting, so checked ones wait until that's close.
+  const ready = minutes.filter((m) => m.status === 'checked');
+  if (ready.length && meeting && daysBetween(day, meeting.item.on_date!) <= 14) {
+    const on = dates.find((d) => d.id === ready[0].meeting_id)?.on_date;
+    needs.push({
+      tone: 'info',
+      label: `For ${showShort(meeting.item.on_date!)}`,
+      title: ready.length === 1 ? `Approve the ${on ? `${showShort(on)} ` : ''}minutes` : `Approve the minutes of ${ready.length} meetings`,
+      text: 'They have been checked and are ready for the board to approve.',
+      href: ready.length === 1 ? `/desk/board/minutes/${ready[0].id}` : '/desk/board/minutes',
+      action: 'Read the minutes',
+      when: meeting.item.on_date!,
+    });
+  }
+  for (const m of minutes.filter((x) => x.status === 'draft').slice(0, 2)) {
+    const d = dates.find((x) => x.id === m.meeting_id);
+    needs.push({
+      tone: 'info',
+      label: d?.on_date ? `Meeting of ${showShort(d.on_date)}` : 'Minutes',
+      title: `Check the draft minutes${d ? ` of the ${d.title}` : ''}`,
+      text: `${m.drafted_by === 'ai' ? 'An AI wrote the draft' : 'The draft is written'}. Someone who was there should check it against the recording.`,
+      href: `/desk/board/minutes/${m.id}`,
+      action: 'Check the draft',
+      when: day,
+    });
+  }
   needs.sort((a, b) => (a.tone === 'late' ? 0 : 1) - (b.tone === 'late' ? 0 : 1) || a.when.localeCompare(b.when));
 
   const running = await db
@@ -1003,6 +1031,8 @@ export async function recentChanges(db: Database, pack: Pack, since: string): Pr
   }
   const decisions = await db.prepare('SELECT decided_on, text, created_at FROM board_decisions WHERE removed_at IS NULL AND created_at >= ? ORDER BY created_at DESC LIMIT 4').bind(since).all<{ decided_on: string; text: string; created_at: string }>();
   for (const d of decisions.results) lines.push({ at: d.created_at, text: `Decision recorded: ${firstSentence(d.text, 100)}` });
+  const filed = await db.prepare('SELECT title, filed_at FROM board_filed WHERE removed_at IS NULL AND filed_at >= ? ORDER BY filed_at DESC LIMIT 4').bind(since).all<{ title: string; filed_at: string }>();
+  for (const f of filed.results) lines.push({ at: f.filed_at, text: `Filed: ${firstSentence(f.title, 100)}` });
   const counts = await db
     .prepare(`SELECT (SELECT COUNT(*) FROM requests WHERE created_at >= ?) AS opened, (SELECT COUNT(*) FROM requests WHERE closed_at >= ?) AS closed, (SELECT COUNT(*) FROM feedback WHERE created_at >= ?) AS notes`)
     .bind(since, since, since)

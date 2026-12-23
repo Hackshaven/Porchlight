@@ -1,0 +1,125 @@
+// Email forwarded to someone's private address (docs/minutes.md). Cloudflare Email Routing hands
+// each message to the Worker, which keeps its words in that person's inbox. Nothing here answers,
+// forwards or follows a message, and logs say only how many came and how big they were.
+
+import PostalMime, { type Email } from 'postal-mime';
+import type { Database } from './db.ts';
+import { today } from './clocks.ts';
+import { addItem, addressUsed, ownerOf, tokenIn, type NewItem } from './intake.ts';
+import { readTranscript } from './transcript.ts';
+
+/** What Cloudflare passes for each message. */
+export interface InboundMessage {
+  readonly to: string;
+  readonly raw: ReadableStream<Uint8Array>;
+  readonly rawSize: number;
+  setReject(reason: string): void;
+}
+
+/** Email with photos can be big, and only its words are kept. */
+export const EMAIL_MAX = 5_000_000;
+/** The most text files taken from one message. */
+const FILES_MAX = 5;
+
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”', hellip: '…', bull: '•', middot: '·' };
+
+/** An email's HTML as plain text, for the ones that come with no text of their own. */
+export function htmlText(html: string): string {
+  return html
+    .replace(/<!--[\s\S]*?-->|<(style|script|head|title)\b[\s\S]*?<\/\1\s*>/gi, '')
+    .replace(/\s+/g, ' ')
+    .replace(/<li\b[^>]*>/gi, '\n- ')
+    .replace(/<\/(?:td|th)\s*>/gi, ' ')
+    .replace(/<(?:br|\/?(?:p|div|tr|table|ul|ol|h[1-6]|blockquote))\b[^>]*>/gi, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|(\w{2,8}));/gi, (all, dec?: string, hex?: string, name?: string) => {
+      if (name) return ENTITIES[name.toLowerCase()] ?? all;
+      const code = dec ? Number(dec) : parseInt(hex!, 16);
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+    })
+    .split('\n')
+    .map((l) => l.trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+const domainOf = (address: string) => address.slice(address.lastIndexOf('@') + 1).toLowerCase();
+
+/**
+ * Whether Cloudflare confirmed the sender's domain. Only the first Authentication-Results header
+ * counts, and only from Cloudflare: a sender can write any others.
+ */
+export function senderConfirmed(mail: Pick<Email, 'headers' | 'from'>): boolean {
+  const result = (mail.headers.find((h) => h.key === 'authentication-results')?.value || '').replace(/\([^)]*\)/g, ' ');
+  if (!/^\s*mx\.cloudflare\.net\s*;/i.test(result)) return false;
+  if (/\bdmarc=pass\b/i.test(result)) return true;
+  const domain = domainOf(mail.from?.address || '');
+  return Boolean(domain) && result.split(';').some((part) => {
+    const signed = /\bdkim=pass\b/i.test(part) ? /\bheader\.[di]=@?([\w.-]+)/i.exec(part)?.[1].toLowerCase() : '';
+    return Boolean(signed) && (domain === signed || domain.endsWith(`.${signed}`));
+  });
+}
+
+/** The day in a date's text, as the clock in `timeZone` had it when the text gives an offset. */
+const dayOf = (text: string | undefined, timeZone = 'UTC'): string | null => {
+  const at = Date.parse((text || '').replace(/\bat\b/i, ' ').replace(/\s+/g, ' '));
+  return Number.isNaN(at) ? null : today(timeZone, new Date(at));
+};
+
+/** Who wrote a forwarded message and when, from the lines mail apps put above it. */
+export function forwardedFrom(text: string): { sender: string; sentOn: string | null } | null {
+  const lines = text.split('\n').map((l) => l.replace(/^[>\s*]+/, '').replace(/\*/g, '').trim());
+  const at = lines.findIndex((l) => /^From:\s*\S/i.test(l));
+  // "From:" on its own could be anything. Mail apps put the date or the subject right after it.
+  const block = at < 0 ? [] : lines.slice(at, at + 6);
+  if (!block.some((l) => /^(?:Date|Sent|Subject):/i.test(l))) return null;
+  const date = block.map((l) => /^(?:Date|Sent):\s*(.+)$/i.exec(l)?.[1]).find(Boolean);
+  return { sender: block[0].replace(/^From:\s*/i, '').replace(/\s*\[mailto:[^\]]*\]/i, ''), sentOn: dayOf(date) };
+}
+
+const isTextFile = (name: string, type: string) => /\.(txt|md|srt|vtt)$/i.test(name) || (/^text\/(plain|markdown|vtt)$/i.test(type) && !/\.\w{1,5}$/.test(name));
+
+/** A message as inbox items: its own words, then each text file that came with it, such as a transcript. */
+export function itemsFrom(mail: Email, timeZone = 'UTC'): NewItem[] {
+  const trusted = senderConfirmed(mail);
+  const body = (mail.text?.trim() ? mail.text : htmlText(mail.html || '')).replace(/\r\n?/g, '\n').trim();
+  const subject = (mail.subject || '').replace(/^(?:\s*(?:fwd?|fw)\s*:)+\s*/i, '').trim();
+  const inner = forwardedFrom(body);
+  const own = mail.from?.address ? (mail.from.name ? `${mail.from.name} <${mail.from.address}>` : mail.from.address) : null;
+  const from = { sender: inner?.sender || own, sentOn: inner?.sentOn || dayOf(mail.date, timeZone), via: 'email' as const, trusted };
+  const files: NewItem[] = [];
+  const left: string[] = [];
+  for (const [i, a] of mail.attachments.entries()) {
+    const name = a.filename || `file ${i + 1}`;
+    const text = files.length < FILES_MAX && isTextFile(name, a.mimeType) ? (typeof a.content === 'string' ? a.content : new TextDecoder().decode(a.content)).trim() : '';
+    if (!text) {
+      // Pictures inside the message, such as a logo in a signature, aren't worth a mention.
+      if (a.disposition !== 'inline') left.push(name);
+      continue;
+    }
+    const title = name.replace(/\.\w+$/, '');
+    files.push({ ...from, kind: readTranscript(text) ? 'recording' : 'notes', title: files.length || !subject ? title : `${subject}: ${title}`, text });
+  }
+  const main: NewItem = { ...from, kind: readTranscript(body) ? 'recording' : 'email', title: subject, text: body, attachments: left };
+  return body || !files.length ? [main, ...files] : files;
+}
+
+/** Takes in one message, or turns it away with a reason its sender's mail system passes on. */
+export async function receiveEmail(message: InboundMessage, db: Database | undefined, staff: string[], log: (data: Record<string, unknown>) => void, timeZone = 'UTC', now = new Date()): Promise<void> {
+  const refuse = (step: string, reason: string) => {
+    log({ event: 'intake', step, bytes: message.rawSize });
+    message.setReject(reason);
+  };
+  const token = tokenIn(message.to);
+  const owner = db && token ? await ownerOf(db, token) : null;
+  // Someone who has left the staff can't open their inbox any more, so it stops filling.
+  if (!db || !token || !owner || !staff.includes(owner)) return refuse('unknown', "This address doesn't take mail.");
+  if (message.rawSize > EMAIL_MAX) return refuse('too-big', `This message is over ${EMAIL_MAX / 1_000_000} MB. Send it without its photos or large files.`);
+  const items = itemsFrom(await PostalMime.parse(message.raw), timeZone);
+  let kept = 0;
+  for (const item of items) if (await addItem(db, owner, item, now)) kept += 1;
+  if (!kept) return refuse('full', 'This inbox is full. File or delete some of what is in it, then send this again.');
+  await addressUsed(db, token, now);
+  log({ event: 'intake', step: 'kept', items: kept, bytes: message.rawSize });
+}

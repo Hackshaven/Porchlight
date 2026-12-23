@@ -34,7 +34,7 @@ export interface PacketAi {
 
 const REPORTS = '/desk/board/reports';
 export const QUESTIONS = `${REPORTS}/questions`;
-const field = (form: FormData, k: string) => String(form.get(k) ?? '').replace(/\r\n?/g, '\n');
+export const field = (form: FormData, k: string) => String(form.get(k) ?? '').replace(/\r\n?/g, '\n');
 
 /** An https address, or a problem. Empty is fine. */
 function readSource(form: FormData): { source: string | null; problem?: string } {
@@ -49,7 +49,7 @@ function readSource(form: FormData): { source: string | null; problem?: string }
 }
 
 /** Names that stay in a text: the pack's list, the vendors on the board's projects and the companies in the last management report. */
-async function knownNames(db: Database, pack: Pack): Promise<string[]> {
+export async function knownNames(db: Database, pack: Pack): Promise<string[]> {
   const vendors = (await listItems(db, 'project')).map((p) => p.fields.vendor || '');
   const listed = pack.board?.reports ? (await listReports(db)).management.pop()?.data.contracts.map((c) => c.vendor) || [] : [];
   return [...(pack.board?.reports?.known || []), ...vendors, ...listed].filter(Boolean);

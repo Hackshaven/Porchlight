@@ -120,6 +120,7 @@ ${helper ? `<li><a href="/ask">Ask ${e(helper)}</a> how tall a fence can be, in 
 <li>Turn <a href="/map">the 3D map</a> around, then open <a href="/desk/map">the board's version</a>, which adds a tree bid and the condition of each fence.</li>
 ${pack.board ? '<li>Try <a href="/desk/board">the board room</a>, a prototype: get ready for <a href="/desk/board/meeting/next">the next meeting</a>, record a decision, and leave feedback.</li>' : ''}
 ${pack.board?.reports ? '<li>See what <a href="/desk/board/reports">the manager\'s monthly reports</a> say together: a month that never came, <a href="/desk/board/reports/money">the money month by month</a> and questions to ask. Then check <a href="/desk/board/packets/2">the AI\'s one-page draft</a> of the next meeting\'s packet. One line in it is wrong on purpose.</li>' : ''}
+${pack.board ? '<li>Open <a href="/desk/board/inbox">your inbox</a>, where forwarded email and recordings wait until you file them, and watch an owner\'s name come out. Then check <a href="/desk/board/minutes/1">the AI\'s draft minutes</a> against <a href="/desk/board/filed/1">the recording</a>. One amount is wrong on purpose.</li>' : ''}
 <li>Read <a href="/demo/inbox">the emails</a> all of that would have sent.</li>
 </ul></section>
 <section aria-labelledby="h-pkg" style="margin-top:40px"><h2 id="h-pkg">What's in the package</h2>

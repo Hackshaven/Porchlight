@@ -18,6 +18,8 @@ export interface CleanText {
 export const NAME_REMOVED = '[name removed]';
 export const ADDRESS_REMOVED = '[address removed]';
 export const CONTACT_REMOVED = '[contact removed]';
+/** What stands where a whole line was left out (see `hold`). */
+export const HELD_LINE = "[left out: about one owner's account]";
 
 const words = (list: string) => new Set(list.trim().split(/\s+/));
 
@@ -73,6 +75,10 @@ const bare = (word: string) => word.toLowerCase().replace(/['’]s?$/, '').repla
 
 /** Money or trouble with an owner's account, which stays between the owner and the board. */
 const ACCOUNT_MATTER = /\b(delinquen\w*|past due|balances?|owes?|owed|owing|unpaid|paid|payments?|payment plan|lien|liens|foreclos\w*|collections?|attorney|certified|hardship|bankrupt\w*|garnish\w*|lockbox|late fees?|fined?|fines|violations?)\b/i;
+
+/** What a board talks about in a closed session, or shouldn't put in its minutes. */
+const CLOSED = /\b(?:executive session|closed session|attorney|legal counsel|lawsuit|litigation|delinquen\w*|past due|liens?|foreclos\w*|(?:sent|send|turned over|went|gone|go) to collections?|in collections|payment plan|bankrupt\w*)\b/i;
+export const soundsPrivate = (text: string) => CLOSED.test(text) || text.includes(HELD_LINE);
 
 const CONTACT = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?<![\d-])(?:\+?1[-. ])?(?:\(\d{3}\)\s?|\d{3}[-. ])?\d{3}[-.]\d{4}(?![\d-])/g;
 
