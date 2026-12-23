@@ -1,6 +1,6 @@
 # The Ask page
 
-`/ask` lets anyone who can open the site type a question and get a short answer from the community's published [questions and answers](answers.md), its "Who fixes this?" rules and its own documents. Each point in the answer cites a passage, and the passages are shown under the answer with links to their pages, so a reader can check every claim.
+`/ask` lets anyone who can open the site type a question and get a short answer from the community's published [questions and answers](answers.md), its "Who fixes this?" rules and its own [documents](library.md). Each point in the answer cites a passage, and the passages are shown under the answer with links to their pages, so a reader can check every claim.
 
 It appears when the community pack has an `assistant` (see [pack-format.md](pack-format.md#communityjson)) and a `library.json`. Without a Workers AI binding the page says the helper isn't turned on.
 

@@ -368,6 +368,10 @@ function fieldProblems(form: FormDef, bad: (text: string) => void, has: { parts:
 export function validateLibrary(manifest: LibraryManifest, hasFile: (path: string) => boolean): string[] {
   const errors: string[] = [];
   if (!manifest || !Array.isArray(manifest.documents)) return ['library.json needs a "documents" list'];
+  const folder = manifest.folder;
+  if (folder !== undefined && !(/^https:\/\/drive\.google\.com\/drive\/(u\/\d+\/)?folders\/[\w-]{10,}/.test(folder?.url) && (folder.ignore === undefined || (Array.isArray(folder.ignore) && folder.ignore.every(str))))) {
+    errors.push('library.json: folder needs the url of a Google Drive folder, and ignore is a list of file ids');
+  }
   const seen = new Set<string>();
   for (const d of manifest.documents) {
     const name = `library document "${d?.id}"`;
@@ -384,6 +388,7 @@ export function validateLibrary(manifest: LibraryManifest, hasFile: (path: strin
     else if (!hasFile(d.file)) errors.push(`${name}: ${d.file} is missing`);
     else if ((d.textFrom === 'markdown') !== d.file.endsWith('.md')) errors.push(`${name}: use textFrom "markdown" exactly when the file ends in .md`);
     if (d.source?.url !== undefined && !/^https:\/\/[^\s]+$/.test(d.source.url)) errors.push(`${name}: source.url must be an https address`);
+    if (d.source?.sha256 !== undefined && !/^[0-9a-f]{64}$/.test(d.source.sha256)) errors.push(`${name}: source.sha256 must be 64 characters, 0-9 and a-f`);
     for (const part of d.parts || []) {
       if (!(Number.isInteger(part.from) && Number.isInteger(part.to) && part.from >= 1 && part.to >= part.from) || !str(part.label)) {
         errors.push(`${name}: each part needs whole page numbers from <= to and a label`);

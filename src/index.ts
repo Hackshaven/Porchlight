@@ -30,7 +30,7 @@ import {
   type Status,
 } from './requests.ts';
 import { desk, deskRequest, notSetUp, requestForm, requestsOnlyPage, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
-import { getDocument, listDocuments, readPage, searchLibrary } from './library.ts';
+import { getDocument, lastChecked, listDocuments, readPage, searchLibrary } from './library.ts';
 import { documentPage, libraryEmpty, libraryHome, pageView } from './pages-library.ts';
 import { askLibrary, QUESTION_MAX, type AiBinding } from './ask.ts';
 import { askPage } from './pages-ask.ts';
@@ -1005,7 +1005,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       if (!docs.length) return html(libraryEmpty(pack));
       const docId = docs.some((d) => d.id === url.searchParams.get('doc')) ? url.searchParams.get('doc') : null;
       const results = q || url.searchParams.has('q') ? await searchLibrary(env.DB, q, { documentId: docId }) : null;
-      return html(libraryHome(pack, docs, q, results, docId));
+      return html(libraryHome(pack, docs, q, results, docId, await lastChecked(env.DB)));
     }
     const m = /^\/library\/([a-z0-9][a-z0-9-]{0,63})(?:\/(\d{1,4}))?$/.exec(path);
     const doc = m ? await getDocument(env.DB, m[1]) : null;

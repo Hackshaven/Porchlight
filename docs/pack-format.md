@@ -173,7 +173,8 @@ npx wrangler d1 execute DB --remote --file library.sql
 - `kind` is one of `governing`, `policy`, `form`, `guide`, `reference`, `minutes`, `other`.
 - `file` is a path inside the pack folder. A `.txt` file holds one page per form feed character, which is what `pdftotext` writes; join OCR output the same way, so page numbers match the PDF. A `.md` file (such as a welcome guide) is cited by heading instead of page; use `"textFrom": "markdown"` for it.
 - `textFrom` is `pdf-text`, `ocr`, `markdown` or `typed`. Pages for `ocr` documents warn that machine-read text can be off.
-- `source.url` is where readers can open the original. The original always controls.
+- `source.url` is where readers can open the original. The original always controls. `source.sha256` is the checksum of the original this text was made from; `scripts/sync-library.ts` writes it.
+- `folder`, beside `documents`, is optional: `{ "url": "https://drive.google.com/drive/folders/...", "ignore": [] }`. See [library.md](library.md) for keeping the text in step with Google Drive.
 - Leave `faq.md` out of this list. The Documents search doesn't need it, and the AI helper reads the published answers on its own.
 - `parts` labels page ranges when one file bundles several documents (a declaration with its amendments). Headings found on earlier pages stop at the start of each part.
 
