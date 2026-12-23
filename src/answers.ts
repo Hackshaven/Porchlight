@@ -478,7 +478,7 @@ export type VersionHow = 'file' | 'typed' | 'helper' | 'restored';
 
 export interface Save extends AnswerText {
   id: string;
-  /** The newest version the person saw. Someone else's newer one stops the save. 0 for a new answer. */
+  /** The answer's `rev` when the person opened it. A change since then stops the save. 0 for a new answer. */
   seen: number;
   checkOn?: string | null;
   checkedOn?: string | null;
@@ -496,8 +496,8 @@ export interface SaveOptions {
 }
 
 /**
- * Saves new versions, all or none, as drafts or straight onto the site. Returns the ids that were
- * saved: one whose answer changed since `seen` is left alone. The whole batch is a few statements
+ * Saves new versions as drafts or straight onto the site, all or none: if any of the answers changed
+ * since `seen`, nothing is saved. Returns the ids that were saved. The whole batch is a few statements
  * however many answers it holds, because D1 allows few queries per request.
  */
 export async function saveVersions(db: Database, items: Save[], o: SaveOptions): Promise<string[]> {
@@ -506,20 +506,20 @@ export async function saveVersions(db: Database, items: Save[], o: SaveOptions):
   const list = JSON.stringify(items.map((i, n) => ({ ...i, n, checkOn: i.checkOn ?? null, checkedOn: o.keepChecked ? (i.checkedOn ?? null) : o.today })));
   const get = (k: string) => `json_extract(j.value, '$.${k}')`;
   const mine = 'SELECT v.id FROM answer_versions v WHERE v.answer_id = answers.id AND v.save_id = ?';
+  const unchanged = `NOT EXISTS (SELECT 1 FROM json_each(?) k WHERE coalesce((SELECT x.rev FROM answers x WHERE x.id = json_extract(k.value, '$.id')), 0) <> json_extract(k.value, '$.seen'))`;
+  const checked = `(SELECT ${get('checkedOn')} FROM json_each(?) j WHERE ${get('id')} = answers.id)`;
   const inSave = 'id IN (SELECT answer_id FROM answer_versions WHERE save_id = ?)';
   const results = await db.batch<{ answer_id: string }>([
     db.prepare(`INSERT INTO answers (id, sort, created_at, updated_at)
-      SELECT ${get('id')}, (SELECT coalesce(max(sort), 0) FROM answers) + 1 + ${get('n')}, ?, ? FROM json_each(?) j WHERE true ON CONFLICT (id) DO NOTHING`).bind(o.at, o.at, list),
-    db.prepare(`INSERT INTO answer_versions (answer_id, save_id, question, topic, body, tags, words, homes, sources, how, at, actor)
-      SELECT ${get('id')}, ?, ${get('question')}, ${get('topic')}, ${get('body')}, ${get('tags')}, ${get('words')}, ${get('homes')}, ${get('sources')}, ?, ?, ?
-      FROM json_each(?) j WHERE (SELECT coalesce(max(v.id), 0) FROM answer_versions v WHERE v.answer_id = ${get('id')}) = ${get('seen')}
-      RETURNING answer_id`).bind(saveId, o.how, o.at, o.actor, list),
+      SELECT ${get('id')}, (SELECT coalesce(max(sort), 0) FROM answers) + 1 + ${get('n')}, ?, ? FROM json_each(?) j WHERE ${unchanged} ON CONFLICT (id) DO NOTHING`).bind(o.at, o.at, list, list),
+    db.prepare(`INSERT INTO answer_versions (answer_id, save_id, question, topic, body, tags, words, homes, sources, check_on, how, at, actor)
+      SELECT ${get('id')}, ?, ${get('question')}, ${get('topic')}, ${get('body')}, ${get('tags')}, ${get('words')}, ${get('homes')}, ${get('sources')}, ${get('checkOn')}, ?, ?, ?
+      FROM json_each(?) j WHERE ${unchanged} RETURNING answer_id`).bind(saveId, o.how, o.at, o.actor, list, list),
     o.publish
-      ? db.prepare(`UPDATE answers SET live_version = (${mine}), draft_version = NULL, updated_at = ?, checked_by = ?,
-          checked_on = (SELECT ${get('checkedOn')} FROM json_each(?) j WHERE ${get('id')} = answers.id),
-          check_on = (SELECT ${get('checkOn')} FROM json_each(?) j WHERE ${get('id')} = answers.id) WHERE ${inSave}`).bind(saveId, o.at, o.keepChecked ? null : o.actor, list, list, saveId)
-      : db.prepare(`UPDATE answers SET draft_version = (${mine}), updated_at = ?,
-          check_on = (SELECT ${get('checkOn')} FROM json_each(?) j WHERE ${get('id')} = answers.id) WHERE ${inSave}`).bind(saveId, o.at, list, saveId),
+      ? db.prepare(`UPDATE answers SET live_version = (${mine}), draft_version = NULL, rev = rev + 1, updated_at = ?, checked_on = ${checked},
+          checked_by = ${o.keepChecked ? `CASE WHEN checked_on IS ${checked} THEN checked_by END` : '?'},
+          check_on = (SELECT ${get('checkOn')} FROM json_each(?) j WHERE ${get('id')} = answers.id) WHERE ${inSave}`).bind(saveId, o.at, list, o.keepChecked ? list : o.actor, list, saveId)
+      : db.prepare(`UPDATE answers SET draft_version = (${mine}), rev = rev + 1, updated_at = ? WHERE ${inSave}`).bind(saveId, o.at, saveId),
     db.prepare('INSERT INTO answer_log (answer_id, at, actor, what, version_id) SELECT answer_id, ?, ?, ?, id FROM answer_versions WHERE save_id = ? ORDER BY id').bind(o.at, o.actor, o.publish ? 'published' : 'drafted', saveId),
   ]);
   return results[1].results.map((r) => r.answer_id);
@@ -537,31 +537,37 @@ export async function addAnswer(db: Database, text: AnswerText & { checkOn?: str
 }
 
 export interface DeskAnswer extends Answer {
-  /** The newest text's own number, for spotting a change made meanwhile. */
+  /** Goes up with every change, for spotting one made meanwhile. */
+  rev: number;
+  /** The number of the text shown here. */
   version: number;
   live: number | null;
   draft: number | null;
+  /** The next check that publishing the draft would set. `checkOn` is the one that counts now. */
+  draftCheckOn: string | null;
   updatedAt: string;
   checkedBy: string | null;
 }
 
 interface DeskRow extends TextRow {
+  rev: number;
   version: number;
   live_version: number | null;
   draft_version: number | null;
   checked_on: string | null;
   checked_by: string | null;
   check_on: string | null;
+  draft_check_on: string | null;
   updated_at: string;
 }
 
 const toDesk = (r: DeskRow): DeskAnswer => ({
-  id: r.id, ...toText(r), checkedOn: r.checked_on, checkOn: r.check_on, checkedBy: r.checked_by, version: r.version, live: r.live_version, draft: r.draft_version, updatedAt: r.updated_at,
+  id: r.id, ...toText(r), checkedOn: r.checked_on, checkOn: r.check_on, checkedBy: r.checked_by, rev: r.rev, version: r.version, live: r.live_version, draft: r.draft_version, draftCheckOn: r.draft_check_on, updatedAt: r.updated_at,
 });
 const NEWEST = '(SELECT max(n.id) FROM answer_versions n WHERE n.answer_id = a.id)';
 // For an answer that's off the site with no draft: what readers saw last, else its newest text.
 const LAST = `coalesce((SELECT l.version_id FROM answer_log l WHERE l.answer_id = a.id AND l.what = 'published' ORDER BY l.id DESC LIMIT 1), ${NEWEST})`;
-const DESK = `SELECT a.id, ${NEWEST} AS version, a.live_version, a.draft_version, a.checked_on, a.checked_by, a.check_on, a.updated_at, ${TEXT}
+const DESK = `SELECT a.id, a.rev, v.id AS version, a.live_version, a.draft_version, a.checked_on, a.checked_by, a.check_on, CASE WHEN a.draft_version IS NOT NULL THEN v.check_on END AS draft_check_on, a.updated_at, ${TEXT}
   FROM answers a JOIN answer_versions v ON v.id = coalesce(a.draft_version, a.live_version, ${LAST})`;
 
 /** Every answer as staff see it: its draft if it has one, else what's on the site, else what was there last. */
@@ -581,43 +587,52 @@ export interface VersionRow extends AnswerText {
   actor: string;
 }
 
-/** An answer's texts, newest first. */
-export async function versionsOf(db: Database, id: string): Promise<VersionRow[]> {
-  const { results } = await db
-    .prepare(`SELECT v.id AS version, v.how, v.at, v.actor, ${TEXT} FROM answer_versions v WHERE v.answer_id = ? ORDER BY v.id DESC LIMIT 100`)
-    .bind(id)
-    .all<TextRow & { version: number; how: VersionHow; at: string; actor: string }>();
-  return results.map((r) => ({ version: r.version, how: r.how, at: r.at, actor: r.actor, ...toText(r) }));
+/** One of the texts an answer has had, however old. */
+export async function versionOf(db: Database, id: string, version: number): Promise<VersionRow | null> {
+  if (!Number.isInteger(version)) return null;
+  const r = await db
+    .prepare(`SELECT v.id AS version, v.how, v.at, v.actor, ${TEXT} FROM answer_versions v WHERE v.answer_id = ? AND v.id = ?`)
+    .bind(id, version)
+    .first<TextRow & { version: number; how: VersionHow; at: string; actor: string }>();
+  return r && { version: r.version, how: r.how, at: r.at, actor: r.actor, ...toText(r) };
 }
+
+/** The next check the text shown on the desk has, or would set. */
+export const nextCheck = (a: DeskAnswer): string | null => (a.draft ? a.draftCheckOn : a.checkOn);
 
 export interface LogRow {
   at: string;
   actor: string;
-  what: 'published' | 'drafted' | 'dropped' | 'hidden' | 'checked';
+  what: 'published' | 'drafted' | 'dropped' | 'hidden' | 'checked' | 'dated';
   version_id: number | null;
+  /** How that text came to be. */
+  how: VersionHow | null;
 }
 
+/** Everything that has happened to an answer, newest first. */
 export async function logOf(db: Database, id: string): Promise<LogRow[]> {
-  return (await db.prepare('SELECT at, actor, what, version_id FROM answer_log WHERE answer_id = ? ORDER BY id DESC LIMIT 100').bind(id).all<LogRow>()).results;
+  return (await db.prepare('SELECT l.at, l.actor, l.what, l.version_id, v.how FROM answer_log l LEFT JOIN answer_versions v ON v.id = l.version_id WHERE l.answer_id = ? ORDER BY l.id DESC').bind(id).all<LogRow>()).results;
 }
 
 /**
- * The steps that don't change an answer's words. `version` is the newest one the person saw, so a button
- * pressed on an old page does nothing. Returns whether it happened.
+ * The steps that don't change an answer's words. `rev` is the one the person saw, so a button pressed on
+ * an old page does nothing. Returns whether it happened.
  */
-export async function actOn(db: Database, id: string, what: 'publish' | 'drop' | 'hide' | 'check', version: number, o: { actor: string; at: string; today: string; checkOn?: string | null }): Promise<boolean> {
+export async function actOn(db: Database, id: string, what: 'publish' | 'drop' | 'hide' | 'check' | 'date', rev: number, o: { actor: string; at: string; today: string; checkOn?: string | null }): Promise<boolean> {
   const [logged, needs, text, set, values] = ({
-    publish: ['published', '(a.draft_version IS NOT NULL OR a.live_version IS NULL)', `coalesce(a.draft_version, ${LAST})`, `live_version = coalesce(a.draft_version, ${LAST}), draft_version = NULL, checked_on = ?, checked_by = ?`, [o.today, o.actor]],
+    publish: ['published', '(a.draft_version IS NOT NULL OR a.live_version IS NULL)', `coalesce(a.draft_version, ${LAST})`, `live_version = coalesce(a.draft_version, ${LAST}), draft_version = NULL, checked_on = ?, checked_by = ?,
+      check_on = CASE WHEN a.draft_version IS NULL THEN a.check_on ELSE (SELECT d.check_on FROM answer_versions d WHERE d.id = a.draft_version) END`, [o.today, o.actor]],
     drop: ['dropped', 'a.draft_version IS NOT NULL', 'a.draft_version', 'draft_version = NULL', []],
     hide: ['hidden', 'a.live_version IS NOT NULL', 'a.live_version', 'live_version = NULL', []],
     check: ['checked', 'a.live_version IS NOT NULL', 'a.live_version', 'checked_on = ?, checked_by = ?, check_on = ?', [o.today, o.actor, o.checkOn ?? null]],
+    date: ['dated', 'a.live_version IS NOT NULL', 'a.live_version', 'check_on = ?', [o.checkOn ?? null]],
   } as const)[what];
-  const same = `a.id = ? AND ${needs} AND ${NEWEST} = ?`;
+  const same = `a.id = ? AND ${needs} AND a.rev = ?`;
   // The log goes first, while the row still shows whether the step applies and which text it's about.
   // Both happen or neither does.
   const [done] = await db.batch<{ id: number }>([
-    db.prepare(`INSERT INTO answer_log (answer_id, at, actor, what, version_id) SELECT a.id, ?, ?, ?, ${text} FROM answers a WHERE ${same} RETURNING id`).bind(o.at, o.actor, logged, id, version),
-    db.prepare(`UPDATE answers AS a SET ${set}, updated_at = ? WHERE ${same}`).bind(...values, o.at, id, version),
+    db.prepare(`INSERT INTO answer_log (answer_id, at, actor, what, version_id) SELECT a.id, ?, ?, ?, ${text} FROM answers a WHERE ${same} RETURNING id`).bind(o.at, o.actor, logged, id, rev),
+    db.prepare(`UPDATE answers AS a SET ${set}, rev = a.rev + 1, updated_at = ? WHERE ${same}`).bind(...values, o.at, id, rev),
   ]);
   return done.results.length > 0;
 }
@@ -632,19 +647,29 @@ export interface ImportPlan {
 
 export const FIELD_NAMES: Record<keyof AnswerText, string> = { question: 'question', topic: 'topic', body: 'answer', tags: 'tags', words: 'search words', homes: 'kinds of homes', sources: 'sources' };
 
+/** A change a draft can't hold, because publishing one counts as checking it. */
+export const LAST_CHECKED = 'last checked';
+
 /** Which parts of an answer's text differ. */
 export function changedFields(a: AnswerText, b: AnswerText): string[] {
   return (Object.keys(FIELD_NAMES) as Array<keyof AnswerText>).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).map((k) => FIELD_NAMES[k]);
 }
 
-/** What a file would change. Answers it doesn't mention stay as they are. */
+/** What a file would change. Answers it doesn't mention stay as they are, and so does a date it leaves out. */
 export function planImport(file: Answer[], have: DeskAnswer[]): ImportPlan {
   const plan: ImportPlan = { added: [], changed: [], same: 0 };
   for (const answer of file) {
     const before = have.find((h) => h.id === answer.id);
-    const fields = before ? changedFields(answer, before) : [];
-    if (!before) plan.added.push(answer);
-    else if (fields.length) plan.changed.push({ answer, before, fields });
+    if (!before) {
+      plan.added.push(answer);
+      continue;
+    }
+    const text = changedFields(answer, before);
+    const checkOn = answer.checkOn ?? nextCheck(before);
+    // New words nobody has checked yet don't keep the old date.
+    const checkedOn = answer.checkedOn ?? (text.length ? null : before.checkedOn);
+    const fields = [...text, ...(answer.checkedOn && checkedOn !== before.checkedOn ? [LAST_CHECKED] : []), ...(checkOn !== nextCheck(before) ? ['check again'] : [])];
+    if (fields.length) plan.changed.push({ answer: { ...answer, checkOn, checkedOn }, before, fields });
     else plan.same += 1;
   }
   return plan;

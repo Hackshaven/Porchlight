@@ -235,10 +235,9 @@ async function answerSamples(db: Database, at: (ago: number, minutes?: number) =
   const items = answers.map((a) => ({ ...a, seen: 0, checkOn: a.id === 'solar-panels' ? day(2) : a.checkOn }));
   await saveVersions(db, items, { ...by(60), publish: true, how: 'file', keepChecked: true });
 
-  const bins = answers.findIndex((a) => a.tags.includes('trash'));
-  if (bins >= 0) {
-    const a = answers[bins];
-    await saveVersions(db, [{ ...a, body: `${a.body}\n\nWhen pickup day is a holiday, pickup moves to the next day, and so do these times.`, seen: bins + 1 }], { ...by(1), publish: false, how: 'typed' });
+  const bins = answers.find((a) => a.tags.includes('trash'));
+  if (bins) {
+    await saveVersions(db, [{ ...bins, body: `${bins.body}\n\nWhen pickup day is a holiday, pickup moves to the next day, and so do these times.`, seen: 1 }], { ...by(1), publish: false, how: 'typed' });
   }
   await addAnswer(db, {
     question: 'Can I charge an electric car at home?', topic: 'Changes to your home', tags: ['approval', 'energy'], words: ['EV', 'charger', 'outlet', 'garage'], homes: [], sources: ['Declaration 3.1, page 3'],

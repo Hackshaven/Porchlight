@@ -19,10 +19,10 @@ Pages run no script. An edit shows as soon as it's published.
 - **Bring in the answers.** A new site reads the pack's `faq.md`. One button copies those answers into the records database. Nothing changes for readers. From then on the desk is where the answers live, and the file is only a starting copy.
 - **Edit.** Change the words, topic, tags, search words, sources and kinds of homes. Preview it, save it as a draft or publish it. A draft waits beside the text on the site until someone publishes it.
 - **Every text is kept.** The history lists who saved what and when, and any earlier text can come back as a draft. Taking an answer off the site doesn't erase it.
-- **Two people at once.** If someone else saved while you were typing, your save stops, your text stays in the form, and you can look at theirs first.
-- **Check dates.** Each answer shows when a person last checked it: publishing counts, and so does the "Still right" button. Give one a "check again" date and the desk lists it that day, and its page says it's due. The desk also lists answers nobody has checked and answers with no source.
+- **Two people at once.** If someone else changed the answer while you were typing, your save stops, your text stays in the form, and you can look at what they did first. That covers every step, such as taking the answer off the site, not only new words.
+- **Check dates.** Each answer shows when a person last checked it: publishing counts, and so does the "Still right" button. Give one a "check again" date and the desk lists it that day, and its page says it's due. A date saved with a draft counts once the draft is published. The desk also lists answers nobody has checked and answers with no source.
 - **Notes from readers.** Anyone can suggest a question or say an answer is wrong. The form keeps the words and nothing about who sent them. Staff can start an answer from a note.
-- **A file at once.** Paste a file in the format below to add or change many answers. The page lists what is new and what would change before anything is saved. Answers the file doesn't mention stay as they are.
+- **A file at once.** Paste a file in the format below to add or change many answers. The page lists what is new and what would change before anything is saved. Answers the file doesn't mention stay as they are, and so do dates it leaves out. Either the whole file is saved or none of it.
 
 Someone who can only look at the desk sees all of this without the buttons.
 
@@ -65,4 +65,4 @@ After 6 PM the night before pickup. Put them away by 8 PM on pickup day.
 
 ## Records
 
-Migration `0012_answers.sql` adds `answers` (which text is live, which is a draft, check dates), `answer_versions` (every text ever saved), `answer_log` (who published, drafted, hid or checked what) and `answer_notes` (notes from readers, without a name, address or account). At most 300 notes wait at a time, and the form uses the same limits and optional check as [the request form](requests.md#spam-guards).
+Migration `0012_answers.sql` adds `answers` (which text is live, which is a draft, check dates), `answer_versions` (every text ever saved), `answer_log` (who did what, and when) and `answer_notes` (notes from readers, without a name, address or account). At most 300 notes wait at a time, and the form uses the same limits and optional check as [the request form](requests.md#spam-guards).

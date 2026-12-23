@@ -343,12 +343,11 @@ export interface EditorParts {
   draft?: AnswerDraft;
   /** For an answer that exists. */
   answer?: DeskAnswer;
-  versions?: VersionRow[];
   log?: LogRow[];
   /** An earlier text to look at. */
-  past?: VersionRow;
+  past?: VersionRow | null;
   /** The text on the site, when a draft is waiting. */
-  liveText?: VersionRow;
+  liveText?: VersionRow | null;
   today: string;
 }
 
@@ -358,17 +357,15 @@ function look(pack: Pack, label: string, a: AnswerText): string {
 }
 
 const HOW: Record<VersionHow, string> = { file: 'from a file', typed: 'typed here', helper: 'began as an AI draft', restored: 'an earlier text put back' };
-const DID: Record<LogRow['what'], string> = { published: 'Published', drafted: 'Saved a draft', dropped: 'Threw the draft away', hidden: 'Took it off the site', checked: 'Checked it is still right' };
+const DID: Record<LogRow['what'], string> = { published: 'Published', drafted: 'Saved a draft', dropped: 'Threw the draft away', hidden: 'Took it off the site', checked: 'Checked it is still right', dated: 'Changed the next check' };
 
-function history(pack: Pack, a: DeskAnswer, versions: VersionRow[], log: LogRow[], open?: number): string {
+function history(pack: Pack, a: DeskAnswer, log: LogRow[], open?: number): string {
   if (!log.length) return '';
-  const by = new Map(versions.map((v) => [v.version, v]));
   const items = log
     .map((l) => {
-      const text = l.version_id ? by.get(l.version_id) : undefined;
       const wrote = l.what === 'published' || l.what === 'drafted';
-      const see = !wrote || !text || text.version === open ? '' : text.version === a.version ? ' · the newest text' : ` · <a href="${deskHref(a.id)}?version=${text.version}#h-past">see this text</a>`;
-      return `<li>${DID[l.what]}<br><small>${e(dayOf(pack, l.at))}, ${e(l.actor)}${wrote && text && text.how !== 'typed' ? ` · ${HOW[text.how]}` : ''}${see}</small></li>`;
+      const see = !wrote || !l.version_id || l.version_id === open ? '' : l.version_id === a.version ? ' · the text shown here' : ` · <a href="${deskHref(a.id)}?version=${l.version_id}#h-past">see this text</a>`;
+      return `<li>${DID[l.what]}<br><small>${e(dayOf(pack, l.at))}, ${e(l.actor)}${wrote && l.how && l.how !== 'typed' ? ` · ${HOW[l.how]}` : ''}${see}</small></li>`;
     })
     .join('');
   return `<section class="card" aria-labelledby="h-past-list"><h2 id="h-past-list" style="font-size:20px">History</h2><ul class="past">${items}</ul></section>`;
@@ -380,7 +377,7 @@ export function editorPage(pack: Pack, p: EditorParts): string {
   const types = pack.community.homeTypes;
   const helperName = pack.community.assistant?.name || 'the AI helper';
   const action = a ? deskHref(a.id) : '/desk/answers/new';
-  const form = `<form class="stack" method="post" action="${action}">${a ? `<input type="hidden" name="seen" value="${a.version}">` : ''}${p.helper ? '<input type="hidden" name="helper" value="1">' : ''}${p.note ? `<input type="hidden" name="note" value="${p.note.id}">` : ''}
+  const form = `<form class="stack" method="post" action="${action}">${a ? `<input type="hidden" name="seen" value="${a.rev}">` : ''}${p.helper ? '<input type="hidden" name="helper" value="1">' : ''}${p.note ? `<input type="hidden" name="note" value="${p.note.id}">` : ''}
 <div><label for="question">Question <span class="hint">The way a neighbor would ask it.</span></label><input id="question" name="question" type="text" maxlength="${ANSWER_MAX.question}" required value="${e(t.question)}"></div>
 <div><label for="body">Answer <span class="hint">Put the short answer first, then the details.</span></label><textarea id="body" name="body" maxlength="${ANSWER_MAX.body}" required>${e(t.body)}</textarea></div>
 ${FORMAT_HELP}
@@ -405,14 +402,14 @@ ${p.canAct ? `<div class="press"><button class="btn" type="submit" name="action"
       .join('')}</ol></section>`);
   }
   if (a) {
-    const button = (value: string, words: string, extra = '') => `<form method="post" action="${action}"><input type="hidden" name="seen" value="${a.version}"><input type="hidden" name="action" value="${value}">${extra}<button class="btn outline" type="submit">${words}</button></form>`;
+    const button = (value: string, words: string, extra = '') => `<form method="post" action="${action}"><input type="hidden" name="seen" value="${a.rev}"><input type="hidden" name="action" value="${value}">${extra}<button class="btn outline" type="submit">${words}</button></form>`;
     const acts = p.canAct
       ? `<div class="press">${a.live ? button('check', 'Still right') : ''}${a.draft ? button('drop', 'Throw the draft away') : ''}${a.live ? button('hide', 'Take it off the site') : ''}</div>${a.live ? '<p class="meta" style="margin:10px 0 0">“Still right” notes that you checked it today and sets the next check a year from now.</p>' : ''}`
       : '';
     parts.push(`<section class="card" aria-labelledby="h-state"><h2 id="h-state" style="font-size:20px">Where it is</h2><p>${stateBadge(a)}</p>
 <dl class="facts" style="margin-bottom:14px"><dt>Last checked</dt><dd>${a.checkedOn ? `${e(showDate(a.checkedOn))}${a.checkedBy ? `, ${e(a.checkedBy)}` : ''}` : 'Never'}</dd><dt>Check again</dt><dd>${a.checkOn ? `${e(showDate(a.checkOn))}${a.checkOn <= p.today ? ' <span class="due late">(due)</span>' : ''}` : 'No date set'}</dd></dl>
 ${a.live ? `<p><a href="${answerHref(a.id)}">See it on the site</a></p>` : ''}${acts}</section>`);
-    parts.push(history(pack, a, p.versions || [], p.log || [], p.past?.version));
+    parts.push(history(pack, a, p.log || [], p.past?.version));
   }
 
   const lead = p.draft?.status === 'answered'
@@ -421,7 +418,7 @@ ${a.live ? `<p><a href="${answerHref(a.id)}">See it on the site</a></p>` : ''}${
       ? '<p class="callout">A draft is waiting, and this form shows it. The site still shows the earlier text until you publish.</p>'
       : '';
   const past = p.past
-    ? `<div id="h-past">${look(pack, `The text from ${dayOf(pack, p.past.at)}, ${p.past.actor}`, p.past)}${p.canAct && a ? `<form method="post" action="${action}" style="margin:-8px 0 24px"><input type="hidden" name="seen" value="${a.version}"><input type="hidden" name="version" value="${p.past.version}"><button class="btn outline" type="submit" name="action" value="restore">Bring this text back as a draft</button></form>` : ''}</div>`
+    ? `<div id="h-past">${look(pack, `The text from ${dayOf(pack, p.past.at)}, ${p.past.actor}`, p.past)}${p.canAct && a ? `<form method="post" action="${action}" style="margin:-8px 0 24px"><input type="hidden" name="seen" value="${a.rev}"><input type="hidden" name="version" value="${p.past.version}"><button class="btn outline" type="submit" name="action" value="restore">Bring this text back as a draft</button></form>` : ''}</div>`
     : '';
   const live = p.liveText ? `<details><summary>What the site shows now</summary>${look(pack, 'On the site', p.liveText)}</details>` : '';
   return deskPage(pack, a ? a.question : 'New answer', `${deskHead(p.staff, a ? 'Edit an answer' : 'Write a new answer', UP)}

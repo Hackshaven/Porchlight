@@ -8,7 +8,7 @@ import { validatePack } from '../src/validate.ts';
 import type { LibraryManifest, Pack } from '../src/types.ts';
 import {
   actOn, addAnswer, addNote, answersMoved, bodyHtml, deskAnswer, deskAnswers, idFor, logOf, openNotes, packAnswers, planImport, publishedAnswers, readAnswerFile, relatedTo, saveVersions, searchAnswers, stem,
-  versionsOf, writeAnswerFile, type SaveOptions,
+  versionOf, writeAnswerFile, type SaveOptions,
 } from '../src/answers.ts';
 import { testDatabase } from './helpers/d1.ts';
 
@@ -169,7 +169,7 @@ test('the site reads the file until staff bring the answers in, then the databas
   assert.deepEqual(await publishedAnswers(undefined, pack), file.answers);
   const moved = await filled();
   assert.deepEqual(await publishedAnswers(moved, pack), file.answers, 'bringing them in changes nothing for readers');
-  for (const a of await deskAnswers(moved)) await actOn(moved, a.id, 'hide', a.version, by());
+  for (const a of await deskAnswers(moved)) await actOn(moved, a.id, 'hide', a.rev, by());
   assert.deepEqual(await publishedAnswers(moved, pack), [], 'the file does not come back when everything is hidden');
 });
 
@@ -177,37 +177,78 @@ test('a draft waits until someone publishes it, and every text is kept', async (
   const db = await filled();
   const live = async () => (await publishedAnswers(db, pack)).find((a) => a.id === BINS);
   const before = (await deskAnswer(db, BINS))!;
-  const { version, live: _l, draft: _d, updatedAt: _u, checkedBy: _c, ...text } = before;
-  assert.deepEqual(await saveVersions(db, [{ ...text, body: 'After 5 PM.', seen: version }], by(false)), [BINS]);
+  const { rev, version: _v, live: _l, draft: _d, draftCheckOn: _o, updatedAt: _u, checkedBy: _c, ...text } = before;
+  assert.deepEqual(await saveVersions(db, [{ ...text, body: 'After 5 PM.', seen: rev }], by(false)), [BINS]);
   assert.match((await live())!.body, /After 6 PM/);
   const drafted = (await deskAnswer(db, BINS))!;
   assert.equal(drafted.body, 'After 5 PM.');
   assert.ok(drafted.draft && drafted.live);
 
-  assert.deepEqual(await saveVersions(db, [{ ...text, body: 'Any time.', seen: version }], by()), [], 'an old page cannot save over a newer text');
-  assert.equal(await actOn(db, BINS, 'publish', version, by()), false);
-  assert.equal(await actOn(db, BINS, 'publish', drafted.version, by()), true);
+  assert.deepEqual(await saveVersions(db, [{ ...text, body: 'Any time.', seen: rev }], by()), [], 'an old page cannot save over a newer text');
+  assert.equal(await actOn(db, BINS, 'publish', rev, by()), false);
+  assert.equal(await actOn(db, BINS, 'publish', drafted.rev, by()), true);
   assert.equal((await live())!.body, 'After 5 PM.');
   assert.equal((await live())!.checkedOn, '2027-01-05', 'publishing counts as checking');
-  assert.equal(await actOn(db, BINS, 'publish', drafted.version, by()), false, 'pressing it twice does nothing');
-  assert.equal((await versionsOf(db, BINS)).length, 2);
-  assert.deepEqual((await logOf(db, BINS)).map((l) => l.what), ['published', 'drafted', 'published']);
+  assert.equal(await actOn(db, BINS, 'publish', drafted.rev, by()), false, 'pressing it twice does nothing');
+  const log = await logOf(db, BINS);
+  assert.deepEqual(log.map((l) => [l.what, l.how]), [['published', 'typed'], ['drafted', 'typed'], ['published', 'file']]);
+  assert.match((await versionOf(db, BINS, log[2].version_id!))!.body, /After 6 PM/);
+  assert.equal(await versionOf(db, FENCE, log[2].version_id!), null, "another answer's text isn't this one's");
 });
 
 test('taking an answer off the site keeps what readers saw, not a draft someone threw away', async () => {
   const db = await filled();
   const a = (await deskAnswer(db, BINS))!;
-  await saveVersions(db, [{ ...a, body: 'Wrong.', seen: a.version }], by(false));
-  const { version } = (await deskAnswer(db, BINS))!;
-  assert.equal(await actOn(db, BINS, 'drop', version, by()), true);
-  assert.equal(await actOn(db, BINS, 'hide', version, by()), true);
+  const act = async (what: 'publish' | 'drop' | 'hide' | 'check', checkOn?: string) => actOn(db, BINS, what, (await deskAnswer(db, BINS))!.rev, { ...by(), checkOn });
+  await saveVersions(db, [{ ...a, body: 'Wrong.', seen: a.rev }], by(false));
+  assert.equal(await act('drop'), true);
+  assert.equal(await act('hide'), true);
   assert.equal((await publishedAnswers(db, pack)).some((x) => x.id === BINS), false);
-  const off = (await deskAnswer(db, BINS))!;
-  assert.equal(off.body, a.body);
-  assert.equal(await actOn(db, BINS, 'publish', version, by()), true);
+  assert.equal((await deskAnswer(db, BINS))!.body, a.body);
+  assert.equal(await act('publish'), true);
   assert.equal((await publishedAnswers(db, pack)).find((x) => x.id === BINS)!.body, a.body);
-  assert.equal(await actOn(db, BINS, 'check', version, { ...by(), checkOn: '2028-01-05' }), true);
+  assert.equal(await act('check', '2028-01-05'), true);
   assert.equal((await deskAnswer(db, BINS))!.checkOn, '2028-01-05');
+});
+
+test('every step counts as a change, so a button on an old page does nothing', async () => {
+  const db = await filled();
+  const { rev, ...a } = (await deskAnswer(db, BINS))!;
+  assert.equal(await actOn(db, BINS, 'hide', rev, by()), true);
+  assert.deepEqual(await saveVersions(db, [{ ...a, body: 'Any time.', seen: rev }], by()), [], 'an editor opened before it was hidden cannot put it back');
+  for (const what of ['publish', 'hide', 'check', 'date'] as const) assert.equal(await actOn(db, BINS, what, rev, by()), false, what);
+  assert.equal((await publishedAnswers(db, pack)).some((x) => x.id === BINS), false);
+});
+
+test('many answers are saved together or not at all', async () => {
+  const db = await filled();
+  const [bins, fence] = [(await deskAnswer(db, BINS))!, (await deskAnswer(db, FENCE))!];
+  await actOn(db, FENCE, 'check', fence.rev, by());
+  const items = [{ ...bins, body: 'New.', seen: bins.rev }, { ...fence, body: 'New.', seen: fence.rev }, { ...bins, id: 'brand-new', body: 'New.', seen: 0 }];
+  assert.deepEqual(await saveVersions(db, items, by()), []);
+  assert.equal((await deskAnswer(db, BINS))!.body, bins.body);
+  assert.equal(await deskAnswer(db, 'brand-new'), null);
+  items[1].seen += 1;
+  assert.equal((await saveVersions(db, items, by())).length, 3);
+});
+
+test("a draft's next check waits with the draft", async () => {
+  const db = await filled();
+  const live = async () => (await publishedAnswers(db, pack)).find((a) => a.id === BINS)!.checkOn;
+  const step = async (what: 'publish' | 'drop' | 'date', checkOn?: string) => actOn(db, BINS, what, (await deskAnswer(db, BINS))!.rev, { ...by(), checkOn });
+  const draft = async (checkOn: string) => {
+    const a = (await deskAnswer(db, BINS))!;
+    await saveVersions(db, [{ ...a, body: 'New.', checkOn, seen: a.rev }], by(false));
+  };
+  await step('date', '2027-02-01');
+  await draft('2027-09-01');
+  assert.equal(await live(), '2027-02-01');
+  assert.equal((await deskAnswer(db, BINS))!.draftCheckOn, '2027-09-01');
+  await step('drop');
+  assert.equal(await live(), '2027-02-01', 'throwing the draft away leaves the date alone');
+  await draft('2027-10-01');
+  await step('publish');
+  assert.equal(await live(), '2027-10-01');
 });
 
 test('a new answer gets its own address', async () => {
@@ -225,6 +266,14 @@ test('a file that comes in says what it would change', async () => {
   assert.deepEqual(plan.added.map((a) => a.id), ['when-is-it-open']);
   assert.deepEqual(plan.changed.map((c) => c.fields), [['answer'], ['tags']]);
   assert.equal(plan.same, file.answers.length - 2);
+  const [bins] = plan.changed;
+  assert.equal(bins.answer.checkedOn, '2026-11-04', 'the file says so');
+
+  const known = file.answers.find((x) => x.id === BINS)!;
+  const dates = planImport([{ ...known, checkedOn: '2027-01-04', checkOn: '2028-01-04' }], await deskAnswers(db));
+  assert.deepEqual(dates.changed.map((c) => c.fields), [['last checked', 'check again']]);
+  const silent = planImport(file.answers.map((a) => ({ ...a, checkedOn: null, checkOn: null })), await deskAnswers(db));
+  assert.equal(silent.changed.length, 0, 'a date the file leaves out stays');
 });
 
 test('/faq shows topics, and a search shows answers', async () => {
@@ -265,7 +314,7 @@ test('an answer has its own page with its sources', async () => {
 test('/faq.md gives other tools the published answers, never a draft', async () => {
   const db = await filled();
   const a = (await deskAnswer(db, BINS))!;
-  await saveVersions(db, [{ ...a, body: 'Secret draft.', seen: a.version }], by(false));
+  await saveVersions(db, [{ ...a, body: 'Secret draft.', seen: a.rev }], by(false));
   const res = await get({ DB: db }, '/faq.md');
   assert.match(res.headers.get('content-type')!, /text\/markdown/);
   const text = await res.text();
@@ -309,7 +358,7 @@ test('staff bring the answers in once, then the editor opens', async () => {
   await post(env, '/desk/answers', { action: 'bring-in' });
   const all = await deskAnswers(db);
   assert.equal(all.length, file.answers.length);
-  assert.equal((await versionsOf(db, BINS)).length, 1);
+  assert.equal((await logOf(db, BINS)).length, 1);
   assert.equal(all.find((a) => a.id === BINS)!.checkedBy, null, 'bringing them in is not checking them');
   assert.match(await (await get(env, '/desk')).text(), /href="\/desk\/answers">Questions and answers/);
 });
@@ -328,30 +377,39 @@ test('staff write, preview, save, publish and restore an answer', async () => {
   assert.equal((await get(env, '/faq/can-i-keep-bees')).status, 200);
 
   const edit = (over: Record<string, string>) => post(env, '/desk/answers/can-i-keep-bees', typed({ homes: ['house'], tags: 'pets, bees', words: 'beehive, honey', ...over }));
-  assert.match((await edit({ seen: String(saved.version) })).headers.get('location')!, /did=same/);
-  assert.match((await edit({ seen: String(saved.version), body: 'One hive.', action: 'draft' })).headers.get('location')!, /did=drafted/);
-  const stale = await edit({ seen: String(saved.version), body: 'Three hives.' });
+  assert.match((await edit({ seen: String(saved.rev) })).headers.get('location')!, /did=same/);
+  assert.match((await edit({ seen: String(saved.rev), body: 'One hive.', action: 'draft' })).headers.get('location')!, /did=drafted/);
+  const stale = await edit({ seen: String(saved.rev), body: 'Three hives.' });
   assert.equal(stale.status, 409);
   const staleBody = await stale.text();
   assert.match(staleBody, /Someone changed this answer/);
   assert.match(staleBody, /Three hives\./, 'what they typed is still there');
+  for (const over of [{ action: 'preview' }, { body: '' }, { check_on: '2020-01-01' }]) {
+    assert.equal((await edit({ seen: String(saved.rev), ...over })).status, 409, `an old page says so before it shows the form again: ${Object.keys(over)}`);
+  }
+  assert.match(await (await post(env, '/desk/answers/can-i-keep-bees', { action: 'hide', seen: String(saved.rev) })).text(), /nothing was done/);
   const now = (await deskAnswer(db, 'can-i-keep-bees'))!;
-  assert.match((await edit({ seen: String(now.version), body: 'One hive.' })).headers.get('location')!, /did=published/);
+  assert.match((await edit({ seen: String(now.rev), body: 'One hive.' })).headers.get('location')!, /did=published/);
   assert.match(await (await get(env, '/faq/can-i-keep-bees')).text(), /One hive\./);
 
   assert.match(await (await get(env, `/desk/answers/can-i-keep-bees?version=${saved.version}`)).text(), /Two hives/);
-  await post(env, '/desk/answers/can-i-keep-bees', { action: 'restore', version: String(saved.version), seen: String(now.version) });
+  await post(env, '/desk/answers/can-i-keep-bees', { action: 'restore', version: String(saved.version), seen: String(now.rev + 1) });
   const back = (await deskAnswer(db, 'can-i-keep-bees'))!;
   assert.match(back.body, /Two hives/);
   assert.ok(back.draft && back.live !== back.draft);
-  assert.equal((await versionsOf(db, 'can-i-keep-bees'))[0].how, 'restored');
+  assert.equal((await logOf(db, 'can-i-keep-bees'))[0].how, 'restored');
+
+  await post(env, '/desk/answers/can-i-keep-bees', { action: 'drop', seen: String(back.rev) });
+  const dropped = await (await get(env, '/desk/answers/can-i-keep-bees')).text();
+  assert.match(dropped, /<textarea id="body"[^>]*>One hive\./);
+  assert.match(dropped, new RegExp(`Saved a draft(?:(?!</li>).)*version=${back.version}#h-past">see this text`), 'a draft someone threw away can still be read');
 });
 
 test("the desk's dates follow the neighborhood's calendar", async () => {
   const db = await filled();
   const answer = (await deskAnswer(db, BINS))!;
   await addNote(db, null, 'Where do I park a moving van?', '2027-01-06T02:30:00Z');
-  await actOn(db, BINS, 'check', answer.version, { actor: staff.who, at: '2027-01-06T02:30:00Z', today: '2027-01-05' });
+  await actOn(db, BINS, 'check', answer.rev, { actor: staff.who, at: '2027-01-06T02:30:00Z', today: '2027-01-05' });
   for (const path of ['/desk/answers', `/desk/answers/${BINS}`]) {
     const body = await (await get({ DB: db }, path)).text();
     assert.match(body, /Jan 5, 2027/, 'that evening');
@@ -370,6 +428,22 @@ test('the editor says what is missing', async () => {
   assert.equal((await get(env, '/desk/answers/nope')).status, 404);
   const waiting = await post(env, '/desk/answers/new', typed({ check_on: '2020-01-01' }));
   assert.match(await waiting.text(), /has to be after today/);
+});
+
+test('odd words in an address fall back to the usual page', async () => {
+  const env: Env = { DB: await filled() };
+  for (const word of ['constructor', '__proto__', 'nope']) {
+    const res = await get(env, `/desk/answers?show=${word}&did=${word}`);
+    assert.equal(res.status, 200, word);
+    assert.match(await res.text(), /All answers/);
+  }
+});
+
+test('a search counts every answer that matches', async () => {
+  const db = await filled();
+  const text = { topic: 'Kites', body: 'Yes.', tags: [], words: [], homes: [], sources: [] };
+  await saveVersions(db, Array.from({ length: 25 }, (_, i) => ({ ...text, id: `kite-${i}`, question: `Kite question ${i}`, seen: 0 })), by());
+  assert.match(await (await get({ DB: db }, '/faq?q=kite')).text(), /25 answers match/);
 });
 
 test('someone who can only look sees no buttons and cannot save', async () => {
@@ -396,6 +470,12 @@ test('a file is shown before it is saved, and an old look is refused', async () 
   assert.equal((await post(env, '/desk/answers/import', { action: 'drafts', text, stamp: again })).status, 303);
   const pool = (await deskAnswer(db, 'when-is-it-open'))!;
   assert.ok(pool.draft && !pool.live);
+
+  const newer = (await (await get(env, '/faq.md')).text()).replace(/(### When can trash[\s\S]*?- Checked: )2026-11-04/, '$12027-01-04');
+  const look = await (await post(env, '/desk/answers/import', { action: 'preview', text: newer })).text();
+  assert.match(look, /Changed \(1\)[\s\S]*\(last checked\)/);
+  assert.equal((await post(env, '/desk/answers/import', { action: 'publish', text: newer, stamp: /name="stamp" value="(\d+)"/.exec(look)![1] })).status, 303);
+  assert.equal((await deskAnswer(db, BINS))!.checkedOn, '2027-01-04');
   assert.equal((await post(env, '/desk/answers/import', { action: 'preview', text: 'nothing here' })).status, 422);
 });
 
@@ -423,6 +503,6 @@ test("the AI's draft fills in the form and saves nothing", async () => {
   assert.equal((await deskAnswers(db)).length, file.answers.length);
   assert.match(body, /name="helper" value="1"/);
   await post(env, '/desk/answers/new', typed({ helper: '1', action: 'draft', note: '1' }));
-  assert.equal((await versionsOf(db, 'can-i-keep-bees'))[0].how, 'helper');
+  assert.equal((await logOf(db, 'can-i-keep-bees'))[0].how, 'helper');
   assert.equal((await openNotes(db)).length, 0, 'answering a note marks it done');
 });

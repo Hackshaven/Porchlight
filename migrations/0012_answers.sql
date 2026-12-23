@@ -10,6 +10,7 @@ CREATE TABLE answers (
   checked_by TEXT,
   check_on TEXT,                   -- YYYY-MM-DD: when to look at it again
   sort INTEGER NOT NULL DEFAULT 0, -- the order the questions came in, which also orders the topics
+  rev INTEGER NOT NULL DEFAULT 0,  -- goes up with every change, so a button on an old page does nothing
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -26,6 +27,7 @@ CREATE TABLE answer_versions (
   words TEXT NOT NULL DEFAULT '[]',    -- other words people might search for; not shown on the page
   homes TEXT NOT NULL DEFAULT '[]',    -- ids of the kinds of homes it's for; empty means every home
   sources TEXT NOT NULL DEFAULT '[]',  -- where the answer comes from, one line each
+  check_on TEXT,                   -- the next check to set when this text is published
   how TEXT NOT NULL CHECK (how IN ('file', 'typed', 'helper', 'restored')),  -- 'helper': it began as an AI draft
   at TEXT NOT NULL,
   actor TEXT NOT NULL
@@ -39,7 +41,7 @@ CREATE TABLE answer_log (
   answer_id TEXT NOT NULL REFERENCES answers(id),
   at TEXT NOT NULL,
   actor TEXT NOT NULL,
-  what TEXT NOT NULL CHECK (what IN ('published', 'drafted', 'dropped', 'hidden', 'checked')),
+  what TEXT NOT NULL CHECK (what IN ('published', 'drafted', 'dropped', 'hidden', 'checked', 'dated')),
   version_id INTEGER
 );
 CREATE INDEX answer_log_by_answer ON answer_log (answer_id, id);

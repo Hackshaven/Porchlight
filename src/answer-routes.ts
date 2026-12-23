@@ -12,8 +12,8 @@ import { slugify } from './markdown.ts';
 import { timeZoneOf } from './requests.ts';
 import { stamp } from './signin.ts';
 import {
-  actOn, addAnswer, addNote, ANSWER_ID, ANSWER_MAX, answerProblems, answersMoved, changedFields, cleanBody, deskAnswer, deskAnswers, findNote, isDate, listFrom, logOf, noteDone, openNotes,
-  packAnswers, planImport, publishedAnswers, readAnswerFile, saveVersions, searchAnswers, tagCounts, versionsOf, writeAnswerFile, type AnswerText, type DeskAnswer, type NoteRow, type Save,
+  actOn, addAnswer, addNote, ANSWER_ID, ANSWER_MAX, answerProblems, answersMoved, changedFields, cleanBody, deskAnswer, deskAnswers, findNote, isDate, LAST_CHECKED, listFrom, logOf, nextCheck, noteDone, openNotes,
+  packAnswers, planImport, publishedAnswers, readAnswerFile, saveVersions, searchAnswers, tagCounts, versionOf, writeAnswerFile, type AnswerText, type NoteRow, type Save,
 } from './answers.ts';
 import { answerPage, deskAnswersPage, editorPage, faqAll, faqHome, importAnswersPage, inShow, SHOWS, suggestPage, suggestThanks, typedFor, type EditorParts, type Show, type Typed } from './pages-answers.ts';
 
@@ -80,7 +80,7 @@ export async function answerRoutes(request: Request, url: URL, path: string, db:
   const q = word(url, 'q', 200);
   const home = pack.community.homeTypes.some((t) => t.id === word(url, 'home')) ? word(url, 'home') : '';
   const view = { q, home, topic: q ? '' : slugify(word(url, 'topic')), tag: q ? '' : slugify(word(url, 'tag')) };
-  const results = q ? searchAnswers(all.filter((a) => !home || !a.homes.length || a.homes.includes(home)), q) : null;
+  const results = q ? searchAnswers(all.filter((a) => !home || !a.homes.length || a.homes.includes(home)), q, all.length) : null;
   const docs = q && db && pack.library ? (await searchLibrary(db, q, { limit: 3 })).hits : [];
   return http.open(faqHome(pack, all, view, results, docs, packAnswers(pack).intro));
 }
@@ -115,7 +115,8 @@ const NOTICES: Record<string, string> = {
   saved: 'Saved.',
   done: 'The note is marked done.',
 };
-const STALE = 'Someone changed this answer after you opened it. Your text is still in the form. Look at what they wrote in the history, then save again.';
+const STALE = 'Someone changed this answer after you opened it. Your text is still in the form. Look at what they did in the history, then save again.';
+const STALE_STEP = 'Someone changed this answer after you opened it, so nothing was done. This is how it is now.';
 
 export interface AnswerAi {
   ai?: AiBinding;
@@ -134,7 +135,8 @@ export async function deskAnswerRoutes(request: Request, url: URL, path: string,
   const form = isPost ? await http.readForm(request, path === '/desk/answers/import' ? ANSWER_MAX.file * 3 : undefined) : null;
   if (isPost && !form) return http.refused(400, 'That form could not be read.');
   const action = String(form?.get('action') || '');
-  const notice = isPost ? '' : NOTICES[word(url, 'did')] || '';
+  const did = word(url, 'did');
+  const notice = !isPost && Object.hasOwn(NOTICES, did) ? NOTICES[did] : '';
   const file = packAnswers(pack);
 
   if (path === '/desk/answers') {
@@ -150,7 +152,7 @@ export async function deskAnswerRoutes(request: Request, url: URL, path: string,
     if (isPost) return http.refused(400, 'Unknown action.');
     const all = await deskAnswers(db);
     const q = word(url, 'q', 200);
-    const show = (word(url, 'show') in SHOWS ? word(url, 'show') : 'all') as Show;
+    const show = (Object.hasOwn(SHOWS, word(url, 'show')) ? word(url, 'show') : 'all') as Show;
     const topic = slugify(word(url, 'topic'));
     let shown = all.filter((a) => inShow(a, show, day) && (!topic || slugify(a.topic) === topic));
     if (q) {
@@ -164,7 +166,7 @@ export async function deskAnswerRoutes(request: Request, url: URL, path: string,
   if (file.answers.length && !(await answersMoved(db))) return http.redirect('/desk/answers');
 
   if (path === '/desk/answers/import') {
-    const have = await deskAnswers(db);
+    let have = await deskAnswers(db);
     const packHasMore = have.length ? file.answers.filter((a) => !have.some((h) => h.id === a.id)).length : 0;
     const text = action === 'from-pack' ? pack.faq || '' : String(form?.get('text') || '');
     const page = (problems: string[], rest: Partial<Parameters<typeof importAnswersPage>[2]> = {}) => http.page(importAnswersPage(pack, staff, { text, problems, packHasMore, ...rest }), problems.length ? 422 : 200);
@@ -173,12 +175,19 @@ export async function deskAnswerRoutes(request: Request, url: URL, path: string,
     const read = readAnswerFile(text, pack.community.homeTypes);
     if (read.problems.length) return page(read.problems.slice(0, 20));
     if (!read.answers.length) return page(['No questions were found. Each one starts with “### ” under a topic that starts with “## ”.']);
+    // Every change to any answer moves the stamp.
+    const compare = (problems: string[] = []) => page(problems, { plan: planImport(read.answers, have), stamp: have.reduce((sum, h) => sum + h.rev, 0) });
+    const changed = 'Someone changed an answer since you looked, so nothing was saved. Here is what the file would change now.';
+    if (action !== 'publish' && action !== 'drafts') return compare();
+    if (Number(form!.get('stamp')) !== have.reduce((sum, h) => sum + h.rev, 0)) return compare([changed]);
     const plan = planImport(read.answers, have);
-    const newest = Math.max(0, ...have.map((h) => h.version));
-    if (action !== 'publish' && action !== 'drafts') return page([], { plan, stamp: newest });
-    if (Number(form!.get('stamp')) !== newest) return page(['Someone changed an answer since you looked. Here is what the file would change now.'], { plan, stamp: newest });
-    const items: Save[] = [...plan.added.map((a) => ({ ...a, seen: 0 })), ...plan.changed.map((c) => ({ ...c.answer, checkOn: c.answer.checkOn ?? c.before.checkOn, seen: c.before.version }))];
-    await saveVersions(db, items, { ...by, publish: action === 'publish', how: 'file', keepChecked: true });
+    const edits = action === 'publish' ? plan.changed : plan.changed.filter((c) => c.fields.some((f) => f !== LAST_CHECKED));
+    const items: Save[] = [...plan.added.map((a) => ({ ...a, seen: 0 })), ...edits.map((c) => ({ ...c.answer, seen: c.before.rev }))];
+    const saved = await saveVersions(db, items, { ...by, publish: action === 'publish', how: 'file', keepChecked: true });
+    if (items.length && !saved.length) {
+      have = await deskAnswers(db);
+      return compare([changed]);
+    }
     return http.redirect(`/desk/answers?did=saved${action === 'drafts' ? '&show=drafts' : ''}`);
   }
 
@@ -192,17 +201,16 @@ export async function deskAnswerRoutes(request: Request, url: URL, path: string,
   const tags = tagCounts(others).map((t) => t.tag);
   const note: NoteRow | null = isNew ? await findNote(db, Number(isPost ? form!.get('note') || NaN : word(url, 'note') || NaN)) : null;
   const typed: Typed = isPost && action !== 'restore' && form!.has('question') ? typedIn(form!)
-    : answer ? typedFor(answer)
+    : answer ? typedFor({ ...answer, checkOn: nextCheck(answer) })
     : { question: note && !note.answer_id ? note.text.split('\n')[0].slice(0, ANSWER_MAX.question) : '', topic: '', body: '', tags: '', words: '', sources: '', homes: [], check_on: '' };
   const helper = Boolean(form?.get('helper'));
   const editor = async (problems: string[], extra: Partial<EditorParts> = {}, status = problems.length ? 422 : 200) => {
-    const versions = answer ? await versionsOf(db, answer.id) : [];
-    const past = isPost ? undefined : versions.find((v) => v.version === Number(word(url, 'version')));
+    const past = answer && !isPost && word(url, 'version') ? await versionOf(db, answer.id, Number(word(url, 'version'))) : null;
     return http.page(editorPage(pack, {
-      staff, typed, problems, notice, helper, note, tags, versions, past,
+      staff, typed, problems, notice, helper, note, tags, past,
       topics: [...new Set(others.map((a) => a.topic))], canAct: user.canAct, aiOn: Boolean(ai && pack.library), today: day,
       answer: answer ?? undefined, log: answer ? await logOf(db, answer.id) : [],
-      liveText: answer?.live && answer.draft ? versions.find((v) => v.version === answer.live) : undefined, ...extra,
+      liveText: answer?.live && answer.draft ? await versionOf(db, answer.id, answer.live) : null, ...extra,
     }), status);
   };
   if (!isPost) return editor([]);
@@ -218,13 +226,15 @@ export async function deskAnswerRoutes(request: Request, url: URL, path: string,
 
   const here = `/desk/answers/${id}`;
   const seen = Number(form!.get('seen'));
-  const stale = () => editor([STALE], {}, 409);
+  const stale = () => editor([form!.has('question') ? STALE : STALE_STEP], {}, 409);
+  // Before anything else: showing the form again would make an old page look like a new one.
+  if (answer && seen !== answer.rev) return stale();
 
   if (answer && action === 'restore') {
-    const old = (await versionsOf(db, id)).find((v) => v.version === Number(form!.get('version')));
+    const old = await versionOf(db, id, Number(form!.get('version')));
     if (!old) return editor(['That text is no longer here.']);
     const { question, topic, body, tags: t, words, homes, sources } = old;
-    const saved = await saveVersions(db, [{ id, question, topic, body, tags: t, words, homes, sources, seen, checkOn: answer.checkOn }], { ...by, publish: false, how: 'restored' });
+    const saved = await saveVersions(db, [{ id, question, topic, body, tags: t, words, homes, sources, seen, checkOn: nextCheck(answer) }], { ...by, publish: false, how: 'restored' });
     return saved.length ? http.redirect(`${here}?did=restored`) : stale();
   }
   if (answer && (action === 'check' || action === 'hide' || action === 'drop')) {
@@ -249,15 +259,13 @@ export async function deskAnswerRoutes(request: Request, url: URL, path: string,
     if (note) await noteDone(db, note.id, staff, at);
     return http.redirect(`/desk/answers/${added}?did=${publish ? 'published' : 'drafted'}`);
   }
-  // The same words again: only the date can be new, or a waiting draft goes live as it is.
-  if (seen === answer.version && !changedFields(text, answer).length) {
-    const wasLive = answer.live && !answer.draft;
-    if (!publish || wasLive) {
-      if (checkOn === answer.checkOn) return http.redirect(`${here}?did=same`);
-      return (await saveCheckDate(db, answer, checkOn, at)) ? http.redirect(`${here}?did=saved`) : stale();
-    }
-    if (checkOn !== answer.checkOn) await saveCheckDate(db, answer, checkOn, at);
-    return (await actOn(db, id, 'publish', seen, by)) ? http.redirect(`${here}?did=published`) : stale();
+  // The same words again need no new version: a waiting draft goes live as it is, or only the date is new.
+  if (!changedFields(text, answer).length) {
+    const sameDate = checkOn === nextCheck(answer);
+    const onSite = answer.live !== null && answer.draft === null;
+    if (sameDate && (!publish || onSite)) return http.redirect(`${here}?did=same`);
+    if (sameDate) return (await actOn(db, id, 'publish', seen, by)) ? http.redirect(`${here}?did=published`) : stale();
+    if (publish && onSite) return (await actOn(db, id, 'date', seen, { ...by, checkOn })) ? http.redirect(`${here}?did=saved`) : stale();
   }
   const saved = await saveVersions(db, [{ ...text, id, seen, checkOn }], save);
   return saved.length ? http.redirect(`${here}?did=${publish ? 'published' : 'drafted'}`) : stale();
@@ -268,8 +276,3 @@ const AI_PROBLEMS: Record<Exclude<AnswerDraft['status'], 'answered'>, string> = 
   'no-sources': 'Nothing in the published answers or documents matches that question. Try other words, or write the answer yourself.',
   unavailable: "The AI helper can't write a draft right now. What came closest is listed on this page.",
 };
-
-async function saveCheckDate(db: Database, a: DeskAnswer, checkOn: string | null, at: string): Promise<boolean> {
-  const row = await db.prepare('UPDATE answers SET check_on = ?, updated_at = ? WHERE id = ? AND (SELECT max(v.id) FROM answer_versions v WHERE v.answer_id = answers.id) = ? RETURNING id').bind(checkOn, at, a.id, a.version).first();
-  return row !== null;
-}
