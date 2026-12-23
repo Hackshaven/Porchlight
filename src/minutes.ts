@@ -12,7 +12,7 @@ import { alsoHas, gapsIn, noPresident, taskIn, type Task } from './minutes-missi
 import { answerLines, CHECK, headingOf, readLine } from './packets.ts';
 import { cleanTexts, HELD_LINE, soundsPrivate } from './private-text.ts';
 import { stamp } from './signin.ts';
-import { partName, type Part } from './transcript.ts';
+import { partName, STAMPED, withoutTimes, type Part } from './transcript.ts';
 import type { NamedVotes } from './types.ts';
 
 export interface MinutesDetails {
@@ -33,6 +33,8 @@ export interface MinutesRow {
   drafted_by: 'ai' | 'person';
   /** The AI that wrote the draft. Null for a person's, and for the oldest drafts. */
   ai_model: string | null;
+  /** The filed transcript it was drafted from. Null for a person's, and for the oldest drafts. */
+  filed_id: number | null;
   /** Goes up with every save. */
   revision: number;
   status: 'draft' | 'checked' | 'approved';
@@ -76,15 +78,15 @@ export interface CleanPart extends Part {
 /** Takes owners' names and details out of each part, and marks the ones that may not belong in minutes. */
 export function cleanParts(parts: Part[], known: string[]): CleanPart[] {
   const lines = parts.map((p) => p.text.split('\n'));
-  const cleaned = cleanTexts(lines.flat(), { known, spoken: true });
+  const cleaned = cleanTexts(lines.flat().map(withoutTimes), { known, spoken: true });
   let at = 0;
   return parts.map((p, i) => {
     const mine = cleaned.slice(at, (at += lines[i].length));
     return {
       ...p,
-      text: mine.map((l) => (l.hold ? HELD_LINE : l.text)).join('\n'),
+      text: mine.map((l, k) => `${STAMPED.exec(lines[i][k])?.[0] || ''}${l.hold ? HELD_LINE : l.text}`).join('\n'),
       removed: mine.reduce((n, l) => n + l.removed, 0),
-      closed: soundsPrivate(p.text) || mine.some((l) => l.hold),
+      closed: soundsPrivate(withoutTimes(p.text)) || mine.some((l) => l.hold),
       unsure: mine.some((l) => l.unsure),
     };
   });
@@ -93,7 +95,7 @@ export function cleanParts(parts: Part[], known: string[]): CleanPart[] {
 /** Speakers a recorder numbered because it didn't know them, each with the first thing they said at any length. */
 export function unnamedSpeakers(parts: Part[]): Array<{ name: string; said: string }> {
   const found = new Map<string, string>();
-  for (const line of parts.flatMap((p) => p.text.split('\n'))) {
+  for (const line of parts.flatMap((p) => withoutTimes(p.text).split('\n'))) {
     const m = /^((?:speaker|participant|person|voice) ?\d{1,2}): (.*)$/i.exec(line);
     if (m && (found.get(m[1]) || '').length < 60) found.set(m[1], m[2]);
   }
@@ -102,7 +104,7 @@ export function unnamedSpeakers(parts: Part[]): Array<{ name: string; said: stri
 
 /** Puts names where the recorder wrote "Speaker 1". */
 export function nameSpeakers(text: string, names: Map<string, string>): string {
-  return text.replace(/^((?:speaker|participant|person|voice) ?\d{1,2}):/gim, (all, speaker: string) => (names.get(speaker) ? `${names.get(speaker)}:` : all));
+  return text.replace(/^(\[[\d:]+\] )?((?:speaker|participant|person|voice) ?\d{1,2}):/gim, (all, time: string | undefined, speaker: string) => (names.get(speaker) ? `${time || ''}${names.get(speaker)}:` : all));
 }
 
 const PROMPT = `You draft the minutes of a homeowners association's board meeting from its transcript. The secretary checks your draft against the recording, and the board approves it at a later meeting.
@@ -387,15 +389,15 @@ export function outcomeOf(text: string): { result: string; vote: string } {
 
 // ---- Keeping them
 
-const COLUMNS = 'id, meeting_id, details, text, drafted_by, ai_model, revision, status, created_at, created_by, updated_at, updated_by, checked_at, checked_by, approved_on, approved_at, approved_by, meeting_title, meeting_date';
+const COLUMNS = 'id, meeting_id, details, text, drafted_by, ai_model, filed_id, revision, status, created_at, created_by, updated_at, updated_by, checked_at, checked_by, approved_on, approved_at, approved_by, meeting_title, meeting_date';
 type Row = Omit<MinutesRow, 'details'> & { details: string };
 const toMinutes = (r: Row): MinutesRow => ({ ...r, details: JSON.parse(r.details) as MinutesDetails });
 
-export async function addMinutes(db: Database, m: { meetingId: string; details: MinutesDetails; text: string; by: 'ai' | 'person'; model?: string }, actor: string, now = new Date()): Promise<number> {
+export async function addMinutes(db: Database, m: { meetingId: string; details: MinutesDetails; text: string; by: 'ai' | 'person'; model?: string; filed?: number | null }, actor: string, now = new Date()): Promise<number> {
   const at = stamp(now);
   const row = await db
-    .prepare("INSERT INTO board_minutes (meeting_id, details, text, drafted_by, ai_model, status, created_at, created_by, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?) RETURNING id")
-    .bind(m.meetingId, JSON.stringify(m.details), m.text.slice(0, MINUTES_MAX), m.by, m.model ?? null, at, actor, at, actor)
+    .prepare("INSERT INTO board_minutes (meeting_id, details, text, drafted_by, ai_model, filed_id, status, created_at, created_by, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?) RETURNING id")
+    .bind(m.meetingId, JSON.stringify(m.details), m.text.slice(0, MINUTES_MAX), m.by, m.model ?? null, m.filed ?? null, at, actor, at, actor)
     .first<{ id: number }>();
   return row!.id;
 }

@@ -7,15 +7,17 @@ import { draftedBy } from './drafting.ts';
 import { editableColumns, meetingHref, type BoardItem, type DecisionRow } from './board.ts';
 import type { FiledRow } from './intake.ts';
 import { escapeHtml as e } from './markdown.ts';
-import { meetingFor, MINUTES_MAX, minutesTopics, outcomeOf, peopleIn, withoutPlaces, type CleanPart, type FollowUp, type MinutesDetails, type MinutesRow, type MinutesTopic, type NamedMeeting } from './minutes.ts';
+import { meetingFor, MINUTES_MAX, minutesTopics, outcomeOf, peopleIn, withoutPlaces, type CleanPart, type FollowUp, type MinutesDetails, type MinutesLine, type MinutesRow, type MinutesTopic, type NamedMeeting } from './minutes.ts';
 import { asideProblems } from './minutes-aside.ts';
 import { CHECK } from './packets.ts';
 import { clip, problemsBox, projectHref, shell, type BoardContext } from './pages-board.ts';
 import { stampText } from './pages-requests.ts';
 import { mayName } from './private-text.ts';
-import { partName } from './transcript.ts';
+import { turnAt, wordsFor } from './minutes-words.ts';
+import { clock, partName, withoutTimes, type Turn } from './transcript.ts';
 
 export const MINUTES = '/desk/board/minutes';
+const filedHref = (id: number) => `/desk/board/filed/${id}`;
 export const minutesHref = (id: number) => `${MINUTES}/${id}`;
 export const newMinutesHref = (m: BoardItem, o: { from?: number; by?: 'hand' } = {}) => `${MINUTES}/new?meeting=${encodeURIComponent(m.id)}${o.from ? `&from=${o.from}` : ''}${o.by ? '&by=hand' : ''}`;
 
@@ -34,6 +36,13 @@ const STYLE = `
 .minutes mark{border:1px solid var(--accent);color:var(--ink);font-weight:700;padding:0 4px;border-radius:4px;background:var(--warm)}
 .minutes .at{color:var(--muted);font-size:14px;white-space:nowrap}
 .minutes table{margin:8px 0}
+.said{margin:4px 0 12px}
+.said summary{display:flex;align-items:center;min-height:44px;color:var(--accent);font-weight:700;cursor:pointer}
+.said summary::before{content:"+";width:1.2em}
+.said[open] summary::before{content:"\\2212"}
+.said div{background:var(--surface);border-left:4px solid var(--line);padding:8px 14px}
+.said p{margin:0 0 8px}
+.said p:last-child{margin:0}
 @media (max-width:520px){.minutes{padding:16px 18px}.minutes dl{grid-template-columns:1fr;gap:0}.minutes dd{margin-bottom:8px}}
 .pages{list-style:none;margin:0 0 16px;padding:0}
 .pages li{border-bottom:1px solid var(--line);padding:6px 0}
@@ -58,18 +67,38 @@ const meetingName = (m: BoardItem) => `${m.title}, ${showDate(m.on_date!)}`;
 export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const longDay = (date: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(`${date}T00:00:00Z`));
 
+/** The transcript a draft is checked against. `turns` is null when what was filed has no times to go by. */
+export interface Words {
+  id: number;
+  turns: Turn[] | null;
+}
+
+/** What was said about a line that has something to check, folded away under it. */
+function saidAbout(line: MinutesLine, words: Words): string {
+  const runs = line.text.match(CHECK) && words.turns ? wordsFor(line, words.turns) : [];
+  if (!runs.length) return '';
+  const [first, last] = [runs[0][0].at!, runs[runs.length - 1].at(-1)!.at!];
+  const turn = (t: Turn) => `<p><span class="at">${clock(t.at!)}</span> ${t.speaker ? `<strong>${e(t.speaker)}:</strong> ` : ''}${e(t.text)}</p>`;
+  return `<details class="said noprint"><summary>What was said, ${clock(first)}${last > first ? ` to ${clock(last)}` : ''}</summary><div>${runs.map((r) => r.map(turn).join('')).join('<p class="meta">Some talk is left out here.</p>')}<p><a href="${filedHref(words.id)}#t-${first}">Read it in the whole transcript</a></p></div></details>`;
+}
+
 /**
- * The minutes as a document. For the person checking, it keeps the places in the recording and
- * marks the [check: …] notes; the copy for everyone else leaves the places out.
+ * The minutes as a document. For the person checking, it keeps the places in the recording, marks
+ * the [check: …] notes and shows what was said there when the transcript is filed; the copy for
+ * everyone else leaves all of that out.
  */
-export function minutesDocument(pack: Pack, item: NamedMeeting | null, m: Omit<MinutesRow, 'id'>, checking: boolean, level = 2): string {
+export function minutesDocument(pack: Pack, item: NamedMeeting | null, m: Omit<MinutesRow, 'id'>, checking: boolean, level = 2, words: Words | null = null): string {
   const meeting = meetingFor(m, item);
   const d = m.details;
   const h = (n: number, text: string) => `<h${level + n}>${text}</h${level + n}>`;
   const line = (t: string) =>
     e(checking ? t : withoutPlaces(t))
       .replace(/\[check: ([^\]]*)\]/g, '<mark>check: $1</mark>')
-      .replace(/\[((?:From )?(?:\d{1,3}(?::\d\d){1,2}|Part \d+)[^\]]*)\]/gi, '<span class="at">$1</span>');
+      .replace(/\[((?:From )?(?:\d{1,3}(?::\d\d){1,2}|Part \d+)[^\]]*)\]/gi, (_, place: string) => {
+        const at = words?.turns ? turnAt(place, words.turns) : null;
+        return at === null ? `<span class="at">${place}</span>` : `<a class="at" href="${filedHref(words!.id)}#t-${at}">${place}</a>`;
+      });
+  const said = (l: MinutesLine) => (checking && words ? saidAbout(l, words) : '');
   const facts: Array<[string, string]> = [
     ['Date', meeting?.on_date ? longDay(meeting.on_date) : ''], ['Time', d.time], ['Place', d.place],
     ['Present', peopleIn(d.present).join('\n')], ['Absent', peopleIn(d.absent).join('\n')],
@@ -85,15 +114,15 @@ export function minutesDocument(pack: Pack, item: NamedMeeting | null, m: Omit<M
       };
       for (const l of t.lines) {
         if (l.kind === 'point') {
-          points.push(line(l.text));
+          points.push(line(l.text) + said(l));
           continue;
         }
         if (l.kind === 'action') {
-          actions.push({ who: line(l.who || ''), text: line(capital(l.text)) });
+          actions.push({ who: line(l.who || ''), text: line(capital(l.text)) + said(l) });
           continue;
         }
         flush();
-        html += l.kind === 'motion' ? `<p class="motion"><strong>Decision:</strong> ${line(l.text)}</p>` : `<p>${line(l.text)}</p>`;
+        html += l.kind === 'motion' ? `<p class="motion"><strong>Decision:</strong> ${line(l.text)}</p>${said(l)}` : `<p>${line(l.text)}</p>${said(l)}`;
       }
       flush();
       // A topic with nothing but tasks says where they went.
@@ -178,11 +207,11 @@ export interface PartChoice extends CleanPart {
   use: boolean;
 }
 
-export function choosePartsPage(pack: Pack, ctx: BoardContext, m: BoardItem, details: MinutesDetails, parts: PartChoice[], speakers: Array<{ name: string; said: string }>, names: string[], known: string[], reader: string, problems: string[] = [], who: string[] = []): string {
+export function choosePartsPage(pack: Pack, ctx: BoardContext, m: BoardItem, details: MinutesDetails, parts: PartChoice[], speakers: Array<{ name: string; said: string }>, names: string[], known: string[], reader: string, from = 0, problems: string[] = [], who: string[] = []): string {
   const removed = parts.reduce((n, p) => n + p.removed, 0);
   const closed = parts.filter((p) => p.closed).length;
   const list = parts
-    .map((p, i) => `<li><input type="hidden" name="at-${i}" value="${p.from ?? ''}-${p.to ?? ''}"><input type="hidden" name="closed-${i}" value="${p.closed ? 1 : ''}">${p.unsure ? `<input type="hidden" name="unsure-${i}" value="1">` : ''}<label class="check"><input type="checkbox" name="use-${i}" value="1"${p.use ? ' checked' : ''}> ${e(partName(p))}${p.closed ? ' <span class="badge waiting">May be private</span>' : ''}${p.unsure || mayName(p.text, known) ? ' <span class="badge waiting">May name someone</span>' : ''}</label>
+    .map((p, i) => `<li><input type="hidden" name="at-${i}" value="${p.from ?? ''}-${p.to ?? ''}"><input type="hidden" name="closed-${i}" value="${p.closed ? 1 : ''}">${p.unsure ? `<input type="hidden" name="unsure-${i}" value="1">` : ''}<label class="check"><input type="checkbox" name="use-${i}" value="1"${p.use ? ' checked' : ''}> ${e(partName(p))}${p.closed ? ' <span class="badge waiting">May be private</span>' : ''}${p.unsure || mayName(withoutTimes(p.text), known) ? ' <span class="badge waiting">May name someone</span>' : ''}</label>
 <details><summary>${e(clip(p.text.replace(/\s+/g, ' '), 90) || 'No text')}</summary><label for="t-${i}" class="sr">Text of ${e(partName(p))}</label><textarea id="t-${i}" name="text-${i}" style="min-height:260px">\n${e(p.text)}</textarea></details></li>`)
     .join('');
   const people = speakers.length
@@ -192,8 +221,8 @@ export function choosePartsPage(pack: Pack, ctx: BoardContext, m: BoardItem, det
     : '';
   const inner = `${crumb(m)}<h1>Choose what the AI reads</h1>${problemsBox(problems)}
 <p>${parts.length} part${parts.length === 1 ? '' : 's'} to choose from. ${removed ? `${removed} name${removed === 1 ? ' or contact detail was' : 's and contact details were'} taken out.` : parts.some((p) => /\[(?:name|address|contact) removed\]/.test(p.text)) ? 'Names and contact details were already taken out when it was filed.' : 'No names or contact details were found to take out.'}</p>
-<p class="callout"><strong>The AI reads the parts you tick, as they're shown here.</strong> It also gets the list of who was there and the names of the board's projects. ${reader ? `${e(reader)} ` : ''}Untick anything from a closed session, talk from before and after the meeting, and anything about one owner. Open a part to change its text.${closed ? ` ${closed === 1 ? 'One part sounds' : `${closed} parts sound`} private, so ${closed === 1 ? 'it starts' : 'they start'} unticked.` : ''}</p>
-<form method="post" action="${e(newMinutesHref(m))}" enctype="multipart/form-data"><input type="hidden" name="step" value="draft">${hiddenDetails(details)}
+<p class="callout"><strong>The AI reads the parts you tick, as they're shown here.</strong> It also gets the list of who was there and the names of the board's projects. ${reader ? `${e(reader)} ` : ''}Untick anything from a closed session, talk from before and after the meeting, and anything about one owner. Open a part to change its text.${from ? '' : ' The parts it reads are also filed with the meeting, so that whoever checks the minutes can read what was said. Any that may be private aren\'t.'}${closed ? ` ${closed === 1 ? 'One part sounds' : `${closed} parts sound`} private, so ${closed === 1 ? 'it starts' : 'they start'} unticked.` : ''}</p>
+<form method="post" action="${e(newMinutesHref(m))}" enctype="multipart/form-data"><input type="hidden" name="step" value="draft"><input type="hidden" name="from" value="${from || ''}">${hiddenDetails(details)}
 ${people}
 <h2>The recording</h2>
 <ul class="pages">${list}</ul>
@@ -234,6 +263,8 @@ export interface MinutesView {
   again?: boolean;
   /** It may name an owner, or give an address. */
   names: boolean;
+  /** The transcript to check it against, or null when none is filed. */
+  words: Words | null;
   /** Who wrote what's typed in the form, when a save was turned down. */
   typed?: { details: MinutesDetails; text: string };
   notice?: string;
@@ -247,10 +278,10 @@ export function minutesPage(pack: Pack, ctx: BoardContext, m: MinutesRow, v: Min
   const seen = `<input type="hidden" name="seen" value="${m.revision}">`;
   const news = v.fresh ? ' role="status"' : '';
   const state = m.status === 'draft'
-    ? `<p class="callout noprint"><strong>${m.drafted_by === 'ai' ? 'An AI wrote this draft, and it can be wrong.' : 'This is a draft.'}</strong> Check it against the recording, above all the motions, votes and amounts. ${m.drafted_by === 'ai' ? 'The times after each line say where to listen. ' : ''}Fix what's off, then mark it checked.</p>`
+    ? `<p class="callout noprint"><strong>${m.drafted_by === 'ai' ? 'An AI wrote this draft, and it can be wrong.' : 'This is a draft.'}</strong> Check it against ${v.words ? 'what was said' : 'the recording'}, above all the motions, votes and amounts. ${v.words?.turns ? 'Under each "check" note you can open the words from the transcript. A recorder can mishear, so listen to the recording if they don\'t settle it. ' : v.words ? `<a href="${filedHref(v.words.id)}">Read what it came from</a>. ` : m.drafted_by === 'ai' ? 'The times after each line say where to listen. ' : ''}Fix what's off, then mark it checked.${!v.words && v.meeting && ctx.canAct ? ` To read the words here instead, <a href="/desk/board/inbox">add the recording's transcript to your inbox</a> and file it with this meeting.` : ''}</p>`
     : m.status === 'checked'
       ? `<p class="callout noprint"${news}>Checked by ${e(m.checked_by || '')} ${e(stampText(pack, m.checked_at || m.updated_at))}. The board can approve them now.</p>`
-      : `<p class="callout noprint"${news}>Approved by the board on ${e(showDate(m.approved_on!))}. Recorded by ${e(m.approved_by || '')} ${e(stampText(pack, m.approved_at!))}.</p>`;
+      : `<p class="callout noprint"${news}>Approved by the board on ${e(showDate(m.approved_on!))}. Recorded by ${e(m.approved_by || '')} ${e(stampText(pack, m.approved_at!))}.${v.words && ctx.canAct ? ` The transcript is still filed with the meeting. If the board doesn\'t keep transcripts once minutes are approved, <a href="${filedHref(v.words.id)}">open it to take it off</a>.` : ''}</p>`;
   const names = v.names && m.status !== 'approved' ? '<p class="callout noprint"><strong>This may name an owner, or give an address.</strong> Minutes usually say "an owner" and leave the address out.</p>' : '';
   const { votes, closed } = m.status === 'approved' ? { votes: [], closed: false } : asideProblems(minutesTopics(m.text), pack.board?.minutes?.namedVotes);
   const care = `${votes.length ? `<p class="callout noprint"><strong>${votes.length === 1 ? 'One decision needs' : `${votes.length} decisions need`} each director's vote by name</strong> (${e(pack.board!.minutes!.namedVotes!.source)}). Add who voted after the result, such as "Voting yes: Riley and Morgan. Voting no: Casey." ${votes.length === 1 ? 'It is' : 'They are'}: ${votes.map((t) => `"${e(clip(withoutPlaces(t).replace(CHECK, '').trim(), 120))}"`).join('; ')}</p>` : ''}${closed ? '<p class="callout noprint"><strong>The closed session may say too much.</strong> Minutes usually say only that it was held and its general subject. What was said there stays out.</p>' : ''}`;
@@ -258,7 +289,7 @@ export function minutesPage(pack: Pack, ctx: BoardContext, m: MinutesRow, v: Min
   const now = v.typed || m;
   const edit = ctx.canAct && m.status !== 'approved'
     ? `<section class="noprint" aria-labelledby="h-edit"><h2 id="h-edit">${m.status === 'draft' ? 'Fix the draft' : 'Change the minutes'}</h2><form method="post" action="${here}" enctype="multipart/form-data" class="stack">${seen}
-${textField('The minutes', `${FORMAT_HINT} Take out each [check: …] note once you've listened. The times in brackets don't show in the finished minutes.`, now.text)}
+${textField('The minutes', `${FORMAT_HINT} Take out each [check: …] note once you've checked it. The times in brackets don't show in the finished minutes.`, now.text)}
 ${detailFields(now.details, true)}
 <div class="actions"><button class="btn" type="submit" name="form-action" value="check">${m.status === 'draft' ? "I've checked it" : 'Save, still checked'}</button><button class="btn outline" type="submit" name="form-action" value="save">Save as a draft</button></div></form></section>`
     : '';
@@ -273,7 +304,7 @@ ${detailFields(now.details, true)}
     : '';
   const inner = `${v.meeting ? crumb(v.meeting) : `<p class="label"><a href="${MINUTES}">Minutes</a></p>`}<h1 class="noprint">Minutes ${badge(m)}</h1>${v.notice ? `<p role="status" class="callout noprint">${e(v.notice)}</p>` : ''}${problemsBox(v.problems || [])}
 ${state}${names}${care}
-<article class="minutes">${minutesDocument(pack, v.meeting, m, m.status === 'draft')}</article>
+<article class="minutes">${minutesDocument(pack, v.meeting, m, m.status === 'draft', 2, v.words)}</article>
 <p class="meta noprint">${draftedBy(m)} ${e(stampText(pack, m.created_at))} for ${e(m.created_by)}. Last changed ${e(stampText(pack, m.updated_at))} by ${e(m.updated_by)}.</p>
 ${files}${approve}${m.status === 'draft' ? '' : followUpSection(ctx, m, v.links)}${edit}${reopen}${remove}`;
   return shell(pack, ctx, MINUTES, 'Minutes', inner, STYLE);

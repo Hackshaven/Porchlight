@@ -24,7 +24,8 @@ const NAMED_FIRST = new RegExp(String.raw`^(\p{L}[\p{L}\p{N} .'’()-]{0,58}?)[\
 const LABEL = /^(\p{L}[\p{L}\p{N} .'’()-]{0,48}?):(?:\s+(.*))?$/u;
 const NUMBERED = /^(?:speaker|participant|person|voice)\s*\d{1,2}$/i;
 
-function seconds(stamp: string): number {
+/** "4:05" or "1:04:05" in seconds. */
+export function secondsOf(stamp: string): number {
   return stamp.split(':').reduce((s, n) => s * 60 + Number(n.replace(/[.,].*$/, '')), 0);
 }
 
@@ -36,9 +37,9 @@ export function readTranscript(text: string): Turn[] | null {
   const lines = text.replace(/\r\n?/g, '\n').split('\n').map((l) => l.trim()).filter((l) => l && !/^WEBVTT\b/.test(l));
   const timed = lines.map((l) => {
     const first = TIMED.exec(l);
-    if (first) return { at: seconds(first[1]), rest: first[3].trim(), named: false };
+    if (first) return { at: secondsOf(first[1]), rest: first[3].trim(), named: false };
     const after = NAMED_FIRST.exec(l);
-    return after ? { at: seconds(after[2]), rest: after[1].trim(), named: true } : null;
+    return after ? { at: secondsOf(after[2]), rest: after[1].trim(), named: true } : null;
   });
   const labels = new Map<string, number>();
   for (const [i, l] of lines.entries()) {
@@ -102,14 +103,19 @@ const PART_CHARS = 6000;
 /** A transcript as plain lines, one for each turn, which readTranscript reads back the same way. */
 export const turnLines = (turns: Turn[]) => turns.map((t) => `${t.at === null ? '' : `[${clock(t.at)}] `}${t.speaker ? `${t.speaker}: ` : ''}${t.text}`);
 
-/** Cuts a transcript, or plain notes, into parts of about three minutes or a page each. */
-export function partsOf(text: string): Part[] {
+/** The time a line starts with, as turnLines writes it. */
+export const STAMPED = /^\[((?:\d{1,2}:)?\d{1,3}:\d{2})\] /;
+/** The same lines without the times. The AI gets the time of each part instead. */
+export const withoutTimes = (text: string) => text.split('\n').map((l) => l.replace(STAMPED, '')).join('\n');
+
+/** Cuts a transcript, or plain notes, into parts of about three minutes or a page each. `timed` keeps when each turn started. */
+export function partsOf(text: string, timed = false): Part[] {
   const turns = readTranscript(text);
   const parts: Part[] = [];
   if (turns) {
     let start = 0;
     for (const t of turns) {
-      const line = `${t.speaker ? `${t.speaker}: ` : ''}${t.text}`;
+      const line = turnLines([timed ? t : { ...t, at: null }])[0];
       const now = parts[parts.length - 1];
       if (now && now.text.length + line.length < PART_CHARS && (t.at === null || t.at - start < PART_SECONDS)) {
         now.text += `\n${line}`;

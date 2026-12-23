@@ -244,6 +244,32 @@ export async function filedFor(db: Database, kind: ItemKind, id: string): Promis
   return (await db.prepare(`SELECT ${FILED.replace(' text,', " '' AS text,")} FROM board_filed WHERE about_kind = ? AND about_id = ? AND removed_at IS NULL ORDER BY id DESC LIMIT 100`).bind(kind, id).all<FiledRow>()).results;
 }
 
+/** Files the words a draft of a meeting's minutes was made from. The same words are kept once. */
+export async function fileTranscript(db: Database, meeting: BoardItem, text: string, actor: string, now = new Date()): Promise<number | null> {
+  const words = text.trim().slice(0, ITEM_MAX);
+  if (!words) return null;
+  const same = await db.prepare("SELECT id FROM board_filed WHERE about_kind = 'date' AND about_id = ? AND text = ? AND removed_at IS NULL").bind(meeting.id, words).first<{ id: number }>();
+  if (same) return same.id;
+  const kind: IntakeKind = readTranscript(words) ? 'recording' : 'notes';
+  const row = await db
+    .prepare("INSERT INTO board_filed (kind, title, sent_on, text, about_kind, about_id, filed_at, filed_by) VALUES (?, ?, ?, ?, 'date', ?, ?, ?) RETURNING id")
+    .bind(kind, `${meeting.title}: ${kind === 'recording' ? 'transcript' : 'notes'}`.slice(0, TITLE_MAX), meeting.on_date, words, meeting.id, stamp(now), actor)
+    .first<{ id: number }>();
+  return row!.id;
+}
+
+/** Changes a filed record's words, such as "Speaker 2" to the name someone gave that voice. */
+export async function changeFiled(db: Database, id: number, text: string): Promise<void> {
+  await db.prepare('UPDATE board_filed SET text = ? WHERE id = ? AND removed_at IS NULL').bind(text.slice(0, ITEM_MAX), id).run();
+}
+
+/** The transcript behind a meeting's minutes: the one they were drafted from, or else the only one filed with the meeting. */
+export async function transcriptOf(db: Database, m: { meeting_id: string; filed_id: number | null }): Promise<FiledRow | null> {
+  if (m.filed_id) return getFiled(db, m.filed_id);
+  const recordings = (await filedFor(db, 'date', m.meeting_id)).filter((f) => f.kind === 'recording');
+  return recordings.length === 1 ? getFiled(db, recordings[0].id) : null;
+}
+
 export async function moveFiled(db: Database, id: number, about: BoardItem): Promise<void> {
   await db.prepare('UPDATE board_filed SET about_kind = ?, about_id = ? WHERE id = ? AND removed_at IS NULL').bind(about.kind, about.id, id).run();
 }

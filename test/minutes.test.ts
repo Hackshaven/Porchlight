@@ -6,12 +6,15 @@ import type { DeskUser } from '../src/access.ts';
 import { addDecision, addItem, getItem, listDecisions, updateItem } from '../src/board.ts';
 import { dueDate, today } from '../src/clocks.ts';
 import { handle, type Env } from '../src/index.ts';
+import { filedFor, getFiled, removeFiled } from '../src/intake.ts';
 import { asideProblems, asidesIn, closedAt, needsNames } from '../src/minutes-aside.ts';
 import { adjournment, heardMotion, heardOpening, saysAmount } from '../src/minutes-heard.ts';
 import { addMinutes, cleanParts, finishMinutes, followUps, getMinutes, listMinutes, minutesMessages, minutesTopics, nameSpeakers, outcomeOf, unnamedSpeakers, withoutPlaces, type MinutesDetails } from '../src/minutes.ts';
+import { turnAt, wordsFor } from '../src/minutes-words.ts';
 import { CHECK, PACKET_MAX } from '../src/packets.ts';
 import { timeZoneOf } from '../src/requests.ts';
-import { partsOf } from '../src/transcript.ts';
+import { cleanTexts } from '../src/private-text.ts';
+import { clock, partsOf, readTranscript, withoutTimes } from '../src/transcript.ts';
 import type { Pack } from '../src/types.ts';
 import { testDatabase } from './helpers/d1.ts';
 
@@ -59,7 +62,7 @@ const plain = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').repla
 /** What the page of parts would send back as it stands. */
 function choices(html: string): Record<string, string> {
   const out: Record<string, string> = { step: 'draft' };
-  for (const m of html.matchAll(/<input type="hidden" name="((?:at|closed|speaker)-\d+)" value="([^"]*)"/g)) out[m[1]] = plain(m[2]);
+  for (const m of html.matchAll(/<input type="hidden" name="((?:at|closed|speaker)-\d+|from)" value="([^"]*)"/g)) out[m[1]] = plain(m[2]);
   for (const m of html.matchAll(/<input type="checkbox" name="(use-\d+)" value="1" checked/g)) out[m[1]] = '1';
   for (const m of html.matchAll(/<textarea[^>]*name="([\w-]+)"[^>]*>\n?([^<]*)<\/textarea>/g)) out[m[1]] = plain(m[2]);
   return out;
@@ -667,6 +670,105 @@ test('a transcript becomes a draft, checked by a person, then approved', async (
   assert.match(after, /Read the minutes/);
   assert.doesNotMatch(after, /Draft them again/, 'checked minutes are not drafted over');
   assert.doesNotMatch(shown, /Draft them again/);
+});
+
+// ---- What was said, beside each note
+
+/** When each turn shown for a line starts, with a bar where talk is left out. */
+const shown = (kind: 'motion' | 'point' | 'action' | 'text', text: string, transcript: string) =>
+  wordsFor({ kind, text }, readTranscript(transcript)!).map((r) => r.map((t) => clock(t.at!)).join(' ')).join(' | ');
+
+test('a line shows what was said there, and a time in its note narrows it down', () => {
+  assert.equal(shown('point', 'Last year cost less. [3:15 to 4:02] [check: the amount]', SAMPLE_TRANSCRIPT), '3:15 3:20', 'up to where the next part starts');
+  assert.equal(shown('motion', 'Motion to approve. [0:06 to 10:14] [check: the second, at about 4:15]', SAMPLE_TRANSCRIPT), '4:02 4:08 4:15 4:18 4:31', 'a moment');
+  assert.equal(shown('motion', 'Motion to approve. [0:06 to 10:14] [check: the vote, from about 1:05 to 1:20]', SAMPLE_TRANSCRIPT), '1:05 1:11 1:14', 'a stretch');
+  assert.equal(shown('text', '[check: whether something is missing. No line comes from 8:30 on]', SAMPLE_TRANSCRIPT), '8:30 8:52 9:01 10:14 10:26 10:29 10:31');
+  assert.equal(shown('point', 'It started late. [0:06 to 0:52] [check: 6:04 PM not heard there]', SAMPLE_TRANSCRIPT), '0:06 0:31', 'a time of day is not a place');
+  assert.equal(shown('point', 'The trees. [2:50 to 3:10] [check: the amount]', SAMPLE_TRANSCRIPT), '2:31', 'someone was still talking');
+  assert.equal(shown('point', 'The trees. [Part 2] [check: the amount]', SAMPLE_TRANSCRIPT), '', 'notes without times have nowhere to look');
+  assert.equal(turnAt('3:16 to 6:18', readTranscript(SAMPLE_TRANSCRIPT)!), 200);
+  assert.equal(turnAt('From 10:14', readTranscript(SAMPLE_TRANSCRIPT)!), 614);
+  assert.equal(turnAt('Part 2', readTranscript(SAMPLE_TRANSCRIPT)!), null);
+});
+
+test('a long stretch shows the talk that settles the line', () => {
+  const long = [
+    ...Array.from({ length: 12 }, (_, i) => `[${i}:00] ${i % 2 ? 'Casey' : 'Riley'}: The weather was nice on day ${i}.`),
+    '[12:00] Riley: Are we ready on the fence paint?', '[12:10] Casey: The bid was forty two hundred.', '[12:20] Riley: Everyone okay with that?', '[12:25] Morgan: I\'m good.',
+    ...Array.from({ length: 12 }, (_, i) => `[${i + 13}:00] ${i % 2 ? 'Casey' : 'Riley'}: The weather was nice on night ${i}.`),
+  ].join('\n');
+  assert.equal(shown('motion', 'The board agreed to paint the fence. [0:00 to 30:00] [check: how the board decided]', long), '11:00 12:00 12:10 12:20 12:25 13:00 14:00', 'the vote, with a little before and after');
+  assert.equal(shown('point', 'One bid came in, for $4,200. [0:00 to 30:00] [check: the bid]', long), '12:00 12:10 12:20 12:25', 'an amount, however it was said');
+  assert.equal(shown('text', '[check: whether something is missing. No line comes from 0:00 to 30:00]', long), '0:00 1:00 2:00 3:00 4:00 5:00 6:00 7:00', 'with nothing to go by, the start of it');
+});
+
+test('a draft keeps the words the AI read with the meeting, and shows them beside each note', async () => {
+  const { env, db, calls, date, meeting, add } = await desk();
+  const paste = '[0:03] Speaker 1: Trees first. Dana Reed at 12 Orchard Lane asked.\n[0:40] Speaker 1: The oaks look healthy.\n[4:10] Speaker 2: Our attorney called about the lien.\n[8:00] Speaker 2: I move that we approve the tree proposal.\n[8:09] Speaker 1: Second.\n[8:12] Speaker 1: All in favor? Three to nothing.';
+  const html = await (await post(env, add, { ...look, paste })).text();
+  assert.match(html, /also filed with the meeting, so that whoever checks the minutes can read what was said/);
+  const fields = { ...choices(html), 'use-1': '1', 'who-0': 'Riley', 'who-1': 'Casey' };
+  assert.match(fields['text-0'], /^\[0:03\] Speaker 1: Trees first\. \[name removed\] at \[address removed\] asked\./, 'each line keeps its time');
+  await post(env, add, fields);
+  assert.doesNotMatch(calls[0].messages[1].content, /\[\d+:\d\d\]/, 'the AI gets the times of the parts only');
+  assert.match(calls[0].messages[1].content, /\[P3\] 8:00 to 8:09\nCasey: I move/);
+
+  const [filed, ...more] = await filedFor(db, 'date', meeting);
+  assert.equal(more.length, 0);
+  const { text } = (await getFiled(db, filed.id))!;
+  assert.match(text, /^\[0:03\] Riley: Trees first\. \[name removed\]/, 'with the names the voices were given');
+  assert.match(text, /\n\[8:00\] Casey: I move that we approve the tree proposal\./);
+  assert.doesNotMatch(text, /attorney|Dana|Orchard/, 'a part that may be private is not passed on, even when the AI read it');
+
+  const m = (await getMinutes(db, 1))!;
+  assert.equal(m.filed_id, filed.id);
+  await post(env, '/desk/board/minutes/1', { ...(await editing(env, 1, '# Trees\n! Motion to approve the tree proposal, by Casey. [8:00 to 8:12] [check: the vote, at about 8:09]\n- Nothing to check here. [0:03 to 4:10]\n> Riley: call them. [8:00 to 8:12] [check: who has this task]')), 'form-action': 'save' });
+  const draft = await page(env, '/desk/board/minutes/1');
+  assert.equal(draft.match(/<details class="said noprint">/g)?.length, 2, 'one for each line with a note');
+  assert.match(draft, /<summary>What was said, 8:00 to 8:09<\/summary>[\s\S]*<strong>Riley:<\/strong> Second\. All in favor\? Three to nothing\./);
+  assert.match(draft, new RegExp(`<a class="at" href="/desk/board/filed/${filed.id}#t-480">8:00 to 8:12</a>`));
+  assert.match(await page(env, `/desk/board/filed/${filed.id}`), /<span id="t-480">\[8:00\] Casey: I move/);
+  assert.doesNotMatch(await page(env, '/desk/board/minutes/1.html'), /What was said|filed/);
+
+  // Another draft starts from the same words, with nothing to add again and nothing filed twice.
+  const again = await page(env, add);
+  assert.match(again, new RegExp(`<option value="${filed.id}" selected>`));
+  const next = choices(await (await post(env, add, { ...look, from: String(filed.id) })).text());
+  assert.equal(next.from, String(filed.id));
+  await post(env, add, next);
+  assert.equal((await getMinutes(db, 2))!.filed_id, filed.id);
+  assert.equal((await filedFor(db, 'date', meeting)).length, 1);
+  await post(env, add, fields);
+  assert.equal((await filedFor(db, 'date', meeting)).length, 1, 'the same words are kept once');
+
+  // Once it's approved, the page says the transcript is still there. When it's gone, so are the words.
+  const seen = await editing(env, 1, '# Trees\n! Motion to approve the tree proposal, by Casey. Passed, 3 to 0.');
+  await post(env, '/desk/board/minutes/1', { ...seen, 'form-action': 'check' });
+  await post(env, '/desk/board/minutes/1', { seen: '3', on: now, 'form-action': 'approve' });
+  assert.match(await page(env, '/desk/board/minutes/1'), /The transcript is still filed with the meeting[\s\S]*open it to take it off/);
+  assert.match(await page(env, `/desk/board/meeting/${date}/${meeting}`), /Board meeting: transcript/);
+  await removeFiled(db, filed.id, staff);
+  assert.doesNotMatch(await page(env, '/desk/board/minutes/1'), /still filed/);
+  assert.match(await page(env, '/desk/board/minutes/2'), /Check it against the recording[\s\S]*add the recording's transcript to your inbox/);
+});
+
+test('an older draft shows the words of the one transcript filed with its meeting', async () => {
+  const { env, db, meeting } = await desk();
+  const id = await addMinutes(db, { meetingId: meeting, details, text: '! Motion to adjourn. [10:14 to 10:31] [check: who seconded it]', by: 'ai' }, staff);
+  assert.doesNotMatch(await page(env, `/desk/board/minutes/${id}`), /What was said/);
+  const file = (text: string) => db.prepare("INSERT INTO board_filed (kind, title, text, about_kind, about_id, filed_at, filed_by) VALUES ('recording', 'Meeting', ?, 'date', ?, ?, ?)").bind(text, meeting, `${now}T12:00:00Z`, staff).run();
+  await file(SAMPLE_TRANSCRIPT);
+  assert.match(await page(env, `/desk/board/minutes/${id}`), /What was said, 10:14 to 10:29[\s\S]*<strong>Morgan:<\/strong> Move to adjourn/);
+  assert.match(await page(env, `/desk/board/minutes/${id}`, viewer), /What was said, 10:14/, 'anyone who can read the board room can check');
+  await file(SAMPLE_TRANSCRIPT);
+  assert.doesNotMatch(await page(env, `/desk/board/minutes/${id}`), /What was said/, 'with two, nothing says which one it came from');
+});
+
+test('a phone number is taken out of what was said however a recorder writes it', () => {
+  const spoken = (t: string) => cleanTexts([t], { spoken: true })[0].text;
+  assert.equal(spoken('Call me at 555 013 4121, or 5550134121.'), 'Call me at [contact removed], or [contact removed].');
+  assert.equal(spoken('The bids were $450 375 1200 and 4,100 200 3000.'), 'The bids were $450 375 1200 and 4,100 200 3000.');
+  assert.equal(cleanTexts(['Invoice 5550134121'])[0].text, 'Invoice 5550134121', 'in a report it can be an invoice');
 });
 
 test('parts that sound private start unticked', async () => {
