@@ -74,7 +74,7 @@ Two more colors are optional. `header` is the background of the site header and 
 ```
 
 - `logoLarge`: the full logo with the name, shown large at the top of the home page. Use a transparent background and make it at least 64 px tall on a phone (about 350 px wide for a 4:1 logo).
-- `homeBanner`: wide art along the bottom of the home page banner, in place of `hero.svg`. Its top edge should be the `header` color so it blends in. On phones it is cropped to 190 px tall; `focus` (a CSS `object-position`) says which part stays in view. For taller art, `rise` (1 to 40) lets it reach up behind the text on wide screens, by that percent of its width. Then keep the left side of the picture calm, because the text sits on it, and phones show 240 px of it.
+- `homeBanner`: wide art along the bottom of the home page banner, in place of `hero.svg`. Its top edge should be the `header` color so it blends in. On phones it is cropped to 190 px tall; `focus` (a CSS `object-position`) says which part stays in view. For taller art, `rise` (1 to 40) lets it reach up behind the text on wide screens, by that percent of its width, and never by more than its height. Then keep the left side of the picture calm, because the text sits on it, and phones show 240 px of it.
 - `pageBanner`: a strip along the bottom of the heading on the inner pages, cropped to 150 px (96 px on phones). It can be the same file as `homeBanner` with a different `focus`.
 - `footer`: art that rises into the footer, such as a skyline. Its bottom edge should be the `brand` color.
 

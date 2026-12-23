@@ -44,6 +44,6 @@ In 2001 the first plan for new homes ran Maple Court straight through the tree. 
 
 The Old Maple is on the green, and [you can find it on the map](/map). The mill is next door and is a bakery now. The crabapples along Orchard Lane stand where the first row of apples did.
 
-Have an old photo or a memory of the neighborhood? [Send it to the board](/request?kind=question&title=A%20memory%20for%20Our%20story), and it can go here.
+Do you remember something about the neighborhood? [Write to the board](/request?kind=question&title=A%20memory%20for%20Our%20story), and it can go here.
 
 *Maple Commons is made up, and so are the Pells, the tree and the pint of syrup. On a real site, this page tells your own neighborhood's story.*

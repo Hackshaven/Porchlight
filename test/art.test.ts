@@ -151,6 +151,8 @@ test('home page shows picture cards, the banner art and the story', async () => 
   assert.match(home, /--header:#2d4337/);
   pack.theme.art.homeBanner!.rise = 22;
   assert.match(await (await get('/', pack)).text(), /class="hero-banner rise" style="--focus:24% 50%;--rise:22">/);
+  pack.theme.art.homeBanner!.rise = 40;
+  assert.match(await (await get('/', pack)).text(), /--rise:25">/, 'never by more than its height: this one is 4 to 1');
   const faq = await (await get('/faq', pack)).text();
   assert.match(faq, /<section class="pagehead art">/);
   assert.match(faq, /class="strip" style="--focus:30% 25%">/);

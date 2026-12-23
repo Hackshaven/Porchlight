@@ -5,7 +5,7 @@ import { $, day, el, feet, money, since } from './dom.js';
 import { linesOf } from './fence.js';
 import { inside, local, singles, toPath, toSegment } from './geo.js';
 import { flagOf, here, valueOf } from './layers.js';
-import { aim, cam, canvas, draw, drawTwice, fly, makeRoom, marks, reshadow } from './scene.js';
+import { aim, cam, canvas, distanceFor, draw, drawTwice, fly, makeRoom, marks, reshadow } from './scene.js';
 import { area, layerOf, layers, map, now } from './state.js';
 import { LISTS_DISAGREE, compareKey, listById, nameOn } from './treelists.js';
 
@@ -151,14 +151,18 @@ function tree(t) {
   card(t.title ? kind : 'Tree', t.title || kind, rows, says, trees.source);
 }
 
+/** The tree a place in the finder is about, if it is one: the same title at the same spot. */
+export const treeAt = (spot) => now.crowns.flatMap((m) => m.userData.list).find((t) => t.title === spot.name && Math.hypot(t.x - spot.x, t.y - spot.y) < 1);
+
 /** Shows a small structure or a tree with a name of its own, seen from its front. `spot` is its entry in the area's places. */
 export function place(spot) {
-  const named = now.crowns.flatMap((m) => m.userData.list).find((t) => t.title === spot.name);
-  const back = named ? Math.max(19, named.h * 2.6) : 19; // far enough to see the whole tree
-  fly(spot.x, spot.y, back, spot.from, named ? named.h / 2 : undefined);
-  const t = now.solid.find((o) => o.userData.t?.title === spot.name)?.userData.t;
+  const named = treeAt(spot);
+  const t = !named && now.solid.find((o) => o.userData.t?.title === spot.name)?.userData.t;
   if (named) tree(named);
   else if (t) card('Small structure', t.title, t.rows, t.detail);
+  // the card is open by now, so a tree can be fitted beside or above it
+  const back = named ? distanceFor(Math.max(named.h / 2, named.r) * 1.4) : 19;
+  fly(spot.x, spot.y, back, spot.from, named ? named.h / 2 : undefined);
   const [dx, dy] = spot.from || [0, 0];
   clearTrees([[spot.x, spot.y], [spot.x + dx * back, spot.y + dy * back]], named);
 }

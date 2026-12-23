@@ -99,12 +99,15 @@ test('custom pages use the heading band and place their own pictures', async () 
   pack.art = { ...pack.art, 'art/mill.png': { src: '/art/mill-1.png', width: 800, height: 500 }, 'art/wide.png': { src: '/art/wide-1.png', width: 2000, height: 400 } };
   const body = await (await get('/p/mill', pack)).text();
   assert.equal(body.match(/<h1/g)?.length, 1, 'the title is not said twice');
-  assert.match(body, /<h1>The mill<\/h1>/);
   assert.match(body, /Pressed &lt;here&gt; since 1904\./);
   assert.match(body, /First words\.<\/p>\s*<figure><img src="\/art\/mill-1.png" alt="The mill in snow" width="800" height="500" loading="lazy"><figcaption>The mill, 1952\.<\/figcaption><\/figure>/);
   assert.equal(body.match(/<img src="\/art\/mill-1.png"/g)?.length, 1, 'only a picture on a line of its own is drawn');
   assert.match(body, /<figure class="view"><div class="scroll" tabindex="0" role="region" aria-label="The long view"><img src="\/art\/wide-1.png"/, 'a very wide picture scrolls on a phone');
   assert.match(await (await get('/', pack)).text(), /Pressed &lt;here&gt; since 1904\./, 'the tile says the same');
+  assert.match(body, /<h1 id="the-mill">The mill<\/h1>/, 'a link to the heading still lands');
+  // A formatted title is the same title.
+  pack.pages.mill = '# **The** mill\n\nWords.';
+  assert.equal((await (await get('/p/mill', pack)).text()).match(/<h1/g)?.length, 1);
   // A first heading that isn't the title stays.
   pack.pages.mill = '# Before the mill\n\nWords.';
   assert.match(await (await get('/p/mill', pack)).text(), /Before the mill/);

@@ -3,14 +3,14 @@
 import * as T from 'three';
 import { asking, busy, connectAdded, fetchAdded, linked, take, tapped, useMiddle } from './added.js';
 import { $, el, get } from './dom.js';
-import { home, place, shut, tap } from './details.js';
+import { home, place, shut, tap, treeAt } from './details.js';
 import { points } from './labels.js';
 import { refresh } from './layers.js';
 import { build, discard } from './model.js';
 import { openFile, panel } from './panel.js';
 import { startsIn } from './geo.js';
 import { cam, canvas, ctl, draw, fly, frame, height, marks, reshadow, scene, slide, spin, sun, zoom } from './scene.js';
-import { area, layers, map, now, setArea, setMap, setNow } from './state.js';
+import { area, layerOf, layers, map, now, setArea, setMap, setNow } from './state.js';
 
 const status = $('#load');
 /** The area asked for last. Loading takes a moment, so someone may ask for another before it is done. */
@@ -152,7 +152,15 @@ async function find(value) {
   const spot = a[list][j];
   if (a !== area && !(await open(a))) return;
   points();
-  if (list === 'places' && !busy()) return place(spot);
+  if (list === 'places' && !busy()) {
+    const trees = layerOf('show-trees');
+    if (trees && !trees.on && treeAt(spot)) {
+      trees.on = true; // asking for a tree brings the trees back
+      await refresh();
+      panel();
+    }
+    return place(spot);
+  }
   const m = el('div', { className: 'tag here', textContent: spot.name });
   m.at = new T.Vector3(spot.x, spot.y, height(now, spot.x, spot.y) + 13);
   marks.append(m);

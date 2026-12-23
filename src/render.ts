@@ -1,6 +1,6 @@
 import type { Banner, BuildingView, HomeBanner, HomeType, Pack, Part, PartRule, Who } from './types.ts';
 import { PAGE_BLOCK } from './art.ts';
-import { escapeHtml as e, inline, renderMarkdown } from './markdown.ts';
+import { escapeHtml as e, inline, renderMarkdown, slugify } from './markdown.ts';
 import { houseDrawing } from './house.ts';
 import { icon, type IconName } from './icons.ts';
 
@@ -212,6 +212,8 @@ export interface PageHead {
   intro?: string;
   /** Pages between Home and this one, as [address, name]. */
   up?: Array<[string, string]>;
+  /** Keeps links to the heading working. */
+  id?: string;
 }
 
 /** An <img> for a pack picture, or '' when the pack has no such picture. */
@@ -222,9 +224,12 @@ export function picture(pack: Pack, file: string | undefined, alt = '', attrs = 
 }
 
 /** The class and style that keep a banner's chosen part in view when it is cropped, and say how far it rises. */
-function bannerAttrs(name: string, banner: Banner & Pick<HomeBanner, 'rise'>): string {
-  const vars = [banner.focus ? `--focus:${e(banner.focus)}` : '', banner.rise ? `--rise:${Number(banner.rise)}` : ''].filter(Boolean).join(';');
-  return `class="${name}${banner.rise ? ' rise' : ''}"${vars ? ` style="${vars}"` : ''}`;
+function bannerAttrs(pack: Pack, name: string, banner: Banner & Pick<HomeBanner, 'rise'>): string {
+  const art = pack.art?.[banner.file];
+  // A picture that rose by more than its own height would end above the text and cut it off.
+  const rise = banner.rise && art ? Math.min(banner.rise, Math.floor((art.height / art.width) * 100)) : 0;
+  const vars = [banner.focus ? `--focus:${e(banner.focus)}` : '', rise ? `--rise:${rise}` : ''].filter(Boolean).join(';');
+  return `class="${name}${rise ? ' rise' : ''}"${vars ? ` style="${vars}"` : ''}`;
 }
 
 export function divider(pack: Pack): string {
@@ -234,10 +239,10 @@ export function divider(pack: Pack): string {
 function pageHead(pack: Pack, head: PageHead): string {
   const banner = pack.theme.art?.pageBanner;
   const up = (head.up || []).map(([href, name]) => ` <span aria-hidden="true">/</span> <a href="${e(href)}">${e(name)}</a>`).join('');
-  const strip = banner ? picture(pack, banner.file, '', bannerAttrs('strip', banner)) : '';
+  const strip = banner ? picture(pack, banner.file, '', bannerAttrs(pack, 'strip', banner)) : '';
   return `<section class="pagehead${strip ? ' art' : ''}"><div class="wrap">
 <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a>${up} <span aria-hidden="true">/</span> <span aria-current="page">${e(head.title)}</span></nav>
-<h1>${e(head.title)}</h1>
+<h1${head.id ? ` id="${e(head.id)}"` : ''}>${e(head.title)}</h1>
 ${head.intro ? `<p class="intro">${head.intro}</p>` : ''}
 </div>${strip}</section>`;
 }
@@ -377,7 +382,7 @@ export function porch(pack: Pack): string {
     .map((q) => `<li><a class="pill" href="${e(q.href)}">${e(q.label)}</a></li>`)
     .join('');
   const ta = pack.theme.art;
-  const banner = ta?.homeBanner ? picture(pack, ta.homeBanner.file, '', bannerAttrs('hero-banner', ta.homeBanner)) : '';
+  const banner = ta?.homeBanner ? picture(pack, ta.homeBanner.file, '', bannerAttrs(pack, 'hero-banner', ta.homeBanner)) : '';
   const art = banner || (pack.assets?.hero ? '<img class="hero-art" src="/hero.svg" alt="">' : '');
   const lockup = ta?.logoLarge ? picture(pack, ta.logoLarge.file, ta.logoLarge.alt ?? c.name, 'class="lockup"') : '';
   const story = storyBlock(pack);
@@ -608,7 +613,9 @@ export function customPage(pack: Pack, slug: string): string | null {
   const md = ref ? pack.pages[slug] : undefined;
   if (!ref || md === undefined) return null;
   // The page's own title goes in the heading band, so a first line repeating it is left out.
-  const text = md.replace(/^\s*#\s+(.*)(?:\r?\n|$)/, (line, title: string) => (title.trim() === ref.title ? '' : line));
+  const first = /^\s*#\s+(.*)(?:\r?\n|$)/.exec(md);
+  const said = first && inline(first[1].trim()).replace(/<[^>]+>/g, '') === e(ref.title);
+  const text = said ? md.slice(first[0].length) : md;
   // Lines that are a block of their own (the timeline, a picture) split the Markdown around them.
   let html = '';
   let from = 0;
@@ -617,7 +624,7 @@ export function customPage(pack: Pack, slug: string): string | null {
     from = m.index + m[0].length;
   }
   html += renderMarkdown(text.slice(from)).html;
-  return layout(pack, ref.title, `/p/${slug}`, `<main id="content"><div class="wrap"><article class="prose page">${html}</article></div></main>`, { title: ref.title, ...(ref.intro ? { intro: e(ref.intro) } : {}) });
+  return layout(pack, ref.title, `/p/${slug}`, `<main id="content"><div class="wrap"><article class="prose page">${html}</article></div></main>`, { title: ref.title, ...(ref.intro ? { intro: e(ref.intro) } : {}), ...(said ? { id: slugify(first[1].trim()) } : {}) });
 }
 
 export function notFound(pack: Pack): string {
