@@ -9,7 +9,8 @@ import type { ManagementData } from './management.ts';
 import { checkFinancials, lateMonths } from './financial-checks.ts';
 import { checkManagement } from './management-checks.ts';
 import { listWords, monthLabel, type Finding } from './findings.ts';
-import { dueDate } from './clocks.ts';
+import { dayOf, dueDate } from './clocks.ts';
+import { timeZoneOf } from './requests.ts';
 import { stamp } from './signin.ts';
 
 interface ReportBase {
@@ -140,7 +141,7 @@ export async function reportsWaiting(db: Database, pack: Pack, day: string): Pro
   }
   const q = await db.prepare("SELECT SUM(status = 'kept') AS ready, SUM(status = 'asked') AS asked, MAX(updated_at) AS last FROM board_questions").first<{ ready: number | null; asked: number | null; last: string | null }>();
   const [newest] = rows;
-  const isNew = newest && newest.created_at > (q?.last || '') && newest.created_at.slice(0, 10) >= dueDate(day, -14, 'calendar');
+  const isNew = newest && newest.created_at > (q?.last || '') && dayOf(timeZoneOf(pack), newest.created_at) >= dueDate(day, -14, 'calendar');
   return { late, ...(isNew ? { fresh: newest } : {}), ready: q?.ready || 0, asked: q?.asked || 0 };
 }
 

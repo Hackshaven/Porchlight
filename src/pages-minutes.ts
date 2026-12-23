@@ -239,8 +239,8 @@ export function minutesPage(pack: Pack, ctx: BoardContext, m: MinutesRow, v: Min
   const state = m.status === 'draft'
     ? `<p class="callout noprint"><strong>${m.drafted_by === 'ai' ? 'An AI wrote this draft, and it can be wrong.' : 'This is a draft.'}</strong> Check it against the recording, above all the motions, votes and amounts. ${m.drafted_by === 'ai' ? 'The times after each line say where to listen. ' : ''}Fix what's off, then mark it checked.</p>`
     : m.status === 'checked'
-      ? `<p class="callout noprint"${news}>Checked by ${e(m.checked_by || '')} ${e(stampText(m.checked_at || m.updated_at))}. The board can approve them now.</p>`
-      : `<p class="callout noprint"${news}>Approved by the board on ${e(showDate(m.approved_on!))}. Recorded by ${e(m.approved_by || '')} ${e(stampText(m.approved_at!))}.</p>`;
+      ? `<p class="callout noprint"${news}>Checked by ${e(m.checked_by || '')} ${e(stampText(pack, m.checked_at || m.updated_at))}. The board can approve them now.</p>`
+      : `<p class="callout noprint"${news}>Approved by the board on ${e(showDate(m.approved_on!))}. Recorded by ${e(m.approved_by || '')} ${e(stampText(pack, m.approved_at!))}.</p>`;
   const names = v.names && m.status !== 'approved' ? '<p class="callout noprint"><strong>This may name someone who isn\'t on the list of who was there.</strong> Minutes usually say "an owner" instead.</p>' : '';
   const files = `<div class="actions noprint"><a class="btn outline" href="${here}.html">Download for Word or Google Docs</a></div>`;
   const now = v.typed || m;
@@ -262,7 +262,7 @@ ${detailFields(now.details, true)}
   const inner = `${v.meeting ? crumb(v.meeting) : `<p class="label"><a href="${MINUTES}">Minutes</a></p>`}<h1 class="noprint">Minutes ${badge(m)}</h1>${v.notice ? `<p role="status" class="callout noprint">${e(v.notice)}</p>` : ''}${problemsBox(v.problems || [])}
 ${state}${names}
 <article class="minutes">${minutesDocument(pack, v.meeting, m, m.status === 'draft')}</article>
-<p class="meta noprint">${m.drafted_by === 'ai' ? 'Drafted by an AI' : 'Written'} ${e(stampText(m.created_at))} for ${e(m.created_by)}. Last changed ${e(stampText(m.updated_at))} by ${e(m.updated_by)}.</p>
+<p class="meta noprint">${m.drafted_by === 'ai' ? 'Drafted by an AI' : 'Written'} ${e(stampText(pack, m.created_at))} for ${e(m.created_by)}. Last changed ${e(stampText(pack, m.updated_at))} by ${e(m.updated_by)}.</p>
 ${files}${approve}${m.status === 'draft' ? '' : followUpSection(ctx, m, v.links)}${edit}${reopen}${remove}`;
   return shell(pack, ctx, MINUTES, 'Minutes', inner, STYLE);
 }

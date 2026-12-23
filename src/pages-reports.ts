@@ -195,11 +195,11 @@ function balanceTable(data: FinancialData, before?: FinancialData): string {
   return `<div class="table-wrap"><table><caption class="sr">Balance sheet</caption><thead><tr><th scope="col">Account</th><th scope="col">Under</th><th scope="col" class="amount">Balance</th><th scope="col" class="amount">Change${before ? ` since ${e(monthLabel(before.period))}` : ''}</th></tr></thead><tbody>${rows}</tbody></table></div>${gone.length && before ? `<p>In the ${e(monthLabel(before.period))} report and not in this one: ${e(listWords(gone.map((g) => `${g.name} (${money(g.cents)})`)))}.</p>` : ''}`;
 }
 
-function about(ctx: BoardContext, r: Report, replaced: Report | undefined): string {
+function about(pack: Pack, ctx: BoardContext, r: Report, replaced: Report | undefined): string {
   const link = r.source ? ` <a href="${e(r.source)}" rel="noreferrer">Open the original</a>.` : '';
   const old = replaced ? `<p class="callout">A later version replaced this one: <a href="${reportHref(replaced.id)}">open it</a>.</p>` : '';
   const remove = ctx.canAct ? `<details><summary>Take this report off the list</summary><form method="post" action="${reportHref(r.id)}"><input type="hidden" name="form-action" value="remove"><p>It stops counting in the checks and the charts. The original file isn't touched.</p><button class="btn outline" type="submit">Take it off</button></form></details>` : '';
-  return `<p class="meta">Added ${e(stampText(r.created_at))} by ${e(r.created_by)}.${link}</p>${old}<!--remove-->${remove}`;
+  return `<p class="meta">Added ${e(stampText(pack, r.created_at))} by ${e(r.created_by)}.${link}</p>${old}<!--remove-->${remove}`;
 }
 
 /** The page's own note first and the way to remove it last. */
@@ -212,7 +212,7 @@ export function financialPage(pack: Pack, ctx: BoardContext, r: FinancialReport,
   const sums = sumProblems(r.data);
   const revised = first ? versionChanges(first.data, r.data) : [];
   const inner = `<p class="label"><a href="/desk/board/reports">Reports</a></p><h1>${e(titleOf(r))}</h1>${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}
-${around(about(ctx, r, replaced), `${sums.length ? `<p class="callout">Some lines may not have been read: what's here doesn't add up to the report's own totals for ${e(listWords(sums))}. Check them against the original.</p>` : ''}
+${around(about(pack, ctx, r, replaced), `${sums.length ? `<p class="callout">Some lines may not have been read: what's here doesn't add up to the report's own totals for ${e(listWords(sums))}. Check them against the original.</p>` : ''}
 ${figureTiles(r.data, before?.data)}
 ${first ? `<section aria-labelledby="h-rev"><h2 id="h-rev">What the revised version changed</h2>${revised.length ? `<ul>${revised.map((x) => `<li>${e(x)}</li>`).join('')}</ul>` : '<p>None of the figures read here changed.</p>'}<p><a href="${reportHref(first.id)}">The earlier version</a></p></section>` : ''}
 <section aria-labelledby="h-budget"><h2 id="h-budget">Budget and actual</h2>${budgetTable(r.data)}</section>
@@ -250,7 +250,7 @@ export function managementPage(pack: Pack, ctx: BoardContext, r: ManagementRepor
     return s.reports > 1 ? `. In ${s.reports} reports in a row, since ${e(dayLabel(s.since))}` : '. New in this report';
   };
   const inner = `<p class="label"><a href="/desk/board/reports">Reports</a></p><h1>${e(titleOf(r))}</h1>${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}
-${around(about(ctx, r, replaced), `
+${around(about(pack, ctx, r, replaced), `
 <section aria-labelledby="h-board"><h2 id="h-board">For the board</h2>${list(r.data.items.filter((i) => i.section === 'board'))}</section>
 <section aria-labelledby="h-process"><h2 id="h-process">Still in process</h2>${list(stalled.map((s) => s.item), since)}</section>
 <section aria-labelledby="h-open"><h2 id="h-open">Listed as finished, with something still open</h2><p class="meta">Their own words say something is still to come.</p>${list(open)}</section>
@@ -352,7 +352,7 @@ export function questionsPage(pack: Pack, ctx: BoardContext, suggested: Finding[
   const small = 'style="min-height:44px;font-size:15px;padding:0 14px"';
   const fileList = (q: QuestionRow) => {
     const own = files.filter((f) => f.question_id === q.id);
-    return own.length ? `<ul class="qfiles">${own.map((f) => `<li><a href="/desk/board/reports/questions/${q.id}/f/${e(f.id)}"${f.kind === 'pdf' ? ' download' : ''}>${e(f.name)}</a><small>${f.kind === 'pdf' ? 'PDF' : 'Photo'}, ${sizeText(f.bytes)}, added ${e(stampText(f.created_at))} by ${e(f.created_by)}</small>${ctx.canAct ? questionForm(q.id, 'remove-file', `<input type="hidden" name="file" value="${e(f.id)}"><button class="btn outline" ${small} type="submit" aria-label="Remove ${e(f.name)}">Remove</button>`) : ''}</li>`).join('')}</ul>` : '';
+    return own.length ? `<ul class="qfiles">${own.map((f) => `<li><a href="/desk/board/reports/questions/${q.id}/f/${e(f.id)}"${f.kind === 'pdf' ? ' download' : ''}>${e(f.name)}</a><small>${f.kind === 'pdf' ? 'PDF' : 'Photo'}, ${sizeText(f.bytes)}, added ${e(stampText(pack, f.created_at))} by ${e(f.created_by)}</small>${ctx.canAct ? questionForm(q.id, 'remove-file', `<input type="hidden" name="file" value="${e(f.id)}"><button class="btn outline" ${small} type="submit" aria-label="Remove ${e(f.name)}">Remove</button>`) : ''}</li>`).join('')}</ul>` : '';
   };
   const answerForm = (q: QuestionRow) => {
     const failed = problem?.id === q.id;
@@ -385,7 +385,7 @@ ${ctx.canAct ? `<form method="post" action="/desk/board/reports/questions" class
     : '';
   const answered = by('answered').reverse();
   const done = answered.length
-    ? `<section aria-labelledby="h-answered"><h2 id="h-answered">Answered</h2><ul class="qs">${answered.map((q) => `<li><p><strong>${e(q.text)}</strong></p>${q.answer ? `<p style="white-space:pre-line">${e(q.answer)}</p>` : ''}${fileList(q)}<p class="meta">Saved ${e(stampText(q.updated_at))} by ${e(q.updated_by)}</p>${ctx.canAct ? `<details${problem?.id === q.id ? ' open' : ''}><summary>Change the answer${uploads ? ' or add a file' : ''}</summary>${answerForm(q)}</details>` : ''}</li>`).join('')}</ul></section>`
+    ? `<section aria-labelledby="h-answered"><h2 id="h-answered">Answered</h2><ul class="qs">${answered.map((q) => `<li><p><strong>${e(q.text)}</strong></p>${q.answer ? `<p style="white-space:pre-line">${e(q.answer)}</p>` : ''}${fileList(q)}<p class="meta">Saved ${e(stampText(pack, q.updated_at))} by ${e(q.updated_by)}</p>${ctx.canAct ? `<details${problem?.id === q.id ? ' open' : ''}><summary>Change the answer${uploads ? ' or add a file' : ''}</summary>${answerForm(q)}</details>` : ''}</li>`).join('')}</ul></section>`
     : '';
   const dropped = by('dropped').reverse();
   const left = dropped.length
@@ -454,7 +454,7 @@ export function financialPreview(pack: Pack, ctx: BoardContext, data: FinancialD
   const inner = `<p class="label"><a href="/desk/board/reports/add?kind=financial">Add a financial report</a></p><h1>${e(monthLabel(data.period))}: check what was read</h1>
 <p>${data.balance.length} accounts and ${data.budget.length} budget lines, as of ${e(dayLabel(data.asOf))}. ${e(leftOut(sorted.left))}</p>
 ${sums.length ? `<p class="callout">Some lines may be missing: what was read doesn't add up to the report's own totals for ${e(listWords(sums))}.</p>` : '<p>Every group adds up to the total printed in the report.</p>'}
-${replaces ? `<p class="callout">There is already a ${e(monthLabel(data.period))} report, added ${e(stampText(replaces.created_at))}. This one will count in its place, and the page will show what changed.</p>` : ''}
+${replaces ? `<p class="callout">There is already a ${e(monthLabel(data.period))} report, added ${e(stampText(pack, replaces.created_at))}. This one will count in its place, and the page will show what changed.</p>` : ''}
 ${figureTiles(data)}
 <form method="post" action="/desk/board/reports/add?kind=financial" class="actions"><input type="hidden" name="step" value="save">${keepText(sorted.kept, source)}<button class="btn" type="submit">Save the report</button><a class="btn outline" href="/desk/board/reports/add?kind=financial">Start over</a></form>
 <details><summary>Every line that was read</summary>${budgetTable(data)}${balanceTable(data)}</details>`;
@@ -473,7 +473,7 @@ export function managementPreview(pack: Pack, ctx: BoardContext, data: Managemen
   const inner = `<p class="label"><a href="/desk/board/reports/add?kind=management">Add a management report</a></p><h1>${e(dayLabel(data.date))}: check what was read</h1>
 <p>${data.items.length} items and ${data.contracts.length} contracts. ${takenOut(removed)} ${e(leftOut(sorted.left))}</p>
 <p class="callout"><strong>Look for owners' names and addresses before you save.</strong> The app can miss one, or take out a business by mistake. Change any item, or empty its box to leave it out.</p>
-${replaces ? `<p>There is already a report for this date, added ${e(stampText(replaces.created_at))}. This one will count in its place.</p>` : ''}
+${replaces ? `<p>There is already a report for this date, added ${e(stampText(pack, replaces.created_at))}. This one will count in its place.</p>` : ''}
 <form method="post" action="/desk/board/reports/add?kind=management"><input type="hidden" name="step" value="save">${keepText(sorted.kept, source)}
 ${sections.map((s) => `<h2>${SECTION_WORDS[s]}</h2><ul class="qs">${data.items.filter((i) => i.section === s).map(item).join('')}</ul>`).join('')}
 <div class="actions"><button class="btn" type="submit">Save the report</button><a class="btn outline" href="/desk/board/reports/add?kind=management">Start over</a></div></form>`;

@@ -12,7 +12,7 @@ import {
   type About, type AnswerRow, type LiveForm, type Total, type Typed,
 } from './forms.ts';
 import type { HomeRow } from './homes.ts';
-import { answerList, emergencyNote, fileField, problemsBox, stampText } from './pages-requests.ts';
+import { answerList, atDesk, emergencyNote, fileField, problemsBox, stampText } from './pages-requests.ts';
 import { SPOT_STYLE, spotField, spotScript } from './pages-spot.ts';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
@@ -186,12 +186,12 @@ export interface FillIn {
   emailsSender: boolean;
 }
 
-function earlierNote(form: LiveForm, fill: FillIn): string {
+function earlierNote(pack: Pack, form: LiveForm, fill: FillIn): string {
   if (!fill.earlier.length) return '';
   const lines = fill.earlier.map((a) => {
     const mine = a.person_id && a.person_id === fill.personId;
     const who = mine ? 'You' : a.added_by ? 'The board or manager' : 'Someone in your home';
-    return `${who} answered${perHome(form.def) && a.place ? ` for ${e(a.place)}` : ''} on ${e(stampText(a.updated_at))}.`;
+    return `${who} answered${perHome(form.def) && a.place ? ` for ${e(a.place)}` : ''} on ${e(stampText(pack, a.updated_at))}.`;
   });
   return `<p class="callout">${lines.join(' ')} Sending this form again replaces that answer.</p>`;
 }
@@ -219,7 +219,7 @@ ${def.note ? `<div class="callout" style="max-width:720px"><p style="margin:0">$
 ${isRequest && fill.signedInAs ? `<p class="card noprint" style="max-width:720px">You're signed in as <strong>${e(fill.signedInAs)}</strong>. This request will also be on <a href="/me">your home page</a>.</p>` : ''}
 ${def.kind === 'maintenance' ? emergencyNote(pack) : ''}
 ${problemsBox(fill.problems)}
-${earlierNote(form, fill)}
+${earlierNote(pack, form, fill)}
 <form class="stack fill" method="post" action="/forms/${e(form.key)}"${upload ? ' enctype="multipart/form-data"' : ''}${unchecked}>
 ${about || home ? `<section class="form-part about" aria-label="About you">${home}${about}</section>` : ''}
 ${html}
@@ -280,7 +280,7 @@ export interface DeskForm extends LiveForm {
 
 export function deskHead(staff: string, title: string, up: Array<[string, string]> = []): string {
   const trail = [['/desk', 'Staff desk'], ...up].map(([href, name]) => `<a href="${e(href)}">${e(name)}</a>`).join(' · ');
-  return `<p class="label">${trail} · signed in as ${e(staff)}</p><h1>${e(title)}</h1>`;
+  return `<p class="label">${trail} · ${atDesk(staff)}</p><h1>${e(title)}</h1>`;
 }
 
 function openBadge(f: LiveForm): string {
@@ -297,7 +297,7 @@ export function deskForms(pack: Pack, staff: string, forms: DeskForm[], canAct: 
   const [open, kept] = [standing.filter((f) => whoFor(f.def) !== 'staff'), standing.filter((f) => whoFor(f.def) === 'staff')];
   const table = (head: string[], rows: string[]) => `<div class="table-wrap"><table><thead><tr>${head.map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
   const row = (f: DeskForm, middle: string) =>
-    `<tr><th scope="row"><a href="/desk/forms/${e(f.key)}">${e(f.title)}</a><br><small>${e(WHO_WORDS[whoFor(f.def)])}</small></th><td>${middle}</td><td>${f.answers}</td><td>${f.last ? e(stampText(f.last)) : '<small>None yet</small>'}</td></tr>`;
+    `<tr><th scope="row"><a href="/desk/forms/${e(f.key)}">${e(f.title)}</a><br><small>${e(WHO_WORDS[whoFor(f.def)])}</small></th><td>${middle}</td><td>${f.answers}</td><td>${f.last ? e(stampText(pack, f.last)) : '<small>None yet</small>'}</td></tr>`;
   const body = main(`${deskHead(staff, 'Forms')}
 <section aria-labelledby="h-started" style="margin-top:24px"><h2 id="h-started">Started by staff</h2>
 ${started.length ? table(['Form', 'Status', 'Answers', 'Last answer'], started.map((f) => row(f, openBadge(f)))) : '<p>None yet. Start one from a template below.</p>'}${moreClosed ? '<p><a href="/desk/forms?closed=all">Show every closed form</a></p>' : ''}</section>
@@ -307,7 +307,7 @@ ${templates.length ? `<section aria-labelledby="h-tpl"><h2 id="h-tpl">Templates<
 ${open.length ? `<section aria-labelledby="h-open"><h2 id="h-open">Always open</h2>${table(['Form', 'What it is', 'Answers', 'Last answer'], open.map((f) => row(f, e(f.def.summary))))}</section>` : ''}
 ${kept.length ? `<section aria-labelledby="h-kept"><h2 id="h-kept">Records staff keep</h2>${table(['Record', 'What it is', 'Entries', 'Last one'], kept.map((f) => row(f, e(f.def.summary))))}</section>` : ''}
 ${requests.length ? `<section aria-labelledby="h-req"><h2 id="h-req">Request forms</h2><p>What comes in on these is on the <a href="/desk">requests list</a>, with a number and a history. To enter one that came on paper, fill in the form for the person.</p>${table(['Form', 'Kind of request', 'Sent', 'Last one'], requests
-    .map((f) => `<tr><th scope="row"><a href="/forms/${e(f.key)}">${e(f.title)}</a></th><td>${e(KINDS[f.def.kind as Kind].label)}</td><td>${f.answers}</td><td>${f.last ? e(stampText(f.last)) : '<small>None yet</small>'}</td></tr>`))}</section>` : ''}
+    .map((f) => `<tr><th scope="row"><a href="/forms/${e(f.key)}">${e(f.title)}</a></th><td>${e(KINDS[f.def.kind as Kind].label)}</td><td>${f.answers}</td><td>${f.last ? e(stampText(pack, f.last)) : '<small>None yet</small>'}</td></tr>`))}</section>` : ''}
 <p><small>The forms and templates come from the community pack. To add one or change its questions, change forms.json there.</small></p>`);
   return layout(pack, 'Forms · Staff desk', '/desk', body, undefined, FORM_STYLE);
 }
@@ -373,7 +373,7 @@ export function deskForm(pack: Pack, staff: string, form: LiveForm, view: DeskFo
   const here = `/desk/forms/${form.key}`;
   const act = (action: string, inner: string) => `<form method="post" action="${e(here)}" class="inline-form"><input type="hidden" name="action" value="${action}">${inner}</form>`;
   const remove = (a: AnswerRow) => (canAct ? `<details class="remove"><summary>Remove</summary>${act('remove', `<input type="hidden" name="answer" value="${a.id}"><button class="btn outline" type="submit">Yes, remove this ${forStaff ? 'record' : 'answer'}</button>`)}</details>` : '');
-  const meta = (a: AnswerRow) => `${e(stampText(a.updated_at))}${a.updated_at !== a.created_at ? ' (changed)' : ''}${a.added_by ? ` · added by ${e(a.added_by)}` : ''}`;
+  const meta = (a: AnswerRow) => `${e(stampText(pack, a.updated_at))}${a.updated_at !== a.created_at ? ' (changed)' : ''}${a.added_by ? ` · added by ${e(a.added_by)}` : ''}`;
   const shown = rows.slice(-SHOWN);
   const list = !rows.length
     ? `<p>${forStaff ? 'Nothing here yet.' : 'No answers yet.'}</p>`
@@ -386,7 +386,7 @@ export function deskForm(pack: Pack, staff: string, form: LiveForm, view: DeskFo
 <p>${form.open ? (form.closesOn ? `Closes at the end of ${e(showDate(form.closesOn))}.` : 'Open until you close it.') : 'Nobody can answer it now.'}</p>
 ${form.open ? act('close', '<button class="btn outline" type="submit">Close it now</button>') : act('reopen', '<button class="btn outline" type="submit">Open it again</button>')}
 <details${view.problems.length ? ' open' : ''}><summary>Change the title, details or last day</summary><form class="stack" method="post" action="${e(here)}"><input type="hidden" name="action" value="change">${setupFields(view.typed, 'Leave it empty to keep the form open until you close it.')}<div><button class="btn outline" type="submit">Save</button></div></form></details>
-<p style="margin-bottom:0"><small>Started by ${e(started.by)}, ${e(stampText(started.at))}.</small></p></section>`
+<p style="margin-bottom:0"><small>Started by ${e(started.by)}, ${e(stampText(pack, started.at))}.</small></p></section>`
     : '';
   const share = forStaff || !form.open
     ? ''

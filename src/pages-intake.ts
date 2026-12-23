@@ -2,7 +2,7 @@
 // what was filed. See docs/minutes.md.
 
 import type { Pack } from './types.ts';
-import { showDate } from './clocks.ts';
+import { dayOf, showDate } from './clocks.ts';
 import { isMeeting, meetingHref, type BoardItem } from './board.ts';
 import {
   intakeAddress, KIND_WORDS, TITLE_MAX, type Cleaned, type FiledRow, type IntakeAddress, type IntakeItem, type IntakeKind, type IntakeSummary,
@@ -12,6 +12,7 @@ import { newMinutesHref } from './pages-minutes.ts';
 import { clip, problemsBox, projectHref, shell, type BoardContext } from './pages-board.ts';
 import { stampText } from './pages-requests.ts';
 import { soundsPrivate } from './private-text.ts';
+import { timeZoneOf } from './requests.ts';
 
 export const INBOX = '/desk/board/inbox';
 export const itemHref = (id: number) => `${INBOX}/${id}`;
@@ -29,7 +30,7 @@ input[type=file]{min-height:48px;width:100%;font:17px/1.4 var(--body)}
 
 const from = (x: { sender: string | null; sent_on: string | null }) => [x.sender ? `From ${e(x.sender)}` : '', x.sent_on ? e(showDate(x.sent_on)) : ''].filter(Boolean).join(', ');
 
-function addressCard(base: string | undefined, address: IntakeAddress | null): string {
+function addressCard(pack: Pack, base: string | undefined, address: IntakeAddress | null): string {
   if (!base) {
     return `<section class="card" aria-labelledby="h-address"><h2 id="h-address">Forward email here</h2><p style="margin-bottom:0">Forwarding isn't turned on for this site yet. Until it is, paste an email or add a transcript below.</p></section>`;
   }
@@ -40,7 +41,7 @@ function addressCard(base: string | undefined, address: IntakeAddress | null): s
   return `<section class="card" aria-labelledby="h-address"><h2 id="h-address">Forward email here</h2>
 <p>Forward an email to this address and it lands on this page. Save it as a contact, with a name such as "Board room".</p>
 <p class="address">${e(intakeAddress(base, address.token))}</p>
-<p class="meta">Made ${e(stampText(address.created_at))}. ${address.last_used_at ? `Last used ${e(stampText(address.last_used_at))}.` : 'Not used yet.'} The address is yours alone. Anyone who has it can send to your inbox, but nobody can read the inbox with it.</p>
+<p class="meta">Made ${e(stampText(pack, address.created_at))}. ${address.last_used_at ? `Last used ${e(stampText(pack, address.last_used_at))}.` : 'Not used yet.'} The address is yours alone. Anyone who has it can send to your inbox, but nobody can read the inbox with it.</p>
 <details><summary>Send recordings from Plaud on their own</summary><p>In the Plaud app, make an AutoFlow with the "Send email" step, give it this address, and choose the transcript. Or open a recording, export its transcript as a text file, and add the file below.</p></details>
 <details><summary>Change or turn off this address</summary><p>Do this if the address got out and mail you don't want is coming in. The old one stops working right away. What's in your inbox stays.</p><div class="actions">${form('address', 'Make a new address')}${form('off', 'Turn it off')}</div></details></section>`;
 }
@@ -53,7 +54,7 @@ export interface AddValues {
 export function inboxPage(pack: Pack, ctx: BoardContext, o: { base?: string; address: IntakeAddress | null; items: IntakeSummary[] }, problems: string[] = [], values: AddValues = {}, notice = ''): string {
   const list = o.items.length
     ? `<ul class="inbox">${o.items
-        .map((x) => `<li><a href="${itemHref(x.id)}">${e(x.title)}</a> <span class="badge cat">${KIND_WORDS[x.kind]}</span><p class="meta">${[from(x), `came in ${e(stampText(x.received_at))}`].filter(Boolean).join(' · ')}</p><p>${e(clip(x.text.replace(/\s+/g, ' '), 160))}</p></li>`)
+        .map((x) => `<li><a href="${itemHref(x.id)}">${e(x.title)}</a> <span class="badge cat">${KIND_WORDS[x.kind]}</span><p class="meta">${[from(x), `came in ${e(stampText(pack, x.received_at))}`].filter(Boolean).join(' · ')}</p><p>${e(clip(x.text.replace(/\s+/g, ' '), 160))}</p></li>`)
         .join('')}</ul>`
     : '<p>Nothing is waiting.</p>';
   const add = `<section aria-labelledby="h-add"><h2 id="h-add">Add something yourself</h2>${problemsBox(problems)}
@@ -64,7 +65,7 @@ export function inboxPage(pack: Pack, ctx: BoardContext, o: { base?: string; add
 <div><button class="btn" type="submit">Add to my inbox</button></div></form></section>`;
   const inner = `<h1>Your inbox</h1>${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}
 <p><strong>Only you can see this page.</strong> Forwarded email and recording transcripts wait here until you file each one with a project or a meeting, or delete it. Filing puts a copy in the board room for the rest of the staff, with owners' names taken out.</p>
-${ctx.canAct ? `${list}${addressCard(o.base, o.address)}${add}` : '<p class="callout">This sign-in can look around but has no inbox.</p>'}`;
+${ctx.canAct ? `${list}${addressCard(pack, o.base, o.address)}${add}` : '<p class="callout">This sign-in can look around but has no inbox.</p>'}`;
   return shell(pack, ctx, INBOX, 'Your inbox', inner, STYLE);
 }
 
@@ -105,7 +106,7 @@ export function itemPage(pack: Pack, ctx: BoardContext, x: IntakeItem, f: Filing
     f.held ? `${f.held} line${f.held === 1 ? " about an owner's account was" : "s about an owner's account were"} left out.` : '',
   ].filter(Boolean).join(' ');
   const inner = `<p class="label"><a href="${INBOX}">Your inbox</a></p><h1>${e(x.title)}</h1>
-<p class="meta">${[from(x), `came in ${e(stampText(x.received_at))}`, 'only you can see it'].filter(Boolean).join(' · ')}</p>
+<p class="meta">${[from(x), `came in ${e(stampText(pack, x.received_at))}`, 'only you can see it'].filter(Boolean).join(' · ')}</p>
 ${notes.map((n) => `<p class="callout">${e(n)}</p>`).join('')}
 <section aria-labelledby="h-file"><h2 id="h-file">File it</h2>${problemsBox(problems)}
 <p>This is the copy the rest of the staff will see. ${taken} The rules can miss a name, so read it through and change what you like.</p>
@@ -134,16 +135,16 @@ export function filedPage(pack: Pack, ctx: BoardContext, x: FiledRow, about: Boa
 <details><summary>Take it off the board room</summary><form method="post" action="${filedHref(x.id)}"><input type="hidden" name="form-action" value="remove"><p>Its text is deleted for good.</p><button class="btn outline" type="submit">Take it off</button></form></details>`
     : '';
   const inner = `<p class="label">${placeLink(about)}</p><h1>${e(x.title)}</h1>${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}
-<p class="meta"><span class="badge cat">${KIND_WORDS[x.kind]}</span> ${[from(x), `filed ${e(stampText(x.filed_at))} by ${e(x.filed_by)}`].filter(Boolean).join(' · ')}</p>
+<p class="meta"><span class="badge cat">${KIND_WORDS[x.kind]}</span> ${[from(x), `filed ${e(stampText(pack, x.filed_at))} by ${e(x.filed_by)}`].filter(Boolean).join(' · ')}</p>
 ${draft}<section class="card" aria-label="Text"><p class="message">${e(x.text)}</p></section>${change}`;
   return shell(pack, ctx, x.about_kind === 'project' ? '/desk/board/projects' : '/desk/board/calendar', x.title, inner, STYLE);
 }
 
 /** What's filed with a project or meeting, for its page. */
-export function filedSection(ctx: BoardContext, filed: FiledRow[]): string {
+export function filedSection(pack: Pack, ctx: BoardContext, filed: FiledRow[]): string {
   if (!filed.length && !ctx.canAct) return '';
   const list = filed.length
-    ? `<ul class="dates">${filed.map((x) => `<li><time datetime="${e(x.sent_on || x.filed_at.slice(0, 10))}">${e(showDate(x.sent_on || x.filed_at.slice(0, 10)).replace(/^\w+, /, ''))}</time><div><a href="${filedHref(x.id)}">${e(x.title)}</a> <span class="badge cat">${KIND_WORDS[x.kind]}</span>${x.sender ? `<small>From ${e(x.sender)}</small>` : ''}</div></li>`).join('')}</ul>`
+    ? `<ul class="dates">${filed.map((x) => ({ ...x, day: x.sent_on || dayOf(timeZoneOf(pack), x.filed_at) })).map((x) => `<li><time datetime="${e(x.day)}">${e(showDate(x.day).replace(/^\w+, /, ''))}</time><div><a href="${filedHref(x.id)}">${e(x.title)}</a> <span class="badge cat">${KIND_WORDS[x.kind]}</span>${x.sender ? `<small>From ${e(x.sender)}</small>` : ''}</div></li>`).join('')}</ul>`
     : '';
   return `<section aria-labelledby="h-filed"><h2 id="h-filed">Email and recordings</h2>${list || '<p>None filed yet.</p>'}${ctx.canAct ? `<p><a href="${INBOX}">Add one from your inbox</a></p>` : ''}</section>`;
 }

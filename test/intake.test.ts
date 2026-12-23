@@ -275,6 +275,18 @@ test('adding by hand takes a text file, and turns away an empty form, a Word fil
 
 // ---- Filing
 
+test('something filed in the evening shows that day, not the next one', async () => {
+  const denver: Pack = { ...pack, community: { ...pack.community, timeZone: 'America/Denver' } };
+  const env = deskEnv();
+  const see = async (path: string) => (await handle(new Request(`${origin}${path}`), env, denver)).text();
+  await addBoardItem(env.DB!, 'project', { id: 'G-1', title: 'Replace the pond fountain pump' }, staff);
+  await addItem(env.DB!, staff, { kind: 'notes', title: 'Pump notes', sender: null, sentOn: null, text: 'The pump is loud.', via: 'added' });
+  await post(env, '/desk/board/inbox/1', { 'form-action': 'file', about: 'project:G-1', kind: 'notes', title: 'Pump notes', text: 'The pump is loud.' });
+  await env.DB!.prepare("UPDATE board_filed SET filed_at = '2027-01-06T06:25:00Z', sent_on = NULL").run();
+  assert.match(await see('/desk/board/filed/1'), /filed Tue, Jan 5, 2027 by/);
+  assert.match(await see('/desk/board/projects/G-1'), /<time datetime="2027-01-05">Jan 5, 2027<\/time>/);
+});
+
 test('filing puts the looked-over copy in the board room and deletes the original', async () => {
   const env = deskEnv();
   await addBoardItem(env.DB!, 'project', { id: 'G-1', title: 'Replace the pond fountain pump', vendor: 'Pondside Pumps' }, staff);

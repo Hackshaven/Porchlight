@@ -56,7 +56,7 @@ export interface OutboxRow {
 export function inboxPage(pack: Pack, rows: OutboxRow[]): string {
   const list = rows.length
     ? `<ol class="events">${rows
-        .map((r) => `<li><p class="meta">${e(stampText(r.at))} · To ${e(r.to_email)}</p><h2 style="font-size:20px">${e(r.subject)}</h2><div class="pre">${e(r.body)}</div></li>`)
+        .map((r) => `<li><p class="meta">${e(stampText(pack, r.at))} · To ${e(r.to_email)}</p><h2 style="font-size:20px">${e(r.subject)}</h2><div class="pre">${e(r.body)}</div></li>`)
         .join('')}</ol>`
     : '<p>Nothing yet. <a href="/request">Send a request</a>, or post a reply from the <a href="/desk">staff desk</a>, and the emails show up here.</p>';
   return layout(pack, 'Emails', '/demo/inbox', main(list), {

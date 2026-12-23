@@ -5,8 +5,10 @@
 import type { Database } from './db.ts';
 import type { Pack } from './types.ts';
 import { getItem, isMeeting, type BoardItem, type ItemKind } from './board.ts';
+import { dayOf } from './clocks.ts';
 import { sameItem } from './management-checks.ts';
 import { cleanTexts, HELD_LINE } from './private-text.ts';
+import { timeZoneOf } from './requests.ts';
 import { stamp } from './signin.ts';
 import { readTranscript, turnLines } from './transcript.ts';
 
@@ -201,7 +203,7 @@ export function projectIn(text: string, projects: BoardItem[]): BoardItem | null
 
 /** Where an item probably belongs: a recording with the meeting it's from, anything else with the project it names. */
 export function suggestPlace(pack: Pack, item: Pick<IntakeItem, 'kind' | 'title' | 'text' | 'sent_on' | 'received_at'>, projects: BoardItem[], dates: BoardItem[]): { kind: ItemKind; id: string } | null {
-  const day = item.sent_on || item.received_at.slice(0, 10);
+  const day = item.sent_on || dayOf(timeZoneOf(pack), item.received_at);
   if (item.kind !== 'email') {
     const from = new Date(Date.parse(`${day}T00:00:00Z`) - 14 * 86_400_000).toISOString().slice(0, 10);
     const meeting = dates.filter((d) => isMeeting(pack, d) && d.on_date && d.on_date <= day && d.on_date >= from).pop();

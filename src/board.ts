@@ -3,13 +3,14 @@
 
 import type { Database, Statement } from './db.ts';
 import type { BoardColumn, Pack } from './types.ts';
-import { daysBetween, dueDate, wallTime } from './clocks.ts';
+import { dayOf, daysBetween, dueDate, wallTime } from './clocks.ts';
 import { CsvError, parseCsv, toCsv } from './csv.ts';
 import type { CalendarEvent } from './ics.ts';
 import { dayLabel, listWords, monthLabel } from './findings.ts';
 import { openMinutes } from './minutes.ts';
 import { draftPackets } from './packets.ts';
 import { REPORT_WORDS, reportsWaiting } from './reports.ts';
+import { timeZoneOf } from './requests.ts';
 
 export type ItemKind = 'project' | 'date';
 
@@ -166,7 +167,7 @@ function weekday(date: string | null): string {
 }
 
 /** The text an item shows for a column. */
-export function valueOf(item: BoardItem, key: string): string {
+export function valueOf(item: BoardItem, key: string, timeZone = 'UTC'): string {
   switch (key) {
     case 'id': return item.id;
     case 'title': return item.title;
@@ -174,7 +175,7 @@ export function valueOf(item: BoardItem, key: string): string {
     case 'owner': return item.owner || '';
     case 'due': return item.due_text || '';
     case 'date': return item.on_date || '';
-    case 'updated': return item.updated_at.slice(0, 10);
+    case 'updated': return dayOf(timeZone, item.updated_at);
     case 'day': return weekday(item.on_date);
     default: return item.fields[key] || '';
   }
@@ -579,7 +580,7 @@ export async function applyImport(db: Database, kind: ItemKind, rows: CsvRow[], 
 /** The items as a spreadsheet, with the columns in the community's order. */
 export function itemsCsv(pack: Pack, kind: ItemKind, items: BoardItem[]): string {
   const cols = columnsFor(pack, kind).filter((c) => !c.skip);
-  return toCsv([cols.map((c) => c.label), ...items.map((i) => cols.map((c) => valueOf(i, c.key)))]);
+  return toCsv([cols.map((c) => c.label), ...items.map((i) => cols.map((c) => valueOf(i, c.key, timeZoneOf(pack))))]);
 }
 
 // Decisions.
@@ -917,7 +918,7 @@ export async function boardSummary(db: Database, pack: Pack, day: string): Promi
         (SELECT MAX(e.at) FROM request_events e WHERE e.request_id = r.id AND e.kind IN ('opened', 'message')) AS last_in
       FROM requests r WHERE r.status <> 'closed'`)
     .all<{ id: string; last_actor: string | null; last_in: string | null }>();
-  const stale = waiting.results.filter((r) => r.last_actor === 'requester' && r.last_in && daysBetween(r.last_in.slice(0, 10), day) >= 2);
+  const stale = waiting.results.filter((r) => r.last_actor === 'requester' && r.last_in && daysBetween(dayOf(timeZoneOf(pack), r.last_in), day) >= 2);
   if (stale.length) {
     needs.push({
       tone: 'soon',

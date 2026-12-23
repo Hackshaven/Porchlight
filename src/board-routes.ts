@@ -83,10 +83,10 @@ function lists(projects: BoardItem[], dates: BoardItem[]): Record<string, string
 }
 
 /** The meeting page's parts about its packet, its minutes, and what's filed with it. */
-async function meetingParts(db: Database, ctx: BoardContext, meeting: BoardItem): Promise<MeetingParts> {
+async function meetingParts(db: Database, pack: Pack, ctx: BoardContext, meeting: BoardItem): Promise<MeetingParts> {
   return {
-    top: packetSection(ctx, meeting, await packetsFor(db, meeting.id)) + minutesSection(ctx, meeting, await listMinutes(db, meeting.id)),
-    end: filedSection(ctx, await filedFor(db, 'date', meeting.id)),
+    top: packetSection(pack, ctx, meeting, await packetsFor(db, meeting.id)) + minutesSection(ctx, meeting, await listMinutes(db, meeting.id)),
+    end: filedSection(pack, ctx, await filedFor(db, 'date', meeting.id)),
     style: PACKET_STYLE,
   };
 }
@@ -263,7 +263,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
       }
       const source = suggested ? `what the ${suggested.from} management report said` : task ? 'the task from the minutes' : '';
       const note = source ? `"${columnLabel(pack, 'project', 'next')}" now ends with ${source}. Change it as you like. Nothing is saved until you press "Save changes".` : '';
-      return http.page(projectPage(pack, ctx, fresh, changes, await listDecisions(db, { project: id }), l, problems, values, saved, whole, note, filedSection(ctx, await filedFor(db, 'project', id))), status);
+      return http.page(projectPage(pack, ctx, fresh, changes, await listDecisions(db, { project: id }), l, problems, values, saved, whole, note, filedSection(pack, ctx, await filedFor(db, 'project', id))), status);
     }
     return http.page(datePage(pack, ctx, fresh, changes, l, problems, values, saved, whole), status);
   }
@@ -296,7 +296,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     const m = meetingOn(pack, projects, dates, next ? ctx.today : meeting[1], !next, id);
     if (!m) return http.notFound();
     const choices = await decisionProjects(db, projects);
-    return http.page(meetingPage(pack, ctx, m, await listDecisions(db, { on: m.item.on_date! }), choices, dates.filter((d) => isMeeting(pack, d)), [], {}, await meetingParts(db, ctx, m.item)));
+    return http.page(meetingPage(pack, ctx, m, await listDecisions(db, { on: m.item.on_date! }), choices, dates.filter((d) => isMeeting(pack, d)), [], {}, await meetingParts(db, pack, ctx, m.item)));
   }
 
   if (path === '/desk/board/decisions') {
@@ -318,7 +318,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
       if (m) {
         const dates = await listItems(db, 'date');
         const found = meetingOn(pack, live, dates, m[1], true, m[2]);
-        if (found) return http.page(meetingPage(pack, ctx, found, await listDecisions(db, { on: m[1] }), projects, dates.filter((d) => isMeeting(pack, d)), problems, values, await meetingParts(db, ctx, found.item)), 422);
+        if (found) return http.page(meetingPage(pack, ctx, found, await listDecisions(db, { on: m[1] }), projects, dates.filter((d) => isMeeting(pack, d)), problems, values, await meetingParts(db, pack, ctx, found.item)), 422);
       }
       return http.page(decisionsPage(pack, ctx, await listDecisions(db), projects, problems, values, '', back), 422);
     }

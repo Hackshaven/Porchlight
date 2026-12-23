@@ -53,6 +53,8 @@ test('every staff page outside the requests desk is closed to a requests-only si
     assert.equal((await post(manager, path, { action: 'x' })).status, 403, `POST ${path}`);
   }
   assert.equal((await get(board, '/desk/board')).status, 200, 'the board still gets in');
+  for (const path of ['/desk', `/desk/r/${id}`, '/desk/board']) assert.match(await text(manager, path), /href="\/desk\/sign-out"/, `${path} has a way to sign out`);
+  assert.equal((await get({ ...manager, ACCESS_TEAM_DOMAIN: 'https://team.example' }, '/desk/sign-out')).headers.get('location'), '/cdn-cgi/access/logout');
   for (const path of ['/desk', '/desk?show=closed', `/desk/r/${id}`]) assert.equal((await get(manager, path)).status, 200, path);
 });
 
@@ -68,7 +70,7 @@ test('the requests desk works for a requests-only sign-in and links to nothing i
   for (const path of ['/desk', here]) {
     const links = [...(await text(manager, path)).matchAll(/(?:href|action)="(\/desk[^"]*)"/g)].map((m) => m[1]);
     assert.ok(links.length > 0);
-    for (const link of links) assert.match(link, /^\/desk(\?|$|\/r\/)/, `${path} links to ${link}`);
+    for (const link of links) assert.match(link, /^\/desk(\?|$|\/r\/|\/sign-out$)/, `${path} links to ${link}`);
   }
 
   assert.equal((await post(manager, here, { action: 'reply', text: 'Thanks, one question.' })).status, 303);
