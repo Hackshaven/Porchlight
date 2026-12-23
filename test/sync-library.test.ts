@@ -6,7 +6,7 @@ import { handle } from '../src/index.ts';
 import { librarySql, loadDocument } from '../src/library-text.ts';
 import { validateLibrary } from '../src/validate.ts';
 import type { LibraryEntry, LibraryManifest, Pack } from '../src/types.ts';
-import { applyChanges, changedPages, checkOriginals, doubts, driveFile, driveFolder, readFolder, type Plan } from '../scripts/sync-library.ts';
+import { applyChanges, changedPages, checkOriginals, doubts, driveFile, driveFolder, readFolder, weakPages, type Plan } from '../scripts/sync-library.ts';
 import { testDatabase } from './helpers/d1.ts';
 
 const pack = JSON.parse(readFileSync(new URL('../src/generated/pack.json', import.meta.url), 'utf8')) as Pack;
@@ -130,6 +130,30 @@ test("a PDF whose own text is scrambled is read as pictures, and the page says s
   assert.match(result.notices[0].body, /read by machine/);
 });
 
+test('a scanned page inside a PDF that has text on the others is read as a picture', async () => {
+  const signed = 'Signed copy. The Board sets rules for every owner, and the Association shall repair and repaint the siding, trim and front doors of every rowhome building.';
+  const last = rules.split('\f').length + 1;
+  const made: Array<[string, number[] | undefined]> = [];
+  const make = (picture: string) => async (_doc: LibraryEntry, how: string, only?: number[]) => {
+    made.push([how, only]);
+    return how === 'ocr' ? `${'\f'.repeat(last - 1)}${picture}\f` : `${amended}\f\f`;
+  };
+  const result = await applyChanges(changed('rules'), manifest(), current, make(signed));
+  assert.deepEqual(made, [['pdf-text', undefined], ['ocr', [last]]], 'only the page without text');
+  assert.equal(result.ready, true);
+  assert.match(result.texts.get('rules')!, /Signed copy\. The Board sets rules/);
+  assert.match(result.texts.get('rules')!, /pool closes at nine/, 'the other pages keep their own text');
+  assert.equal(result.manifest.documents[0].textFrom, 'pdf-text');
+  assert.match(result.notices[0].body, new RegExp(`from a picture, because they have little or no text of their own: ${last}\\.`));
+
+  // Nothing could be read on it: a person looks before the old text goes.
+  const held = await applyChanges(changed('rules'), manifest(), current, make(''));
+  assert.equal(held.ready, false);
+  assert.equal(held.manifest.documents[0].source!.sha256, sha(pdf('rules')), 'so the next check tries again');
+  assert.match(held.notices[0].body, new RegExp(`scrambled or nearly empty: ${last}\\.`));
+  assert.equal((await applyChanges(changed('rules'), manifest(), current, make(''), ['rules'])).ready, true);
+});
+
 test('one version that looks wrong holds back every change, until a person accepts it', async () => {
   const make = async (doc: LibraryEntry) => (doc.id === 'rules' ? amended : rules);
   const plan = changed('rules', 'declaration');
@@ -155,6 +179,8 @@ test('what makes a version look wrong', () => {
   const library = `${rules}\n${declaration}`;
   assert.deepEqual(doubts(doc, rules, rules, library), []);
   assert.match(doubts(doc, rules, '\f\f', library).join(' '), /scrambled or nearly empty/);
+  assert.deepEqual(weakPages(`${rules}\f\f`, library), [rules.split('\f').length + 1], 'an empty last page counts');
+  assert.deepEqual(doubts(doc, `${rules}\f\f`, `${amended}\f\f`, library), [], 'a page that was blank before may stay blank');
   assert.match(doubts({ ...doc, parts: [{ from: 1, to: 1, label: 'All of it' }] }, rules, `${rules}\f${rules}`, library).join(' '), /page ranges/);
   assert.deepEqual(changedPages(doc, 'one page\fanother page\f', 'one  page\fa new page\fanother page\f'), [2]);
   const scan = 'the association paints siding every eight years and repairs fences along shared paths after storms';

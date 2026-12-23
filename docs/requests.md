@@ -28,7 +28,7 @@ Someone with a concern about the manager needs a way to raise it that doesn't go
 - **What it hides:** the request isn't in a requests-only list, and its page, files and buttons answer the way a number nobody has used does. Numbers run in order, so a gap can show that a request exists, but nothing about it.
 - **Emails** about it go to the people who open the whole desk (`STAFF_EMAILS`, without anyone on `REQUEST_STAFF_EMAILS`), even when `NOTICE_EMAILS` is set, because that list may reach the manager.
 - **The sender's choice stands.** Staff can't share a request its sender kept to the board. The board can keep any other request to itself from the request's page, and share it again. The manager may have read it before then, and once it's shared they read every note on it.
-- **It is offered only when it's true.** The form leaves the question out when the manager's address in `community.json` is on `STAFF_EMAILS`, or when that list is empty.
+- **It is offered only when it's true.** The form leaves the question out when the manager's address in `community.json` is on `STAFF_EMAILS`, or when that list is empty. If that changes while someone has the form open, their "Only the board" isn't sent: the form comes back and says who would see it.
 - The community's own [forms](forms.md) don't ask. A read-only viewer token sees these requests, like everything else on the desk.
 
 ## Clocks

@@ -142,6 +142,7 @@ function eventText(ev: EventRow, forStaff: boolean): string {
   }
 }
 
+/** `boardOnly`: the manager never saw this request, so every answer on it came from the board. */
 function eventWho(ev: EventRow, forStaff: boolean, boardOnly: boolean): string {
   if (ev.actor === 'requester') return forStaff ? 'Requester' : 'You';
   const role = ev.kind === 'note' ? 'Internal note' : boardOnly ? 'Board' : 'Board or manager';
@@ -241,7 +242,7 @@ ${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}
 ${extra}
 ${running.length ? `<section aria-labelledby="h-dl"><h2 id="h-dl" style="font-size:21px">Deadlines</h2>${clockList(pack, running)}</section>` : ''}
 <section aria-labelledby="h-what"><h2 id="h-what" style="font-size:21px">What you sent</h2>${requestBody(pack, req)}${files.sent}</section>
-<section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(pack, events, false, files.forEvent, Boolean(req.board_only))}</section>
+<section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(pack, events, false, files.forEvent, req.board_only === 'sender')}</section>
 ${req.status === 'closed' ? '<p>This request is closed. To follow up, send a new request.</p>' : `<section aria-labelledby="h-add"><h2 id="h-add" style="font-size:21px">Add details</h2>
 ${problemsBox(attach.problems || [])}
 <form class="stack" method="post" action="${e(action)}"${up ? ' enctype="multipart/form-data"' : ''}><div><label for="msg">Message to the board${req.board_only ? '' : ' and manager'}${up ? ' <span class="hint">Optional when you add files.</span>' : ''}</label><textarea id="msg" name="message" maxlength="5000"${up ? '' : ' required'}></textarea></div>${up ? fileField() : ''}<div><button class="btn" type="submit">Add to my request</button></div></form></section>`}

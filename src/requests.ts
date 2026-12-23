@@ -2,7 +2,7 @@
 // Request numbers start with a letter for the kind. Never use O or I, which read as 0 and 1.
 // Everything here reads and writes the records database; nothing here renders HTML.
 
-import type { Database } from './db.ts';
+import type { Database, Statement } from './db.ts';
 import type { Pack } from './types.ts';
 import { dueDate, showDate, today } from './clocks.ts';
 
@@ -112,6 +112,8 @@ export function parseRequestForm(form: FormData, pack: Pack, offerBoardOnly = fa
   const urgency = (get('urgency') || 'routine') as Urgency;
   if (!(urgency in URGENCIES)) problems.push('Choose how soon it needs attention.');
   if (offerBoardOnly && !['', 'all', 'board'].includes(get('to'))) problems.push('Choose who should see the request.');
+  // The choice was there when they opened the form and isn't true any more. Never share it without asking.
+  if (!offerBoardOnly && get('to') === 'board') problems.push("This site can't keep a request to only the board right now. If you send it again, the board and the manager will both see it.");
   const email = get('email');
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) problems.push('Check the email address.');
   const partId = get('part');
@@ -196,8 +198,9 @@ export async function findByToken(db: Database, token: string): Promise<RequestR
   return db.prepare(`${REQUEST_ROW} WHERE r.tracking_hash = ?`).bind(await hashToken(token)).first<RequestRow>();
 }
 
-export async function findById(db: Database, id: string): Promise<RequestRow | null> {
-  return db.prepare(`${REQUEST_ROW} WHERE r.id = ?`).bind(id).first<RequestRow>();
+/** To a requests-only sign-in, a request kept to the board isn't there. */
+export async function findById(db: Database, id: string, requestsOnly = false): Promise<RequestRow | null> {
+  return db.prepare(`${REQUEST_ROW} WHERE r.id = ?${requestsOnly ? ' AND r.board_only IS NULL' : ''}`).bind(id).first<RequestRow>();
 }
 
 export async function eventsFor(db: Database, id: string, publicOnly: boolean): Promise<EventRow[]> {
@@ -256,15 +259,24 @@ export type StaffAction =
   | { action: 'board-only' }
   | { action: 'share' };
 
-/** Applies one staff action and records who did it. Returns a problem to show, or null. */
-export async function applyStaffAction(db: Database, pack: Pack, id: string, actor: string, a: StaffAction, now = new Date()): Promise<string | null> {
-  const req = await findById(db, id);
-  if (!req) return 'That request no longer exists.';
+const GONE = 'That request no longer exists.';
+
+/**
+ * Applies one staff action and records who did it. Returns a problem to show, or null.
+ * `requestsOnly`: the sign-in opens requests and nothing else, so it can't change one kept to the board.
+ */
+export async function applyStaffAction(db: Database, pack: Pack, id: string, actor: string, a: StaffAction, now = new Date(), requestsOnly = false): Promise<string | null> {
+  const req = await findById(db, id, requestsOnly);
+  if (!req) return GONE;
   const at = stamp(now);
+  // Every statement looks for the request again. If the board kept it to itself since the line above, nothing is saved.
+  const its = `FROM requests WHERE id = ?${requestsOnly ? ' AND board_only IS NULL' : ''}`;
   const event = (kind: EventRow['kind'], isPublic: boolean, detail: string) =>
-    db.prepare('INSERT INTO request_events (request_id, at, actor, kind, public, detail) VALUES (?, ?, ?, ?, ?, ?)').bind(id, at, actor, kind, isPublic ? 1 : 0, detail);
-  const audit = (action: string) => db.prepare('INSERT INTO audit_log (at, actor, action, target) VALUES (?, ?, ?, ?)').bind(at, actor, action, id);
-  const touch = db.prepare('UPDATE requests SET updated_at = ? WHERE id = ?').bind(at, id);
+    db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) SELECT id, ?, ?, ?, ?, ? ${its}`).bind(at, actor, kind, isPublic ? 1 : 0, detail, id);
+  const audit = (action: string) => db.prepare(`INSERT INTO audit_log (at, actor, action, target) SELECT ?, ?, ?, id ${its}`).bind(at, actor, action, id);
+  const touch = db.prepare(`UPDATE requests SET updated_at = ? WHERE id IN (SELECT id ${its}) RETURNING id`).bind(at, id);
+  /** Saves them together. The first one gives the request's id back if it was still there. */
+  const save = async (...statements: Statement[]) => ((await db.batch(statements))[0].results.length ? null : GONE);
 
   switch (a.action) {
     case 'reply':
@@ -272,18 +284,16 @@ export async function applyStaffAction(db: Database, pack: Pack, id: string, act
       const text = a.text.trim();
       if (!text) return 'Write something first.';
       if (text.length > 5000) return 'Keep it under 5,000 characters.';
-      await db.batch([event(a.action, a.action === 'reply', text), touch, audit(a.action)]);
-      return null;
+      return save(touch, event(a.action, a.action === 'reply', text), audit(a.action));
     }
     case 'status': {
       if (!(a.status in STATUSES)) return 'Pick a status from the list.';
       if (a.status === req.status) return null;
-      await db.batch([
-        db.prepare('UPDATE requests SET status = ?, updated_at = ?, closed_at = ? WHERE id = ?').bind(a.status, at, a.status === 'closed' ? at : null, id),
+      return save(
+        db.prepare(`UPDATE requests SET status = ?, updated_at = ?, closed_at = ? WHERE id IN (SELECT id ${its}) RETURNING id`).bind(a.status, at, a.status === 'closed' ? at : null, id),
         event('status', true, a.status),
         audit(`status:${a.status}`),
-      ]);
-      return null;
+      );
     }
     case 'start-clock': {
       // The architectural decision clock starts when the application is complete, which only staff can say.
@@ -293,26 +303,24 @@ export async function applyStaffAction(db: Database, pack: Pack, id: string, act
       if (running) return 'The decision clock is already running.';
       const start = today(timeZoneOf(pack), now);
       const due = dueDate(start, days, 'calendar');
-      await db.batch([
-        db
-          .prepare('INSERT INTO clocks (request_id, rule_id, label, citation, started_on, due_on) VALUES (?, ?, ?, ?, ?, ?)')
-          .bind(id, 'architectural-decision', 'Architectural decision', `${days} days from a complete application`, start, due),
-        event('clock', true, `Application marked complete. Decision due by ${showDate(due)}.`),
+      return save(
         touch,
+        db
+          .prepare(`INSERT INTO clocks (request_id, rule_id, label, citation, started_on, due_on) SELECT id, ?, ?, ?, ?, ? ${its}`)
+          .bind('architectural-decision', 'Architectural decision', `${days} days from a complete application`, start, due, id),
+        event('clock', true, `Application marked complete. Decision due by ${showDate(due)}.`),
         audit('clock:start'),
-      ]);
-      return null;
+      );
     }
     case 'stop-clock': {
       const clock = (await clocksFor(db, id)).find((c) => c.id === a.clockId && !c.stopped_on);
       if (!clock) return 'That clock is not running.';
-      await db.batch([
-        db.prepare('UPDATE clocks SET stopped_on = ? WHERE id = ?').bind(today(timeZoneOf(pack), now), clock.id),
-        event('clock', false, `${clock.label} clock stopped.`),
+      return save(
         touch,
+        db.prepare(`UPDATE clocks SET stopped_on = ? WHERE id = ? AND request_id IN (SELECT id ${its})`).bind(today(timeZoneOf(pack), now), clock.id, id),
+        event('clock', false, `${clock.label} clock stopped.`),
         audit('clock:stop'),
-      ]);
-      return null;
+      );
     }
     case 'board-only':
     case 'share': {

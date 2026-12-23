@@ -15,7 +15,7 @@ node scripts/sync-library.ts apply --work /tmp/library    # make the new text (n
 ```
 
 1. **Check** downloads each original and compares its sha256 with `source.sha256`. A document with no `sha256` yet counts as changed.
-2. **Apply** makes the text of each one that changed: from the PDF's own text, or by reading a picture of each page when it is a scan or its own text is scrambled. It then looks the text over. A version is held for a person when its text isn't readable, it shares few words with the old version, it is less than half as long, or its page count changed and `parts` labels its pages.
+2. **Apply** makes the text of each one that changed: from the PDF's own text, or by reading a picture of each page when it is a scan or its own text is scrambled. When only some pages have little or no text of their own, such as a signed page that was scanned in, only those are read as pictures, and the notice lists them. It then looks the text over. A version is held for a person when its text isn't readable, more of its pages are scrambled or nearly empty than in the old version, it shares few words with the old version, it is less than half as long, or its page count changed and `parts` labels its pages.
 3. If every original could be read and nothing is held, it writes the new text and `sha256` into the pack. **Otherwise it writes nothing**, so readers keep the last good library.
 
 `apply --accept <id>` uses a version that was held, after a person has read it.

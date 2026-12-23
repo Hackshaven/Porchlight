@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
+import { applyStaffAction, type StaffAction } from '../src/requests.ts';
 import type { Pack } from '../src/types.ts';
 import { lonlat } from '../viewer/geo.js';
 import { testDatabase } from './helpers/d1.ts';
@@ -188,7 +189,102 @@ test('the form offers "only the board" only when that is true', async () => {
   assert.match(await text(desks({ REQUEST_STAFF_EMAILS: undefined }).board, '/request'), /name="to"/, 'the manager has no sign-in at all');
   const whole = desks({ STAFF_EMAILS: `${BOARD}, ${MANAGER.toUpperCase()}`, REQUEST_STAFF_EMAILS: undefined });
   assert.doesNotMatch(await text(whole.board, '/request'), /name="to"/, 'the manager opens the whole desk');
-  await post(whole.board, '/request', { kind: 'concern', to: 'board', title: 'T', body: 'B', urgency: 'routine' });
-  assert.deepEqual({ ...(await whole.board.DB!.prepare('SELECT board_only FROM requests').first()) }, { board_only: null });
+  const asked = { kind: 'concern', to: 'board', title: 'T', body: 'B', urgency: 'routine' };
+  const back = await post(whole.board, '/request', asked);
+  assert.equal(back.status, 422, 'a choice the form offered earlier is never quietly shared');
+  assert.match(await back.text(), /can(?:'|&#39;)t keep a request to only the board right now/);
+  const count = () => whole.board.DB!.prepare('SELECT COUNT(*) AS n FROM requests').first<{ n: number }>();
+  assert.equal((await count())!.n, 0);
+  assert.equal((await post(whole.board, '/request', { ...asked, to: '' })).status, 303, 'the form that comes back has no such choice');
+  assert.equal((await count())!.n, 1);
   assert.doesNotMatch(await text(desks({ STAFF_EMAILS: '', REQUEST_STAFF_EMAILS: MANAGER }).board, '/request'), /name="to"/, 'nobody on the board would see it');
+});
+
+test('a request the board keeps to itself while a manager has it open gives nothing and takes nothing', async () => {
+  const { board, manager, sent } = desks({ NOTICES: 'staff,requester' });
+  const id = await send(board);
+  const here = `/desk/r/${id}`;
+  const events = async () => (await board.DB!.prepare('SELECT COUNT(*) AS n FROM request_events WHERE request_id = ?').bind(id).first<{ n: number }>())!.n;
+
+  /** A form whose words arrive only after the board has kept the request to itself. */
+  const slowly = async (fields: Record<string, string>) => {
+    await post(board, here, { action: 'share' });
+    let finish = () => {};
+    const asked = new Promise<void>((started) => {
+      finish = started;
+    });
+    let arrive = () => {};
+    const body = new ReadableStream<Uint8Array>({
+      pull(c) {
+        finish();
+        return new Promise<void>((done) => {
+          arrive = () => {
+            c.enqueue(new TextEncoder().encode(new URLSearchParams(fields).toString()));
+            c.close();
+            done();
+          };
+        });
+      },
+    }, { highWaterMark: 0 });
+    const init = { method: 'POST', headers: { origin, 'content-type': 'application/x-www-form-urlencoded' }, body, duplex: 'half' };
+    const answer = handle(new Request(`${origin}${here}`, init as RequestInit), manager, pack);
+    await asked;
+    await post(board, here, { action: 'board-only' });
+    await post(board, here, { action: 'note', text: 'Ask the lawyer first.' });
+    const before = await events();
+    sent.length = 0;
+    arrive();
+    const res = await answer;
+    assert.equal(res.status, 404, fields.action);
+    assert.doesNotMatch(await res.text(), /New fence|Ask the lawyer/, fields.action);
+    assert.equal(await events(), before, fields.action);
+    assert.deepEqual(sent, [], 'and nobody is told');
+  };
+  for (const action of ['nonsense', 'reply', 'note', 'status', 'start-clock', 'remove-file']) await slowly({ action, text: 'Hello', status: 'closed' });
+});
+
+test('every staff action looks again, as it saves, whether a requests-only sign-in may see the request', async () => {
+  const { board } = desks();
+  const id = await send(board);
+  const db = board.DB!;
+  await applyStaffAction(db, pack, id, BOARD, { action: 'start-clock' });
+  const clock = (await db.prepare('SELECT id FROM clocks').first<{ id: number }>())!.id;
+  const state = async () => JSON.stringify(await Promise.all(['requests', 'request_events', 'clocks', 'audit_log'].map(async (t) => (await db.prepare(`SELECT * FROM ${t}`).all()).results)));
+
+  // The board's click lands between the manager's check and the save.
+  const between = (after: () => Promise<unknown>) => ({ prepare: db.prepare.bind(db), batch: async (s: Parameters<typeof db.batch>[0]) => (await after(), db.batch(s)) }) as typeof db;
+  const actions: StaffAction[] = [{ action: 'reply', text: 'Hello' }, { action: 'note', text: 'Hello' }, { action: 'status', status: 'closed' }, { action: 'stop-clock', clockId: clock }];
+  for (const a of actions) {
+    await db.prepare('UPDATE requests SET board_only = NULL').run();
+    let kept = '';
+    const late = between(async () => {
+      await db.prepare("UPDATE requests SET board_only = 'board'").run();
+      kept = await state();
+    });
+    assert.match((await applyStaffAction(late, pack, id, MANAGER, a, new Date(), true))!, /no longer exists/, a.action);
+    assert.equal(await state(), kept, `${a.action} saved nothing`);
+  }
+  assert.equal(await applyStaffAction(db, pack, id, BOARD, actions[3]), null, 'the board still can');
+  await db.prepare('UPDATE requests SET board_only = NULL').run();
+  let kept = '';
+  const late = between(async () => {
+    await db.prepare("UPDATE requests SET board_only = 'board'").run();
+    kept = await state();
+  });
+  assert.match((await applyStaffAction(late, pack, id, MANAGER, { action: 'start-clock' }, new Date(), true))!, /no longer exists/);
+  assert.equal(await state(), kept);
+});
+
+test("a manager's earlier replies aren't called the board's when the board keeps a request to itself", async () => {
+  const { board, manager } = desks();
+  const res = await post(board, '/request', { kind: 'question', title: 'Snow', body: 'Who shovels the path?', urgency: 'routine' });
+  const link = res.headers.get('location')!.replace(/\?.*/, '');
+  const id = (await board.DB!.prepare('SELECT id FROM requests').first<{ id: string }>())!.id;
+  assert.equal((await post(manager, `/desk/r/${id}`, { action: 'reply', text: 'The association does.' })).status, 303);
+  assert.equal((await post(board, `/desk/r/${id}`, { action: 'board-only' })).status, 303);
+  assert.match(await text(board, link), /Board or manager<\/p>[\s\S]*The association does\./);
+
+  const own = await sendToBoard(board);
+  assert.equal((await post(board, `/desk/r/${own.id}`, { action: 'reply', text: 'We will ask.' })).status, 303);
+  assert.match(await text(board, own.link), /· Board<\/p>[\s\S]*We will ask\./);
 });

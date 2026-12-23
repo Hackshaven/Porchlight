@@ -895,10 +895,10 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     }
     // To a requests-only sign-in, a request kept to the board isn't there: not its page, its files or its buttons.
     const about = /^\/desk\/r\/([A-Z]-\d{4,})(?:\/|$)/.exec(path);
-    if (about && user.requestsOnly && (await findById(env.DB, about[1]))?.board_only) return privateHtml(notFound(pack), 404);
+    if (about && user.requestsOnly && !(await findById(env.DB, about[1], true))) return privateHtml(notFound(pack), 404);
     const file = /^\/desk\/r\/([A-Z]-\d{4,})\/f\/([^/]+)$/.exec(path);
     if (file) {
-      const req = isPost ? null : await findById(env.DB, file[1]);
+      const req = isPost ? null : await findById(env.DB, file[1], user.requestsOnly);
       return req ? serveFile(env, env.DB, req, file[2], true) : refused(404, 'File not found.');
     }
     const one = /^\/desk\/r\/([A-Z]-\d{4,})$/.exec(path);
@@ -911,6 +911,8 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       if (isPost) {
         const form = await readForm(request);
         if (!form) return refused(400, 'That form could not be read.');
+        // A form can take a while to arrive, and the board may have kept the request to itself since.
+        if (user.requestsOnly && !(await findById(env.DB, id, true))) return privateHtml(notFound(pack), 404);
         const action = String(form.get('action') || '');
         if (action === 'remove-file') {
           // Removing a file that's already gone changes nothing, so a second click is harmless.
@@ -936,8 +938,8 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
         else if (action === 'start-clock') a = { action };
         else if ((action === 'board-only' || action === 'share') && !user.requestsOnly) a = { action };
         else if (action === 'stop-clock') a = { action, clockId: Number(form.get('clock')) };
-        const before = a?.action === 'status' ? (await findById(env.DB, id))?.status : undefined;
-        if (!problem) problem = a ? (await applyStaffAction(env.DB, pack, id, staff, a)) || '' : 'Unknown action.';
+        const before = a?.action === 'status' ? (await findById(env.DB, id, user.requestsOnly))?.status : undefined;
+        if (!problem) problem = a ? (await applyStaffAction(env.DB, pack, id, staff, a, new Date(), user.requestsOnly)) || '' : 'Unknown action.';
         if (!problem && a && notices?.requester) {
           // Tell the sender about what they can see: replies, status changes and a started clock.
           const change: Change | null =
@@ -949,12 +951,16 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
         }
         if (!problem) return redirect(`/desk/r/${id}`);
       }
-      const req = await findById(env.DB, id);
-      if (!req) return privateHtml(notFound(pack), 404);
-      const requester = req.opened_by ? await requesterSummary(env.DB, req.opened_by) : null;
+      const events = await eventsFor(env.DB, id, false);
+      const clocks = await clocksFor(env.DB, id);
       const emails = await emailsFor(env.DB, id);
       const files = await filesFor(env.DB, id);
-      return privateHtml(deskRequest(pack, staff, req, await eventsFor(env.DB, id, false), await clocksFor(env.DB, id), problem, user.canAct, requester, emails, files, map && { map, place: await placeOf(env.DB, id) }, { requestsOnly: user.requestsOnly, sharedNotes: Boolean(env.REQUEST_STAFF_EMAILS?.trim()) }), problem ? 422 : 200);
+      const place = map && { map, place: await placeOf(env.DB, id) };
+      // Read last: if the board has kept the request to itself by now, a requests-only sign-in gets none of the above.
+      const req = await findById(env.DB, id, user.requestsOnly);
+      if (!req) return privateHtml(notFound(pack), 404);
+      const requester = req.opened_by ? await requesterSummary(env.DB, req.opened_by) : null;
+      return privateHtml(deskRequest(pack, staff, req, events, clocks, problem, user.canAct, requester, emails, files, place, { requestsOnly: user.requestsOnly, sharedNotes: Boolean(env.REQUEST_STAFF_EMAILS?.trim()) }), problem ? 422 : 200);
     }
     return privateHtml(notFound(pack), 404);
   }

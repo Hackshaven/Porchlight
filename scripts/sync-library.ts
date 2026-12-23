@@ -32,6 +32,9 @@ const LARGEST = 60_000_000;
 const SAME_DOCUMENT = 0.5;
 /** In readable text, at least this share of the words are ones the library has seen before. */
 const READABLE = 0.75;
+/** A page with fewer words than this, or a smaller share of known ones, may be a picture or scrambled. */
+const PAGE_WORDS = 10;
+const PAGE_READABLE = 0.5;
 /** A page of a scan counts as unchanged when this much of its vocabulary is the same: two readings of one page differ a little. */
 const SAME_SCAN = 0.9;
 
@@ -156,7 +159,8 @@ export async function checkOriginals(manifest: LibraryManifest, keep: (id: strin
 const isPaged = (doc: LibraryEntry) => doc.textFrom === 'pdf-text' || doc.textFrom === 'ocr';
 
 const wordsOf = (text: string) => (text.toLowerCase().match(/\p{L}{4,}/gu) || []) as string[];
-const pagesOf = (text: string) => text.replace(/\f\s*$/, '').split('\f');
+/** One string per page. Only the last form feed is dropped, so an empty last page still counts. */
+const pagesOf = (text: string) => text.replace(/\f[^\S\f]*$/, '').split('\f');
 
 /** The share of two texts' distinct words that both have. */
 function overlap(a: string, b: string): number {
@@ -167,18 +171,32 @@ function overlap(a: string, b: string): number {
   return both / (x.size + y.size - both);
 }
 
+const knownWords = (text: string, seen: Set<string>) => wordsOf(text).filter((w) => seen.has(w)).length;
+
 /** True when the text reads as words the library knows, not as the scrambled text some PDFs carry. */
-export function readable(text: string, library: string): boolean {
-  const words = wordsOf(text);
-  const seen = new Set(wordsOf(library));
-  return words.length >= 10 * pagesOf(text).length && words.filter((w) => seen.has(w)).length / words.length >= READABLE;
+function readable(text: string, seen: Set<string>): boolean {
+  const words = wordsOf(text).length;
+  return words >= PAGE_WORDS * pagesOf(text).length && knownWords(text, seen) / words >= READABLE;
+}
+
+/** The pages with almost no text, or scrambled text. A scanned page in a PDF that has text on the others is one. */
+export function weakPages(text: string, library: string | Set<string>): number[] {
+  const seen = typeof library === 'string' ? new Set(wordsOf(library)) : library;
+  return pagesOf(text).flatMap((page, i) => {
+    const words = wordsOf(page).length;
+    return words >= PAGE_WORDS && knownWords(page, seen) / words >= PAGE_READABLE ? [] : [i + 1];
+  });
 }
 
 /** Why a person should look at a new version before it goes live. Empty when nothing looks wrong. */
 export function doubts(doc: LibraryEntry, before: string, after: string, library: string): string[] {
   const found: string[] = [];
   const [was, now] = [pagesOf(before).length, pagesOf(after).length];
-  if (!readable(after, library)) found.push("Its text came out scrambled or nearly empty.");
+  const seen = new Set(wordsOf(library));
+  const weak = weakPages(after, seen);
+  if (!readable(after, seen)) found.push("Its text came out scrambled or nearly empty.");
+  // A blank page or a drawing is fine if the old version had one too.
+  else if (weak.length > weakPages(before, seen).length) found.push(`Some pages came out scrambled or nearly empty: ${weak.join(', ')}. They may be blank pages or drawings.`);
   if (overlap(before, after) < SAME_DOCUMENT) found.push("It shares few words with the version on the site, so it may be a different document.");
   else if (wordsOf(after).length < wordsOf(before).length / 2) found.push('It is less than half as long as the version on the site.');
   if (doc.parts?.length && was !== now) found.push(`It has ${now} pages and the version on the site has ${was}, so the page ranges under "parts" in library.json need to be set again.`);
@@ -198,15 +216,15 @@ export function changedPages(doc: Pick<LibraryEntry, 'textFrom'>, before: string
 
 const run = promisify(execFile);
 
-/** One page per form feed, from the PDF's own text or by reading a picture of each page. */
-async function textOf(pdf: string, how: 'pdf-text' | 'ocr'): Promise<string> {
+/** One page per form feed, from the PDF's own text or by reading a picture of each page (or only of the pages in `only`). */
+async function textOf(pdf: string, how: 'pdf-text' | 'ocr', only?: number[]): Promise<string> {
   if (how === 'pdf-text') return (await run('pdftotext', ['-enc', 'UTF-8', pdf, '-'], { maxBuffer: LARGEST })).stdout;
   const count = Number(/^Pages:\s+(\d+)/m.exec(execFileSync('pdfinfo', [pdf], { encoding: 'utf8' }))?.[1] || 0);
   const dir = mkdtempSync(join(tmpdir(), 'pages-'));
   const pages: string[] = Array(count).fill('');
-  let next = 0;
+  const todo = pages.map((_, i) => i).filter((i) => !only || only.includes(i + 1));
   const worker = async () => {
-    for (let i = next++; i < count; i = next++) {
+    for (let i = todo.shift(); i !== undefined; i = todo.shift()) {
       const at = join(dir, `p${i + 1}`);
       await run('pdftoppm', ['-r', '250', '-gray', '-f', String(i + 1), '-l', String(i + 1), '-singlefile', '-png', pdf, at]);
       pages[i] = (await run('tesseract', [`${at}.png`, '-', '--psm', '3', '-l', 'eng'], { env: { ...process.env, OMP_THREAD_LIMIT: '1' }, maxBuffer: LARGEST })).stdout.replace(/\f/g, '');
@@ -221,7 +239,19 @@ async function textOf(pdf: string, how: 'pdf-text' | 'ocr'): Promise<string> {
   return pages.map((p) => `${p}\f`).join('');
 }
 
-export type MakeText = (doc: LibraryEntry, how: 'pdf-text' | 'ocr') => Promise<string>;
+/** `only`: the page numbers to read. The others come back empty. */
+export type MakeText = (doc: LibraryEntry, how: 'pdf-text' | 'ocr', only?: number[]) => Promise<string>;
+
+/** Reads the weak pages of a PDF's own text as pictures, and keeps the reading where it found more words. */
+async function readPictures(doc: LibraryEntry, text: string, seen: Set<string>, make: MakeText): Promise<{ text: string; read: number[] }> {
+  const weak = weakPages(text, seen);
+  if (!weak.length) return { text, read: [] };
+  const pictures = pagesOf(await make(doc, 'ocr', weak));
+  const pages = pagesOf(text);
+  const read = weak.filter((n) => knownWords(pictures[n - 1] || '', seen) > knownWords(pages[n - 1], seen));
+  for (const n of read) pages[n - 1] = pictures[n - 1];
+  return { text: read.length ? pages.map((p) => `${p}\f`).join('') : text, read };
+}
 
 export interface Applied {
   /** False when something needs a person first, so nothing may be written. */
@@ -240,6 +270,7 @@ const code = (sha: string | undefined) => (sha || '').slice(0, 8);
 export async function applyChanges(plan: Plan, manifest: LibraryManifest, current: (doc: LibraryEntry) => string, make: MakeText, accept: string[] = []): Promise<Applied> {
   const next = structuredClone(manifest);
   const library = manifest.documents.map(current).join('\n');
+  const seen = new Set(wordsOf(library));
   const texts = new Map<string, string>();
   const updated: Notice[] = [];
   const held: Notice[] = [];
@@ -249,12 +280,13 @@ export async function applyChanges(plan: Plan, manifest: LibraryManifest, curren
     const doc = next.documents.find((d) => d.id === original.id)!;
     const before = current(doc);
     let after: string;
+    let read: number[] = [];
     try {
       after = doc.textFrom === 'ocr' ? '' : await make(doc, 'pdf-text');
-      if (doc.textFrom === 'ocr' || !readable(after, library)) {
+      if (doc.textFrom === 'ocr' || !readable(after, seen)) {
         after = await make(doc, 'ocr');
         doc.textFrom = 'ocr';
-      }
+      } else ({ text: after, read } = await readPictures(doc, after, seen, make));
     } catch (err) {
       failed.push(`**${doc.title}**: its text couldn't be made (${(err instanceof Error ? err.message : String(err)).split('\n')[0]}).`);
       continue;
@@ -276,6 +308,7 @@ export async function applyChanges(plan: Plan, manifest: LibraryManifest, curren
       pages.length ? `Pages with new or changed text: ${pages.slice(0, 40).join(', ')}${pages.length > 40 ? ` and ${pages.length - 40} more` : ''}.` : doc.textFrom === 'ocr' ? 'No page changed much. It is a scan, so a small change, such as a number, may not show here.' : 'The words are the same on every page.',
       ...(was === now ? [] : [`It went from ${was} to ${now} pages, so links to its pages may be off.`]),
       ...(doc.textFrom === 'ocr' ? ['Its text was read by machine from a scan. Please compare a few pages with the original.'] : []),
+      ...(read.length ? [`Pages read by machine from a picture, because they have little or no text of their own: ${read.join(', ')}. Please compare them with the original.`] : []),
     ];
     updated.push({
       title: `Updated document: ${doc.title} (${code(original.sha256)})`,
@@ -344,7 +377,7 @@ async function main(): Promise<void> {
   }
 
   const plan = JSON.parse(readFileSync(planPath, 'utf8')) as Plan;
-  const result = await applyChanges(plan, manifest, (d) => readFileSync(join(packDir, d.file), 'utf8'), (d, how) => textOf(join(work, `${d.id}.pdf`), how), after('--accept'));
+  const result = await applyChanges(plan, manifest, (d) => readFileSync(join(packDir, d.file), 'utf8'), (d, how, only) => textOf(join(work, `${d.id}.pdf`), how, only), after('--accept'));
   if (result.ready && result.texts.size) {
     for (const [id, text] of result.texts) writeFileSync(join(packDir, manifest.documents.find((d) => d.id === id)!.file), text);
     writeFileSync(manifestPath, `${JSON.stringify(result.manifest, null, 2)}\n`);
