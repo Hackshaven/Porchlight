@@ -10,7 +10,7 @@ import { customPage, explorer, faq, hasForms, notFound, paint, porch } from './r
 import { deskUser, type DeskUser } from './access.ts';
 import { FEED_PATH, feedFor } from './feeds.ts';
 import { deskFormRoutes, FORM_PATH, formRoutes, type FormHttp, type Sending } from './form-routes.ts';
-import { formForKind, waitingFor } from './forms.ts';
+import { formForKind, partField, waitingFor } from './forms.ts';
 import { boardCalendarFile, boardRoutes, ICS_TYPE, type BoardHttp } from './board-routes.ts';
 import {
   addRequesterMessage,
@@ -686,7 +686,10 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     if (!isPost) {
       // A kind of request with a form of its own is asked for there, unless the link brings words to fill in here.
       const own = formForKind(pack, url.searchParams.get('kind') || '');
-      if (own && !['part', 'title', 'body'].some((k) => url.searchParams.get(k))) return redirect(`/forms/${own.id}`);
+      const part = url.searchParams.get('part') || '';
+      if (own && (!part || partField(own)) && !['title', 'body'].some((k) => url.searchParams.get(k))) {
+        return redirect(`/forms/${own.id}${part ? `?part=${encodeURIComponent(part.slice(0, 64))}` : ''}`);
+      }
       // Links can fill in the form, such as the Ask page's "send your question".
       const values: Record<string, string> = {};
       for (const [k, max] of [['kind', 40], ['part', 64], ['title', 140], ['body', 2000]] as const) {

@@ -2,17 +2,17 @@
 // from a template, the answers and the totals). A question that depends on an earlier answer is
 // shown and hidden by CSS alone, and the printed page is the same form on paper.
 
-import type { FormDef, FormField, OnlyWhen, Pack } from './types.ts';
+import type { FormDef, FormField, OnlyWhen, Pack, Part } from './types.ts';
 import { escapeHtml as e, inline } from './markdown.ts';
 import { layout } from './render.ts';
 import { showDate } from './clocks.ts';
-import { KINDS, type Kind } from './requests.ts';
+import { KINDS, URGENCIES, type Kind } from './requests.ts';
 import {
-  ABOUT_KEYS, ABOUT_MAX, answerText, editable, FORM_MAX, inputName, parseAnswers, perHome, plainWords, whoFor,
+  ABOUT_KEYS, ABOUT_MAX, answerText, asksSpot, editable, FORM_MAX, inputName, parseAnswers, partField, perHome, plainWords, whoFor,
   type About, type AnswerRow, type LiveForm, type Total, type Typed,
 } from './forms.ts';
 import type { HomeRow } from './homes.ts';
-import { answerList, fileField, problemsBox, stampText } from './pages-requests.ts';
+import { answerList, emergencyNote, fileField, problemsBox, stampText } from './pages-requests.ts';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
 
@@ -40,6 +40,9 @@ form.fill .form-part>h2{font-size:14pt;margin:6px 0 0;padding-top:8px}form.fill 
 form.fill .radio,form.stack.fill .radio.agree{min-height:0;padding:2px 0}form.fill .picks{grid-template-columns:repeat(3,1fr)}
 form.fill input:not([type=radio],[type=checkbox]){min-height:34px;padding:4px 8px}form.fill textarea{min-height:76px;height:76px}
 }`;
+
+/** On paper there's no list to open, so all of it is printed, unless a part is already picked. */
+const PART_STYLE = '@media print{form.fill select:has(option[value=""]:checked),form.fill select:not(:has(option[value=""]:checked))+.onpaper{display:none}}';
 
 const optionId = (field: { id: string }, i: number) => `${inputName(field)}-${i}`;
 
@@ -72,7 +75,7 @@ class Conditions {
 /** Kept apart from `optionId`: a question named "color-1" isn't the second answer to "color". */
 const controlId = (field: { id: string }) => `q-${field.id}`;
 
-function fieldHtml(f: FormField, typed: Typed, conditions: Conditions, always: boolean): string {
+function fieldHtml(f: FormField, typed: Typed, conditions: Conditions, always: boolean, parts: Part[]): string {
   const { cls, note } = conditions.use(f.only);
   const name = inputName(f);
   const id = controlId(f);
@@ -93,6 +96,16 @@ function fieldHtml(f: FormField, typed: Typed, conditions: Conditions, always: b
       const legend = f.type === 'choices' && !/pick|choose|all that/i.test(`${f.label} ${f.hint || ''}`) ? hint.replace(/<\/span>$/, ' Pick all that apply.</span>') || ' <span class="hint">Pick all that apply.</span>' : hint;
       return `<fieldset class="field${cls}"><legend>${inline(f.label)}${legend}</legend>${note}<div class="picks">${picks}</div></fieldset>`;
     }
+    case 'urgency': {
+      const picks = Object.entries(URGENCIES)
+        .map(([key, words]) => `<label class="radio"><input type="radio" name="${name}" value="${key}"${values.includes(key) ? ' checked' : ''}${must}> ${e(words)}</label>`)
+        .join('');
+      return `<fieldset class="field${cls}"><legend>${inline(f.label)}${hint}</legend>${note}<div class="picks">${picks}</div></fieldset>`;
+    }
+    case 'part': {
+      const options = parts.map((p) => `<option value="${e(p.id)}"${values.includes(p.id) ? ' selected' : ''}>${e(p.label)}</option>`).join('');
+      return wrap(`<label for="${id}">${inline(f.label)}${hint}</label><select id="${id}" name="${name}"${must}><option value="">${f.required ? 'Choose one' : 'Not sure, or not on this list'}</option>${options}</select><p class="onpaper">Circle one: ${e(parts.map((p) => p.label).join(' · '))}</p>`);
+    }
     case 'agree':
       return wrap(`<label class="radio agree"><input type="checkbox" name="${name}" value="Yes"${values.length ? ' checked' : ''}${must}> <span>${inline(f.label)}${hint}</span></label>`);
     case 'paragraph':
@@ -108,13 +121,13 @@ function fieldHtml(f: FormField, typed: Typed, conditions: Conditions, always: b
 }
 
 /** A form's own questions, and the CSS that shows the right ones. */
-function questions(def: FormDef, typed: Typed, uploads: boolean): { html: string; style: string; unchecked: string } {
+function questions(def: FormDef, typed: Typed, uploads: boolean, parts: Part[] = []): { html: string; style: string; unchecked: string } {
   const conditions = new Conditions(def);
   const html = def.sections
     .map((s, i) => {
       const { cls, note } = conditions.use(s.only);
       const fields = s.fields.map((f) => {
-        if (f.type !== 'files') return fieldHtml(f, typed, conditions, !s.only);
+        if (f.type !== 'files') return fieldHtml(f, typed, conditions, !s.only, parts);
         return uploads ? fileField(plainWords(f.label), f.hint || 'Optional.') : `<p class="card"><strong>${e(plainWords(f.label))}.</strong> ${inline(f.hint || '')} <span class="noprint">The manager will tell you where to send these.</span></p>`;
       });
       return `<section class="form-part${cls}"${s.title ? ` aria-labelledby="part-${i}"` : ''}>${s.title ? `<h2 id="part-${i}">${e(s.title)}</h2>` : ''}${note}${s.text ? `<p>${inline(s.text)}</p>` : ''}${fields.join('')}</section>`;
@@ -122,7 +135,7 @@ function questions(def: FormDef, typed: Typed, uploads: boolean): { html: string
     .join('');
   // The same goes for a half-typed date in a hidden question. There the site checks the whole form.
   const hidesDate = def.sections.some((s) => s.fields.some((f) => f.type === 'date' && (s.only || f.only)));
-  return { html, style: FORM_STYLE + conditions.style(), unchecked: hidesDate ? ' novalidate' : '' };
+  return { html, style: FORM_STYLE + (partField(def) ? PART_STYLE : '') + conditions.style(), unchecked: hidesDate ? ' novalidate' : '' };
 }
 
 const ABOUT_FIELDS: Record<About, { label: string; staffLabel: string; type: string; complete: string }> = {
@@ -137,8 +150,9 @@ function aboutFields(def: FormDef, typed: Typed, forStaff: boolean, emailHint = 
     .map((k) => {
       const f = ABOUT_FIELDS[k];
       const must = def.about![k] === 'required';
-      const hint = [must ? '' : 'Optional.', k === 'email' ? emailHint : ''].filter(Boolean).join(' ');
-      return `<div><label for="${k}">${forStaff ? f.staffLabel : f.label}${hint ? ` <span class="hint">${e(hint)}</span>` : ''}</label><input id="${k}" name="${k}" type="${f.type}" maxlength="${ABOUT_MAX[k]}" value="${e(typed[k]?.[0] || '')}"${forStaff ? '' : ` autocomplete="${f.complete}"`}${must ? ' required' : ''}></div>`;
+      const spot = k === 'place' && asksSpot(def);
+      const hint = [must ? '' : 'Optional.', k === 'email' ? emailHint : '', spot ? "Where the problem is: your address, or the spot if it isn't at a home." : ''].filter(Boolean).join(' ');
+      return `<div><label for="${k}">${spot ? 'Address or place' : forStaff ? f.staffLabel : f.label}${hint ? ` <span class="hint">${e(hint)}</span>` : ''}</label><input id="${k}" name="${k}" type="${f.type}" maxlength="${ABOUT_MAX[k]}" value="${e(typed[k]?.[0] || '')}"${forStaff ? '' : ` autocomplete="${f.complete}"`}${must ? ' required' : ''}></div>`;
     })
     .join('');
 }
@@ -182,7 +196,7 @@ function earlierNote(form: LiveForm, fill: FillIn): string {
 export function fillPage(pack: Pack, form: LiveForm, fill: FillIn): string {
   const { def } = form;
   const isRequest = def.becomes === 'request';
-  const { html, style, unchecked } = questions(def, fill.typed, fill.uploads);
+  const { html, style, unchecked } = questions(def, fill.typed, fill.uploads, pack.maintenance?.parts);
   const picked = fill.typed.home?.[0];
   const home = !perHome(def)
     ? ''
@@ -199,6 +213,7 @@ export function fillPage(pack: Pack, form: LiveForm, fill: FillIn): string {
   const body = main(`${paper ? returnTo(pack) : ''}${form.details ? `<div class="card pre" style="max-width:720px">${e(form.details)}</div>` : ''}
 ${def.note ? `<div class="callout" style="max-width:720px"><p style="margin:0">${inline(def.note)}</p></div>` : ''}
 ${isRequest && fill.signedInAs ? `<p class="card noprint" style="max-width:720px">You're signed in as <strong>${e(fill.signedInAs)}</strong>. This request will also be on <a href="/me">your home page</a>.</p>` : ''}
+${def.kind === 'maintenance' ? emergencyNote(pack) : ''}
 ${problemsBox(fill.problems)}
 ${earlierNote(form, fill)}
 <form class="stack fill" method="post" action="/forms/${e(form.key)}"${upload ? ' enctype="multipart/form-data"' : ''}${unchecked}>

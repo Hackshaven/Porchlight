@@ -345,8 +345,8 @@ export interface BoardPack {
   coming?: Array<{ id: string; title: string; text: string }>;
 }
 
-/** What a form can ask for. */
-export const FIELD_TYPES = ['text', 'paragraph', 'choice', 'choices', 'date', 'number', 'agree', 'files'] as const;
+/** What a form can ask for. "part" and "urgency" fill in the request's own fields. */
+export const FIELD_TYPES = ['text', 'paragraph', 'choice', 'choices', 'date', 'number', 'agree', 'files', 'part', 'urgency'] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 
 /** Shows a section or a question only when a choice earlier in the form has one of these answers. */
