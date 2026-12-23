@@ -12,21 +12,19 @@
 // that can't be reached leaves its part of the page as it was. It is an error only when the rain
 // and snow gauges can't be read.
 
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gunzipSync } from 'node:zlib';
 import type { WeatherPack } from '../src/types.ts';
 import type { AirportYear, FactId, FloodReport, HailReport, Spread, WeatherFacts, WeatherKind } from '../src/weather.ts';
 import { airportYear, freezeFacts, gaugeFacts, rainFacts, seasonFacts, snowDays, workFacts, type Daily, type Gauge, type Thermometer } from '../src/weather-facts.ts';
 import { weatherProblems } from '../src/validate.ts';
+import { FEMA, download } from './download.ts';
 
 const GHCN = 'https://noaa-ghcn-pds.s3.amazonaws.com';
 const NORMALS = 'https://noaa-normals-pds.s3.amazonaws.com/normals-annualseasonal/1991-2020/access';
 const HOURLY = 'https://www.ncei.noaa.gov/oa/global-historical-climatology-network/hourly';
 const STORMS = 'https://www.ncei.noaa.gov/pub/data/swdi/stormevents/csvfiles/';
-const FEMA = 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer';
 
 /** Storm reports before this are sparse. */
 const STORMS_FROM = 2001;
@@ -339,32 +337,6 @@ export function weatherSql(have: Have, facts: Array<{ id: FactId; value: unknown
 
 // Downloading.
 
-const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
-
-/** Downloads a file, unpacked if it was gzipped, or only its last `end` bytes. Null when there is no such file. */
-async function download(url: string, cache?: string, end?: number): Promise<Buffer | null> {
-  const kept = cache && join(cache, createHash('sha256').update(`${url} ${end ?? ''}`.trim()).digest('hex').slice(0, 24));
-  if (kept && existsSync(kept)) return readFileSync(kept);
-  let problem = '';
-  for (const wait of [0, 1000, 3000, 8000, 15_000, 30_000]) {
-    if (wait) await pause(wait);
-    try {
-      const res = await fetch(url, { headers: end ? { range: `bytes=-${end}` } : {}, signal: AbortSignal.timeout(180_000) });
-      if (res.status === 404) return null;
-      if (res.ok) {
-        const raw = Buffer.from(await res.arrayBuffer());
-        const body = raw[0] === 0x1f && raw[1] === 0x8b ? gunzipSync(raw) : raw;
-        if (kept) writeFileSync(kept, body);
-        return body;
-      }
-      problem = `it answered ${res.status}`;
-    } catch (err) {
-      problem = err instanceof Error ? (err.cause instanceof Error ? err.cause.message : err.message) : String(err);
-    }
-  }
-  throw new Error(`${new URL(url).hostname} couldn't be read: ${problem}`);
-}
-
 /** Runs a few at a time. */
 async function several<T, R>(list: T[], work: (item: T) => Promise<R>, lanes = 4): Promise<R[]> {
   const out: R[] = [];
@@ -533,8 +505,11 @@ async function main(): Promise<void> {
     const [up, over] = [FLOOD_FEET / 364_000, FLOOD_FEET / (364_000 * Math.cos((at[0] * Math.PI) / 180))];
     const ask = async (layer: number, shape: string, fields: string) => JSON.parse(await must(`${FEMA}/${layer}/query?${shape}&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=${fields}&returnGeometry=false&f=json`)) as FemaAnswer;
     const box = `geometry=${[at[1] - over, at[0] - up, at[1] + over, at[0] + up].map((n) => n.toFixed(5)).join(',')}&geometryType=esriGeometryEnvelope`;
+    const middle = `geometry=${at[1]},${at[0]}&geometryType=esriGeometryPoint`;
     const zones = readZones(await ask(28, box, 'FLD_ZONE,ZONE_SUBTY,SFHA_TF'));
-    const panel = (await ask(3, `geometry=${at[1]},${at[0]}&geometryType=esriGeometryPoint`, 'FIRM_PAN,EFF_DATE')).features?.[0]?.attributes;
+    // A neighboring county's panels can reach over the line, so only one from the same study as the zones counts.
+    const studies = new Set((await ask(28, middle, 'DFIRM_ID')).features?.map((f) => f.attributes.DFIRM_ID));
+    const panel = (await ask(3, middle, 'FIRM_PAN,EFF_DATE,DFIRM_ID')).features?.find((f) => studies.has(f.attributes.DFIRM_ID))?.attributes;
     const effective = typeof panel?.EFF_DATE === 'number' ? new Date(panel.EFF_DATE).toISOString().slice(0, 10) : undefined;
     facts.push({ id: 'flood', value: { at, feet: FLOOD_FEET, zones, panel: panel?.FIRM_PAN, effective }, through: null });
     said.push(`FEMA zones: ${zones.map((z) => z.zone).join(', ') || 'none mapped'}.`);

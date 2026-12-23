@@ -89,7 +89,10 @@ export interface MapLayer {
   colors?: Record<string, string>;
   color?: string;
   opacity?: number;
+  /** For "shapes": outlines each one. */
   edge?: boolean;
+  /** For "shapes" with polygons, such as flood zones: says on each home's card and in the plain list which of them its building stands on. */
+  homes?: boolean;
   ramp?: Array<[number, string]>;
   scale?: number;
   fade?: boolean;

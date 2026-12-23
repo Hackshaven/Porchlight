@@ -25,6 +25,9 @@
       },
       "hail": {
         "points": ["**Have the roofs checked after hail of an inch or more.** The last check was in July."]
+      },
+      "flood": {
+        "points": ["**Ask the insurance agent about the south end of Orchard Lane.** The flood zone runs under part of Building B. [See it on the map](/desk/map?layer=flood)."]
       }
     }
   }

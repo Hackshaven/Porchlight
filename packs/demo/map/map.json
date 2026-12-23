@@ -526,6 +526,25 @@
       "source": "Worked out from the homes’ shapes"
     },
     {
+      "id": "flood",
+      "group": "Water",
+      "name": "FEMA flood zones",
+      "kind": "shapes",
+      "audience": "everyone",
+      "data": "flood-zones.json",
+      "by": "risk",
+      "colors": {
+        "High risk": "#C8462F",
+        "Moderate risk": "#E2A400"
+      },
+      "opacity": 0.55,
+      "edge": true,
+      "homes": true,
+      "note": "Tap a home to see which zone its building stands on.",
+      "source": "Made up for the demo",
+      "asOf": "2018-03-16"
+    },
+    {
       "id": "common-ground",
       "group": "Trees and landscape",
       "name": "Landscape the association looks after",

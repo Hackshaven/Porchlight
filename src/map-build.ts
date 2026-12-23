@@ -8,7 +8,7 @@ import { LAYER_KINDS, MAP_AUDIENCES, nearestHome, rank, type AreaItems, type Bui
 import type { Pack } from './types.ts';
 // The viewer's own plain functions, so the list and the picture always agree.
 import { FENCE_KINDS } from '../viewer/fence-kinds.js';
-import { local, shapeProblem, startsIn } from '../viewer/geo.js';
+import { local, shapeProblem, standsOn, startsIn } from '../viewer/geo.js';
 import { LISTS_DISAGREE, compareKey, listById, nameOn, treeMode } from '../viewer/treelists.js';
 
 /** Cloudflare's limit for one static file is 25 MiB. Keep well under it: phones have to load these. */
@@ -191,6 +191,7 @@ function checkManifest(m: MapManifest, pack: Pick<Pack, 'community'>): string[] 
     if (l.colors && l.kind !== 'trees' && !isText(l.by)) errors.push(`${where} has colors, so it needs by: the property they belong to`);
     if (l.kind === 'grid' && (typeof l.data !== 'object' || !l.ramp || l.ramp.length < 2 || !(Number(l.scale) > 0))) errors.push(`${where} needs data for each area, a ramp of two or more colors and a scale`);
     if (l.flags && (!isText(l.quiet) || !l.colors?.[l.quiet])) errors.push(`${where} has flags, so quiet must be one of its colors`);
+    if (l.homes && (l.kind !== 'shapes' || typeof l.data !== 'string')) errors.push(`${where} has homes, so it needs to be of kind "shapes" with data`);
     if (l.facts && typeof l.data !== 'string') errors.push(`${where} has facts but no data for them to join`);
     if (l.kind === 'trees') {
       if (!['list', 'compare', 'close'].includes(String(l.mode))) errors.push(`${where} needs mode: list, compare or close`);
@@ -340,6 +341,7 @@ function itemsOf(l: MapLayer, listing: Listing): MapItem[] {
   if (!geo) return [];
   const { areas } = listing.manifest;
   const fence = l.kind === 'fence' || l.kind === 'band';
+  const standing = l.homes ? homesOn(geo, listing) : undefined;
   const lines = geo.features.map((f): MapItem & { length: number } => {
     const p = { ...f.properties, ...facts?.[f.properties.id] };
     const a = f.geometry ? areas.find((q) => startsIn(q, f)) : undefined;
@@ -347,7 +349,7 @@ function itemsOf(l: MapLayer, listing: Listing): MapItem[] {
     // a long fence is drawn as "East fence, part 1 of 4" and so on; the list names it once
     const title = (fence ? String(p.title || '').replace(/, part \d+ of \d+$/, '') : p.title) || p.who || p.what || value || l.name;
     const said = [
-      value !== title ? value : '',
+      String(title).includes(value) ? '' : value,
       p.what !== title && p.what !== value ? p.what : '',
       p.height && `height: ${p.height}`,
       p.length && p.width && `about ${Math.round(p.width * 6.56168) / 2} ft wide`,
@@ -357,6 +359,7 @@ function itemsOf(l: MapLayer, listing: Listing): MapItem[] {
       p.cost && `$${Number(p.cost).toLocaleString('en-US')}`,
       p.status,
       p.detail,
+      ...(standing?.get(f) || []),
       p.note,
       p.past,
       p.seen,
@@ -365,9 +368,22 @@ function itemsOf(l: MapLayer, listing: Listing): MapItem[] {
     ];
     const numbered = p.n !== undefined && p.title ? `${p.n}. ` : '';
     const length = Number(p.length) || Number(p.ft) / 3.28084 || 0;
-    return { area: a?.id, title: numbered + title, facts: said.filter(isText), near: a && f.geometry ? nearestHome(a, middle(a, f.geometry.coordinates)) : undefined, count: 1, length };
+    return { area: a?.id, title: numbered + title, facts: said.filter(isText), near: a && f.geometry && !standing ? nearestHome(a, middle(a, f.geometry.coordinates)) : undefined, count: 1, length };
   });
   return together(lines);
+}
+
+/** For a layer with `homes`: which homes are in a building that stands on each shape, in words. */
+function homesOn(geo: { features: Feature[] }, { manifest, areas }: Listing): Map<Feature, string[]> {
+  const all = new Map<Feature, { all: string[]; part: string[] }>(geo.features.map((f) => [f, { all: [], part: [] }]));
+  for (const a of manifest.areas) {
+    for (const b of areas[a.id].buildings) for (const [f, share] of standsOn(a, b, geo) as Array<[Feature, 'all' | 'part']>) all.get(f)![share].push(...b.addresses);
+  }
+  return new Map([...all].map(([f, on]) => [f, [
+    on.all.length || on.part.length ? '' : 'no homes on it',
+    on.all.length && `homes on it: ${on.all.join(', ')}`,
+    on.part.length && `homes in a building that is partly on it: ${on.part.join(', ')}`,
+  ].filter(isText)]));
 }
 
 /** What staff can flag in a layer. Items need an `id` for that; the condition people set is kept under it. */

@@ -4,7 +4,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
 import { linkHome } from '../src/homes.ts';
 import { buildMap } from '../src/map-build.ts';
-import { inkOn, shapeProblem } from '../viewer/geo.js';
+import { inkOn, onPolygon, shapeProblem, standsOn } from '../viewer/geo.js';
 import { mayFetch, sameForAll, type BuiltMap, type MapAudience, type MapManifest } from '../src/map.ts';
 import type { OutgoingEmail } from '../src/signin.ts';
 import type { Pack } from '../src/types.ts';
@@ -198,6 +198,7 @@ test('the list says what the map shows', async () => {
   assert.match(body, /Cut back once a year, in late winter\./);
   assert.match(body, /<strong>The Old Maple<\/strong>: Sugar maple; \d+ ft tall/, 'the one the community is named for');
   assert.match(body, /Hackberry or [A-Z]/, 'a tree the two lists disagree about');
+  assert.match(body, /High risk \(Zone AE\)<\/strong>: FEMA gives[^<]*; homes in a building that is partly on it: 1 Orchard Lane, 3 Orchard Lane[^<]*10 Maple Court<\/li>/, 'the homes a flood zone reaches, not the home nearest its middle');
 });
 
 // ---------- the build's checks
@@ -285,6 +286,25 @@ test('the build refuses what the viewer could not draw', () => {
   assert.match(changed('buildings.json', (b) => (b[1].parts[0][1] = 10)), /building 2 uses a tone it doesn't have/);
   assert.match(changed('walks.json', (g) => (g.features[0].geometry.coordinates = [0, 0])), /Orchard Lane walk, north side has a LineString whose coordinates don't fit/);
   assert.match(changed('fences.json', (g) => (g.features[0].geometry = { type: 'Point', coordinates: [0, 0] })), /West rail fence, part 1 of 2 is a Point, which a "fence" layer can't draw/);
+});
+
+test('a building stands on a shape that is under it, and not on one it only touches', () => {
+  const area = { origin: [0, 0], toLocal: [[1, 0, 0], [0, 1, 0]] };
+  const square = (x: number, y: number, w: number) => [[x, y], [x + w, y], [x + w, y + w], [x, y + w], [x, y]];
+  const on = (coordinates: unknown, type = 'Polygon') => {
+    // a flat roof, 10 by 10 meters, as two triangles in centimeters
+    const building = { mesh: { v: [0, 0, 300, 1000, 0, 300, 1000, 1000, 300, 0, 0, 300, 1000, 1000, 300, 0, 1000, 300] } };
+    return standsOn(area, building, { features: [{ properties: {}, geometry: { type, coordinates } }, { properties: {}, geometry: null }] }).map(([, share]) => share).join();
+  };
+  assert.equal(on([square(-5, -5, 30)]), 'all');
+  assert.equal(on([square(5, -5, 30)]), 'part');
+  assert.equal(on([square(9.9, -5, 30)]), '', 'a sliver is closer than the lines are exact');
+  assert.equal(on([square(20, 20, 5)]), '');
+  assert.equal(on([square(-5, -5, 30), square(-1, -1, 12)]), '', 'inside a hole');
+  assert.equal(on([[square(-5, -5, 10)], [square(20, 20, 5)]], 'MultiPolygon'), 'part');
+  assert.equal(onPolygon(area, [square(0, 0, 9), square(3, 3, 3)], 4, 4), false);
+  assert.equal(onPolygon(area, [square(0, 0, 9), square(3, 3, 3)], 1, 1), true);
+  assert.match(problems((m) => (of(m, 'fences').homes = true)), /"fences" has homes, so it needs to be of kind "shapes"/);
 });
 
 test('shapes are checked before they are drawn', () => {
