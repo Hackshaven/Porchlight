@@ -61,6 +61,12 @@ export type Copy = 'shared' | 'visitor' | 'new';
 /** On the answer when a visitor's copy has been erased. */
 export const GONE_HEADER = 'x-demo-gone';
 
+/** Which desk this browser asked for: the whole one, or the one a requests-only sign-in opens (docs/requests.md). */
+export const DESK_PATH = '/demo/desk';
+export const DESK_COOKIE = '__Host-demo-desk';
+export const REQUESTS_ONLY = 'this-browser-opens-requests-only';
+const requestsOnly = (request: Request) => readCookie(request, DESK_COOKIE) === REQUESTS_ONLY;
+
 export const COPY_HOURS = 24;
 const DEFAULT_ASK_DAILY = 150;
 /** The demo's own records: each request's private link, emails that weren't sent, and AI answers given. */
@@ -158,7 +164,7 @@ export class DemoSandbox {
       return new Response(null, { status: 303, headers: { location: '/me', 'cache-control': 'no-store', 'set-cookie': cookie(SESSION_COOKIE, token, SESSION_DAYS * 86_400) } });
     }
 
-    const response = await handle(request, this.appEnv(copy === 'shared'), pack, undefined, { who: this.staff, canAct: true });
+    const response = await handle(request, this.appEnv(copy === 'shared'), pack, undefined, { who: this.staff, canAct: true, ...(requestsOnly(request) && { requestsOnly: true }) });
 
     // Remember the private link of a new request, so its desk page can point to the resident's side.
     const sent = /^\/r\/([A-Za-z0-9_-]{20,64})\?new=1$/.exec(response.headers.get('location') || '');
@@ -230,6 +236,7 @@ export class DemoSandbox {
   /** What the bar says about this page. */
   private side(path: string, request: Request): string {
     const one = (sql: string, ...values: string[]) => this.storage.sql.exec(sql, ...values).toArray()[0] as Record<string, string> | undefined;
+    if (requestsOnly(request) && (path === '/desk' || path.startsWith('/desk/'))) return SIDES.requestsOnly;
     if (path === '/request') return SIDES.request;
     if (path === '/forms' || path.startsWith('/forms/')) return SIDES.forms;
     if (path === '/desk/forms' || path.startsWith('/desk/forms/')) return SIDES.deskForms;
@@ -251,7 +258,8 @@ export class DemoSandbox {
       const row = one('SELECT token FROM demo_links WHERE request_id = ?', onDesk[1]);
       return row ? SIDES.deskRequest(`/r/${row.token}`) : SIDES.desk;
     }
-    return path === '/desk' || path.startsWith('/desk/') ? SIDES.desk : '';
+    if (path === '/desk') return SIDES.deskHome;
+    return path.startsWith('/desk/') ? SIDES.desk : '';
   }
 }
 

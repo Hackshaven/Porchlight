@@ -17,6 +17,7 @@ A community manager often answers requests but shouldn't read the board's own wo
 - **Where a request is:** they see the closest address and a link to the spot in Google Maps, instead of the board's map. Only the whole desk can move it.
 - **Internal notes are shared.** They read every note on every request, old ones included. Once the list has someone on it, the note box tells the board so. Read the notes already there before you add the first person.
 - **Someone on both lists** gets requests only. To see what a manager sees, add your own second address for a few minutes.
+- **Moving someone here from the whole desk** doesn't turn off a [live calendar link](board.md#live-calendar-links) they made. Turn it off at `/desk/board/calendar/links`.
 
 To take the access away, remove the email from the list and from the Access application.
 

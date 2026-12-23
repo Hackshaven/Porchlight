@@ -9,7 +9,7 @@ import { handle, sameOrigin } from '../src/index.ts';
 import { base64url } from '../src/requests.ts';
 import { cookie, readCookie } from '../src/signin.ts';
 import { underLimit, visitorKey, type RateLimiter } from '../src/guard.ts';
-import { COPY_HEADER, COPY_HOURS, DemoSandbox, GONE_HEADER, PAGE_HEADERS, sharedCopy, type Copy, type DemoBuild, type DemoEnv, type SandboxStorage } from './sandbox.ts';
+import { COPY_HEADER, COPY_HOURS, DemoSandbox, DESK_COOKIE, DESK_PATH, GONE_HEADER, PAGE_HEADERS, REQUESTS_ONLY, sharedCopy, type Copy, type DemoBuild, type DemoEnv, type SandboxStorage } from './sandbox.ts';
 import { aboutPage, withDemoBar } from './pages.ts';
 
 const build = buildJson as unknown as DemoBuild;
@@ -55,6 +55,10 @@ export async function demo(request: Request, env: WorkerEnv, now = new Date()): 
   if (SHARED.test(path)) return shared();
   // The helper reads the answers this visitor may have changed. Asking alone never starts a copy.
   if (path === '/ask') return (await own()) ?? shared();
+  if (path === DESK_PATH && reading) {
+    const only = url.searchParams.get('as') === 'requests';
+    return new Response(null, { status: 303, headers: { location: '/desk', 'cache-control': 'no-store', 'set-cookie': only ? cookie(DESK_COOKIE, REQUESTS_ONLY, COPY_HOURS * 3600) : cookie(DESK_COOKIE, '', 0) } });
+  }
   if (!RECORDS.test(path)) {
     if (path === '/demo' && reading) return withBar(new Response(aboutPage(build.pack, build.packFiles), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300', ...PAGE_HEADERS } }));
     return withBar(await handle(request, {}, build.pack));
