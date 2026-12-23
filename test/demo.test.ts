@@ -133,7 +133,7 @@ test('sign in as the made-up owner, or with a code from the pretend inbox', asyn
   assert.equal((await v.go('/demo/signin', {})).location, '/me');
   const me = await v.go('/me');
   assert.match(me.body, /4 Orchard Lane/);
-  assert.match(me.body, /Solar panels on the back roof/);
+  assert.match(me.body, /Exterior change request: Solar panels/);
 
   const w = visitor(env);
   await w.go('/signin', { email: 'someone@example.org' });

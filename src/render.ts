@@ -102,8 +102,8 @@ form.stack label{display:block;font-weight:700;margin-bottom:6px}
 form.stack .hint{display:block;font-weight:400;color:var(--muted);font-size:15px}
 input[type=text],input[type=email],input[type=tel],select,textarea{width:100%;min-height:48px;padding:10px 12px;border:1px solid var(--muted);border-radius:6px;background:var(--raised);color:var(--ink);font:17px/1.4 var(--body)}
 textarea{min-height:160px;resize:vertical}
-fieldset{border:0;margin:0;padding:0}legend{font-weight:700;margin-bottom:6px}
-.radio{display:flex;align-items:center;gap:10px;min-height:44px}.radio input{width:22px;height:22px}
+fieldset{border:0;margin:0;padding:0;min-width:0}legend{font-weight:700;margin-bottom:6px;padding:0}
+.radio,form.stack .radio{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;font-weight:400}.radio input{flex:none;width:22px;height:22px;margin:0}
 .problems{background:var(--warm);border-left:6px solid var(--accent);border-radius:6px;padding:16px 20px;margin-bottom:20px}
 .trap{position:absolute;left:-9999px}
 .pre{white-space:pre-wrap;overflow-wrap:anywhere}
@@ -111,6 +111,7 @@ fieldset{border:0;margin:0;padding:0}legend{font-weight:700;margin-bottom:6px}
 .events li{background:var(--raised);border:1px solid var(--line);border-radius:6px;padding:14px 16px}
 .events li.note{background:var(--warm)}
 .events .meta{font-size:14px;color:var(--muted);margin:0 0 4px}
+.qa{margin:0;display:grid;gap:14px}.qa dt{font-weight:700;font-size:15px;color:var(--muted)}.qa dd{margin:2px 0 0}.qa ul{margin:0;padding-left:20px}
 .facts{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}.facts dt{font-weight:700}.facts dd{margin:0}
 .due{font-weight:700}.due.late{color:var(--accent)}
 input[type=file]{width:100%;min-height:48px;padding:10px 12px;border:1px dashed var(--muted);border-radius:6px;background:var(--raised);color:var(--ink);font:16px/1.4 var(--body)}
@@ -233,9 +234,16 @@ ${head.intro ? `<p class="intro">${head.intro}</p>` : ''}
 </div>${strip}</section>`;
 }
 
+/** Whether the pack has forms for people to fill in, not only for staff. */
+export function hasForms(pack: Pack): boolean {
+  return (pack.forms || []).some((f) => f.who !== 'staff');
+}
+
 export function layout(pack: Pack, title: string, path: string, body: string, head?: PageHead, style = ''): string {
   const c = pack.community;
-  const nav: Array<[string, string]> = [['/', 'Home'], ['/request', 'Send a request'], ['/explorer', 'Who fixes this?'], ['/faq', 'Questions']];
+  const nav: Array<[string, string]> = [['/', 'Home'], ['/request', 'Send a request']];
+  if (hasForms(pack)) nav.push(['/forms', 'Forms']);
+  nav.push(['/explorer', 'Who fixes this?'], ['/faq', 'Questions']);
   if (pack.library && c.assistant) nav.push(['/ask', `Ask ${c.assistant.name}`]);
   if (pack.library) nav.push(['/library', 'Documents']);
   if (pack.paint) nav.push(['/paint', 'Paint colors']);
@@ -330,6 +338,7 @@ export function porch(pack: Pack): string {
   ].join('');
   const tiles: Array<[string, string, string, IconName | string]> = [];
   if (hasAsk) tiles.push(['/faq', 'Questions and answers', 'Rules, meetings and dues in plain language.', 'question']);
+  if (hasForms(pack)) tiles.push(['/forms', 'Forms', 'Fill one in online, or print it.', 'form']);
   if (pack.library) tiles.push(['/library', 'Documents', 'Search the governing documents. Every result names its page.', 'book']);
   if (pack.paint) {
     const chips = pack.paint.colors.filter((p) => p.hex && /^#[0-9A-Fa-f]{6}$/.test(p.hex)).slice(0, 8);

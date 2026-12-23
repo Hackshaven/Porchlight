@@ -1,4 +1,6 @@
-import { LIBRARY_KINDS, SPOTS, TEXT_FROM, type BoardPack, type LibraryManifest, type Pack, type Who } from './types.ts';
+import { FIELD_TYPES, LIBRARY_KINDS, SPOTS, TEXT_FROM, type BoardPack, type FormDef, type FormField, type LibraryManifest, type OnlyWhen, type Pack, type Who } from './types.ts';
+import { ABOUT_KEYS, FORM_MAX, perHome } from './forms.ts';
+import { KINDS } from './requests.ts';
 
 const WHO: Who[] = ['association', 'owner', 'shared', 'ask'];
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -169,6 +171,7 @@ export function validatePack(pack: Pack): string[] {
   }
 
   if (pack.board) errors.push(...boardProblems(pack.board));
+  if (pack.forms !== undefined) errors.push(...formProblems(pack));
 
   if (pack.law) {
     for (const clock of pack.law.clocks || []) {
@@ -235,6 +238,97 @@ export function boardProblems(board: BoardPack): string[] {
     else ids.add(idea.id);
   }
   return errors;
+}
+
+const FORM_WHO = ['anyone', 'residents', 'owners', 'staff'];
+/** Inline links in a form's own words: to this site or an https page. */
+const LINKS = /\]\(([^)\s]*)\)/g;
+
+/** Checks forms.json. */
+export function formProblems(pack: Pack): string[] {
+  const errors: string[] = [];
+  if (!Array.isArray(pack.forms) || !pack.forms.length) return ['forms.json needs a "forms" list'];
+  const seen = new Set<string>();
+  const kinds = new Set<string>();
+  for (const f of pack.forms) {
+    if (!str(f?.id) || !SLUG.test(f.id) || f.id === 'new') {
+      errors.push(`form "${f?.id}" needs an id of lower case letters, digits and dashes, other than "new"`);
+      continue;
+    }
+    const bad = (text: string) => errors.push(`form "${f.id}" ${text}`);
+    if (seen.has(f.id)) bad('is listed twice');
+    seen.add(f.id);
+    if (!str(f.title) || f.title.length > FORM_MAX.title) bad(`needs a title of ${FORM_MAX.title} characters or fewer`);
+    if (!str(f.summary) || f.summary.length > 300) bad('needs a summary of 300 characters or fewer');
+    if (f.who !== undefined && !FORM_WHO.includes(f.who)) bad(`has who "${f.who}"; use one of ${FORM_WHO.join(', ')}`);
+    if (f.becomes === 'request') {
+      if (!str(f.kind) || !(f.kind in KINDS)) bad(`needs a kind: one of ${Object.keys(KINDS).join(', ')}`);
+      else if (kinds.has(f.kind)) bad(`has the same kind as another form, "${f.kind}"`);
+      else kinds.add(f.kind);
+      if (f.template) bad('is a request, so it is always open and can\'t be a template');
+      if (f.who !== undefined && f.who !== 'anyone') bad('is a request, which anyone can send, so leave "who" out');
+    } else if (f.becomes === 'answers') {
+      if (f.kind !== undefined || f.subject !== undefined) bad('has a kind or a subject, which only requests use');
+    } else bad('needs "becomes": "request" or "answers"');
+    if (perHome(f) && !pack.community.signIn) bad('is for owners or residents, so community.json needs signIn');
+    for (const [key, value] of Object.entries(f.about || {})) {
+      if (!(ABOUT_KEYS as string[]).includes(key) || !['required', 'optional'].includes(value)) bad(`has about.${key} "${value}"; use ${ABOUT_KEYS.join(', ')} with "required" or "optional"`);
+      else if (key === 'place' && perHome(f)) bad('takes one answer per home, so it already knows the address; leave about.place out');
+    }
+    if (f.replaces?.length && (f.template || f.who === 'staff')) bad('stands in for a document, so it must be open to people all the time');
+    if (!Array.isArray(f.sections) || !f.sections.length || !f.sections.every((s) => s && Array.isArray(s.fields))) {
+      bad('needs sections, each with a list of fields');
+      continue;
+    }
+    fieldProblems(f, bad);
+    for (const words of [f.note, f.thanks, ...f.sections.flatMap((s) => [s.text, ...s.fields.flatMap((q) => [q?.label, q?.hint])])]) {
+      for (const [, href] of (words || '').matchAll(LINKS)) if (!linkOk(href) && !/^(mailto|tel):/.test(href)) bad(`links to "${href}"; use an address on this site such as /library, or https`);
+    }
+  }
+  return errors;
+}
+
+function fieldProblems(form: FormDef, bad: (text: string) => void): void {
+  const before = new Map<string, FormField>();
+  const all = new Set<string>();
+  const checkOnly = (only: OnlyWhen | undefined, name: string) => {
+    if (only === undefined) return;
+    const on = before.get(only?.field);
+    if (!on?.options) bad(`${name} has "only", which must name a choice question earlier in the form that is always shown`);
+    else if (!Array.isArray(only.is) || !only.is.length || !only.is.every((v) => on.options!.includes(v))) bad(`${name}: "only" lists an answer that "${on.id}" doesn't have`);
+  };
+  for (const section of form.sections) {
+    checkOnly(section.only, `section "${section.title || ''}"`);
+    for (const q of section.fields) {
+      const name = `question "${q?.id}"`;
+      if (!str(q?.id) || !SLUG.test(q.id)) {
+        bad(`${name} needs an id of lower case letters, digits and dashes`);
+        continue;
+      }
+      if (all.has(q.id)) bad(`has ${name} twice`);
+      all.add(q.id);
+      if (!FIELD_TYPES.includes(q.type)) bad(`${name} has type "${q.type}"; use one of ${FIELD_TYPES.join(', ')}`);
+      if (!str(q.label) || q.label.length > FORM_MAX.label) bad(`${name} needs a label of ${FORM_MAX.label} characters or fewer`);
+      if (q.type === 'choice' || q.type === 'choices') {
+        const o = q.options;
+        if (!Array.isArray(o) || o.length < 2 || o.length > FORM_MAX.options || new Set(o).size !== o.length || !o.every((x) => str(x) && x === x.trim() && x.length <= FORM_MAX.option)) {
+          bad(`${name} needs 2 to ${FORM_MAX.options} different options of ${FORM_MAX.option} characters or fewer`);
+        }
+      } else if (q.options !== undefined) bad(`${name} has options, which only choice and choices use`);
+      if (q.max !== undefined && !(Number.isInteger(q.max) && q.max > 0 && q.max <= (q.type === 'number' ? 999_999 : 5000))) bad(`${name} needs a max that is a whole number, up to 5,000 characters`);
+      if (q.edit && (!form.template || section.only || q.only)) bad(`${name} has "edit", which works only on a template's questions that are always shown`);
+      if (q.type === 'files') {
+        if (form.becomes !== 'request') bad(`${name} takes files, which only request forms can`);
+        else if (q.required || q.only || section.only) bad(`${name} takes files, so it can't be required or have "only"`);
+        if (form.sections.flatMap((s) => s.fields).filter((x) => x?.type === 'files').length > 1) bad('can have one question for files');
+      }
+      checkOnly(q.only, name);
+      // Another question can depend on this one only if it's always shown.
+      if (!section.only && !q.only && !q.edit) before.set(q.id, q);
+    }
+  }
+  if (form.subject !== undefined && !all.has(form.subject)) bad(`has subject "${form.subject}", which isn't one of its questions`);
+  if (!all.size) bad('needs at least one question');
 }
 
 /**

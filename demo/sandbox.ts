@@ -163,7 +163,7 @@ export class DemoSandbox {
 
     // Remember the private link of a new request, so its desk page can point to the resident's side.
     const sent = /^\/r\/([A-Za-z0-9_-]{20,64})\?new=1$/.exec(response.headers.get('location') || '');
-    if (sent && path === '/request') {
+    if (sent && (path === '/request' || path.startsWith('/forms/'))) {
       this.storage.sql.exec('INSERT INTO demo_links (request_id, token) SELECT id, ? FROM requests ORDER BY rowid DESC LIMIT 1', sent[1]);
     }
     if (!(response.headers.get('content-type') || '').startsWith('text/html')) return response;
@@ -231,6 +231,8 @@ export class DemoSandbox {
   private side(path: string, request: Request): string {
     const one = (sql: string, ...values: string[]) => this.storage.sql.exec(sql, ...values).toArray()[0] as Record<string, string> | undefined;
     if (path === '/request') return SIDES.request;
+    if (path === '/forms' || path.startsWith('/forms/')) return SIDES.forms;
+    if (path === '/desk/forms' || path.startsWith('/desk/forms/')) return SIDES.deskForms;
     if (path === '/signin') return SIDES.signin;
     if (path === '/me' || path.startsWith('/me/')) return SIDES.me;
     if (path === '/signin/code' && readCookie(request, SIGNIN_COOKIE)) {

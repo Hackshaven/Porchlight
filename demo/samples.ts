@@ -4,10 +4,11 @@
 
 import type { Database, Statement } from '../src/db.ts';
 import type { MapArea } from '../src/map.ts';
-import type { Pack } from '../src/types.ts';
+import type { FormDef, Pack } from '../src/types.ts';
 import { dueDate, showDate } from '../src/clocks.ts';
 import { hashToken, timeZoneOf, type EventRow, type Kind, type Status, type Urgency } from '../src/requests.ts';
 import { stamp } from '../src/signin.ts';
+import { readAnswers, requestFrom, whoFor, type Typed } from '../src/forms.ts';
 import type { PinKind } from '../src/map-notes.ts';
 import { addMonths } from '../src/findings.ts';
 import { readFinancials } from '../src/financials.ts';
@@ -53,6 +54,8 @@ interface SampleRequest {
   events?: SampleEvent[];
   /** Days ago staff marked an architectural application complete. */
   completeAgo?: number;
+  /** What the person answered, when it came in on one of the pack's forms. Its title and body come from these. */
+  form?: { id: string; typed: Typed };
 }
 
 export const PEOPLE: SamplePerson[] = [
@@ -99,8 +102,19 @@ export const REQUESTS: SampleRequest[] = [
     ],
   },
   {
-    id: 'A-0002', kind: 'architectural', person: 'p_sample-jordan', title: 'Solar panels on the back roof', where: '4 Orchard Lane', part: 'roof', status: 'waiting', ago: 5,
+    id: 'A-0002', kind: 'architectural', person: 'p_sample-jordan', title: 'Exterior change request: Solar panels', where: '4 Orchard Lane', part: 'roof', status: 'waiting', ago: 5,
     body: 'I am planning twelve black panels on the back slope of the roof. The installer can send drawings.',
+    form: {
+      id: 'exterior-change',
+      typed: {
+        'f-change': ['Solar panels'],
+        'f-describe': ['Twelve black panels on the back slope of the roof, flat against the shingles. The installer can send drawings.'],
+        'f-solar-count': ['12'],
+        'f-solar-where': ['The back, facing south'],
+        'f-wait': ['Yes'],
+        'f-permits': ['Yes'],
+      },
+    },
     name: 'Jordan Lee', email: RESIDENT, phone: '555-0142',
     events: [
       { ago: 3, by: 'staff', kind: 'reply', text: 'Please send the installer\'s roof layout and how the panels attach. Once we have both, the application is complete and the 45 days start.' },
@@ -165,12 +179,15 @@ export async function loadSamples(db: Database, pack: Pack, staff: string, now =
     const updated = at(Math.min(r.ago, ...events.map((ev) => ev.ago)));
     const token = sampleToken(r.id);
     const home = PEOPLE.find((p) => p.id === r.person)?.home?.id ?? null;
+    const def = r.form && pack.forms?.find((f) => f.id === r.form!.id);
+    const sent = def ? requestFrom(def, readAnswers(def, r.form!.typed).answers, {}) : r;
     add(
       `INSERT INTO requests (id, kind, tracking_hash, home_id, opened_by, where_text, part_id, title, body, urgency, contact_name, contact_email, contact_phone, status, created_at, updated_at, closed_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      r.id, r.kind, await hashToken(token), home, r.person ?? null, r.where, r.part ?? null, r.title, r.body, r.urgency ?? 'routine',
+      r.id, r.kind, await hashToken(token), home, r.person ?? null, r.where, r.part ?? null, sent.title, sent.body, r.urgency ?? 'routine',
       r.name ?? null, r.email ?? null, r.phone ?? null, r.status, at(r.ago), updated, r.status === 'closed' ? updated : null,
     );
+    if ('form' in sent && 'answers' in sent.form!) add('INSERT INTO request_answers (request_id, form_id, answers) VALUES (?, ?, ?)', r.id, sent.form.id, sent.form.answers);
     add('INSERT INTO demo_links (request_id, token) VALUES (?, ?)', r.id, token);
     event(r.id, at(r.ago), 'requester', 'opened', null);
 
@@ -188,9 +205,76 @@ export async function loadSamples(db: Database, pack: Pack, staff: string, now =
   }
   for (const [prefix, value] of counters) add('INSERT INTO counters (prefix, value) VALUES (?, ?)', prefix, value);
   if (pack.map) mapSamples(add, at, pack.map.manifest.areas[0], staff);
+  if (pack.forms) formSamples(add, at, day, pack, staff);
   if (pack.board) boardSamples(add, at, day, staff);
   if (pack.board?.reports) reportSamples(add, at, day, staff, pack.board.reports.known || []);
   await db.batch(run);
+}
+
+// Forms the made-up board started, and what came in. Days ago; negative is ahead.
+
+interface SampleAnswer {
+  person?: string;
+  name?: string;
+  place?: string;
+  email?: string;
+  /** Typed in by staff, from paper or a call. */
+  byStaff?: boolean;
+  ago: number;
+  typed: Typed;
+}
+
+const SAMPLE_FORMS: Array<{ template: string; slug: string; title: string; details: string; closes: number; ago: number; question?: { label: string; options: string[] }; answers: SampleAnswer[] }> = [
+  {
+    template: 'rsvp', slug: 'potluck-on-the-green', title: 'Potluck on the green', closes: -10, ago: 6,
+    details: 'Saturday at noon, two weeks from now, on the green. The association brings plates, drinks and a tent. Bring a dish if you can.',
+    answers: [
+      { name: 'Alex Kim', person: 'p_sample-alex', email: 'alex.kim@example.org', ago: 5, typed: { 'f-coming': ['Yes'], 'f-adults': ['2'], 'f-children': ['3'], 'f-bring': ['Pasta salad'] } },
+      { name: 'Casey Morgan', email: 'casey.morgan@example.org', ago: 4, typed: { 'f-coming': ['Yes'], 'f-adults': ['1'], 'f-bring': ['Folding chairs'] } },
+      { name: 'Robin Diaz', byStaff: true, ago: 2, typed: { 'f-coming': ['Maybe'], 'f-adults': ['2'], 'f-children': ['1'] } },
+      { name: 'Morgan Patel', email: 'morgan.patel@example.org', ago: 1, typed: { 'f-coming': ['No, sorry'] } },
+    ],
+  },
+  {
+    template: 'poll', slug: 'new-mailbox-kiosks', title: 'New mailbox kiosks', closes: -14, ago: 3,
+    details: 'The mailbox kiosks are due for replacement. Before the board asks for prices, which look do you like?',
+    question: { label: 'Which color would you pick for the new kiosks?', options: ['Dark green', 'Black', 'Same as now', 'No opinion'] },
+    answers: [
+      { person: 'p_sample-alex', place: '21 Maple Court', ago: 2, typed: { 'f-question': ['Dark green'], 'f-comment': ['Please add a shelf for packages.'] } },
+      { place: '7 Orchard Lane', byStaff: true, ago: 2, typed: { 'f-question': ['Same as now'] } },
+      { place: '12 Maple Court', byStaff: true, ago: 1, typed: { 'f-question': ['Dark green'] } },
+    ],
+  },
+];
+const SAMPLE_VOTE: Typed = {
+  'f-vote': ['The yearly budget'],
+  'f-how': ['Show of hands at a meeting'],
+  'f-homes': ['19'],
+  'f-quorum': ['Yes'],
+  'f-count': ['To veto the budget: 3\nNot to veto it: 16'],
+  'f-result': ['Owners did not veto the budget, so it stands.'],
+  'f-counted-by': ['Two owners who are not on the board'],
+  'f-kept': ['No ballots. The count is in the minutes.'],
+};
+
+function formSamples(add: Add, at: (ago: number, minutes?: number) => string, day: (ago: number) => string, pack: Pack, staff: string): void {
+  const answer = (key: string, def: FormDef, a: SampleAnswer) => {
+    const home = whoFor(def) === 'owners' ? PEOPLE.find((p) => p.id === a.person)?.home?.id : undefined;
+    add('INSERT INTO form_answers (form_key, person_id, home_id, added_by, name, place, email, answers, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      key, a.person ?? null, home ?? null, a.byStaff ? staff : null, a.name ?? null, a.place ?? null, a.email ?? null, JSON.stringify(readAnswers(def, a.typed).answers), at(a.ago), at(a.ago));
+  };
+  for (const s of SAMPLE_FORMS) {
+    const template = pack.forms!.find((f) => f.id === s.template);
+    if (!template) continue;
+    const def: FormDef = { ...structuredClone(template), title: s.title };
+    if (s.question) Object.assign(def.sections[0].fields[0], s.question);
+    const key = `${s.template}/${s.slug}`;
+    add('INSERT INTO form_starts (key, template_id, title, details, form, closes_on, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      key, s.template, s.title, s.details, JSON.stringify(def), day(s.closes), at(s.ago), staff);
+    for (const a of s.answers) answer(key, def, a);
+  }
+  const votes = pack.forms!.find((f) => f.id === 'owner-votes');
+  if (votes) answer(votes.id, votes, { byStaff: true, ago: 78, typed: { ...SAMPLE_VOTE, 'f-date': [day(79)] } });
 }
 
 // The board room's sample projects, dates, decisions and feedback. Days are counted from today

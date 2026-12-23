@@ -4,7 +4,7 @@
 import type { Database } from './db.ts';
 import type { Pack } from './types.ts';
 import type { DeskRow, RequestRow } from './requests.ts';
-import { base64url } from './requests.ts';
+import { base64url, REQUEST_ROW } from './requests.ts';
 import { stamp } from './signin.ts';
 
 export const HOME_ROLES = { owner: 'Owner', resident: 'Resident' } as const;
@@ -124,7 +124,7 @@ export async function requestsFor(db: Database, personId: string): Promise<DeskR
 
 /** A request on this person's page: theirs, or none. */
 export async function ownRequest(db: Database, personId: string, id: string): Promise<RequestRow | null> {
-  return db.prepare('SELECT * FROM requests WHERE id = ? AND opened_by = ?').bind(id, personId).first<RequestRow>();
+  return db.prepare(`${REQUEST_ROW} WHERE r.id = ? AND r.opened_by = ?`).bind(id, personId).first<RequestRow>();
 }
 
 /** Put a request on the signed-in person's page. Only a request nobody has claimed yet. */
@@ -216,10 +216,10 @@ export async function unlinkHome(db: Database, staff: string, personId: string, 
   const at = stamp(now);
   await db.batch([
     db.prepare('DELETE FROM memberships WHERE person_id = ? AND home_id = ? AND role = ?').bind(personId, homeId, role),
-    // A home nobody is linked to and no request names was most likely a typo: drop it.
+    // A home nobody is linked to and no request or form answer names was most likely a typo: drop it.
     db
-      .prepare('DELETE FROM homes WHERE id = ? AND NOT EXISTS (SELECT 1 FROM memberships WHERE home_id = ?) AND NOT EXISTS (SELECT 1 FROM requests WHERE home_id = ?)')
-      .bind(homeId, homeId, homeId),
+      .prepare('DELETE FROM homes WHERE id = ? AND NOT EXISTS (SELECT 1 FROM memberships WHERE home_id = ?) AND NOT EXISTS (SELECT 1 FROM requests WHERE home_id = ?) AND NOT EXISTS (SELECT 1 FROM form_answers WHERE home_id = ?)')
+      .bind(homeId, homeId, homeId, homeId),
     db.prepare("INSERT INTO audit_log (at, actor, action, target) VALUES (?, ?, 'unlink-home', ?)").bind(at, staff, `${personId} ${homeId} ${role}`),
   ]);
 }

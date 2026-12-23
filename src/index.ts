@@ -6,9 +6,11 @@
 import packJson from './generated/pack.json' with { type: 'json' };
 import type { Pack } from './types.ts';
 import type { Database } from './db.ts';
-import { customPage, explorer, faq, notFound, paint, porch } from './render.ts';
+import { customPage, explorer, faq, hasForms, notFound, paint, porch } from './render.ts';
 import { deskUser, type DeskUser } from './access.ts';
 import { FEED_PATH, feedFor } from './feeds.ts';
+import { deskFormRoutes, FORM_PATH, formRoutes, type FormHttp, type Sending } from './form-routes.ts';
+import { formForKind, waitingFor } from './forms.ts';
 import { boardCalendarFile, boardRoutes, ICS_TYPE, type BoardHttp } from './board-routes.ts';
 import {
   addRequesterMessage,
@@ -65,6 +67,7 @@ import {
   updateDetails,
 } from './homes.ts';
 import { SIGNIN_NOTICES, SIGNIN_PROBLEMS, codePage, homePage, linkPage, signinOff, signinPage } from './pages-signin.ts';
+import { waitingForms } from './pages-forms.ts';
 import { peopleList, personPage } from './pages-people.ts';
 import { manifestFor, mayFetch, mayOpen, sameForAll, type BuiltMap, type MapAudience } from './map.ts';
 import { addressPlace, mapNotes, notesForViewer, placeOf, placeRequest, saveNote, unplaceRequest, type SaveResult } from './map-notes.ts';
@@ -496,7 +499,8 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
       return redirect('/me');
     }
     const notice = url.searchParams.has('saved') ? 'Your details are saved.' : '';
-    return privateHtml(homePage(pack, person, await homesFor(db, person.id), await requestsFor(db, person.id), notice));
+    const homes = await homesFor(db, person.id);
+    return privateHtml(homePage(pack, person, homes, await requestsFor(db, person.id), notice, waitingForms(await waitingFor(db, pack, person.id, homes, now))));
   }
 
   const [, id, fileId] = /^\/me\/r\/([A-Z]-\d{4,})(?:\/f\/(.+))?$/.exec(path) || [];
@@ -521,6 +525,68 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
   const attach = { files: await filesFor(db, req.id), base: `${action}/f/`, uploads: Boolean(env.FILES), problems };
   const page = trackingPage(pack, action, req, await eventsFor(db, req.id, true), await clocksFor(db, req.id), notice, '<p><a href="/me">Back to your home page</a></p>', attach);
   return privateHtml(page, problems.length ? 422 : 200);
+}
+
+/** The pieces every form that sends a request or an answer shares: who is sending, the checks, files and emails. */
+async function sending(request: Request, env: Env, db: Database, pack: Pack, signinOn: boolean, notices: Notices | null, later: Later): Promise<Sending> {
+  const person = signinOn ? await currentPerson(db, request) : null;
+  // Signed-in people have already proved their email, so only anonymous senders get the check.
+  const siteKey = turnstileKey(env);
+  const check = siteKey && !person ? turnstileField(siteKey) : '';
+  const uploads = Boolean(env.FILES);
+  const chosen = (form: FormData) => (uploads ? chosenFiles(form) : []);
+  return {
+    person,
+    check,
+    uploads,
+    emailsSender: Boolean(notices?.requester),
+    tooBigProblems: [TOO_BIG_PROBLEM, 'Please fill in the form again.'],
+    chooseAgain: (form) => (chosen(form).length ? [CHOOSE_AGAIN] : []),
+    async read() {
+      const { form, tooBig } = uploads ? await readUploadForm(request) : { form: await readForm(request), tooBig: false };
+      if (tooBig) return { form: null, tooBig: true };
+      if (!form || String(form.get('website') || '')) return refused(400, 'That form could not be read.');
+      return { form, tooBig: false };
+    },
+    tooMany: async () => ((await underFormLimit(env, request, 'request')) ? [] : [FORM_LIMIT_PROBLEM]),
+    noPerson: async (form) => (!check || (await passesTurnstile(env, request, form)) ? [] : [TURNSTILE_PROBLEM]),
+    async files(form) {
+      const files = chosen(form);
+      if (!files.length) return { files: [], problems: [] };
+      const checked = await prepareFiles(files);
+      const room = checked.problems.length ? null : await roomFor(db, null, checked.files.length, dailyFiles(env));
+      const problems = [...checked.problems, ...(room ? [room] : [])];
+      if (problems.length) log({ event: 'files', step: 'refused', count: files.length });
+      return { files: checked.files, problems };
+    },
+    async send(parsed, files) {
+      if (person) {
+        parsed.openedBy = person.id;
+        const homeIds = new Set((await homesFor(db, person.id)).map((h) => h.id));
+        if (homeIds.size === 1) parsed.homeId = [...homeIds][0];
+      }
+      const { id, token } = await createRequest(db, pack, parsed);
+      let filesFailed = false;
+      if (files.length) {
+        try {
+          await saveFiles(db, env.FILES!, id, await openedEventId(db, id), 'requester', files);
+          log({ event: 'files', step: 'saved', count: files.length });
+        } catch (err) {
+          filesFailed = true;
+          log({ event: 'files', step: 'save-failed', reason: errorCode(err) });
+        }
+      }
+      if (notices) {
+        const saved = await findById(db, id);
+        if (saved) await later(noticeNewRequest(db, notices, saved, token));
+      }
+      return redirect(`/r/${token}?new=1${filesFailed ? '&files=failed' : ''}`);
+    },
+  };
+}
+
+function formHttp(pack: Pack, env: Env): FormHttp {
+  return { ...boardHttp(pack, env), page: privateHtml };
 }
 
 /** Who is asking for the public map: a signed-in person with a home here is a resident. */
@@ -614,64 +680,42 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
   // Requests from owners and residents.
   if (path === '/request') {
     if (!env.DB) return privateHtml(notSetUp(pack));
-    const person = signinOn ? await currentPerson(env.DB, request) : null;
-    // Signed-in people have already proved their email, so only anonymous senders get the check.
-    const siteKey = turnstileKey(env);
-    const check = siteKey && !person ? turnstileField(siteKey) : '';
-    const uploads = Boolean(env.FILES);
+    const s = await sending(request, env, env.DB, pack, signinOn, notices, later);
     const formPage = (values: Record<string, string>, problems: string[], status = 200) =>
-      privateHtml(requestForm(pack, values, problems, person?.email, Boolean(notices?.requester), check, uploads), status, Boolean(check));
+      privateHtml(requestForm(pack, values, problems, s.person?.email, s.emailsSender, s.check, s.uploads), status, Boolean(s.check));
     if (!isPost) {
+      // A kind of request with a form of its own is asked for there.
+      const own = formForKind(pack, url.searchParams.get('kind') || '');
+      if (own) return redirect(`/forms/${own.id}`);
       // Links can fill in the form, such as the Ask page's "send your question".
       const values: Record<string, string> = {};
       for (const [k, max] of [['kind', 40], ['part', 64], ['title', 140], ['body', 2000]] as const) {
         const v = url.searchParams.get(k);
         if (v) values[k] = v.slice(0, max);
       }
-      if (person) Object.assign(values, { name: person.display_name || '', email: person.email, phone: person.phone || '' });
+      if (s.person) Object.assign(values, { name: s.person.display_name || '', email: s.person.email, phone: s.person.phone || '' });
       return formPage(values, []);
     }
-    const { form, tooBig } = uploads ? await readUploadForm(request) : { form: await readForm(request), tooBig: false };
-    if (tooBig) return formPage({}, [TOO_BIG_PROBLEM, 'Please fill in the form again.'], 413);
-    if (!form) return refused(400, 'That form could not be read.');
-    if (String(form.get('website') || '')) return refused(400, 'That form could not be read.');
-    const typed = Object.fromEntries([...form.entries()].filter(([, v]) => typeof v === 'string').map(([k, v]) => [k, String(v)]));
-    const chosen = uploads ? chosenFiles(form) : [];
-    const again = chosen.length ? [CHOOSE_AGAIN] : [];
-    if (!(await underFormLimit(env, request, 'request'))) return formPage(typed, [FORM_LIMIT_PROBLEM, ...again], 429);
-    const { request: parsed, problems } = parseRequestForm(form, pack);
-    if (parsed && check && !(await passesTurnstile(env, request, form))) problems.push(TURNSTILE_PROBLEM);
-    let prepared: PreparedFile[] = [];
-    if (chosen.length) {
-      const checked = await prepareFiles(chosen);
-      problems.push(...checked.problems);
-      const room = checked.problems.length ? null : await roomFor(env.DB, null, checked.files.length, dailyFiles(env));
-      if (room) problems.push(room);
-      if (checked.problems.length || room) log({ event: 'files', step: 'refused', count: chosen.length });
-      prepared = checked.files;
-    }
+    const got = await s.read();
+    if (got instanceof Response) return got;
+    if (got.tooBig) return formPage({}, s.tooBigProblems, 413);
+    const typed = Object.fromEntries([...got.form.entries()].filter(([, v]) => typeof v === 'string').map(([k, v]) => [k, String(v)]));
+    const again = s.chooseAgain(got.form);
+    const tooMany = await s.tooMany();
+    if (tooMany.length) return formPage(typed, [...tooMany, ...again], 429);
+    const { request: parsed, problems } = parseRequestForm(got.form, pack);
+    if (parsed) problems.push(...(await s.noPerson(got.form)));
+    const attached = await s.files(got.form);
+    problems.push(...attached.problems);
     if (!parsed || problems.length) return formPage(typed, [...problems, ...again], 422);
-    if (person) {
-      parsed.openedBy = person.id;
-      const homeIds = new Set((await homesFor(env.DB, person.id)).map((h) => h.id));
-      if (homeIds.size === 1) parsed.homeId = [...homeIds][0];
-    }
-    const { id, token } = await createRequest(env.DB, pack, parsed);
-    let filesFailed = false;
-    if (prepared.length) {
-      try {
-        await saveFiles(env.DB, env.FILES!, id, await openedEventId(env.DB, id), 'requester', prepared);
-        log({ event: 'files', step: 'saved', count: prepared.length });
-      } catch (err) {
-        filesFailed = true;
-        log({ event: 'files', step: 'save-failed', reason: errorCode(err) });
-      }
-    }
-    if (notices) {
-      const saved = await findById(env.DB, id);
-      if (saved) await later(noticeNewRequest(env.DB, notices, saved, token));
-    }
-    return redirect(`/r/${token}?new=1${filesFailed ? '&files=failed' : ''}`);
+    return s.send(parsed, attached.files);
+  }
+
+  // The community pack's own forms.
+  const formPath = hasForms(pack) ? FORM_PATH.exec(path) : null;
+  if (formPath) {
+    if (!env.DB) return privateHtml(notSetUp(pack));
+    return formRoutes(request, url, formPath[1], env.DB, pack, signinOn, await sending(request, env, env.DB, pack, signinOn, notices, later), formHttp(pack, env));
   }
 
   const track = /^\/r\/([A-Za-z0-9_-]{20,64})(?:\/f\/([^/]+))?$/.exec(path);
@@ -760,6 +804,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     if (pack.board && (path === '/desk/board' || path.startsWith('/desk/board/'))) {
       return boardRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), new Date(), env.CALENDAR_FEEDS === 'on', { ai: env.AI, model: env.AI_MODEL, log });
     }
+    if (pack.forms && (path === '/desk/forms' || path.startsWith('/desk/forms/'))) return deskFormRoutes(request, url, path, env.DB, pack, user, formHttp(pack, env));
     if (path === '/desk' && !isPost) {
       const show = url.searchParams.get('show') === 'closed' ? 'closed' : 'open';
       return privateHtml(desk(pack, staff, await listForDesk(env.DB, show), show, Boolean(pack.community.signIn)));

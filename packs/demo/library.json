@@ -38,6 +38,14 @@
       }
     },
     {
+      "id": "exterior-change-form",
+      "title": "Exterior Change Request (paper form)",
+      "kind": "form",
+      "summary": "The form owners used to print and mail to ask for approval of a change to the outside of a home.",
+      "file": "library/exterior-change-form.txt",
+      "textFrom": "typed"
+    },
+    {
       "id": "faq",
       "title": "Questions and answers",
       "kind": "guide",
