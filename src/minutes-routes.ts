@@ -17,7 +17,7 @@ import {
 import { CHECK, PACKET_MAX } from './packets.ts';
 import type { BoardContext } from './pages-board.ts';
 import {
-  choosePartsPage, MINUTES, minutesFile, minutesHome, minutesHref, minutesPage, newMinutesPage, writeMinutesPage, type FollowUpLink, type MinutesView, type PartChoice,
+  canDraftAgain, choosePartsPage, MINUTES, minutesFile, minutesHome, minutesHref, minutesPage, newMinutesPage, writeMinutesPage, type FollowUpLink, type MinutesView, type PartChoice,
 } from './pages-minutes.ts';
 import { cleanTexts, mayName } from './private-text.ts';
 import { field, type PacketAi } from './report-routes.ts';
@@ -137,7 +137,7 @@ async function oneMinutes(form: FormData | null, url: URL, id: number, db: Datab
   const known = [...(await boardNames(db, pack)), ...namesIn(m.details.present)];
   const show = async (v: Partial<MinutesView> = {}, status = 200) => {
     const names = cleanTexts([withoutPlaces(m.text)], { known })[0].removed > 0 || mayName(m.text, known);
-    return http.page(minutesPage(pack, ctx, m, { meeting, links: await followUpLinks(db, m, meeting), names, ...v }), status);
+    return http.page(minutesPage(pack, ctx, m, { meeting, links: await followUpLinks(db, m, meeting), again: canDraftAgain(ctx, await listMinutes(db, m.meeting_id)), names, ...v }), status);
   };
   const problem = (text: string, status: number, typed?: MinutesView['typed']) => show({ problems: [text], typed }, status);
   if (!form) {

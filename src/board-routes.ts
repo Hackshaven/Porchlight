@@ -93,7 +93,7 @@ const meetingForm = (pack: Pack) => editableColumns(pack, 'date').some((c) => c.
 /** The meeting page's parts about its packet, its minutes, and what's filed with it. */
 async function meetingParts(db: Database, pack: Pack, ctx: BoardContext, meeting: BoardItem): Promise<MeetingParts> {
   return {
-    top: packetSection(pack, ctx, meeting, await packetsFor(db, meeting.id)) + minutesSection(ctx, meeting, await listMinutes(db, meeting.id)),
+    top: packetSection(pack, ctx, meeting, await packetsFor(db, meeting.id)) + minutesSection(pack, ctx, meeting, await listMinutes(db, meeting.id)),
     end: filedSection(pack, ctx, await filedFor(db, 'date', meeting.id)),
     style: PACKET_STYLE,
   };

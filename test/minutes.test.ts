@@ -577,7 +577,12 @@ test('a transcript becomes a draft, checked by a person, then approved', async (
   assert.match(shown, /<mark>check: the motion and the vote<\/mark>/);
   assert.doesNotMatch(shown, /Put it in the decision log/, 'nothing moves on from a draft');
   assert.match(await page(env, '/desk/board'), /href="\/desk\/board\/minutes\/1"/);
-  assert.match(await page(env, `/desk/board/meeting/${date}/${meeting}`), /Draft them again/, 'a draft can be tried again');
+  assert.match(await page(env, `/desk/board/meeting/${date}/${meeting}`), /<a class="btn outline" href="\/desk\/board\/minutes\/new\?meeting=[^"]+">Draft them again<\/a>/, 'a draft can be tried again');
+  assert.match(shown, /<a class="btn outline" href="\/desk\/board\/minutes\/new\?meeting=[^"]+">Draft them again<\/a>/, 'from its own page, too');
+  const second = await addMinutes(db, { meetingId: meeting, details, text: '- Another try.', by: 'ai', model: 'anthropic/claude-sonnet-5.6' }, staff);
+  const both = await page(env, `/desk/board/meeting/${date}/${meeting}`);
+  assert.match(both, new RegExp(`minutes/${second}">Check draft 2</a> <span class="meta">Drafted by an AI \\(Claude Sonnet 5\\.6\\)[\\s\\S]*minutes/1">Check draft 1</a>`), 'two drafts can be told apart');
+  await post(env, `/desk/board/minutes/${second}`, { 'form-action': 'remove' });
 
   const m = (await getMinutes(db, 1))!;
   const early = await post(env, '/desk/board/minutes/1', { ...(await editing(env, 1, m.text)), 'form-action': 'check' });
@@ -604,6 +609,7 @@ test('a transcript becomes a draft, checked by a person, then approved', async (
   const after = await page(env, `/desk/board/meeting/${date}/${meeting}`);
   assert.match(after, /Read the minutes/);
   assert.doesNotMatch(after, /Draft them again/, 'checked minutes are not drafted over');
+  assert.doesNotMatch(shown, /Draft them again/);
 });
 
 test('parts that sound private start unticked', async () => {
