@@ -33,7 +33,7 @@ Is that inside the $5,100?
 It is. The proposal covers every tree with a tag, and this one is number 14.
 
 00:00:41 Speaker 1
-Good. Alex Kim asked whether you'd need to come through the yard at 21 Maple Court.
+Good. Alex Kim asked whether you'd need to come through the yard at 16 Maple Court.
 
 00:00:49 Speaker 2
 No, we can reach it from the path. We need two dry days in a row, and I'd like a week's notice.

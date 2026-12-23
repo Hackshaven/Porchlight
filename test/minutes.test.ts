@@ -203,7 +203,7 @@ test('numbered speakers get their names before the AI reads them', async () => {
   await post(env, add, { ...choices(html), 'who-0': 'Riley', 'who-1': '' });
   assert.match(calls[0].messages[1].content, /\nRiley: Okay, we're at the green/);
   assert.match(calls[0].messages[1].content, /\nSpeaker 2: Right\./);
-  assert.doesNotMatch(calls[0].messages[1].content, /Alex Kim|21 Maple Court/);
+  assert.doesNotMatch(calls[0].messages[1].content, /Alex Kim|16 Maple Court/);
 });
 
 test('a start with nothing to read, nobody listed or too much text is turned down, and keeps what was typed', async () => {
