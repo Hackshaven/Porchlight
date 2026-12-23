@@ -96,13 +96,15 @@ A field has an `id`, a `type`, a `label`, and optional `hint`, `required`, `max`
 
 ## Marking a spot on a photo
 
-A `spot` question shows a flat photo from above, one for each area that has one. People tap the place, or press **Use my location** and the browser asks before it shares where the phone is. The first tap from far away also moves in closer, so a second tap can be exact. With a keyboard, the arrow keys put a pin in the middle and move it, and plus and minus zoom.
+The general form at `/request` offers this by itself, under the address, when the pack has photos for it ([map.md](map.md#photos-for-marking-a-spot)). One of your own forms offers it when it has a `spot` question.
+
+It shows a flat photo from above, one for each area that has one. People tap the place, or press **Use my location** and the browser asks before it shares where the phone is. The first tap from far away also moves in closer, so a second tap can be exact. With a keyboard, the arrow keys put a pin in the middle and move it, and plus and minus zoom.
 
 - The photo isn't loaded until someone opens it.
 - What is sent is the pin alone. The phone's location stays in the browser unless the person presses the button and leaves the pin there.
 - The request's page shows a close-up with the pin, to the sender and to staff. Staff also see the closest address, and the request is on their map right away ([map.md](map.md#what-staff-add)), where they can move it.
 - The question needs a script, so it stays hidden where scripts are off, and paper leaves it out. Keep a question that asks for the place in words.
-- Everyone who can open the form sees the photo and the street names on it, even when the 3D map is only for the board. House numbers aren't shown.
+- Everyone who can open a form with it sees the photo and the street names on it, even when the 3D map is only for the board. House numbers aren't shown.
 
 ## Privacy
 

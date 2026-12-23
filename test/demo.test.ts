@@ -84,7 +84,8 @@ test('every page carries the demo bar, and looking around starts no private copy
   for (const path of ['/', '/explorer', '/faq', '/paint', '/library', '/ask', '/request', '/desk', '/desk/people', '/signin', '/demo', '/demo/inbox', '/p/our-story']) {
     const res = await v.go(path);
     assert.match(res.body, /class="demobar"/, path);
-    assert.match(res.headers.get('content-security-policy') || '', /script-src 'none'/, path);
+    // The request form lets people mark a spot on a photo, with the site's own script.
+    assert.match(res.headers.get('content-security-policy') || '', path === '/request' ? /script-src 'self';/ : /script-src 'none'/, path);
   }
   assert.equal(v.jar.size, 0);
   assert.deepEqual([...copies.keys()].map((k) => k.split('/')[1]), ['shared']);
