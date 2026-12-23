@@ -120,8 +120,7 @@ export class DemoSandbox {
     this.storage.transactionSync(() => {
       for (const sql of this.build.migrations) this.storage.sql.exec(sql);
       this.storage.sql.exec(DEMO_TABLES);
-      // Only the shared copy answers from the documents.
-      if (shared) this.storage.sql.exec(this.build.library);
+      this.storage.sql.exec(this.build.library);
     });
     await loadSamples(this.db, this.build.pack, this.staff);
     await this.storage.setAlarm(Date.now() + (shared ? 2 * COPY_HOURS : COPY_HOURS) * 3_600_000);
@@ -233,6 +232,8 @@ export class DemoSandbox {
     if (path === '/request') return SIDES.request;
     if (path === '/forms' || path.startsWith('/forms/')) return SIDES.forms;
     if (path === '/desk/forms' || path.startsWith('/desk/forms/')) return SIDES.deskForms;
+    if (path === '/faq' || path.startsWith('/faq/')) return SIDES.faq;
+    if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return SIDES.deskAnswers;
     if (path === '/signin') return SIDES.signin;
     if (path === '/me' || path.startsWith('/me/')) return SIDES.me;
     if (path === '/signin/code' && readCookie(request, SIGNIN_COOKIE)) {

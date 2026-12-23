@@ -496,7 +496,10 @@ test('only a form that asks for a spot may run the site’s script or ask where 
   const [others, nothing] = await policies('/forms/exterior-change');
   assert.match(others, /script-src 'none'/);
   assert.match(nothing, /geolocation=\(\)/);
-  const [both] = await policies('/forms/repair', setup({ TURNSTILE_SITE_KEY: '1x00000000000000000000AA', TURNSTILE_SECRET: 'x' }).env);
+  const checked = setup({ TURNSTILE_SITE_KEY: '1x00000000000000000000AA', TURNSTILE_SECRET: 'x' }).env;
+  const [suggest] = await policies('/faq/suggest', checked);
+  assert.match(suggest, /script-src https:\/\/challenges\.cloudflare\.com;/);
+  const [both] = await policies('/forms/repair', checked);
   assert.match(both, /script-src 'self' https:\/\/challenges\.cloudflare\.com; frame-src https:\/\/challenges\.cloudflare\.com/);
 });
 

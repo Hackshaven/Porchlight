@@ -9,7 +9,7 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 | `maintenance.json` | no | Who looks after each part of a home, per home type (drives "Who fixes this?") |
 | `paint.json` | no | Approved colors and the color for each part of each building group |
 | `timeline.json` | no | History entries for the timeline block |
-| `faq.md` | no | Questions and answers in Markdown; each `##` heading is a searchable section |
+| `faq.md` | no | The first questions and answers, each with its topic, tags, search words and sources. Staff edit them on the desk after that (see [answers.md](answers.md)) |
 | `pages/*.md` | no | Custom pages listed in `community.json` |
 | `library.json` | no | Public documents for the Documents page and its cited search (text goes to the records database, see below) |
 | `forms.json` | no | Forms people fill in online, such as an exterior change request, an RSVP or a poll (see [forms.md](forms.md)) |
@@ -168,9 +168,10 @@ npx wrangler d1 execute DB --remote --file library.sql
 ```
 
 - `kind` is one of `governing`, `policy`, `form`, `guide`, `reference`, `minutes`, `other`.
-- `file` is a path inside the pack folder. A `.txt` file holds one page per form feed character, which is what `pdftotext` writes; join OCR output the same way, so page numbers match the PDF. A `.md` file (such as `faq.md`) is cited by heading instead of page; use `"textFrom": "markdown"` for it.
+- `file` is a path inside the pack folder. A `.txt` file holds one page per form feed character, which is what `pdftotext` writes; join OCR output the same way, so page numbers match the PDF. A `.md` file (such as a welcome guide) is cited by heading instead of page; use `"textFrom": "markdown"` for it.
 - `textFrom` is `pdf-text`, `ocr`, `markdown` or `typed`. Pages for `ocr` documents warn that machine-read text can be off.
 - `source.url` is where readers can open the original. The original always controls.
+- Leave `faq.md` out of this list. The Documents search doesn't need it, and the AI helper reads the published answers on its own.
 - `parts` labels page ranges when one file bundles several documents (a declaration with its amendments). Headings found on earlier pages stop at the start of each part.
 
 Only put public documents here. Anyone who can open the site can read and search them.

@@ -46,11 +46,11 @@
       "textFrom": "typed"
     },
     {
-      "id": "faq",
-      "title": "Questions and answers",
+      "id": "welcome",
+      "title": "Welcome guide for new neighbors",
       "kind": "guide",
-      "summary": "The neighborhood's plain-language answers, cited by question.",
-      "file": "faq.md",
+      "summary": "What to do in your first week, how the board works and how to take part.",
+      "file": "library/welcome.md",
       "textFrom": "markdown"
     }
   ]

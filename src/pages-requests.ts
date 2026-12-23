@@ -261,7 +261,7 @@ export function desk(pack: Pack, staff: string, rows: DeskRow[], show: 'open' | 
         )
         .join('')}</tbody></table></div>`
     : `<p>No ${show} requests.</p>`;
-  const links = [pack.board ? '<a href="/desk/board">Board room</a>' : '', withPeople ? '<a href="/desk/people">People and homes</a>' : '', pack.forms ? '<a href="/desk/forms">Forms</a>' : '', pack.map ? '<a href="/desk/map">Map</a>' : ''].filter(Boolean);
+  const links = [pack.board ? '<a href="/desk/board">Board room</a>' : '', withPeople ? '<a href="/desk/people">People and homes</a>' : '', pack.forms ? '<a href="/desk/forms">Forms</a>' : '', '<a href="/desk/answers">Questions and answers</a>', pack.map ? '<a href="/desk/map">Map</a>' : ''].filter(Boolean);
   const more = links.length ? `<p>${links.join(' · ')}</p>` : '';
   const body = main(`<p class="label">Staff desk · signed in as ${e(staff)}</p><div class="titlebar"><h1>Requests</h1>${more}</div>${tabs}${table}`);
   return layout(pack, 'Staff desk', '/desk', body);

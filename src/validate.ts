@@ -1,5 +1,6 @@
 import { FIELD_TYPES, LIBRARY_KINDS, SPOTS, TEXT_FROM, type BoardPack, type FieldType, type FormDef, type FormField, type LibraryManifest, type OnlyWhen, type Pack, type Who } from './types.ts';
 import { ABOUT_KEYS, FORM_MAX, perHome } from './forms.ts';
+import { readAnswerFile } from './answers.ts';
 import { KINDS } from './requests.ts';
 
 const WHO: Who[] = ['association', 'owner', 'shared', 'ask'];
@@ -84,6 +85,8 @@ export function validatePack(pack: Pack): string[] {
       if (alt !== undefined && (typeof alt !== 'string' || alt.length > 200)) errors.push(`theme.art.${key}.alt must be text of 200 characters or fewer`);
     }
   }
+
+  if (pack.faq !== undefined && Array.isArray(c.homeTypes)) errors.push(...readAnswerFile(pack.faq, c.homeTypes).problems.map((p) => `faq.md: ${p}`));
 
   if (pack.maintenance) {
     const seen = new Set<string>();
