@@ -19,6 +19,7 @@ export const SPOT_STYLE = `
 .spot-sheet img,.spot-sheet>svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .spot-street{position:absolute;color:#fff;font:700 13px/1 var(--body);white-space:nowrap;pointer-events:none;text-shadow:0 0 3px #000,0 0 3px #000,0 0 6px #000}
 .spot-pin{position:absolute;width:32px;height:42px;margin:-42px 0 0 -16px;pointer-events:none}
+.spot-pin.under{transform:scaleY(-1);transform-origin:50% 100%}
 .spot-pin svg{display:block;width:100%;height:100%}
 @media (max-width:640px){.spot-street{font-size:11px}}
 .spot-say{min-height:1.5em;margin:8px 0 0;font-weight:700}
@@ -83,6 +84,8 @@ export function spotPicture(pack: Pack, pick = ''): string {
   const [x, y] = [at.spot[0] - from[0], to[1] - at.spot[1]];
   const left = Math.min(wide - w, Math.max(0, x - w / 2));
   const top = Math.min(high - h, Math.max(0, y - h / 2));
+  // Close to the top the pin hangs below its spot, where there is room for it.
+  const under = y - top < h / 4 ? ';transform:scaleY(-1);transform-origin:50% 100%' : '';
   const credit = pack.map!.manifest.flat!.credit;
-  return `<dd style="margin-top:8px"><div style="position:relative;overflow:hidden;max-width:440px;aspect-ratio:${num(w)}/${num(h)};border:1px solid var(--line);border-radius:6px"><img src="${e(src)}" alt="Photo from above with a pin at the spot" style="position:absolute;max-width:none;width:${num((wide / w) * 100)}%;height:${num((high / h) * 100)}%;left:${num((-left / w) * 100)}%;top:${num((-top / h) * 100)}%"><span style="position:absolute;width:32px;height:42px;margin:-42px 0 0 -16px;left:${num(((x - left) / w) * 100)}%;top:${num(((y - top) / h) * 100)}%">${PIN}</span></div>${credit ? `<small>${e(credit)}</small>` : ''}</dd>`;
+  return `<dd style="margin-top:8px"><div style="position:relative;overflow:hidden;max-width:440px;aspect-ratio:${num(w)}/${num(h)};border:1px solid var(--line);border-radius:6px"><img src="${e(src)}" alt="Photo from above with a pin at the spot" style="position:absolute;max-width:none;width:${num((wide / w) * 100)}%;height:${num((high / h) * 100)}%;left:${num((-left / w) * 100)}%;top:${num((-top / h) * 100)}%"><span style="position:absolute;width:32px;height:42px;margin:-42px 0 0 -16px;left:${num(((x - left) / w) * 100)}%;top:${num(((y - top) / h) * 100)}%${under}">${PIN}</span></div>${credit ? `<small>${e(credit)}</small>` : ''}</dd>`;
 }

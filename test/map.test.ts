@@ -265,6 +265,8 @@ test('the build checks what a flat photo covers', () => {
   assert.match(flat((f) => (f.from = [160, 0])), /southwest and northeast corners/);
   assert.match(flat((f) => (f.from = ['0', 0] as never)), /southwest and northeast corners/);
   assert.match(flat((f) => (f.to = [80, 120])), /flat\.png is 1280 by 960 pixels, which isn't the shape/);
+  const square = new TextEncoder().encode('<svg viewBox="0 0 100 100">');
+  assert.match(problems((m) => (m.flat!.areas.commons.file = 'flat.SVG'), { signIn: {} }, (p) => (p === 'flat.SVG' ? square : read(p))), /flat\.SVG is 100 by 100 pixels/, 'any type of picture the pack may use');
   assert.match(problems((m) => (m.flat!.areas = {})), /flat needs areas/);
   assert.match(problems((m) => (m.flat!.areas = { moon: m.flat!.areas.commons })), /"moon" names an unknown area/);
 });

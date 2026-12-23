@@ -3,7 +3,7 @@
 // the plain list that sits beside the map. Runs only in scripts/build-pack.ts.
 
 import { createHash } from 'node:crypto';
-import { imageSize } from './art.ts';
+import { artPathProblem, imageSize } from './art.ts';
 import { LAYER_KINDS, MAP_AUDIENCES, nearestHome, rank, type AreaItems, type BuiltMap, type MapArea, type MapAudience, type MapItem, type MapLayer, type MapManifest, type MapSection } from './map.ts';
 import type { Pack } from './types.ts';
 // The viewer's own plain functions, so the list and the picture always agree.
@@ -220,7 +220,7 @@ function flatProblems(m: MapManifest, read: ReadMapFile): string[] {
     if (!a) return [`${where} names an unknown area`];
     const [x0, y0, x1, y1] = [photo?.from, photo?.to].flatMap((c) => (Array.isArray(c) && c.length === 2 && c.every(Number.isFinite) ? c : [NaN, NaN]));
     if (!(x0 >= 0 && y0 >= 0 && x0 < x1 && y0 < y1 && x1 <= a.size[0] && y1 <= a.size[1])) return [`${where} needs from and to: the southwest and northeast corners of what it shows, in meters, inside the area`];
-    const bytes = isText(photo.file) && !pathProblem(photo.file) ? read(photo.file) : undefined;
+    const bytes = isText(photo.file) && !artPathProblem(photo.file) ? read(photo.file) : undefined;
     const size = bytes && imageSize(bytes, photo.file);
     return size && Math.abs((size.width * (y1 - y0)) / (size.height * (x1 - x0)) - 1) > 0.01 ? [`${where}: ${photo.file} is ${size.width} by ${size.height} pixels, which isn't the shape of from and to`] : [];
   });

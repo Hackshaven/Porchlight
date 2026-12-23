@@ -463,6 +463,11 @@ test('a spot marked on the photo goes to the board’s map, and the sender sees 
   assert.match(mine.body, /Marked on the photo of Maple Commons.*alt="Photo from above with a pin at the spot"/s);
   assert.doesNotMatch(mine.body, /[Oo]n the map|near \d+ /);
   assert.match(mine.headers.get('content-security-policy')!, /script-src 'none'/);
+
+  // At the top of the photo there is no room above the spot, so the pin hangs below it.
+  assert.doesNotMatch(mine.body, /scaleY/);
+  const top = await call(env, '/forms/repair', { fields: { ...leak, 'f-spot': 'commons:97.5,119.8' } });
+  assert.match((await call(env, top.to)).body, /top:0\.\d+%;transform:scaleY\(-1\)/);
 });
 
 test('a pin comes back after a problem, and one that is not on the photo is refused', async () => {

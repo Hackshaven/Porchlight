@@ -19,6 +19,7 @@ function start(box) {
   let sheet = sheets[0];
   let scale = 0; // pixels per meter; 0 until the photo has been opened
   let at = null; // the pin: { sheet, x, y } in the area's meters
+  let choice = 0; // counts what people do with the pin, so a slow answer about where they are can't undo it
 
   const say = (text) => ($('.spot-say').textContent = text);
   const covers = (s, x, y) => x >= s.from[0] && y >= s.from[1] && x <= s.to[0] && y <= s.to[1];
@@ -41,11 +42,15 @@ function start(box) {
     }
   }
 
+  /** Close to the top of the photo the pin hangs below its spot, where there is room for it. */
+  const hang = () => at && pin.classList.toggle('under', (at.sheet.to[1] - at.y) * scale < 42);
+
   /** Draws the photo at this scale with a spot in the middle of the window. */
   function zoom(next, [x, y]) {
     scale = Math.min(MOST, Math.max(whole(), next));
     sheet.el.style.width = `${sheet.wide * scale}px`;
     tuck();
+    hang();
     view.scrollTo((x - sheet.from[0]) * scale - view.clientWidth / 2, (sheet.to[1] - y) * scale - view.clientHeight / 2);
   }
 
@@ -57,6 +62,7 @@ function start(box) {
   }
 
   function put(x, y) {
+    choice++;
     // A little inside the edge, so rounding can't take it off the photo.
     const inside = (v, a, b) => Math.min(b - 0.1, Math.max(a + 0.1, v));
     at = { sheet, x: inside(x, sheet.from[0], sheet.to[0]), y: inside(y, sheet.from[1], sheet.to[1]) };
@@ -64,14 +70,17 @@ function start(box) {
     pin.style.left = `${((at.x - sheet.from[0]) / sheet.wide) * 100}%`;
     pin.style.top = `${((sheet.to[1] - at.y) / sheet.high) * 100}%`;
     sheet.el.append(pin);
+    hang();
     pin.hidden = $('[data-do=remove]').hidden = false;
   }
 
   function here() {
     if (!navigator.geolocation) return say("This browser can't share your location. Tap the spot on the photo instead.");
     say('Finding where you are…');
+    const mine = ++choice;
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
+        if (mine !== choice) return;
         for (const s of sheets) {
           const [x, y] = local(s, [coords.longitude, coords.latitude]);
           if (!covers(s, x, y)) continue;
@@ -82,7 +91,7 @@ function start(box) {
         }
         say("You don't seem to be here right now. Tap the spot on the photo instead.");
       },
-      () => say("Your location isn't available. Tap the spot on the photo instead."),
+      () => mine === choice && say("Your location isn't available. Tap the spot on the photo instead."),
       { enableHighAccuracy: true, timeout: 15_000, maximumAge: 30_000 },
     );
   }
@@ -92,6 +101,7 @@ function start(box) {
     in: () => zoom(scale * 1.6, middle()),
     out: () => zoom(scale / 1.6, middle()),
     remove() {
+      choice++;
       at = null;
       input.value = '';
       pin.hidden = $('[data-do=remove]').hidden = true;
@@ -150,7 +160,10 @@ function start(box) {
     const [, id, x, y] = /^([a-z0-9-]+):([\d.]+),([\d.]+)$/.exec(input.value) || [];
     const had = sheets.find((s) => s.id === id && covers(s, Number(x), Number(y)));
     show(had || sheet);
-    if (!had) return say('Tap the spot on the photo.');
+    if (!had) {
+      $('[data-do=remove]').hidden = !input.value;
+      return say(input.value ? "That pin isn't on the photo. Tap the spot, or remove the pin." : 'Tap the spot on the photo.');
+    }
     zoom(CLOSE, [Number(x), Number(y)]);
     put(Number(x), Number(y));
     say('The pin is here. Tap again to move it.');
