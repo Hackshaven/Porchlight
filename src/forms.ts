@@ -56,7 +56,8 @@ export function formForDocument(pack: Pack, documentId: string): FormDef | undef
 // Reading a filled-in form
 
 export function typedFrom(form: FormData): Typed {
-  const typed: Typed = {};
+  // No prototype: a field can have any name, even "constructor".
+  const typed: Typed = Object.create(null);
   for (const [k, v] of form.entries()) if (typeof v === 'string') (typed[k] ||= []).push(v);
   return typed;
 }
@@ -219,11 +220,21 @@ function fromRow(row: StartRow, day: string): LiveForm {
   };
 }
 
-/** The forms in the pack that are always open, then the ones staff started, newest first. */
-export async function listForms(db: Database, pack: Pack, now = new Date()): Promise<LiveForm[]> {
-  const rows = (await db.prepare('SELECT * FROM form_starts ORDER BY created_at DESC, key LIMIT 200').all<StartRow>()).results;
+/** True in SQL while a started form takes answers. Its ? is today's date. */
+const OPEN = 'closed_at IS NULL AND (closes_on IS NULL OR closes_on >= ?)';
+
+/** Every form that is open: the pack's own, then the ones staff started, newest first. */
+export async function openForms(db: Database, pack: Pack, now = new Date()): Promise<LiveForm[]> {
   const day = today(timeZoneOf(pack), now);
+  const rows = (await db.prepare(`SELECT * FROM form_starts WHERE ${OPEN} ORDER BY created_at DESC, key`).bind(day).all<StartRow>()).results;
   return [...(pack.forms || []).filter((f) => !f.template).map(fromPack), ...rows.map((r) => fromRow(r, day))];
+}
+
+/** The closed forms, newest first: up to `limit` of them, and whether there are more. */
+export async function closedForms(db: Database, pack: Pack, limit: number, now = new Date()): Promise<{ forms: LiveForm[]; more: boolean }> {
+  const day = today(timeZoneOf(pack), now);
+  const rows = (await db.prepare(`SELECT * FROM form_starts WHERE NOT (${OPEN}) ORDER BY created_at DESC, key LIMIT ?`).bind(day, limit + 1).all<StartRow>()).results;
+  return { forms: rows.slice(0, limit).map((r) => fromRow(r, day)), more: rows.length > limit };
 }
 
 export async function findForm(db: Database, pack: Pack, key: string, now = new Date()): Promise<LiveForm | null> {
@@ -350,48 +361,71 @@ export interface Sender {
   about: AboutPerson;
 }
 
+/** Whether an answer was kept. If not, the form closed first, or the home already had an answer. */
+export type Saved = 'saved' | 'closed' | 'taken';
+
 /**
  * Keeps one filled-in form. On a form with one answer per home, a new one replaces the home's
- * last one; elsewhere a signed-in person's replaces their own.
+ * last one; elsewhere a signed-in person's replaces their own. An answer staff add never replaces
+ * one. The form's state is checked again in the same step, since it may have changed meanwhile.
  */
-export async function saveAnswers(db: Database, key: string, sender: Sender, answers: Answer[], now = new Date()): Promise<void> {
+export async function saveAnswers(db: Database, form: LiveForm, day: string, sender: Sender, answers: Answer[], now = new Date()): Promise<Saved> {
   const at = stamp(now);
-  const conflict = sender.home
-    ? 'ON CONFLICT(form_key, home_id) WHERE home_id IS NOT NULL AND removed_at IS NULL'
-    : 'ON CONFLICT(form_key, person_id) WHERE home_id IS NULL AND person_id IS NOT NULL AND removed_at IS NULL';
-  const replace = sender.home || sender.personId
-    ? `${conflict} DO UPDATE SET person_id = excluded.person_id, added_by = excluded.added_by, name = excluded.name, place = excluded.place,
+  const { key } = form;
+  const { home, addedBy, personId, about } = sender;
+  const place = home?.label ?? about.place ?? null;
+  const oneEach = perHome(form.def);
+  // Staff can add a late paper answer, except where each home has one and the count is done.
+  const mustBeOpen = form.started && (!addedBy || oneEach);
+  const conditions = [
+    ...(mustBeOpen ? [{ sql: `EXISTS (SELECT 1 FROM form_starts WHERE key = ? AND ${OPEN})`, values: [key, day] }] : []),
+    ...(addedBy && oneEach ? [{ sql: 'NOT EXISTS (SELECT 1 FROM form_answers WHERE form_key = ? AND removed_at IS NULL AND (home_id = ? OR lower(place) = lower(?)))', values: [key, home?.id ?? '', place] }] : []),
+  ];
+  const where = conditions.map((c) => c.sql).join(' AND ') || '1';
+  const replaces = addedBy ? '' : home ? '(form_key, home_id) WHERE home_id IS NOT NULL AND removed_at IS NULL' : personId ? '(form_key, person_id) WHERE home_id IS NULL AND person_id IS NOT NULL AND removed_at IS NULL' : '';
+  const replace = replaces
+    ? `ON CONFLICT${replaces} DO UPDATE SET person_id = excluded.person_id, added_by = excluded.added_by, name = excluded.name, place = excluded.place,
        email = excluded.email, phone = excluded.phone, answers = excluded.answers, updated_at = excluded.updated_at`
     : '';
+  const statements = [];
   // Staff may have typed this home's answer in from paper before anyone was linked to it. It
   // belongs to the home now, so the new answer replaces it too.
-  const adopt = sender.home
-    ? [db
-        .prepare(`UPDATE form_answers SET home_id = ? WHERE id = (SELECT MIN(id) FROM form_answers WHERE form_key = ? AND home_id IS NULL AND removed_at IS NULL AND lower(place) = lower(?))
-          AND NOT EXISTS (SELECT 1 FROM form_answers WHERE form_key = ? AND home_id = ? AND removed_at IS NULL)`)
-        .bind(sender.home.id, key, sender.home.label, key, sender.home.id)]
-    : [];
-  const save = db
-    .prepare(`INSERT INTO form_answers (form_key, person_id, home_id, added_by, name, place, email, phone, answers, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ${replace}`)
-    .bind(key, sender.personId ?? null, sender.home?.id ?? null, sender.addedBy ?? null, sender.about.name ?? null, sender.home?.label ?? sender.about.place ?? null,
-      sender.about.email ?? null, sender.about.phone ?? null, JSON.stringify(answers), at, at);
-  await db.batch([...adopt, save]);
+  if (home && !addedBy) {
+    statements.push(db
+      .prepare(`UPDATE form_answers SET home_id = ? WHERE id = (SELECT MIN(id) FROM form_answers WHERE form_key = ? AND home_id IS NULL AND removed_at IS NULL AND lower(place) = lower(?))
+        AND NOT EXISTS (SELECT 1 FROM form_answers WHERE form_key = ? AND home_id = ? AND removed_at IS NULL)`)
+      .bind(home.id, key, home.label, key, home.id));
+  }
+  if (addedBy) {
+    statements.push(db
+      .prepare(`INSERT INTO audit_log (at, actor, action, target) SELECT ?, ?, 'form:add-answer', ? WHERE ${where}`)
+      .bind(at, addedBy, key, ...conditions.flatMap((c) => c.values)));
+  }
+  statements.push(db
+    .prepare(`INSERT INTO form_answers (form_key, person_id, home_id, added_by, name, place, email, phone, answers, created_at, updated_at)
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${where} ${replace} RETURNING id`)
+    .bind(key, personId ?? null, home?.id ?? null, addedBy ?? null, about.name ?? null, place, about.email ?? null, about.phone ?? null, JSON.stringify(answers), at, at, ...conditions.flatMap((c) => c.values)));
+  const results = await db.batch(statements);
+  if (results[results.length - 1].results.length) return 'saved';
+  const open = !mustBeOpen || (await db.prepare(`SELECT 1 AS yes FROM form_starts WHERE key = ? AND ${OPEN}`).bind(key, day).first());
+  return open ? 'taken' : 'closed';
 }
 
 const ANSWER_COLUMNS = 'a.id, a.person_id, p.email AS person_email, a.home_id, a.added_by, a.name, a.place, a.email, a.phone, a.answers, a.created_at, a.updated_at';
 
 /** What came in on one form, oldest first. */
 export async function answersFor(db: Database, key: string): Promise<AnswerRow[]> {
-  const sql = `SELECT ${ANSWER_COLUMNS} FROM form_answers a LEFT JOIN people p ON p.id = a.person_id WHERE a.form_key = ? AND a.removed_at IS NULL ORDER BY a.id LIMIT 2000`;
+  const sql = `SELECT ${ANSWER_COLUMNS} FROM form_answers a LEFT JOIN people p ON p.id = a.person_id WHERE a.form_key = ? AND a.removed_at IS NULL ORDER BY a.id`;
   return (await db.prepare(sql).bind(key).all<AnswerRow>()).results;
 }
 
 /** The answers new ones from these homes, or from this person, would replace. */
 export async function earlierAnswers(db: Database, form: LiveForm, personId: string, homes: HomeRow[]): Promise<AnswerRow[]> {
   const byHome = perHome(form.def);
-  const who = byHome ? homes.map((h) => h.id) : [personId];
-  if (!who.length) return [];
-  const where = byHome ? `a.home_id IN (${who.map(() => '?').join(', ')})` : 'a.home_id IS NULL AND a.person_id = ?';
+  if (byHome && !homes.length) return [];
+  // An answer from paper may have only the home's address, from before the home was linked.
+  const who = byHome ? homes.flatMap((h) => [h.id, h.label]) : [personId];
+  const where = byHome ? `(${homes.map(() => 'a.home_id = ? OR (a.home_id IS NULL AND lower(a.place) = lower(?))').join(' OR ')})` : 'a.home_id IS NULL AND a.person_id = ?';
   const sql = `SELECT ${ANSWER_COLUMNS} FROM form_answers a LEFT JOIN people p ON p.id = a.person_id WHERE a.form_key = ? AND ${where} AND a.removed_at IS NULL`;
   return (await db.prepare(sql).bind(form.key, ...who).all<AnswerRow>()).results;
 }
@@ -444,14 +478,15 @@ export async function homeForStaff(db: Database, key: string, typedPlace: string
 /** Open forms started by staff that this person can answer and hasn't yet, for their home page. */
 export async function waitingFor(db: Database, pack: Pack, personId: string, homes: HomeRow[], now = new Date()): Promise<LiveForm[]> {
   if (!pack.forms) return [];
-  const open = (await listForms(db, pack, now)).filter((f) => f.started && f.open && whoFor(f.def) !== 'staff' && (!perHome(f.def) || homesThatCount(f.def, homes).length));
+  const open = (await openForms(db, pack, now)).filter((f) => f.started && whoFor(f.def) !== 'staff' && (!perHome(f.def) || homesThatCount(f.def, homes).length));
   if (!open.length) return [];
-  const homeIds = [...new Set(homes.map((h) => h.id))];
-  const marks = homeIds.map(() => '?').join(', ') || "''";
-  const done = (await db.prepare(`SELECT form_key, home_id FROM form_answers WHERE removed_at IS NULL AND (person_id = ? OR home_id IN (${marks}))`).bind(personId, ...homeIds).all<{ form_key: string; home_id: string | null }>()).results;
+  const byHome = homes.map(() => ' OR home_id = ? OR (home_id IS NULL AND lower(place) = lower(?))').join('');
+  const sql = `SELECT form_key, person_id, home_id, place FROM form_answers WHERE removed_at IS NULL AND (person_id = ?${byHome})`;
+  const done = (await db.prepare(sql).bind(personId, ...homes.flatMap((h) => [h.id, h.label])).all<Pick<AnswerRow, 'person_id' | 'home_id' | 'place'> & { form_key: string }>()).results;
   return open.filter((f) => {
-    const mine = done.filter((d) => d.form_key === f.key);
-    return perHome(f.def) ? homesThatCount(f.def, homes).some((h) => !mine.some((d) => d.home_id === h.id)) : !mine.length;
+    const here = done.filter((d) => d.form_key === f.key);
+    if (!perHome(f.def)) return !here.some((d) => d.person_id === personId);
+    return homesThatCount(f.def, homes).some((h) => !here.some((d) => (d.home_id ? d.home_id === h.id : d.place?.toLowerCase() === h.label.toLowerCase())));
   });
 }
 
@@ -483,7 +518,10 @@ export function totals(def: FormDef, rows: AnswerRow[]): Total[] {
 
 /** Every answer as rows for a spreadsheet. */
 export function answerTable(def: FormDef, rows: AnswerRow[]): string[][] {
-  const fields = def.sections.flatMap((s) => s.fields).filter((f) => f.type !== 'files');
+  // A question taken out of the pack still has its answers, so it keeps a column.
+  const fields = new Map(def.sections.flatMap((s) => s.fields).filter((f) => f.type !== 'files').map((f) => [f.id, f.label]));
+  const sets = rows.map((r) => parseAnswers(r.answers) || []);
+  for (const a of sets.flat()) if (!fields.has(a.id)) fields.set(a.id, a.label);
   const who: Array<[string, (r: AnswerRow) => string]> = [
     ['Name', (r) => r.name || ''],
     [perHome(def) ? 'Home' : 'Address', (r) => r.place || ''],
@@ -493,10 +531,10 @@ export function answerTable(def: FormDef, rows: AnswerRow[]): string[][] {
   ];
   const used = who.filter(([, get]) => rows.some(get));
   return [
-    ['Received', ...used.map(([name]) => name), ...fields.map((f) => plainWords(f.label))],
-    ...rows.map((r) => {
-      const values = new Map((parseAnswers(r.answers) || []).map((a) => [a.id, Array.isArray(a.value) ? a.value.join('; ') : a.value]));
-      return [r.updated_at, ...used.map(([, get]) => get(r)), ...fields.map((f) => values.get(f.id) || '')];
+    ['Received', ...used.map(([name]) => name), ...[...fields.values()].map(plainWords)],
+    ...rows.map((r, i) => {
+      const values = new Map(sets[i].map((a) => [a.id, Array.isArray(a.value) ? a.value.join('; ') : a.value]));
+      return [r.updated_at, ...used.map(([, get]) => get(r)), ...[...fields.keys()].map((id) => values.get(id) || '')];
     }),
   ];
 }

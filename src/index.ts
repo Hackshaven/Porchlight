@@ -684,9 +684,9 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     const formPage = (values: Record<string, string>, problems: string[], status = 200) =>
       privateHtml(requestForm(pack, values, problems, s.person?.email, s.emailsSender, s.check, s.uploads), status, Boolean(s.check));
     if (!isPost) {
-      // A kind of request with a form of its own is asked for there.
+      // A kind of request with a form of its own is asked for there, unless the link brings words to fill in here.
       const own = formForKind(pack, url.searchParams.get('kind') || '');
-      if (own) return redirect(`/forms/${own.id}`);
+      if (own && !['part', 'title', 'body'].some((k) => url.searchParams.get(k))) return redirect(`/forms/${own.id}`);
       // Links can fill in the form, such as the Ask page's "send your question".
       const values: Record<string, string> = {};
       for (const [k, max] of [['kind', 40], ['part', 64], ['title', 140], ['body', 2000]] as const) {
@@ -712,8 +712,9 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
   }
 
   // The community pack's own forms.
-  const formPath = hasForms(pack) ? FORM_PATH.exec(path) : null;
-  if (formPath) {
+  const formPath = pack.forms ? FORM_PATH.exec(path) : null;
+  // A form staff started stays at its address, even if the pack has no public forms left.
+  if (formPath && (hasForms(pack) || formPath[1]?.includes('/'))) {
     if (!env.DB) return privateHtml(notSetUp(pack));
     return formRoutes(request, url, formPath[1], env.DB, pack, signinOn, await sending(request, env, env.DB, pack, signinOn, notices, later), formHttp(pack, env));
   }

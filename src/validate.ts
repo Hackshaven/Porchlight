@@ -260,9 +260,20 @@ export function formProblems(pack: Pack): string[] {
     seen.add(f.id);
     if (!str(f.title) || f.title.length > FORM_MAX.title) bad(`needs a title of ${FORM_MAX.title} characters or fewer`);
     if (!str(f.summary) || f.summary.length > 300) bad('needs a summary of 300 characters or fewer');
+    const words: Array<[string, unknown]> = [['note', f.note], ['thanks', f.thanks], ['button', f.button]];
+    for (const [i, s] of (Array.isArray(f.sections) ? f.sections : []).entries()) {
+      words.push([`section ${i + 1} title`, s?.title], [`section ${i + 1} text`, s?.text]);
+      for (const q of Array.isArray(s?.fields) ? s.fields : []) words.push([`question "${q?.id}" label`, q?.label], [`question "${q?.id}" hint`, q?.hint]);
+    }
+    for (const [name, value] of words) {
+      if (value === undefined) continue;
+      if (!str(value)) bad(`${name} must be words`);
+      else for (const [, href] of value.matchAll(LINKS)) if (!linkOk(href) && !/^(mailto|tel):/.test(href)) bad(`links to "${href}"; use an address on this site such as /library, or https`);
+    }
+    if (f.replaces !== undefined && (!Array.isArray(f.replaces) || !f.replaces.every(str))) bad('has "replaces", which must be a list of document ids from library.json');
     if (f.who !== undefined && !FORM_WHO.includes(f.who)) bad(`has who "${f.who}"; use one of ${FORM_WHO.join(', ')}`);
     if (f.becomes === 'request') {
-      if (!str(f.kind) || !(f.kind in KINDS)) bad(`needs a kind: one of ${Object.keys(KINDS).join(', ')}`);
+      if (!str(f.kind) || !Object.hasOwn(KINDS, f.kind)) bad(`needs a kind: one of ${Object.keys(KINDS).join(', ')}`);
       else if (kinds.has(f.kind)) bad(`has the same kind as another form, "${f.kind}"`);
       else kinds.add(f.kind);
       if (f.template) bad('is a request, so it is always open and can\'t be a template');
@@ -281,9 +292,6 @@ export function formProblems(pack: Pack): string[] {
       continue;
     }
     fieldProblems(f, bad);
-    for (const words of [f.note, f.thanks, ...f.sections.flatMap((s) => [s.text, ...s.fields.flatMap((q) => [q?.label, q?.hint])])]) {
-      for (const [, href] of (words || '').matchAll(LINKS)) if (!linkOk(href) && !/^(mailto|tel):/.test(href)) bad(`links to "${href}"; use an address on this site such as /library, or https`);
-    }
   }
   return errors;
 }

@@ -48,10 +48,10 @@ export function fileField(label = 'Photos or PDFs', hint = 'Optional.'): string 
 export function requestForm(pack: Pack, values: Record<string, string>, problems: string[] = [], signedInAs = '', emailsSender = false, check = '', uploads = false): string {
   const v = (k: string) => e(values[k] || '');
   const kindChoice = (values.kind || '') as Kind | '';
-  // A kind with a form of its own is asked about there.
+  // A kind with a form of its own is asked about there. A link that filled this page in may still pick it.
   const own = (Object.keys(KINDS) as Kind[]).flatMap((k) => formForKind(pack, k) ?? []);
   const kinds = (Object.keys(KINDS) as Kind[])
-    .filter((k) => !own.some((f) => f.kind === k))
+    .filter((k) => k === kindChoice || !own.some((f) => f.kind === k))
     .map((k) => `<label class="radio"><input type="radio" name="kind" value="${k}"${k === kindChoice ? ' checked' : ''} required> ${e(KINDS[k].label)}</label>`)
     .join('');
   const parts = pack.maintenance?.parts || [];
@@ -73,7 +73,7 @@ export function requestForm(pack: Pack, values: Record<string, string>, problems
 ${emergencyNote(pack)}
 ${problemsBox(problems)}
 ${forms}
-<form class="stack" method="post" action="/request"${uploads ? ' enctype="multipart/form-data"' : ''}>
+${kinds ? `<form class="stack" method="post" action="/request"${uploads ? ' enctype="multipart/form-data"' : ''}>
 <fieldset><legend>What is it about?</legend>${kinds}</fieldset>
 ${archNote}
 <div><label for="title">Short title</label><input id="title" name="title" type="text" maxlength="140" required value="${v('title')}"></div>
@@ -88,7 +88,7 @@ ${uploads ? fileField() : ''}
 <div class="trap" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
 ${check}
 <div><button class="btn" type="submit">Send the request</button></div>
-</form>`);
+</form>` : ''}`);
   return layout(pack, 'Send a request', '/request', body, {
     title: 'Send a request',
     intro: "Your request goes to the board and the manager. You'll get a private link to follow it and add details. Keep that link: anyone who has it can read the request.",

@@ -77,7 +77,8 @@ const libraryErrors = library ? validateLibrary(library, (f) => existsSync(join(
 const formsFile = readJson<FormsPack>('forms.json');
 const forms = formsFile && (Array.isArray(formsFile.forms) ? formsFile.forms : []);
 const formErrors = (forms || []).flatMap((f) =>
-  (f.replaces || []).filter((id) => !library?.documents?.some((d) => d.id === id)).map((id) => `form "${f.id}" replaces "${id}", which isn't in library.json`),
+  // validatePack says what's wrong with a list that isn't one.
+  (Array.isArray(f?.replaces) ? f.replaces : []).filter((id) => !library?.documents?.some((d) => d.id === id)).map((id) => `form "${f.id}" replaces "${id}", which isn't in library.json`),
 );
 
 const pack: Pack = {

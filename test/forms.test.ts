@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
-import { answerTable, answersFor, findForm, homeForStaff, readAnswers, requestFrom, startForm, totals, waitingFor } from '../src/forms.ts';
+import { answerTable, answersFor, findForm, homeForStaff, readAnswers, openForms, requestFrom, saveAnswers, startForm, totals, waitingFor } from '../src/forms.ts';
 import { homesFor, unlinkHome } from '../src/homes.ts';
 import { cookie, createSession, SESSION_COOKIE } from '../src/signin.ts';
 import type { FormDef, Pack } from '../src/types.ts';
@@ -285,6 +285,129 @@ test('a signed-in person has one answer on an open form; others can each send on
   assert.match((await call(env, `/forms/${key}`, { as: pat.as })).body, /You answered on [^<]+Sending this form again replaces/);
 });
 
+test('what is true when an answer is saved decides, not what was true when the page was read', async () => {
+  const { db, env } = setup();
+  const key = await startPoll(env);
+  const before = (await findForm(db, pack, key))!;
+  const save = (sender: Parameters<typeof saveAnswers>[3], form = before) => saveAnswers(db, form, '2026-12-23', sender, [{ id: 'question', label: 'Where?', type: 'choice', value: 'North side' }]);
+  const one = await person(env, 'one@example.org', [['h1', '2 Orchard Lane', 'owner']]);
+  const home = { id: 'h1', label: '2 Orchard Lane' };
+
+  // Two staff members type in the same address at once, and an owner answers while staff type in theirs.
+  assert.equal(await save({ addedBy: staff, about: { place: '4 Orchard Lane' } }), 'saved');
+  assert.equal(await save({ addedBy: staff, about: { place: '4 orchard lane' } }), 'taken');
+  assert.equal(await save({ personId: one.id, home, about: {} }), 'saved');
+  assert.equal(await save({ addedBy: staff, home, about: {} }), 'taken');
+  assert.deepEqual((await answersFor(db, key)).map((r) => [r.place, r.added_by]), [['4 Orchard Lane', staff], ['2 Orchard Lane', null]]);
+  const added = (await db.prepare("SELECT target FROM audit_log WHERE action = 'form:add-answer'").all()).results;
+  assert.equal(added.length, 1, 'an answer that was not kept is not logged');
+
+  // Staff close the form while someone is still sending it.
+  await call(env, `/desk/forms/${key}`, { fields: { action: 'close' } });
+  assert.equal(await save({ personId: one.id, home, about: {} }), 'closed');
+  assert.equal(await save({ addedBy: staff, about: { place: '6 Orchard Lane' } }), 'closed');
+  assert.equal((await answersFor(db, key)).length, 2);
+  assert.equal((await call(env, `/desk/forms/${key}?view=add`)).status, 303, 'no page to add one either');
+  const late = await call(env, `/desk/forms/${key}`, { fields: { action: 'add', place: '6 Orchard Lane', 'f-question': 'North side' } });
+  assert.equal(late.status, 422);
+  assert.match(late.body, /This form is closed\. Open it again/);
+  assert.match(late.body, /name="title"[^>]*value="Bench by the pond"/);
+
+  // A late RSVP on paper is still welcome.
+  const event = await start(env, rsvp);
+  await call(env, `/desk/forms/${event}`, { fields: { action: 'close' } });
+  assert.equal((await call(env, `/desk/forms/${event}`, { fields: { action: 'add', name: 'Lee', 'f-coming': 'No, sorry' } })).status, 303);
+});
+
+test('an answer from paper counts for its home as soon as the home is linked', async () => {
+  const { env } = setup();
+  const key = await startPoll(env);
+  await call(env, `/desk/forms/${key}`, { fields: { action: 'add', place: '10 orchard lane', 'f-question': 'North side' } });
+  const owner = await person(env, 'owner@example.org', [['h10', '10 Orchard Lane', 'owner']]);
+  assert.doesNotMatch((await call(env, '/me', { as: owner.as })).body, /Waiting for your answer/);
+  const page = (await call(env, `/forms/${key}`, { as: owner.as })).body;
+  assert.match(page, /The board or manager answered for 10 orchard lane/);
+  assert.doesNotMatch(page, /checked/);
+});
+
+test('an owners form keeps its thank-you words to owners', async () => {
+  const { env } = setup();
+  const key = await start(env, { ...poll, thanks: 'Meet us at the pond.' }, { 'label-question': 'Where?', 'options-question': 'Here\nThere' });
+  assert.doesNotMatch((await call(env, `/forms/${key}?sent=1`)).body, /Meet us at the pond/);
+  const one = await person(env, 'one@example.org', [['h1', '2 Orchard Lane', 'owner']]);
+  assert.match((await call(env, `/forms/${key}?sent=1`, { as: one.as })).body, /Meet us at the pond/);
+});
+
+test('an old form that is still open is never lost behind newer ones, and closed ones can all be found', async () => {
+  const { db, env } = setup();
+  await start(env, rsvp, { title: 'The oldest' }, new Date('2026-12-01T00:00:00Z'));
+  const add = db.prepare("INSERT INTO form_starts (key, template_id, title, form, closed_at, created_at, created_by) VALUES (?, 'rsvp', ?, ?, ?, ?, 'x')");
+  await db.batch(Array.from({ length: 260 }, (_, i) => add.bind(`rsvp/n-${i}`, `Newer ${i}`, JSON.stringify(rsvp), i < 200 ? null : '2026-12-20T00:00:00Z', `2026-12-10T00:00:${String(i).padStart(3, '0')}Z`)));
+  assert.equal((await openForms(db, pack)).filter((f) => f.started).length, 201);
+  assert.match((await call(env, '/forms')).body, /The oldest/);
+  const desk = (await call(env, '/desk/forms')).body;
+  assert.match(desk, /The oldest/);
+  assert.match(desk, /href="\/desk\/forms\?closed=all"/);
+  assert.doesNotMatch(desk, />Newer 200</);
+  assert.match((await call(env, '/desk/forms?closed=all')).body, />Newer 200</);
+});
+
+test('totals and the download cover every answer, and questions the pack no longer asks', async () => {
+  const { db, env } = setup();
+  const key = await start(env, rsvp);
+  const kept = JSON.stringify([{ id: 'coming', label: 'Will you be there?', type: 'choice', value: 'Yes' }, { id: 'adults', label: 'How many adults?', type: 'number', value: '1' }, { id: 'song', label: 'A [song](/library)?', type: 'text', value: 'Any' }]);
+  const add = db.prepare("INSERT INTO form_answers (form_key, name, answers, created_at, updated_at) VALUES (?, ?, ?, '2026-12-10T00:00:00Z', '2026-12-10T00:00:00Z')");
+  await db.batch(Array.from({ length: 2100 }, (_, i) => add.bind(key, `Guest ${i}`, kept)));
+  const desk = (await call(env, `/desk/forms/${key}`)).body;
+  assert.match(desk, /Answers \(2100\)/);
+  assert.match(desk, />2100<\/strong>/);
+  assert.match(desk, /These are the newest 300/);
+  assert.match(desk, /Guest 2099/);
+  assert.doesNotMatch(desk, /Guest 1799</);
+  const csv = (await call(env, `/desk/forms/${key}.csv`)).body.trim().split(/\r?\n/);
+  assert.equal(csv.length, 2101);
+  assert.match(csv[0], /,A song\?$/);
+});
+
+test('a hidden question never stops the browser from sending the form', async () => {
+  const { env } = setup();
+  const key = await start(env, rsvp);
+  const page = (await call(env, `/forms/${key}`)).body;
+  assert.match(page, /name="f-adults" inputmode="numeric" type="text"/);
+  assert.doesNotMatch(page, / novalidate/);
+  const dated = { ...rsvp, sections: [{ fields: [...rsvp.sections[0].fields, { id: 'arrive', type: 'date', label: 'When will you arrive?', only: { field: 'coming', is: ['Yes'] } }] }] } as FormDef;
+  assert.match((await call(env, `/forms/${await start(env, dated, { title: 'Weekend' })}`)).body, / novalidate>/);
+});
+
+test('fields with odd names are only data', async () => {
+  const { env } = setup();
+  const key = await start(env, rsvp);
+  const sent = await call(env, `/forms/${key}`, { fields: { constructor: 'x', toString: 'y', __proto__x: 'z', name: 'Pat', 'f-coming': 'No, sorry' } });
+  assert.equal(sent.status, 303);
+});
+
+test('links that bring words to a request keep them, and a page of only special forms has no empty form', async () => {
+  const { env } = setup();
+  const kept = await call(env, '/request?kind=architectural&part=gutters&body=My+new+gutters');
+  assert.equal(kept.status, 200);
+  assert.match(kept.body, /name="kind" value="architectural" checked/);
+  assert.match(kept.body, /My new gutters/);
+  const kinds = ['maintenance', 'architectural', 'records', 'question', 'concern', 'other'];
+  const every = { ...pack, forms: kinds.map((kind) => ({ ...change, id: `ask-${kind}`, kind, replaces: undefined })) } as Pack;
+  assert.deepEqual(formProblems(every), []);
+  const page = (await call(env, '/request', { p: every })).body;
+  assert.match(page, /href="\/forms\/ask-records"/);
+  assert.doesNotMatch(page, /action="\/request"/);
+});
+
+test('a started form keeps its address when the pack has no public forms left', async () => {
+  const { env } = setup();
+  const key = await start(env, rsvp);
+  const p = { ...pack, forms: pack.forms!.filter((f) => f.who === 'staff') } as Pack;
+  assert.equal((await call(env, `/forms/${key}`, { p })).status, 200);
+  assert.equal((await call(env, '/forms', { p })).status, 404);
+});
+
 test('staff-only forms stay on the desk', async () => {
   const { db, env } = setup();
   assert.equal((await call(env, '/forms/owner-votes')).status, 404);
@@ -348,6 +471,11 @@ test('the pack check catches forms that would not work', () => {
   assert.match(problems((f) => (f.note = 'See [this](javascript:alert)')), /links to "javascript:alert"/);
   assert.match(problems((f) => (f.sections[0].fields[1].id = 'change')), /twice/);
   assert.match(problems((f) => (f.template = true)), /can't be a template/);
+  assert.match(problems((f) => (f.kind = 'constructor')), /needs a kind/);
+  for (const [name, edit] of Object.entries<(f: FormDef) => void>({
+    note: (f) => (f.note = 5 as never), button: (f) => (f.button = {} as never), 'section 1 title': (f) => (f.sections[0].title = [] as never), 'question "describe" hint': (f) => (f.sections[0].fields[1].hint = 1 as never),
+  })) assert.match(problems(edit), new RegExp(`${name} must be words`));
+  assert.match(problems((f) => (f.replaces = 'exterior-change-form' as never)), /must be a list of document ids/);
   assert.match(problems((f) => f.sections[0].fields.push({ id: 'files', type: 'files', label: 'Photos' }), rsvp), /only request forms/);
   assert.match(problems((f) => (f.about = { place: 'required' }), poll), /already knows the address/);
   assert.match(problems(() => {}, poll, { ...pack.community, signIn: undefined }), /needs signIn/);

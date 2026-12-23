@@ -25,7 +25,7 @@ const FORM_STYLE = `
 form.stack .radio.agree{align-items:flex-start;padding:10px 0}.radio.agree input{margin-top:2px}
 .events .qa{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px 20px}.events .qa .long{grid-column:1/-1}
 main section+section{margin-top:32px}form .form-part+.form-part,aside section+section{margin-top:0}
-input[type=date],input[type=number]{width:100%;max-width:240px;min-height:48px;padding:10px 12px;border:1px solid var(--muted);border-radius:6px;background:var(--raised);color:var(--ink);font:17px/1.4 var(--body)}
+input[type=date],input.number{width:100%;max-width:240px;min-height:48px;padding:10px 12px;border:1px solid var(--muted);border-radius:6px;background:var(--raised);color:var(--ink);font:17px/1.4 var(--body)}
 .when{font-size:15px;color:var(--muted);margin:0 0 4px}
 .onpaper{display:none}
 main>.problems{max-width:720px}
@@ -69,9 +69,13 @@ class Conditions {
   }
 }
 
+/** Kept apart from `optionId`: a question named "color-1" isn't the second answer to "color". */
+const controlId = (field: { id: string }) => `q-${field.id}`;
+
 function fieldHtml(f: FormField, typed: Typed, conditions: Conditions, always: boolean): string {
   const { cls, note } = conditions.use(f.only);
   const name = inputName(f);
+  const id = controlId(f);
   const values = typed[name] || [];
   const value = e(values[0] || '');
   // The browser can't be told a hidden question is required, so the site checks those itself.
@@ -92,18 +96,19 @@ function fieldHtml(f: FormField, typed: Typed, conditions: Conditions, always: b
     case 'agree':
       return wrap(`<label class="radio agree"><input type="checkbox" name="${name}" value="Yes"${values.length ? ' checked' : ''}${must}> <span>${inline(f.label)}${hint}</span></label>`);
     case 'paragraph':
-      return wrap(`<label for="${name}">${inline(f.label)}${hint}</label><textarea id="${name}" name="${name}" maxlength="${f.max ?? FORM_MAX.paragraph}"${must}>${value}</textarea>`);
+      return wrap(`<label for="${id}">${inline(f.label)}${hint}</label><textarea id="${id}" name="${name}" maxlength="${f.max ?? FORM_MAX.paragraph}"${must}>${value}</textarea>`);
     case 'date':
-      return wrap(`<label for="${name}">${inline(f.label)}${hint}</label><input id="${name}" name="${name}" type="date" value="${value}"${must}>`);
+      return wrap(`<label for="${id}">${inline(f.label)}${hint}</label><input id="${id}" name="${name}" type="date" value="${value}"${must}>`);
     case 'number':
-      return wrap(`<label for="${name}">${inline(f.label)}${hint}</label><input id="${name}" name="${name}" type="number" inputmode="numeric" min="0" max="${f.max ?? FORM_MAX.number}" step="1" value="${value}"${must}>`);
+      // A browser won't send a form while a number it can't show is out of range, so one that can be hidden is checked by the site.
+      return wrap(`<label for="${id}">${inline(f.label)}${hint}</label><input class="number" id="${id}" name="${name}" inputmode="numeric" ${always && !f.only ? `type="number" min="0" max="${f.max ?? FORM_MAX.number}" step="1"` : 'type="text" maxlength="9"'} value="${value}"${must}>`);
     default:
-      return wrap(`<label for="${name}">${inline(f.label)}${hint}</label><input id="${name}" name="${name}" type="text" maxlength="${f.max ?? FORM_MAX.text}" value="${value}"${must}>`);
+      return wrap(`<label for="${id}">${inline(f.label)}${hint}</label><input id="${id}" name="${name}" type="text" maxlength="${f.max ?? FORM_MAX.text}" value="${value}"${must}>`);
   }
 }
 
 /** A form's own questions, and the CSS that shows the right ones. */
-function questions(def: FormDef, typed: Typed, uploads: boolean): { html: string; style: string } {
+function questions(def: FormDef, typed: Typed, uploads: boolean): { html: string; style: string; unchecked: string } {
   const conditions = new Conditions(def);
   const html = def.sections
     .map((s, i) => {
@@ -115,7 +120,9 @@ function questions(def: FormDef, typed: Typed, uploads: boolean): { html: string
       return `<section class="form-part${cls}"${s.title ? ` aria-labelledby="part-${i}"` : ''}>${s.title ? `<h2 id="part-${i}">${e(s.title)}</h2>` : ''}${note}${s.text ? `<p>${inline(s.text)}</p>` : ''}${fields.join('')}</section>`;
     })
     .join('');
-  return { html, style: FORM_STYLE + conditions.style() };
+  // The same goes for a half-typed date in a hidden question. There the site checks the whole form.
+  const hidesDate = def.sections.some((s) => s.fields.some((f) => f.type === 'date' && (s.only || f.only)));
+  return { html, style: FORM_STYLE + conditions.style(), unchecked: hidesDate ? ' novalidate' : '' };
 }
 
 const ABOUT_FIELDS: Record<About, { label: string; staffLabel: string; type: string; complete: string }> = {
@@ -175,7 +182,7 @@ function earlierNote(form: LiveForm, fill: FillIn): string {
 export function fillPage(pack: Pack, form: LiveForm, fill: FillIn): string {
   const { def } = form;
   const isRequest = def.becomes === 'request';
-  const { html, style } = questions(def, fill.typed, fill.uploads);
+  const { html, style, unchecked } = questions(def, fill.typed, fill.uploads);
   const picked = fill.typed.home?.[0];
   const home = !perHome(def)
     ? ''
@@ -194,7 +201,7 @@ ${def.note ? `<div class="callout" style="max-width:720px"><p style="margin:0">$
 ${isRequest && fill.signedInAs ? `<p class="card noprint" style="max-width:720px">You're signed in as <strong>${e(fill.signedInAs)}</strong>. This request will also be on <a href="/me">your home page</a>.</p>` : ''}
 ${problemsBox(fill.problems)}
 ${earlierNote(form, fill)}
-<form class="stack fill" method="post" action="/forms/${e(form.key)}"${upload ? ' enctype="multipart/form-data"' : ''}>
+<form class="stack fill" method="post" action="/forms/${e(form.key)}"${upload ? ' enctype="multipart/form-data"' : ''}${unchecked}>
 ${about || home ? `<section class="form-part about" aria-label="About you">${home}${about}</section>` : ''}
 ${html}
 <div class="trap" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
@@ -262,7 +269,7 @@ function openBadge(f: LiveForm): string {
 }
 
 /** /desk/forms: what's open, the records staff keep, and the templates to start from. */
-export function deskForms(pack: Pack, staff: string, forms: DeskForm[], canAct: boolean): string {
+export function deskForms(pack: Pack, staff: string, forms: DeskForm[], canAct: boolean, moreClosed = false): string {
   const templates = (pack.forms || []).filter((f) => f.template);
   const started = forms.filter((f) => f.started);
   const requests = forms.filter((f) => !f.started && f.def.becomes === 'request');
@@ -273,7 +280,7 @@ export function deskForms(pack: Pack, staff: string, forms: DeskForm[], canAct: 
     `<tr><th scope="row"><a href="/desk/forms/${e(f.key)}">${e(f.title)}</a><br><small>${e(WHO_WORDS[whoFor(f.def)])}</small></th><td>${middle}</td><td>${f.answers}</td><td>${f.last ? e(stampText(f.last)) : '<small>None yet</small>'}</td></tr>`;
   const body = main(`${deskHead(staff, 'Forms')}
 <section aria-labelledby="h-started" style="margin-top:24px"><h2 id="h-started">Started by staff</h2>
-${started.length ? table(['Form', 'Status', 'Answers', 'Last answer'], started.map((f) => row(f, openBadge(f)))) : '<p>None yet. Start one from a template below.</p>'}</section>
+${started.length ? table(['Form', 'Status', 'Answers', 'Last answer'], started.map((f) => row(f, openBadge(f)))) : '<p>None yet. Start one from a template below.</p>'}${moreClosed ? '<p><a href="/desk/forms?closed=all">Show every closed form</a></p>' : ''}</section>
 ${templates.length ? `<section aria-labelledby="h-tpl"><h2 id="h-tpl">Templates</h2><ul class="doclist">${templates
     .map((t) => `<li class="card"><h3>${e(t.title)}</h3><p>${e(t.summary)}</p><p class="meta">${e(WHO_WORDS[whoFor(t)])}</p>${canAct ? `<p style="margin:0"><a class="btn outline" href="/desk/forms/new?from=${e(t.id)}">Start one<span class="sr">: ${e(t.title)}</span></a></p>` : ''}</li>`)
     .join('')}</ul></section>` : ''}
@@ -326,6 +333,9 @@ function whoSent(form: LiveForm, a: AnswerRow): string {
   return `${name ? `<strong>${e(name)}</strong>` : ''}${a.name && a.place ? ` · ${e(a.place)}` : ''}${contact ? `<br><small>${contact}</small>` : ''}`;
 }
 
+/** The most answers one page lists. Totals and the download always cover every answer. */
+const SHOWN = 300;
+
 export interface DeskFormView {
   link: string;
   rows: AnswerRow[];
@@ -344,9 +354,10 @@ export function deskForm(pack: Pack, staff: string, form: LiveForm, view: DeskFo
   const act = (action: string, inner: string) => `<form method="post" action="${e(here)}" class="inline-form"><input type="hidden" name="action" value="${action}">${inner}</form>`;
   const remove = (a: AnswerRow) => (canAct ? `<details class="remove"><summary>Remove</summary>${act('remove', `<input type="hidden" name="answer" value="${a.id}"><button class="btn outline" type="submit">Yes, remove this ${forStaff ? 'record' : 'answer'}</button>`)}</details>` : '');
   const meta = (a: AnswerRow) => `${e(stampText(a.updated_at))}${a.updated_at !== a.created_at ? ' (changed)' : ''}${a.added_by ? ` · added by ${e(a.added_by)}` : ''}`;
+  const shown = rows.slice(-SHOWN);
   const list = !rows.length
     ? `<p>${forStaff ? 'Nothing here yet.' : 'No answers yet.'}</p>`
-    : `<ol class="events">${(forStaff ? [...rows].reverse() : rows)
+    : `${shown.length < rows.length ? `<p>These are the newest ${SHOWN}. ${forStaff ? 'The download has' : 'The totals and the download cover'} them all.</p>` : ''}<ol class="events">${(forStaff ? [...shown].reverse() : shown)
         .map((a) => `<li><p class="meta">${meta(a)}</p>${whoSent(form, a) ? `<p style="margin:0 0 8px">${whoSent(form, a)}</p>` : ''}${answerList(parseAnswers(a.answers) || [])}${remove(a)}</li>`)
         .join('')}</ol>`;
   const { started } = form;
@@ -379,7 +390,7 @@ ${list}</section>
 export function addPage(pack: Pack, staff: string, form: LiveForm, typed: Typed, problems: string[], homes: string[]): string {
   const { def } = form;
   const forStaff = whoFor(def) === 'staff';
-  const { html, style } = questions(def, typed, false);
+  const { html, style, unchecked } = questions(def, typed, false);
   const home = perHome(def)
     ? `<div><label for="place">Which home is it for? <span class="hint">The address. Each home has one answer.</span></label><input id="place" name="place" type="text" list="homes" maxlength="${ABOUT_MAX.place}" required value="${e(typed.place?.[0] || '')}"><datalist id="homes">${homes.map((h) => `<option value="${e(h)}"></option>`).join('')}</datalist></div>`
     : '';
@@ -388,7 +399,7 @@ export function addPage(pack: Pack, staff: string, form: LiveForm, typed: Typed,
 ${def.note ? `<div class="callout" style="max-width:720px"><p style="margin:0">${inline(def.note)}</p></div>` : ''}
 ${forStaff ? '' : '<p style="max-width:720px">For an answer that came on paper, by phone or in person. Your name is kept with it.</p>'}
 ${problemsBox(problems)}
-<form class="stack fill" method="post" action="/desk/forms/${e(form.key)}"><input type="hidden" name="action" value="add">
+<form class="stack fill" method="post" action="/desk/forms/${e(form.key)}"${unchecked}><input type="hidden" name="action" value="add">
 ${home || about ? `<section class="form-part" aria-label="Who it's from">${home}${about}</section>` : ''}
 ${html}
 <div><button class="btn" type="submit">${e(forStaff ? def.button || 'Save the record' : 'Add the answer')}</button></div></form>`);

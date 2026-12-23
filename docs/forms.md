@@ -24,9 +24,9 @@ A form with `"template": true` is a pattern. Staff start it from `/desk/forms` a
 ## The pages
 
 - **`/forms`**: the open forms anyone can fill in.
-- **`/forms/<id>`** and **`/forms/<id>/<name>`**: a form, and one started from a template. Printed, the page is a blank paper form with every question on it.
+- **`/forms/<id>`** and **`/forms/<id>/<name>`**: a form, and one started from a template. Printed, the page is a paper form with every question on it: blank to fill in by hand, or with what the person has typed so far.
 - **`/me`**: a signed-in person's open forms that still wait for an answer.
-- **`/desk/forms`**: start a form, open its answers, close it or open it again. Staff can type in an answer that came on paper or by phone, and remove one. Starting, changing, closing, adding and removing go in the audit log.
+- **`/desk/forms`**: start a form, open its answers, close it or open it again. Staff can type in an answer that came on paper or by phone, and remove one. An answer staff add never replaces one that is there, and a form with one answer per home takes none once it's closed. Starting, changing, closing, adding and removing go in the audit log.
 
 ## Questions that depend on an answer
 

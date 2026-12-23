@@ -13,7 +13,7 @@ import { toCsv } from './csv.ts';
 import { homeLabels, homesFor, type HomeRow } from './homes.ts';
 import { timeZoneOf } from './requests.ts';
 import {
-  answerCounts, answersFor, answerTable, changeForm, closeForm, earlierAnswers, findForm, homeForStaff, homesThatCount, listForms, perHome, readAbout, readAnswers,
+  answerCounts, answersFor, answerTable, changeForm, closedForms, closeForm, earlierAnswers, findForm, homeForStaff, homesThatCount, openForms, perHome, readAbout, readAnswers,
   removeAnswer, reopenForm, requestCounts, requestFrom, saveAnswers, startForm, totals, typedAgain, typedFrom, whoFor, type LiveForm, type Typed,
 } from './forms.ts';
 import { addPage, deskForm, deskForms, fillPage, formsPage, shutPage, startPage, thanksPage } from './pages-forms.ts';
@@ -64,7 +64,7 @@ export async function formRoutes(request: Request, url: URL, key: string | undef
 
   if (!key) {
     if (isPost) return http.refused(405, 'Nothing to send here.');
-    const open = (await listForms(db, pack, now)).filter((f) => f.open && whoFor(f.def) !== 'staff');
+    const open = (await openForms(db, pack, now)).filter((f) => whoFor(f.def) !== 'staff');
     const homes = person ? await homesFor(db, person.id) : [];
     const mine = open.filter((f) => !perHome(f.def) || homesThatCount(f.def, homes).length);
     return http.page(formsPage(pack, mine, !person && signinOn && mine.length < open.length));
@@ -72,10 +72,11 @@ export async function formRoutes(request: Request, url: URL, key: string | undef
 
   const form = await findForm(db, pack, key, now);
   if (!form || whoFor(form.def) === 'staff') return http.notFound();
-  if (!isPost && url.searchParams.has('sent')) return http.page(thanksPage(pack, form, Boolean(person)));
-  if (!form.open) return http.page(shutPage(pack, form, 'closed'), isPost ? 409 : 200);
   const homes = await mayAnswer(db, form, person);
-  if (perHome(form.def) && !homes.length) return http.page(shutPage(pack, form, person ? 'no-home' : signinOn ? 'sign-in' : 'sign-in-off'), isPost ? 403 : 200);
+  const allowed = !perHome(form.def) || homes.length > 0;
+  if (!isPost && allowed && url.searchParams.has('sent')) return http.page(thanksPage(pack, form, Boolean(person)));
+  if (!form.open) return http.page(shutPage(pack, form, 'closed'), isPost ? 409 : 200);
+  if (!allowed) return http.page(shutPage(pack, form, person ? 'no-home' : signinOn ? 'sign-in' : 'sign-in-off'), isPost ? 403 : 200);
 
   const isRequest = form.def.becomes === 'request';
   const earlier = person && !isRequest ? await earlierAnswers(db, form, person.id, homes) : [];
@@ -114,9 +115,12 @@ export async function formRoutes(request: Request, url: URL, key: string | undef
   if (problems.length) return page(typed, [...problems, ...again], 422);
 
   if (isRequest) return sending.send(requestFrom(form.def, answers, about), attached.files);
-  await saveAnswers(db, form.key, { personId: person?.id, home, about }, answers, now);
+  const saved = await saveAnswers(db, form, today(timeZoneOf(pack), now), { personId: person?.id, home, about }, answers, now);
+  if (saved !== 'saved') return http.page(shutPage(pack, form, 'closed'), 409);
   return http.redirect(`/forms/${form.key}?sent=1`);
 }
+
+const alreadyHas = (place: string) => `${place} already has an answer. If this one replaces it, remove that one first.`;
 
 /** /desk/forms: starting forms, and what came in. */
 export async function deskFormRoutes(request: Request, url: URL, path: string, db: Database, pack: Pack, user: DeskUser, http: FormHttp, now = new Date()): Promise<Response> {
@@ -129,11 +133,12 @@ export async function deskFormRoutes(request: Request, url: URL, path: string, d
   if (path === '/desk/forms') {
     if (isPost) return http.refused(405, 'Nothing to send here.');
     const [answers, requests] = [await answerCounts(db), await requestCounts(db)];
-    const forms = (await listForms(db, pack, now)).map((f) => {
+    const closed = await closedForms(db, pack, url.searchParams.get('closed') === 'all' ? 5000 : 50, now);
+    const forms = [...(await openForms(db, pack, now)), ...closed.forms].map((f) => {
       const count = (f.def.becomes === 'request' ? requests : answers).get(f.key);
       return { ...f, answers: count?.n ?? 0, last: count?.last ?? null };
     });
-    return http.page(deskForms(pack, staff, forms, user.canAct));
+    return http.page(deskForms(pack, staff, forms, user.canAct, closed.more));
   }
 
   if (path === '/desk/forms/new') {
@@ -158,10 +163,13 @@ export async function deskFormRoutes(request: Request, url: URL, path: string, d
   }
 
   const adding = async (problems: string[] = []) => http.page(addPage(pack, staff, form, typed, problems, perHome(form.def) ? await homeLabels(db) : []), problems.length ? 422 : 200);
+  // Where each home has one answer, closing the form ends the count, on paper too.
+  const canAdd = form.open || !perHome(form.def);
+  const closedNow = 'This form is closed. Open it again to add an answer.';
   let problems: string[] = [];
   if (isPost) {
     const action = typed.action?.[0];
-    if (action === 'add') {
+    if (action === 'add' && canAdd) {
       const { answers, problems: wrong } = readAnswers(form.def, typed);
       const { about, problems: aboutWrong } = readAbout(form.def, typed);
       wrong.unshift(...aboutWrong);
@@ -169,30 +177,32 @@ export async function deskFormRoutes(request: Request, url: URL, path: string, d
       if (perHome(form.def)) {
         const found = await homeForStaff(db, form.key, (typed.place?.[0] || '').slice(0, 200));
         if (!found.place) wrong.unshift('Fill in which home it is for.');
-        else if (found.taken) wrong.unshift(`${found.place} already has an answer. If this one replaces it, remove that one first.`);
+        else if (found.taken) wrong.unshift(alreadyHas(found.place));
         about.place = found.place;
         home = found.home;
       }
       if (wrong.length) return adding(wrong);
-      await saveAnswers(db, form.key, { home, addedBy: staff, about }, answers, now);
-      return http.redirect(`${here}?added=1`);
+      const saved = await saveAnswers(db, form, today(timeZoneOf(pack), now), { home, addedBy: staff, about }, answers, now);
+      if (saved === 'saved') return http.redirect(`${here}?added=1`);
+      return adding([saved === 'taken' ? alreadyHas(about.place || '') : closedNow]);
     }
     if (action === 'remove') {
       await removeAnswer(db, form.key, Number(typed.answer?.[0]), staff, now);
       return http.redirect(`${here}?removed=1`);
     }
-    if (form.started && (action === 'close' || action === 'reopen' || action === 'change')) {
+    if (action === 'add') problems = [closedNow];
+    else if (form.started && (action === 'close' || action === 'reopen' || action === 'change')) {
       if (action === 'close') await closeForm(db, form, staff, now);
       else if (action === 'reopen') await reopenForm(db, pack, form, staff, now);
       else problems = await changeForm(db, pack, form, staff, typed, now);
       if (!problems.length) return http.redirect(here);
     } else problems = ['Unknown action.'];
   }
-  if (!isPost && url.searchParams.get('view') === 'add') return user.canAct ? adding() : http.redirect(here);
+  if (!isPost && url.searchParams.get('view') === 'add') return user.canAct && canAdd ? adding() : http.redirect(here);
 
   const rows = await answersFor(db, form.key);
   const has = (k: string) => url.searchParams.has(k);
   const notice = isPost ? '' : has('started') ? 'The form is open. Share its link with the people it is for.' : has('added') ? 'Saved.' : has('removed') ? 'Removed.' : '';
-  const settings: Typed = problems.length ? typed : { title: [form.title], details: [form.details || ''], closes_on: [form.closesOn || ''] };
+  const settings: Typed = typed.action?.[0] === 'change' ? typed : { title: [form.title], details: [form.details || ''], closes_on: [form.closesOn || ''] };
   return http.page(deskForm(pack, staff, form, { link: `${url.origin}/forms/${form.key}`, rows, totals: whoFor(form.def) === 'staff' ? [] : totals(form.def, rows), typed: settings, problems, notice, canAct: user.canAct }), problems.length ? 422 : 200);
 }
