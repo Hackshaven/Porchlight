@@ -33,8 +33,8 @@ interface SamplePerson {
 
 interface SampleEvent {
   ago: number;
-  /** 'requester', or 'staff' for the manager. */
-  by: 'requester' | 'staff';
+  /** 'requester', 'staff' for the manager, or 'board' for someone on the board. */
+  by: 'requester' | 'staff' | 'board';
   kind: EventRow['kind'];
   text: string;
 }
@@ -54,6 +54,8 @@ interface SampleRequest {
   status: Status;
   ago: number;
   events?: SampleEvent[];
+  /** The person who sent it asked that only the board see it. */
+  boardOnly?: boolean;
   /** Days ago staff marked an architectural application complete. */
   completeAgo?: number;
   /** What the person answered, when it came in on one of the pack's forms. Its title and body come from these. */
@@ -152,6 +154,15 @@ export const REQUESTS: SampleRequest[] = [
     id: 'C-0001', kind: 'concern', title: 'Camper parked in a guest space', where: 'Guest spaces at the end of Maple Court', status: 'new', ago: 2,
     body: 'A camper has been in the guest spaces since last week. There is nowhere for visitors to park.',
   },
+  {
+    id: 'C-0002', kind: 'concern', title: 'No answer from the management company', where: '16 Maple Court', status: 'reviewing', ago: 4, boardOnly: true,
+    body: 'I have called the management company three times this month about the light by the mailboxes and nobody has called back. I would like the board to know.',
+    name: 'Alex Kim', email: 'alex.kim@example.org',
+    events: [
+      { ago: 3, by: 'board', kind: 'reply', text: 'Thank you for telling us. The board will bring this up with the company and write back here.' },
+      { ago: 3, by: 'board', kind: 'status', text: 'reviewing' },
+    ],
+  },
 ];
 
 const DAY = 86_400_000;
@@ -168,7 +179,7 @@ function startOfDay(timeZone: string, now: Date): number {
 }
 
 /** Fills an empty sandbox with the made-up people and requests. */
-export async function loadSamples(db: Database, pack: Pack, staff: string, now = new Date()): Promise<void> {
+export async function loadSamples(db: Database, pack: Pack, staff: string, manager: string, now = new Date()): Promise<void> {
   // Counted from the start of the community's day, so every copy made that day holds the same
   // times: a form someone opened in the shared copy still fits the copy their first save makes.
   const start = startOfDay(timeZoneOf(pack), now);
@@ -198,10 +209,10 @@ export async function loadSamples(db: Database, pack: Pack, staff: string, now =
     const def = r.form && pack.forms?.find((f) => f.id === r.form!.id);
     const sent = def ? requestFrom(def, readAnswers(def, r.form!.typed, pack).answers, {}) : r;
     add(
-      `INSERT INTO requests (id, kind, tracking_hash, home_id, opened_by, where_text, part_id, title, body, urgency, contact_name, contact_email, contact_phone, status, created_at, updated_at, closed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO requests (id, kind, tracking_hash, home_id, opened_by, where_text, part_id, title, body, urgency, contact_name, contact_email, contact_phone, status, created_at, updated_at, closed_at, board_only)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       r.id, r.kind, await hashToken(token), home, r.person ?? null, r.where, r.part ?? null, sent.title, sent.body, r.urgency ?? 'routine',
-      r.name ?? null, r.email ?? null, r.phone ?? null, r.status, at(r.ago), updated, r.status === 'closed' ? updated : null,
+      r.name ?? null, r.email ?? null, r.phone ?? null, r.status, at(r.ago), updated, r.status === 'closed' ? updated : null, r.boardOnly ? 'sender' : null,
     );
     if ('form' in sent && 'answers' in sent.form!) add('INSERT INTO request_answers (request_id, form_id, answers) VALUES (?, ?, ?)', r.id, sent.form.id, sent.form.answers);
     if ('spot' in sent && sent.spot) add("INSERT INTO map_places (request_id, lon, lat, source, at, actor) VALUES (?, ?, ?, 'map', ?, 'requester')", r.id, sent.spot.lon, sent.spot.lat, at(r.ago));
@@ -216,9 +227,9 @@ export async function loadSamples(db: Database, pack: Pack, staff: string, now =
     if (r.completeAgo !== undefined && days) {
       const due = dueDate(day(r.completeAgo), days, 'calendar');
       add('INSERT INTO clocks (request_id, rule_id, label, citation, started_on, due_on) VALUES (?, ?, ?, ?, ?, ?)', r.id, 'architectural-decision', 'Architectural decision', `${days} days from a complete application`, day(r.completeAgo), due);
-      event(r.id, at(r.completeAgo), staff, 'clock', `Application marked complete. Decision due by ${showDate(due)}.`);
+      event(r.id, at(r.completeAgo), manager, 'clock', `Application marked complete. Decision due by ${showDate(due)}.`);
     }
-    events.forEach((ev, i) => event(r.id, at(ev.ago, i + 1), ev.by === 'staff' ? staff : 'requester', ev.kind, ev.text));
+    events.forEach((ev, i) => event(r.id, at(ev.ago, i + 1), ev.by === 'staff' ? manager : ev.by === 'board' ? staff : 'requester', ev.kind, ev.text));
   }
   for (const [prefix, value] of counters) add('INSERT INTO counters (prefix, value) VALUES (?, ?)', prefix, value);
   if (pack.map) mapSamples(add, at, pack.map.manifest.areas[0], staff);

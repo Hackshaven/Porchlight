@@ -33,13 +33,13 @@ export function withDemoBar(html: string, pack: Pack, side = ''): string {
 export const SIDES = {
   request: '<p>Please use made-up details. No email is really sent.</p>',
   forms: '<p>Please use made-up details. No email is really sent.</p><a href="/desk/forms">See what staff see</a>',
-  deskForms: '<p>This is what the board and the manager see. Start a form from a template, then answer it yourself.</p><a href="/forms">See what residents see</a>',
+  deskForms: '<p>This is what staff see. Start a form from a template, then answer it yourself.</p><a href="/forms">See what residents see</a>',
   faq: '<p>This is what residents see. Staff write and edit these answers.</p><a href="/desk/answers">Edit them as staff</a>',
-  deskAnswers: '<p>This is what the board and the manager see. Change an answer and publish it, then look at the site.</p><a href="/faq">See what residents see</a>',
-  desk: '<p>This is what the board and the manager see. On a real site, only people on the staff list can open it.</p>',
-  deskHome: '<p>This is what the board and the manager see. On a real site, only people on the staff list can open it.</p><a href="/demo/desk?as=requests">See it with requests only</a>',
+  deskAnswers: '<p>This is what staff see. Change an answer and publish it, then look at the site.</p><a href="/faq">See what residents see</a>',
+  desk: '<p>This is what staff see. On a real site, only people on the staff list can open it.</p>',
+  deskHome: '<p>This is what staff see. On a real site, only people on the staff list can open it.</p><a href="/demo/desk?as=requests">See it with requests only</a>',
   requestsOnly: '<p>This is the desk for someone the board lets into requests and nothing else, such as a manager.</p><a href="/demo/desk">Open the whole desk</a>',
-  deskRequest: (link: string) => `<p>This is what the manager sees. Post a reply or change the status, then look at the other side.</p><a href="${e(link)}">See what the resident sees</a>`,
+  deskRequest: (link: string, boardOnly: boolean) => `<p>${boardOnly ? "This is what the board sees. The manager's sign-in can't open it." : 'This is what the board and the manager see.'} Post a reply or change the status, then look at the other side.</p><a href="${e(link)}">See what the resident sees</a>`,
   tracking: (id: string) => `<p>This is the private page a resident gets for a request.</p><a href="/desk/r/${e(id)}">Open it on the staff desk</a>`,
   me: '<p>This is what an owner sees after signing in.</p>',
   signin: '<p>On a real site this emails a code. Here you can sign in as a made-up owner, or type any address and read the code on the Emails page.</p><form method="post" action="/demo/signin"><button class="btn" type="submit">Sign in as Jordan Lee</button></form>',
@@ -117,6 +117,7 @@ ${pack.map?.manifest.flat ? '<li>Open <a href="/forms/repair">the repair form</a
 ${pack.forms ? '<li>Fill in <a href="/forms/exterior-change">an exterior change request</a>: pick a fence or solar panels and the form asks about them. Then <a href="/desk/forms">start an RSVP or a straw poll</a> from a template and watch the totals.</li>' : ''}
 <li>See <a href="/me">an owner's page</a> as Jordan Lee, with their paint colors and requests.</li>
 <li>Open <a href="/demo/desk?as=requests">the desk with requests only</a>, for a manager who shouldn't read the board's own work.</li>
+<li>Send <a href="/request?kind=concern&amp;to=board">a concern only the board sees</a>. It shows on the whole desk, and not on <a href="/demo/desk?as=requests">the manager's</a>.</li>
 <li><a href="/desk/people">Link a new owner to their home</a>, the way a manager would after checking the owner list.</li>
 ${pack.faq ? '<li>Search <a href="/faq?q=fense">the questions and answers</a>, misspelled on purpose. Then <a href="/desk/answers">edit one as staff</a>, publish it and see it change.</li>' : ''}
 ${helper ? `<li><a href="/ask">Ask ${e(helper)}</a> how tall a fence can be, in any language. The answer shows where it comes from.</li>` : ''}

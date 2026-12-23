@@ -67,6 +67,16 @@ export function staffList(settings: AccessSettings): string[] {
   return listOf(settings.staffEmails).filter((email) => !requestsOnly.includes(email));
 }
 
+/**
+ * Whether the request form may offer "only the board". It says the manager won't see the request, so it
+ * is offered only when that is true: the board has a list, and the manager's own address isn't on it.
+ */
+export function canKeepToBoard(settings: AccessSettings, managerEmail?: string): boolean {
+  const board = staffList(settings);
+  if (!board.length || (!managerEmail && !listOf(settings.requestStaffEmails).length)) return false;
+  return !managerEmail || !board.includes(managerEmail.trim().toLowerCase());
+}
+
 function staffMember(settings: AccessSettings, email: string): DeskUser | null {
   if (listOf(settings.requestStaffEmails).includes(email)) return { who: email, canAct: true, requestsOnly: true };
   return staffList(settings).includes(email) ? { who: email, canAct: true } : null;

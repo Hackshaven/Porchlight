@@ -169,6 +169,8 @@ export interface Part {
   label: string;
   /** Where the part sits on the house drawing. Defaults to the part id when that is a spot name. */
   spot?: Spot;
+  /** Other names people use for it, so the helper finds it: "entry door", "HVAC". */
+  words?: string[];
   byHomeType: Record<string, PartRule>;
 }
 
@@ -286,13 +288,20 @@ export interface LibraryEntry {
   file: string;
   textFrom: TextFrom;
   /** Where the original lives, so readers can check it. */
-  source?: { label?: string; url?: string };
+  source?: {
+    label?: string;
+    url?: string;
+    /** Of the original this text was made from, so scripts/sync-library.ts can tell when a Google Drive file was replaced. */
+    sha256?: string;
+  };
   /** Labels for page ranges in a file that bundles several documents. */
   parts?: Array<{ from: number; to: number; label: string }>;
 }
 
 export interface LibraryManifest {
   documents: LibraryEntry[];
+  /** A shared Google Drive folder to watch for new and missing PDFs. `ignore` lists file ids that don't belong in the library. */
+  folder?: { url: string; ignore?: string[] };
 }
 
 /** A column of the board's project list or calendar, as the spreadsheet it comes from names it. */

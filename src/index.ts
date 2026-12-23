@@ -7,7 +7,7 @@ import packJson from './generated/pack.json' with { type: 'json' };
 import type { Pack } from './types.ts';
 import type { Database } from './db.ts';
 import { customPage, explorer, hasForms, notFound, paint, porch } from './render.ts';
-import { deskUser, mayOpenDesk, staffList, type DeskUser } from './access.ts';
+import { canKeepToBoard, deskUser, mayOpenDesk, staffList, type AccessSettings, type DeskUser } from './access.ts';
 import { FEED_PATH, feedFor } from './feeds.ts';
 import { deskFormRoutes, FORM_PATH, formRoutes, type FormHttp, type Sending } from './form-routes.ts';
 import { fieldOf, formForKind, waitingFor } from './forms.ts';
@@ -30,7 +30,7 @@ import {
   type Status,
 } from './requests.ts';
 import { desk, deskRequest, notSetUp, requestForm, requestsOnlyPage, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
-import { getDocument, listDocuments, readPage, searchLibrary } from './library.ts';
+import { getDocument, lastChecked, listDocuments, readPage, searchLibrary } from './library.ts';
 import { documentPage, libraryEmpty, libraryHome, pageView } from './pages-library.ts';
 import { askLibrary, QUESTION_MAX, type AiBinding } from './ask.ts';
 import { askPage } from './pages-ask.ts';
@@ -396,6 +396,17 @@ function refused(status: number, text: string): Response {
   return new Response(text, { status, headers: { 'content-type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS, ...PRIVATE_HEADERS } });
 }
 
+function accessSettings(env: Env): AccessSettings {
+  return {
+    teamDomain: env.ACCESS_TEAM_DOMAIN,
+    audience: env.ACCESS_AUD,
+    staffEmails: env.STAFF_EMAILS,
+    requestStaffEmails: env.REQUEST_STAFF_EMAILS,
+    viewerTokens: env.DESK_VIEWER_TOKENS,
+    devStaffEmail: env.DEV_STAFF_EMAIL,
+  };
+}
+
 /** What the board room's pages need from this file to answer. */
 function boardHttp(pack: Pack, env: Env): BoardHttp {
   return {
@@ -617,7 +628,7 @@ function answerHttp(pack: Pack): AnswerHttp {
     // Browsers ask again each time, so an answer staff just changed is never an old copy.
     open: (body, status = 200) => html(body, status, { 'cache-control': 'public, no-cache' }),
     page: (body, status, check) => privateHtml(body, status, { check }),
-    text: (body) => new Response(body, { headers: { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'public, no-cache', ...SECURITY_HEADERS } }),
+    text: (body) => new Response(body, { headers: { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'public, no-cache', 'x-robots-tag': 'noindex', ...SECURITY_HEADERS } }),
     redirect: (location) => redirect(location),
     refused,
     readForm,
@@ -717,8 +728,9 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
   if (path === '/request') {
     if (!env.DB) return privateHtml(notSetUp(pack));
     const s = await sending(request, env, env.DB, pack, signinOn, notices, later);
+    const offerBoardOnly = canKeepToBoard(accessSettings(env), pack.community.contacts.manager?.email);
     const formPage = (values: Record<string, string>, problems: string[], status = 200) =>
-      privateHtml(requestForm(pack, values, problems, s.person?.email, s.emailsSender, s.check, s.uploads), status, { check: Boolean(s.check) });
+      privateHtml(requestForm(pack, values, problems, s.person?.email, s.emailsSender, s.check, s.uploads, offerBoardOnly), status, { check: Boolean(s.check) });
     if (!isPost) {
       // A kind of request with a form of its own is asked for there, unless the link brings words to fill in here.
       const own = formForKind(pack, url.searchParams.get('kind') || '');
@@ -728,7 +740,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       }
       // Links can fill in the form, such as the Ask page's "send your question".
       const values: Record<string, string> = {};
-      for (const [k, max] of [['kind', 40], ['part', 64], ['title', 140], ['body', 2000]] as const) {
+      for (const [k, max] of [['kind', 40], ['to', 8], ['part', 64], ['title', 140], ['body', 2000]] as const) {
         const v = url.searchParams.get(k);
         if (v) values[k] = v.slice(0, max);
       }
@@ -742,7 +754,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     const again = s.chooseAgain(got.form);
     const tooMany = await s.tooMany();
     if (tooMany.length) return formPage(typed, [...tooMany, ...again], 429);
-    const { request: parsed, problems } = parseRequestForm(got.form, pack);
+    const { request: parsed, problems } = parseRequestForm(got.form, pack, offerBoardOnly);
     if (parsed) problems.push(...(await s.noPerson(got.form)));
     const attached = await s.files(got.form);
     problems.push(...attached.problems);
@@ -829,14 +841,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
 
   // The staff desk, behind Cloudflare Access.
   if (path === '/desk' || path.startsWith('/desk/')) {
-    const user = demoStaff ?? await deskUser(request, {
-      teamDomain: env.ACCESS_TEAM_DOMAIN,
-      audience: env.ACCESS_AUD,
-      staffEmails: env.STAFF_EMAILS,
-      requestStaffEmails: env.REQUEST_STAFF_EMAILS,
-      viewerTokens: env.DESK_VIEWER_TOKENS,
-      devStaffEmail: env.DEV_STAFF_EMAIL,
-    });
+    const user = demoStaff ?? await deskUser(request, accessSettings(env));
     if (!user) return privateHtml(staffOnly(pack), 403);
     if (!mayOpenDesk(user, path)) return privateHtml(requestsOnlyPage(pack), 403);
     if (isPost && !user.canAct) return refused(403, 'This sign-in can look at the desk but not change anything.');
@@ -854,7 +859,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return deskAnswerRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), { ai: env.AI, model: env.AI_MODEL, log });
     if (path === '/desk' && !isPost) {
       const show = url.searchParams.get('show') === 'closed' ? 'closed' : 'open';
-      return privateHtml(desk(pack, staff, await listForDesk(env.DB, show), show, Boolean(pack.community.signIn), user.requestsOnly));
+      return privateHtml(desk(pack, staff, await listForDesk(env.DB, show, user.requestsOnly), show, Boolean(pack.community.signIn), user.requestsOnly));
     }
     if (pack.community.signIn && path === '/desk/people' && !isPost) {
       const q = (url.searchParams.get('q') || '').trim().slice(0, 100);
@@ -888,9 +893,12 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       const page = personPage(pack, staff, person, await homesFor(env.DB, person.id), await requestsFor(env.DB, person.id), await homeLabels(env.DB), user.canAct, problems, values, notice);
       return privateHtml(page, problems.length ? 422 : 200);
     }
+    // To a requests-only sign-in, a request kept to the board isn't there: not its page, its files or its buttons.
+    const about = /^\/desk\/r\/([A-Z]-\d{4,})(?:\/|$)/.exec(path);
+    if (about && user.requestsOnly && !(await findById(env.DB, about[1], true))) return privateHtml(notFound(pack), 404);
     const file = /^\/desk\/r\/([A-Z]-\d{4,})\/f\/([^/]+)$/.exec(path);
     if (file) {
-      const req = isPost ? null : await findById(env.DB, file[1]);
+      const req = isPost ? null : await findById(env.DB, file[1], user.requestsOnly);
       return req ? serveFile(env, env.DB, req, file[2], true) : refused(404, 'File not found.');
     }
     const one = /^\/desk\/r\/([A-Z]-\d{4,})$/.exec(path);
@@ -903,6 +911,8 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       if (isPost) {
         const form = await readForm(request);
         if (!form) return refused(400, 'That form could not be read.');
+        // A form can take a while to arrive, and the board may have kept the request to itself since.
+        if (user.requestsOnly && !(await findById(env.DB, id, true))) return privateHtml(notFound(pack), 404);
         const action = String(form.get('action') || '');
         if (action === 'remove-file') {
           // Removing a file that's already gone changes nothing, so a second click is harmless.
@@ -926,9 +936,10 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
         if (action === 'reply' || action === 'note') a = { action, text: String(form.get('text') || '') };
         else if (action === 'status') a = { action, status: String(form.get('status') || '') as Status };
         else if (action === 'start-clock') a = { action };
+        else if ((action === 'board-only' || action === 'share') && !user.requestsOnly) a = { action };
         else if (action === 'stop-clock') a = { action, clockId: Number(form.get('clock')) };
-        const before = a?.action === 'status' ? (await findById(env.DB, id))?.status : undefined;
-        if (!problem) problem = a ? (await applyStaffAction(env.DB, pack, id, staff, a)) || '' : 'Unknown action.';
+        const before = a?.action === 'status' ? (await findById(env.DB, id, user.requestsOnly))?.status : undefined;
+        if (!problem) problem = a ? (await applyStaffAction(env.DB, pack, id, staff, a, new Date(), user.requestsOnly)) || '' : 'Unknown action.';
         if (!problem && a && notices?.requester) {
           // Tell the sender about what they can see: replies, status changes and a started clock.
           const change: Change | null =
@@ -940,12 +951,16 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
         }
         if (!problem) return redirect(`/desk/r/${id}`);
       }
-      const req = await findById(env.DB, id);
-      if (!req) return privateHtml(notFound(pack), 404);
-      const requester = req.opened_by ? await requesterSummary(env.DB, req.opened_by) : null;
+      const events = await eventsFor(env.DB, id, false);
+      const clocks = await clocksFor(env.DB, id);
       const emails = await emailsFor(env.DB, id);
       const files = await filesFor(env.DB, id);
-      return privateHtml(deskRequest(pack, staff, req, await eventsFor(env.DB, id, false), await clocksFor(env.DB, id), problem, user.canAct, requester, emails, files, map && { map, place: await placeOf(env.DB, id) }, { requestsOnly: user.requestsOnly, sharedNotes: Boolean(env.REQUEST_STAFF_EMAILS?.trim()) }), problem ? 422 : 200);
+      const place = map && { map, place: await placeOf(env.DB, id) };
+      // Read last: if the board has kept the request to itself by now, a requests-only sign-in gets none of the above.
+      const req = await findById(env.DB, id, user.requestsOnly);
+      if (!req) return privateHtml(notFound(pack), 404);
+      const requester = req.opened_by ? await requesterSummary(env.DB, req.opened_by) : null;
+      return privateHtml(deskRequest(pack, staff, req, events, clocks, problem, user.canAct, requester, emails, files, place, { requestsOnly: user.requestsOnly, sharedNotes: Boolean(env.REQUEST_STAFF_EMAILS?.trim()) }), problem ? 422 : 200);
     }
     return privateHtml(notFound(pack), 404);
   }
@@ -979,7 +994,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     if (question.length < 3 || !/\p{L}/u.test(question)) return answer(question, null, 'short', 422);
     if (!(await underLimit(env.ASK_LIMIT, visitorKey(request)))) return answer(question, null, 'busy', 429);
     if (!(await passesTurnstile(env, request, form))) return answer(question, null, 'check', 422);
-    const result = await askLibrary({ db: env.DB, ai: env.AI, model: env.AI_MODEL, assistantName: assistant.name, communityName: pack.community.name, homeTypes: pack.community.homeTypes, answers: await publishedAnswers(env.DB, pack) }, question);
+    const result = await askLibrary({ db: env.DB, ai: env.AI, model: env.AI_MODEL, assistantName: assistant.name, communityName: pack.community.name, homeTypes: pack.community.homeTypes, answers: await publishedAnswers(env.DB, pack), maintenance: pack.maintenance }, question);
     // Counts only, for watching the free allowance. Never the question.
     console.log(JSON.stringify({ event: 'ask', status: result.status, sources: result.sources.length, cited: result.cited.length, neurons: Math.round(result.neurons * 10) / 10 }));
     return answer(question, result);
@@ -996,7 +1011,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       if (!docs.length) return html(libraryEmpty(pack));
       const docId = docs.some((d) => d.id === url.searchParams.get('doc')) ? url.searchParams.get('doc') : null;
       const results = q || url.searchParams.has('q') ? await searchLibrary(env.DB, q, { documentId: docId }) : null;
-      return html(libraryHome(pack, docs, q, results, docId));
+      return html(libraryHome(pack, docs, q, results, docId, await lastChecked(env.DB)));
     }
     const m = /^\/library\/([a-z0-9][a-z0-9-]{0,63})(?:\/(\d{1,4}))?$/.exec(path);
     const doc = m ? await getDocument(env.DB, m[1]) : null;
@@ -1048,6 +1063,6 @@ export default {
   },
   /** Email forwarded to someone's private inbox address. An error here makes the sender's mail system try again later. */
   async email(message: InboundMessage, env: Env): Promise<void> {
-    await receiveEmail(message, env.INTAKE_ADDRESS ? env.DB : undefined, staffList({ staffEmails: env.STAFF_EMAILS, requestStaffEmails: env.REQUEST_STAFF_EMAILS }), log, timeZoneOf(builtPack));
+    await receiveEmail(message, env.INTAKE_ADDRESS ? env.DB : undefined, staffList(accessSettings(env)), log, timeZoneOf(builtPack));
   },
 } satisfies ExportedHandler<Env>;

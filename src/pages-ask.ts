@@ -25,7 +25,9 @@ function requestHref(question: string): string {
 }
 
 function sourceItem(s: Source, terms: string): string {
-  const where = s.answer
+  const where = s.fixes
+    ? `<a href="/explorer?part=${e(s.fixes)}">${e(s.title)}</a> · Who fixes this?`
+    : s.answer
     ? `<a href="/faq/${e(s.answer.id)}">${e(s.title)}</a> · Questions and answers${s.answer.checkedOn ? ` · checked ${e(showDate(s.answer.checkedOn))}` : ''}`
     : citation(s, terms);
   return `<li class="card" id="source-${s.n}"><p class="meta"><span class="badge">${s.n}</span> ${where}</p><blockquote><p>${s.snippet}</p></blockquote></li>`;
@@ -92,7 +94,7 @@ export function askPage(pack: Pack, question: string, result: AskResult | null, 
       ? ''
       : `<form class="stack" method="post" action="/ask" style="margin-top:20px"><div><label for="aq">Your question <span class="hint">Please leave out names, addresses and account details.</span></label><textarea id="aq" name="q" maxlength="${QUESTION_MAX}" required style="min-height:96px">${e(question)}</textarea></div>${check}<div><button class="btn" type="submit">Ask ${name}</button></div></form>`;
   const lead = intro ? e(intro) : `Ask a question about the neighborhood's rules and documents. ${name} writes a short answer from the published answers and documents and shows where each point comes from.`;
-  const body = `<p class="meta" style="max-width:720px">${name} is an AI helper. It answers only from the <a href="/faq">published answers</a> and <a href="/library">public documents</a>, can be wrong, and doesn't make decisions for the board. Questions aren't saved.</p>
+  const body = `<p class="meta" style="max-width:720px">${name} is an AI helper. It answers only from the <a href="/faq">published answers</a>${pack.maintenance ? ', <a href="/explorer">Who fixes this?</a>' : ''} and <a href="/library">public documents</a>, can be wrong, and doesn't make decisions for the board. Questions aren't saved.</p>
 ${problem ? `<div class="problems" role="alert"><p style="margin:0">${PROBLEMS[problem](name)}</p></div>` : ''}
 ${form}
 ${result ? `<div style="margin-top:32px">${resultBlock(pack, question, result)}</div>` : ''}

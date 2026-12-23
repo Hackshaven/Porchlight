@@ -314,6 +314,9 @@ export function stem(word: string): string {
 const plainLetters = (text: string) => text.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/['’]/g, '');
 const wordsOf = (text: string) => plainLetters(text).match(/[\p{L}\p{N}]+/gu) || [];
 
+/** The words that say what a text is about, without their endings. */
+export const stemsOf = (text: string): string[] => wordsOf(text).filter((w) => !STOP.has(w) && !MORE_STOP.has(w)).map(stem);
+
 /** An answer's text without its Markdown, for snippets, counting and the helper. */
 export function plainBody(body: string): string {
   return body

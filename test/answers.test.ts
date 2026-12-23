@@ -317,6 +317,7 @@ test('/faq.md gives other tools the published answers, never a draft', async () 
   await saveVersions(db, [{ ...a, body: 'Secret draft.', seen: a.rev }], by(false));
   const res = await get({ DB: db }, '/faq.md');
   assert.match(res.headers.get('content-type')!, /text\/markdown/);
+  assert.equal(res.headers.get('x-robots-tag'), 'noindex', 'search engines should list the page, not this copy');
   const text = await res.text();
   assert.match(text, /### When can trash and recycling bins go out\?/);
   assert.doesNotMatch(text, /Secret draft/);

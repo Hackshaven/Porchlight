@@ -2,7 +2,7 @@
 // Request numbers start with a letter for the kind. Never use O or I, which read as 0 and 1.
 // Everything here reads and writes the records database; nothing here renders HTML.
 
-import type { Database } from './db.ts';
+import type { Database, Statement } from './db.ts';
 import type { Pack } from './types.ts';
 import { dueDate, showDate, today } from './clocks.ts';
 
@@ -47,6 +47,8 @@ export interface RequestRow {
   created_at: string;
   updated_at: string;
   closed_at: string | null;
+  /** Who kept it to the board: the person who sent it, or the board. Null when everyone on staff sees it. */
+  board_only: 'sender' | 'board' | null;
   /** When it came in on one of the pack's forms: each question with its answer, as JSON (forms.ts). */
   answers?: string | null;
 }
@@ -80,6 +82,8 @@ export interface NewRequest {
   name?: string;
   email?: string;
   phone?: string;
+  /** The sender chose that only the board sees it. */
+  boardOnly?: boolean;
   /** The signed-in person who sent it, so it shows on their "Your home" page. */
   openedBy?: string;
   /** Their home, when they're linked to exactly one. */
@@ -92,8 +96,11 @@ export interface NewRequest {
 
 const LIMITS = { title: 140, body: 5000, where: 200, name: 120, email: 200, phone: 40 };
 
-/** Checks a submitted form and returns the clean request, or a list of problems to show the person. */
-export function parseRequestForm(form: FormData, pack: Pack): { request?: NewRequest; problems: string[] } {
+/**
+ * Checks a submitted form and returns the clean request, or a list of problems to show the person.
+ * `offerBoardOnly`: the form asked who should see the request.
+ */
+export function parseRequestForm(form: FormData, pack: Pack, offerBoardOnly = false): { request?: NewRequest; problems: string[] } {
   const get = (k: string) => String(form.get(k) ?? '').trim();
   const problems: string[] = [];
   const kind = get('kind') as Kind;
@@ -104,6 +111,9 @@ export function parseRequestForm(form: FormData, pack: Pack): { request?: NewReq
   if (!body) problems.push('Describe what you need.');
   const urgency = (get('urgency') || 'routine') as Urgency;
   if (!(urgency in URGENCIES)) problems.push('Choose how soon it needs attention.');
+  if (offerBoardOnly && !['', 'all', 'board'].includes(get('to'))) problems.push('Choose who should see the request.');
+  // The choice was there when they opened the form and isn't true any more. Never share it without asking.
+  if (!offerBoardOnly && get('to') === 'board') problems.push("This site can't keep a request to only the board right now. If you send it again, the board and the manager will both see it.");
   const email = get('email');
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) problems.push('Check the email address.');
   const partId = get('part');
@@ -125,6 +135,7 @@ export function parseRequestForm(form: FormData, pack: Pack): { request?: NewReq
       name: get('name') || undefined,
       email: email || undefined,
       phone: get('phone') || undefined,
+      boardOnly: (offerBoardOnly && get('to') === 'board') || undefined,
     },
   };
 }
@@ -157,10 +168,10 @@ export async function createRequest(db: Database, pack: Pack, r: NewRequest, now
   const statements = [
     db
       .prepare(
-        `INSERT INTO requests (id, kind, tracking_hash, home_id, opened_by, where_text, part_id, title, body, urgency, contact_name, contact_email, contact_phone, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO requests (id, kind, tracking_hash, home_id, opened_by, where_text, part_id, title, body, urgency, contact_name, contact_email, contact_phone, board_only, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .bind(id, r.kind, await hashToken(token), r.homeId ?? null, r.openedBy ?? null, r.where ?? null, r.partId ?? null, r.title, r.body, r.urgency, r.name ?? null, r.email ?? null, r.phone ?? null, at, at),
+      .bind(id, r.kind, await hashToken(token), r.homeId ?? null, r.openedBy ?? null, r.where ?? null, r.partId ?? null, r.title, r.body, r.urgency, r.name ?? null, r.email ?? null, r.phone ?? null, r.boardOnly ? 'sender' : null, at, at),
     db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) VALUES (?, ?, 'requester', 'opened', 1, NULL)`).bind(id, at),
   ];
   if (r.form) statements.push(db.prepare('INSERT INTO request_answers (request_id, form_id, answers) VALUES (?, ?, ?)').bind(id, r.form.id, r.form.answers));
@@ -187,8 +198,9 @@ export async function findByToken(db: Database, token: string): Promise<RequestR
   return db.prepare(`${REQUEST_ROW} WHERE r.tracking_hash = ?`).bind(await hashToken(token)).first<RequestRow>();
 }
 
-export async function findById(db: Database, id: string): Promise<RequestRow | null> {
-  return db.prepare(`${REQUEST_ROW} WHERE r.id = ?`).bind(id).first<RequestRow>();
+/** To a requests-only sign-in, a request kept to the board isn't there. */
+export async function findById(db: Database, id: string, requestsOnly = false): Promise<RequestRow | null> {
+  return db.prepare(`${REQUEST_ROW} WHERE r.id = ?${requestsOnly ? ' AND r.board_only IS NULL' : ''}`).bind(id).first<RequestRow>();
 }
 
 export async function eventsFor(db: Database, id: string, publicOnly: boolean): Promise<EventRow[]> {
@@ -204,9 +216,9 @@ export interface DeskRow extends RequestRow {
   next_due: string | null;
 }
 
-/** Requests for the staff desk, soonest deadline first, then oldest first. */
-export async function listForDesk(db: Database, show: 'open' | 'closed'): Promise<DeskRow[]> {
-  const where = show === 'open' ? "r.status <> 'closed'" : "r.status = 'closed'";
+/** Requests for the staff desk, soonest deadline first, then oldest first. A requests-only sign-in doesn't get the board's own. */
+export async function listForDesk(db: Database, show: 'open' | 'closed', requestsOnly = false): Promise<DeskRow[]> {
+  const where = `${show === 'open' ? "r.status <> 'closed'" : "r.status = 'closed'"}${requestsOnly ? ' AND r.board_only IS NULL' : ''}`;
   const sql = `SELECT r.*, (SELECT MIN(due_on) FROM clocks c WHERE c.request_id = r.id AND c.stopped_on IS NULL) AS next_due
     FROM requests r WHERE ${where}
     ORDER BY next_due IS NULL, next_due, r.created_at
@@ -243,17 +255,28 @@ export type StaffAction =
   | { action: 'note'; text: string }
   | { action: 'status'; status: Status }
   | { action: 'start-clock' }
-  | { action: 'stop-clock'; clockId: number };
+  | { action: 'stop-clock'; clockId: number }
+  | { action: 'board-only' }
+  | { action: 'share' };
 
-/** Applies one staff action and records who did it. Returns a problem to show, or null. */
-export async function applyStaffAction(db: Database, pack: Pack, id: string, actor: string, a: StaffAction, now = new Date()): Promise<string | null> {
-  const req = await findById(db, id);
-  if (!req) return 'That request no longer exists.';
+const GONE = 'That request no longer exists.';
+
+/**
+ * Applies one staff action and records who did it. Returns a problem to show, or null.
+ * `requestsOnly`: the sign-in opens requests and nothing else, so it can't change one kept to the board.
+ */
+export async function applyStaffAction(db: Database, pack: Pack, id: string, actor: string, a: StaffAction, now = new Date(), requestsOnly = false): Promise<string | null> {
+  const req = await findById(db, id, requestsOnly);
+  if (!req) return GONE;
   const at = stamp(now);
+  // Every statement looks for the request again. If the board kept it to itself since the line above, nothing is saved.
+  const its = `FROM requests WHERE id = ?${requestsOnly ? ' AND board_only IS NULL' : ''}`;
   const event = (kind: EventRow['kind'], isPublic: boolean, detail: string) =>
-    db.prepare('INSERT INTO request_events (request_id, at, actor, kind, public, detail) VALUES (?, ?, ?, ?, ?, ?)').bind(id, at, actor, kind, isPublic ? 1 : 0, detail);
-  const audit = (action: string) => db.prepare('INSERT INTO audit_log (at, actor, action, target) VALUES (?, ?, ?, ?)').bind(at, actor, action, id);
-  const touch = db.prepare('UPDATE requests SET updated_at = ? WHERE id = ?').bind(at, id);
+    db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) SELECT id, ?, ?, ?, ?, ? ${its}`).bind(at, actor, kind, isPublic ? 1 : 0, detail, id);
+  const audit = (action: string) => db.prepare(`INSERT INTO audit_log (at, actor, action, target) SELECT ?, ?, ?, id ${its}`).bind(at, actor, action, id);
+  const touch = db.prepare(`UPDATE requests SET updated_at = ? WHERE id IN (SELECT id ${its}) RETURNING id`).bind(at, id);
+  /** Saves them together. The first one gives the request's id back if it was still there. */
+  const save = async (...statements: Statement[]) => ((await db.batch(statements))[0].results.length ? null : GONE);
 
   switch (a.action) {
     case 'reply':
@@ -261,18 +284,16 @@ export async function applyStaffAction(db: Database, pack: Pack, id: string, act
       const text = a.text.trim();
       if (!text) return 'Write something first.';
       if (text.length > 5000) return 'Keep it under 5,000 characters.';
-      await db.batch([event(a.action, a.action === 'reply', text), touch, audit(a.action)]);
-      return null;
+      return save(touch, event(a.action, a.action === 'reply', text), audit(a.action));
     }
     case 'status': {
       if (!(a.status in STATUSES)) return 'Pick a status from the list.';
       if (a.status === req.status) return null;
-      await db.batch([
-        db.prepare('UPDATE requests SET status = ?, updated_at = ?, closed_at = ? WHERE id = ?').bind(a.status, at, a.status === 'closed' ? at : null, id),
+      return save(
+        db.prepare(`UPDATE requests SET status = ?, updated_at = ?, closed_at = ? WHERE id IN (SELECT id ${its}) RETURNING id`).bind(a.status, at, a.status === 'closed' ? at : null, id),
         event('status', true, a.status),
         audit(`status:${a.status}`),
-      ]);
-      return null;
+      );
     }
     case 'start-clock': {
       // The architectural decision clock starts when the application is complete, which only staff can say.
@@ -282,24 +303,34 @@ export async function applyStaffAction(db: Database, pack: Pack, id: string, act
       if (running) return 'The decision clock is already running.';
       const start = today(timeZoneOf(pack), now);
       const due = dueDate(start, days, 'calendar');
-      await db.batch([
-        db
-          .prepare('INSERT INTO clocks (request_id, rule_id, label, citation, started_on, due_on) VALUES (?, ?, ?, ?, ?, ?)')
-          .bind(id, 'architectural-decision', 'Architectural decision', `${days} days from a complete application`, start, due),
-        event('clock', true, `Application marked complete. Decision due by ${showDate(due)}.`),
+      return save(
         touch,
+        db
+          .prepare(`INSERT INTO clocks (request_id, rule_id, label, citation, started_on, due_on) SELECT id, ?, ?, ?, ?, ? ${its}`)
+          .bind('architectural-decision', 'Architectural decision', `${days} days from a complete application`, start, due, id),
+        event('clock', true, `Application marked complete. Decision due by ${showDate(due)}.`),
         audit('clock:start'),
-      ]);
-      return null;
+      );
     }
     case 'stop-clock': {
       const clock = (await clocksFor(db, id)).find((c) => c.id === a.clockId && !c.stopped_on);
       if (!clock) return 'That clock is not running.';
-      await db.batch([
-        db.prepare('UPDATE clocks SET stopped_on = ? WHERE id = ?').bind(today(timeZoneOf(pack), now), clock.id),
-        event('clock', false, `${clock.label} clock stopped.`),
+      return save(
         touch,
+        db.prepare(`UPDATE clocks SET stopped_on = ? WHERE id = ? AND request_id IN (SELECT id ${its})`).bind(today(timeZoneOf(pack), now), clock.id, id),
+        event('clock', false, `${clock.label} clock stopped.`),
         audit('clock:stop'),
+      );
+    }
+    case 'board-only':
+    case 'share': {
+      const keep = a.action === 'board-only';
+      if (Boolean(req.board_only) === keep) return null;
+      if (req.board_only === 'sender') return 'The person who sent this chose that only the board sees it, so it stays that way.';
+      await db.batch([
+        db.prepare("UPDATE requests SET board_only = ?, updated_at = ? WHERE id = ? AND board_only IS NOT 'sender'").bind(keep ? 'board' : null, at, id),
+        event('note', false, keep ? 'Kept to the board. Requests-only sign-ins no longer see this request.' : 'Shared again. Requests-only sign-ins see this request, with every note on it.'),
+        audit(a.action),
       ]);
       return null;
     }

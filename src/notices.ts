@@ -10,6 +10,7 @@
 import type { Pack } from './types.ts';
 import type { Database } from './db.ts';
 import { escapeHtml as e } from './markdown.ts';
+import { staffList } from './access.ts';
 import { showDate } from './clocks.ts';
 import { KINDS, STATUSES, URGENCIES, type RequestRow, type Status } from './requests.ts';
 import type { Mailer } from './signin.ts';
@@ -38,6 +39,8 @@ export interface Notices {
   origin: string;
   /** Who gets staff emails. Empty means staff emails are off. */
   staff: string[];
+  /** Who gets them for a request only the board sees: people who open the whole desk. */
+  board: string[];
   /** Whether the person who sent a request gets a receipt and updates. */
   requester: boolean;
   hourly: number;
@@ -60,8 +63,10 @@ export function noticesFrom(env: NoticeEnv, pack: Pack, origin: string): Notices
   if (!env.EMAIL || !from) return null;
   const wanted = new Set((env.NOTICES || '').split(',').map((s) => s.trim().toLowerCase()));
   const staff = wanted.has('staff') ? emailList(env.NOTICE_EMAILS || `${env.STAFF_EMAILS || ''},${env.REQUEST_STAFF_EMAILS || ''}`) : [];
+  // NOTICE_EMAILS may reach the manager, so a request kept to the board goes to the board's own list instead.
+  const board = wanted.has('staff') ? emailList(staffList({ staffEmails: env.STAFF_EMAILS, requestStaffEmails: env.REQUEST_STAFF_EMAILS }).join(',')) : [];
   const requester = wanted.has('requester');
-  if (!staff.length && !requester) return null;
+  if (!staff.length && !board.length && !requester) return null;
   const hourly = Number(env.NOTICE_HOURLY_LIMIT);
   return {
     mailer: env.EMAIL,
@@ -69,6 +74,7 @@ export function noticesFrom(env: NoticeEnv, pack: Pack, origin: string): Notices
     site: pack.community.shortName,
     origin,
     staff,
+    board,
     requester,
     hourly: Number.isInteger(hourly) && hourly > 0 ? hourly : DEFAULT_NOTICE_HOURLY,
   };
@@ -168,11 +174,15 @@ export async function requesterAddress(db: Database, req: RequestRow): Promise<s
 }
 
 const staffFooter = (n: Notices) => `You get these emails because you're on the ${n.site} staff list.`;
+/** Who hears about this request. */
+const staffFor = (n: Notices, req: RequestRow) => (req.board_only ? n.board : n.staff);
+const boardOnlyLine = 'Only the board sees this request. The manager didn\'t get this email.';
 const noReplies = "Replies to this email aren't read.";
 
 /** A new request: staff hear about it, and the sender gets their private link. */
 export async function noticeNewRequest(db: Database, n: Notices, req: RequestRow, token: string): Promise<void> {
-  if (n.staff.length) {
+  const staff = staffFor(n, req);
+  if (staff.length) {
     const urgent = req.urgency === 'urgent';
     const mail = compose(n.site, oneLine(`${urgent ? 'Urgent' : 'New'} request ${req.id}: ${req.title}`, 120), [
       `A new request came in on ${n.site}.`,
@@ -184,16 +194,17 @@ export async function noticeNewRequest(db: Database, n: Notices, req: RequestRow
       ]
         .filter(Boolean)
         .join('\n'),
+      ...(req.board_only ? [boardOnlyLine] : []),
       { link: `${n.origin}/desk/r/${req.id}`, label: 'Open it on the staff desk' },
       staffFooter(n),
     ]);
-    await deliver(db, n, req.id, 'staff-new', n.staff, mail);
+    await deliver(db, n, req.id, 'staff-new', staff, mail);
   }
   if (n.requester) {
     const to = await requesterAddress(db, req);
     if (!to) return;
     const mail = compose(n.site, `We got your request ${req.id}`, [
-      `Thanks. ${n.site} got your request ${req.id}. The board and the manager can see it now.`,
+      `Thanks. ${n.site} got your request ${req.id}. ${req.board_only ? "Only the board can see it. The manager can't." : 'The board and the manager can see it now.'}`,
       { link: `${n.origin}/r/${token}`, label: 'Follow your request here' },
       'That link is private: anyone who has it can read the request. ' +
         (req.opened_by ? 'The request is also on your home page when you sign in.' : 'Keep this email, since the link is your way back to the request.'),
@@ -206,13 +217,15 @@ export async function noticeNewRequest(db: Database, n: Notices, req: RequestRow
 
 /** The sender added a message on their tracking page. */
 export async function noticeRequesterMessage(db: Database, n: Notices, req: RequestRow): Promise<void> {
-  if (!n.staff.length) return;
+  const staff = staffFor(n, req);
+  if (!staff.length) return;
   const mail = compose(n.site, oneLine(`New message on ${req.id}: ${req.title}`, 120), [
     `The person who sent request ${req.id} added a message.`,
+    ...(req.board_only ? [boardOnlyLine] : []),
     { link: `${n.origin}/desk/r/${req.id}`, label: 'Read it on the staff desk' },
     staffFooter(n),
   ]);
-  await deliver(db, n, req.id, 'staff-message', n.staff, mail);
+  await deliver(db, n, req.id, 'staff-message', staff, mail);
 }
 
 export type Change = { kind: 'reply'; text: string } | { kind: 'status'; status: Status } | { kind: 'clock' };

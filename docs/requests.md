@@ -21,6 +21,16 @@ A community manager often answers requests but shouldn't read the board's own wo
 
 To take the access away, remove the email from the list and from the Access application.
 
+## Only the board
+
+Someone with a concern about the manager needs a way to raise it that doesn't go to the manager. The request form asks **Who should see it?**, and "Only the board" keeps the request from every requests-only sign-in. `/request?kind=concern&to=board` opens the form with that picked.
+
+- **What it hides:** the request isn't in a requests-only list, and its page, files and buttons answer the way a number nobody has used does. Numbers run in order, so a gap can show that a request exists, but nothing about it.
+- **Emails** about it go to the people who open the whole desk (`STAFF_EMAILS`, without anyone on `REQUEST_STAFF_EMAILS`), even when `NOTICE_EMAILS` is set, because that list may reach the manager.
+- **The sender's choice stands.** Staff can't share a request its sender kept to the board. The board can keep any other request to itself from the request's page, and share it again. The manager may have read it before then, and once it's shared they read every note on it.
+- **It is offered only when it's true.** The form leaves the question out when the manager's address in `community.json` is on `STAFF_EMAILS`, or when that list is empty. If that changes while someone has the form open, their "Only the board" isn't sent: the form comes back and says who would see it.
+- The community's own [forms](forms.md) don't ask. A read-only viewer token sees these requests, like everything else on the desk.
+
 ## Clocks
 
 A clock starts on the event its rule names.
@@ -86,7 +96,7 @@ With Cloudflare Email Service set up (the `EMAIL` binding and `EMAIL_FROM`, as f
 | Receipt | The sender | Their private tracking link |
 | Update | The sender | A staff reply (quoted), a new status, or a started decision clock |
 
-- **Staff** are `NOTICE_EMAILS` if set, otherwise everyone on `STAFF_EMAILS` and `REQUEST_STAFF_EMAILS` (up to 10 addresses).
+- **Staff** are `NOTICE_EMAILS` if set, otherwise everyone on `STAFF_EMAILS` and `REQUEST_STAFF_EMAILS` (up to 10 addresses). For a request [only the board](#only-the-board) sees, they are the people who open the whole desk.
 - **The sender** is their account's address if they were signed in (signing in proved they get mail there), otherwise the email typed on the form. Internal notes never send an email.
 - **Less is more.** A staff email leaves out the request's text and the sender's contact details: they're on the desk. A receipt never repeats what the sender typed, so the form can't be used to mail strangers someone else's words.
 - **Limits.** `NOTICE_HOURLY_LIMIT` (default 30) caps request emails per hour across the site, counted separately for staff emails and emails to senders, so senders' emails can never use up the staff's share. Every try counts, sent or failed. Emails go out after the page answers, and a failed email never stops a request.

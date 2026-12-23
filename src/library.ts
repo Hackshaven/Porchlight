@@ -85,6 +85,13 @@ export async function listDocuments(db: Database): Promise<LibraryDocument[]> {
   return results.map(toDocument);
 }
 
+/** When the documents were last compared with their originals (scripts/sync-library.ts), if a job does that. */
+export async function lastChecked(db: Database): Promise<Date | null> {
+  const row = await db.prepare("SELECT value FROM library_meta WHERE key = 'checked'").first<{ value: string }>();
+  const at = row ? new Date(row.value) : null;
+  return at && !Number.isNaN(at.getTime()) ? at : null;
+}
+
 export async function getDocument(db: Database, id: string): Promise<LibraryDocument | null> {
   const row = await db.prepare(`SELECT ${DOC_COLUMNS} FROM library_documents WHERE id = ?`).bind(id).first<DocumentRow>();
   return row ? toDocument(row) : null;
