@@ -149,6 +149,51 @@ function isoDate(y: number, m: number, d: number): string | null {
   return date.toISOString().slice(0, 10);
 }
 
+/** "18:30" as people here write it: "6:30 PM", or "6 PM" on the hour. */
+const clockWords = (minutes: number) => {
+  const [h, m] = [Math.floor(minutes / 60) % 24, minutes % 60];
+  return `${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'AM' : 'PM'}`;
+};
+/** A time as a time picker holds it: "18:30". */
+export const pickerTime = (minutes: number) => `${String(Math.floor(minutes / 60) % 24).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+
+/** The words for a start and an end from two time pickers, or what's wrong with them. `old` is what was saved before, kept when it says the same. */
+export function pickedTime(start: string, end: string, old = ''): { text: string; problem?: string } {
+  if (!start) return end ? { text: '', problem: 'Choose when it starts, too, or clear when it ends.' } : { text: '' };
+  const [from, to] = [readTime(start)?.start ?? null, end ? readTime(end)?.start ?? null : null];
+  if (from === null || (end && to === null)) return { text: start, problem: 'Choose the time again.' };
+  const before = readTime(old);
+  if (before && before.start === from && (before.end === null ? to === null : before.end % 1440 === to)) return { text: old };
+  if (to !== null && to <= from) return { text: `${clockWords(from)} to ${clockWords(to)}`, problem: 'It ends before it starts. Check the two times.' };
+  return { text: to === null ? clockWords(from) : `${clockWords(from)} to ${clockWords(to)}` };
+}
+
+/** What a menu sends when someone types a value that isn't on it. */
+export const OTHER = '+';
+
+/**
+ * The values an item's form sends. A menu's "Something else" is read from the box beside it, in the
+ * spelling already in use, and two time pickers become one time.
+ */
+export function formValues(pack: Pack, kind: ItemKind, field: (key: string) => unknown, lists: Record<string, string[]>, item: BoardItem | null = null): { values: Record<string, string>; problems: string[] } {
+  const problems: string[] = [];
+  const values = readValues(pack, kind, (key) => {
+    const v = field(key);
+    if (v === OTHER) {
+      const typed = String(field(`other-${key}`) ?? '').replace(/\s+/g, ' ').trim();
+      if (!typed) problems.push(`Type the ${columnLabel(pack, kind, key).toLowerCase()}, or choose one from the menu.`);
+      return lists[key]?.find((x) => x.toLowerCase() === typed.toLowerCase()) ?? typed;
+    }
+    // Only a form with two pickers sends an end.
+    const end = kind === 'date' && key === 'time' ? field('time-end') : null;
+    if (typeof v !== 'string' || typeof end !== 'string') return v;
+    const { text, problem } = pickedTime(v, end, item ? valueOf(item, 'time') : '');
+    if (problem) problems.push(problem);
+    return text;
+  });
+  return { values, problems };
+}
+
 /** The first full date written in some text, such as "Mar 4, 2027 meeting" or "2027-03-04". */
 export function readDate(text: string | null | undefined): string | null {
   if (!text) return null;

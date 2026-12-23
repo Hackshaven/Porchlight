@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
 import { parseCsv, toCsv } from '../src/csv.ts';
-import { applyImport, boardSummary, getItem, listItems, planImport, readCsv, readDate, readTime, statusGroup, addItem, changesFor, updateItem, setArchived, STALE_EDIT } from '../src/board.ts';
+import { applyImport, boardSummary, getItem, listItems, planImport, readCsv, readDate, readTime, statusGroup, addItem, changesFor, pickedTime, updateItem, setArchived, STALE_EDIT } from '../src/board.ts';
 import { dueDate, today, wallTime } from '../src/clocks.ts';
 import { calendarFile } from '../src/ics.ts';
 import { timeZoneOf } from '../src/requests.ts';
@@ -238,16 +238,74 @@ test('the tracker comes in from a pasted spreadsheet and goes back out as one', 
   assert.match(await (await get(env, '/desk/board/projects.csv')).text(), /'=SUM\(A1\)/, 'guarded in the file');
 });
 
+test('a menu keeps one spelling, offers what is in use, and takes something new', async () => {
+  const env = envWithDb();
+  const db = env.DB!;
+  await addItem(db, 'date', { date: day(5), title: 'Tax forms', category: 'Taxes', owner: 'Casey' }, staff);
+  const form = await (await get(env, '/desk/board/calendar/new')).text();
+  const menu = /<select id="f-category"[\s\S]*?<\/select>/.exec(form)![0];
+  assert.deepEqual([...menu.matchAll(/<option value="([^"]*)"/g)].map((m) => m[1]), ['', 'Meeting', 'Deadline', 'Taxes', '+']);
+  assert.match(form, /<option value="Casey">Casey<\/option>/, 'leads come from what is in use');
+  assert.match(form, /<label for="f-category-other">/);
+
+  const add = async (fields: Record<string, string>) => post(env, '/desk/board/calendar/new', { 'form-action': 'save', date: day(6), title: 'Something', time: '', 'time-end': '', ...fields });
+  const at = async (r: Response) => (await getItem(db, 'date', /calendar\/([^?]+)/.exec(r.headers.get('location')!)![1]))!;
+  assert.equal((await at(await add({ category: '+', 'other-category': ' taxes ' }))).fields.category, 'Taxes', 'the spelling already in use');
+  assert.equal((await at(await add({ category: '+', 'other-category': 'Picnic' }))).fields.category, 'Picnic');
+  const blank = await add({ category: '+', 'other-category': '' });
+  assert.equal(blank.status, 422);
+  assert.match(await blank.text(), /Type the kind, or choose one from the menu\./);
+  assert.equal((await listItems(db, 'date')).length, 3);
+});
+
+test('times are picked, and saving something else leaves the time as it was written', async () => {
+  assert.deepEqual(pickedTime('18:00', ''), { text: '6 PM' });
+  assert.deepEqual(pickedTime('18:00', '19:30'), { text: '6 PM to 7:30 PM' });
+  assert.deepEqual(pickedTime('00:15', '12:00'), { text: '12:15 AM to 12 PM' });
+  assert.deepEqual(pickedTime('', ''), { text: '' });
+  assert.equal(pickedTime('18:00', '19:30', '6 to 7:30 PM').text, '6 to 7:30 PM');
+  assert.equal(pickedTime('22:00', '01:00', '10 PM to 1 AM').problem, undefined);
+  assert.match(pickedTime('18:00', '17:00').problem!, /ends before it starts/);
+  assert.match(pickedTime('', '17:00').problem!, /when it starts/);
+
+  const env = envWithDb();
+  const { id } = await addItem(env.DB!, 'date', { date: day(5), time: '6 to 7:30 PM', title: 'Board meeting', category: 'Meeting' }, staff);
+  const shown = await (await get(env, `/desk/board/calendar/${id}`)).text();
+  assert.match(shown, /name="time" type="time" value="18:00"[\s\S]*name="time-end" type="time" value="19:30"/);
+  const save = (fields: Record<string, string>) => post(env, `/desk/board/calendar/${id}`, { 'form-action': 'save', date: day(5), title: 'Board meeting', category: 'Meeting', time: '18:00', 'time-end': '19:30', ...fields });
+  await save({ note: 'Online' });
+  assert.deepEqual((await changesFor(env.DB!, 'date', id!)).filter((c) => c.what === 'changed').map((c) => c.field), ['note']);
+  assert.equal((await save({ 'time-end': '17:00' })).status, 422);
+  await save({ 'time-end': '' });
+  assert.equal((await getItem(env.DB!, 'date', id!))!.fields.time, '6 PM');
+});
+
+test('a meeting is added from a short form, and can go straight to its minutes', async () => {
+  const env = envWithDb();
+  const form = await (await get(env, '/desk/board/calendar/new?kind=meeting&then=minutes')).text();
+  assert.deepEqual([...form.matchAll(/<input id="f-[^"]*" name="([^"]+)"/g)].map((m) => m[1]), ['date', 'time', 'time-end', 'place', 'title']);
+  const fields = { 'form-action': 'save', date: day(-7), time: '11:00', 'time-end': '', place: 'Online', title: 'Board meeting' };
+  const made = await post(env, '/desk/board/calendar/new?kind=meeting&then=minutes', fields);
+  const to = made.headers.get('location')!;
+  assert.match(to, /^\/desk\/board\/minutes\/new\?meeting=D-\d+$/);
+  const item = (await listItems(env.DB!, 'date'))[0];
+  assert.deepEqual([item.fields.category, item.fields.time, item.fields.place], ['Meeting', '11 AM', 'Online']);
+  assert.match(await (await get(env, `${to}&by=hand`)).text(), /name="place"[^>]*value="Online"/, 'the minutes start with the place');
+  assert.equal((await post(env, '/desk/board/calendar/new?kind=meeting', { ...fields, date: '' })).status, 422);
+  assert.match((await post(env, '/desk/board/calendar/new?kind=meeting', { ...fields, date: day(9) })).headers.get('location')!, /^\/desk\/board\/calendar\/D-\d+\?saved=1$/);
+  assert.match(await (await get(env, '/desk/board/minutes')).text(), /calendar\/new\?kind=meeting&amp;then=minutes/);
+});
+
 test('the pack check catches board settings the board room cannot use', async () => {
   const { boardProblems } = await import('../src/validate.ts');
   assert.deepEqual(boardProblems(pack.board!), []);
   const errors = boardProblems({
     prototype: '',
     projects: { columns: [{ key: 'id', label: 'ID' }, { key: 'id', label: 'Id' }, { key: 'Bad Key', label: 'x' }, { key: 'date', label: 'When' }], waiting: ['On hold', 3 as unknown as string] },
-    calendar: { columns: [{ key: 'title', label: 'Item' }] },
+    calendar: { columns: [{ key: 'title', label: 'Item', more: true }, { key: 'note', label: 'Notes', long: true, choices: [] }, { key: 'category', label: 'Kind', choices: ['Meeting', 'meeting'] }] },
     coming: [{ id: 'x', title: 'X', text: 'x' }, { id: 'x', title: 'Y', text: 'y' }],
   });
-  for (const want of [/prototype/, /"id" twice/, /label "Id" twice/, /"Bad Key" needs a key/, /needs a "title" column/, /use "due"/, /lists of words/, /needs a "date" column/, /"x" twice/]) {
+  for (const want of [/prototype/, /"id" twice/, /label "Id" twice/, /"Bad Key" needs a key/, /needs a "title" column/, /use "due"/, /lists of words/, /needs a "date" column/, /"title" can't be under More/, /"note" can't be a menu/, /"category" has the same choice twice/, /"x" twice/]) {
     assert.ok(errors.some((e) => want.test(e)), `${want} in ${errors.join(' | ')}`);
   }
 });

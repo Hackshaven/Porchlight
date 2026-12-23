@@ -9,7 +9,7 @@ import { dayOf, daysBetween, showDate } from './clocks.ts';
 import { atDesk, stampText } from './pages-requests.ts';
 import { timeZoneOf } from './requests.ts';
 import {
-  columnLabel, columnsFor, editableColumns, HISTORY_SHOWN, isMeeting, meetingHref, RESULTS, statusGroup, valueOf,
+  columnLabel, columnsFor, editableColumns, HISTORY_SHOWN, isMeeting, meetingHref, OTHER, pickerTime, readTime, RESULTS, statusGroup, valueOf,
   type BoardItem, type BoardSummary, type CalendarEntry, type ChangeRow, type DecisionRow, type FeedbackRow, type ImportPlan, type ItemKind, type Meeting, type ParsedCsv,
 } from './board.ts';
 
@@ -57,6 +57,11 @@ const STYLE = `
 .badge.waiting{background:var(--warm);color:var(--ink)}
 .badge.done{background:transparent;border:1px solid var(--line);color:var(--muted)}
 .badge.cat{background:transparent;border:1px solid var(--line);color:var(--ink);font-weight:400}
+.times input{width:100%}
+.times{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:12px}
+.pick .other{margin-top:12px}
+@supports selector(:has(*)){.pick .other{display:none}.pick:has(option[value="${OTHER}"]:checked) .other{display:block}}
+.opt{font-weight:400;color:var(--muted)}
 .coming{list-style:none;padding:0;margin:0 0 24px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr));gap:12px}
 .coming li{border:1px dashed var(--muted);border-radius:6px;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
 .coming strong{font-family:var(--display);color:var(--brand);font-size:18px}
@@ -105,7 +110,7 @@ table.month .count{display:none}
 .history del{color:var(--muted)}
 .actions{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
 .actions form{margin:0}
-input[type=date]{min-height:48px;padding:10px 12px;border:1px solid var(--muted);border-radius:6px;background:var(--raised);color:var(--ink);font:17px/1.4 var(--body)}
+input[type=date],input[type=time]{min-height:48px;padding:10px 12px;border:1px solid var(--muted);border-radius:6px;background:var(--raised);color:var(--ink);font:17px/1.4 var(--body)}
 .plan li{margin:4px 0}
 .plan del{color:var(--muted)}
 .fb{list-style:none;margin:0;padding:0;display:grid;gap:12px}
@@ -294,8 +299,19 @@ function field(c: BoardColumn, value: string, id: string, lists: Record<string, 
     c.key === 'due' ? '<span class="hint">Write a date such as "Mar 4, 2027" to put it on the calendar and the meeting\'s list.</span>'
     : c.key === 'links' ? '<span class="hint">One per line. Write a name before each address, such as "Bid scorecard: https://…".</span>'
     : c.key === 'id' ? '<span class="hint">Leave empty to get one made up.</span>'
-    : c.key === 'time' ? '<span class="hint">Such as 6 PM, 6:30 PM or 6 to 8 PM. Leave empty for all day. Calendar apps show it at this time.</span>'
     : '';
+  if (c.key === 'time') {
+    // Two pickers, so nobody has to know how to write a time. What was typed before still shows if it can be read.
+    const t = readTime(value);
+    const at = (n: number | null | undefined) => (n === null || n === undefined ? '' : pickerTime(n));
+    return `<div class="times"><div><label for="${id}">Starts</label><input id="${id}" name="time" type="time" value="${at(t?.start)}"></div><div><label for="${id}-end">Ends <span class="opt">(optional)</span></label><input id="${id}-end" name="time-end" type="time" value="${at(t?.end)}"></div></div>`;
+  }
+  if (c.choices) {
+    const labels = new Map(c.choices.map((x): [string, string] => (typeof x === 'string' ? [x, x] : [x.value, x.label])));
+    const options = value && !list?.includes(value) ? [...(list || []), value] : list || [];
+    return `<div class="pick"><label for="${id}">${e(c.label)}</label><select id="${id}" name="${e(c.key)}"><option value="">Choose one</option>${options.map((o) => `<option value="${e(o)}"${o === value ? ' selected' : ''}>${e(labels.get(o) || o)}</option>`).join('')}<option value="${OTHER}">Something else</option></select>
+<div class="other"><label for="${id}-other">If it's something else, what is it?</label><input id="${id}-other" name="other-${e(c.key)}" type="text" maxlength="400"></div></div>`;
+  }
   const control =
     c.key === 'date' ? `<input id="${id}" name="${e(c.key)}" type="date" value="${e(value)}" required>`
     : c.long ? `<textarea id="${id}" name="${e(c.key)}" maxlength="4000" style="min-height:110px">${e(value)}</textarea>`
@@ -304,10 +320,12 @@ function field(c: BoardColumn, value: string, id: string, lists: Record<string, 
 }
 
 function itemForm(pack: Pack, kind: ItemKind, item: BoardItem | null, values: Record<string, string>, action: string, lists: Record<string, string[]>, button: string): string {
-  const fields = editableColumns(pack, kind)
-    .filter((c) => !(item && c.key === 'id'))
-    .map((c) => field(c, c.key in values ? values[c.key] : item ? valueOf(item, c.key) : '', `f-${c.key}`, lists))
-    .join('');
+  const cols = editableColumns(pack, kind).filter((c) => !(item && c.key === 'id'));
+  const valueIn = (c: BoardColumn) => (c.key in values ? values[c.key] : item ? valueOf(item, c.key) : '');
+  const boxes = (list: BoardColumn[]) => list.map((c) => field(c, valueIn(c), `f-${c.key}`, lists)).join('');
+  const more = cols.filter((c) => c.more);
+  const fields = boxes(cols.filter((c) => !c.more))
+    + (more.length ? `<details${more.some(valueIn) ? ' open' : ''}><summary><span>More details <span class="opt">(optional)</span></span></summary><div class="stack">${boxes(more)}</div></details>` : '');
   // The hidden names have a dash, so they can never be a column's key. form-seen lets a save notice
   // that someone else saved in the meantime.
   const seen = item ? `<input type="hidden" name="form-seen" value="${e(item.updated_at)}">` : '';
@@ -366,6 +384,18 @@ export function newItemPage(pack: Pack, ctx: BoardContext, kind: ItemKind, lists
   const inner = `<p class="label"><a href="${project ? '/desk/board/projects' : '/desk/board/calendar'}">${project ? 'Projects' : 'Calendar'}</a></p>
 <h1>${project ? 'Add a project' : 'Add a date'}</h1>${problemsBox(problems)}${itemForm(pack, kind, null, values, action, lists, project ? 'Add the project' : 'Add the date')}`;
   return shell(pack, ctx, project ? '/desk/board/projects' : '/desk/board/calendar', project ? 'Add a project' : 'Add a date', inner);
+}
+
+/** A meeting in as few boxes as it takes. The app sets its category, which is what makes it a meeting. */
+export function newMeetingPage(pack: Pack, ctx: BoardContext, forMinutes: boolean, problems: string[] = [], values: Record<string, string> = {}): string {
+  const cols = editableColumns(pack, 'date');
+  const boxes = ['date', 'time', 'place', 'title'].flatMap((key) => cols.filter((c) => c.key === key))
+    .map((c) => field(c.key === 'title' ? { ...c, label: 'What to call it' } : c.key === 'date' ? { ...c, label: 'Date' } : { ...c, choices: undefined }, values[c.key] || '', `f-${c.key}`, {})).join('');
+  const inner = `<p class="label"><a href="${forMinutes ? '/desk/board/minutes' : '/desk/board/calendar'}">${forMinutes ? 'Minutes' : 'Calendar'}</a></p>
+<h1>Add a meeting</h1>${forMinutes ? '<p>This puts the meeting on the calendar. Then you can draft its minutes.</p>' : ''}${problemsBox(problems)}
+<form method="post" action="/desk/board/calendar/new?kind=meeting${forMinutes ? '&amp;then=minutes' : ''}" class="stack"><input type="hidden" name="form-action" value="save">${boxes}<div><button class="btn" type="submit">${forMinutes ? 'Add it and draft the minutes' : 'Add the meeting'}</button></div></form>
+${forMinutes ? '' : '<p>Adding a deadline or something else? <a href="/desk/board/calendar/new">Add a date</a></p>'}`;
+  return shell(pack, ctx, forMinutes ? '/desk/board/minutes' : '/desk/board/calendar', 'Add a meeting', inner);
 }
 
 function monthName(date: string): string {
@@ -495,7 +525,7 @@ ${list}</section>`;
 }
 
 export function calendarPage(pack: Pack, ctx: BoardContext, dates: BoardItem[], notice = '', archived?: BoardItem[], view?: MonthView): string {
-  const add = ctx.canAct ? '<a class="btn" href="/desk/board/calendar/new">Add a date</a>' : '';
+  const add = ctx.canAct ? `${editableColumns(pack, 'date').some((c) => c.key === 'category') ? '<a class="btn" href="/desk/board/calendar/new?kind=meeting">Add a meeting</a>' : ''}<a class="btn" href="/desk/board/calendar/new">Add a date</a>` : '';
   const titlebar = `<div class="titlebar"><h1>Calendar</h1><div class="actions">${add}<a class="btn outline" href="/desk/board/import?kind=date">Bring in a spreadsheet</a><a class="btn outline" href="/desk/board/calendar.csv">Download as a spreadsheet</a></div></div>
 ${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}`;
   if (view) {

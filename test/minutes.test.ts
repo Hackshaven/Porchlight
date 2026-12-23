@@ -263,6 +263,7 @@ test('a transcript becomes a draft, checked by a person, then approved', async (
   assert.match(shown, /<mark>check: the motion and the vote<\/mark>/);
   assert.doesNotMatch(shown, /Put it in the decision log/, 'nothing moves on from a draft');
   assert.match(await page(env, '/desk/board'), /href="\/desk\/board\/minutes\/1"/);
+  assert.match(await page(env, `/desk/board/meeting/${date}/${meeting}`), /Draft them again/, 'a draft can be tried again');
 
   const m = (await getMinutes(db, 1))!;
   const early = await post(env, '/desk/board/minutes/1', { ...(await editing(env, 1, m.text)), 'form-action': 'check' });
@@ -286,7 +287,9 @@ test('a transcript becomes a draft, checked by a person, then approved', async (
   await post(env, '/desk/board/minutes/1', { 'form-action': 'reopen' });
   const open = (await getMinutes(db, 1))!;
   assert.deepEqual([open.status, open.approved_on], ['checked', null]);
-  assert.match(await page(env, `/desk/board/meeting/${date}/${meeting}`), /Read the minutes/);
+  const after = await page(env, `/desk/board/meeting/${date}/${meeting}`);
+  assert.match(after, /Read the minutes/);
+  assert.doesNotMatch(after, /Draft them again/, 'checked minutes are not drafted over');
 });
 
 test('parts that sound private start unticked', async () => {

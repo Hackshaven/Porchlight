@@ -12,7 +12,8 @@
       },
       {
         "key": "category",
-        "label": "Type"
+        "label": "Type",
+        "choices": []
       },
       {
         "key": "vendor",
@@ -24,11 +25,23 @@
       },
       {
         "key": "owner",
-        "label": "Lead"
+        "label": "Lead",
+        "choices": []
       },
       {
         "key": "status",
-        "label": "Status"
+        "label": "Status",
+        "choices": [
+          "Not started",
+          "Open",
+          "In progress",
+          "On hold",
+          "Tabled",
+          "Deferred",
+          "Done",
+          "Closed",
+          "Cancelled"
+        ]
       },
       {
         "key": "next",
@@ -75,12 +88,20 @@
         "label": "Time"
       },
       {
+        "key": "place",
+        "label": "Place"
+      },
+      {
         "key": "title",
         "label": "What"
       },
       {
         "key": "category",
-        "label": "Kind"
+        "label": "Kind",
+        "choices": [
+          "Meeting",
+          "Deadline"
+        ]
       },
       {
         "key": "note",
@@ -89,11 +110,13 @@
       },
       {
         "key": "source",
-        "label": "Rule"
+        "label": "Rule",
+        "more": true
       },
       {
         "key": "owner",
-        "label": "Lead"
+        "label": "Lead",
+        "choices": []
       }
     ],
     "meetings": [

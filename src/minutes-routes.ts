@@ -38,7 +38,7 @@ async function startingDetails(db: Database, pack: Pack, meeting: BoardItem): Pr
   const ahead = (await listItems(db, 'date')).find((d) => d.on_date! > meeting.on_date! && isMeeting(pack, d));
   const last = (await listMinutes(db))[0];
   return {
-    time: startOf(meeting.fields.time || ''), place: '', present: last?.details.present || '', absent: '', ended: '',
+    time: startOf(meeting.fields.time || ''), place: meeting.fields.place || '', present: last?.details.present || '', absent: '', ended: '',
     next: ahead ? `${showDate(ahead.on_date!)}${ahead.fields.time ? `, ${ahead.fields.time}` : ''}` : '',
   };
 }

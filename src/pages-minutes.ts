@@ -3,7 +3,7 @@
 
 import type { Pack } from './types.ts';
 import { showDate } from './clocks.ts';
-import { meetingHref, type BoardItem, type DecisionRow } from './board.ts';
+import { editableColumns, meetingHref, type BoardItem, type DecisionRow } from './board.ts';
 import type { FiledRow } from './intake.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { meetingFor, MINUTES_MAX, minutesTopics, outcomeOf, peopleIn, withoutPlaces, type CleanPart, type FollowUp, type MinutesDetails, type MinutesRow, type MinutesTopic, type NamedMeeting } from './minutes.ts';
@@ -278,7 +278,7 @@ export function minutesHome(pack: Pack, ctx: BoardContext, all: Array<{ minutes:
     : '';
   const inner = `<h1>Minutes</h1>${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}
 <p>An AI can draft a meeting's minutes from its recording's transcript. A person checks the draft, and it stays a draft until the board approves it.</p>
-${all.length ? `<ul class="dates">${all.map(row).join('')}</ul>` : '<p>No minutes here yet.</p>'}${without}`;
+${all.length ? `<ul class="dates">${all.map(row).join('')}</ul>` : '<p>No minutes here yet.</p>'}${without}${ctx.canAct && editableColumns(pack, 'date').some((c) => c.key === 'category') ? '<p><a href="/desk/board/calendar/new?kind=meeting&amp;then=minutes">Draft minutes for a meeting that isn\'t on the calendar</a></p>' : ''}`;
   return shell(pack, ctx, MINUTES, 'Minutes', inner, STYLE);
 }
 
@@ -286,5 +286,5 @@ ${all.length ? `<ul class="dates">${all.map(row).join('')}</ul>` : '<p>No minute
 export function minutesSection(ctx: BoardContext, meeting: BoardItem, minutes: MinutesRow[]): string {
   if (!minutes.length && (!ctx.canAct || meeting.on_date! > ctx.today)) return '';
   const list = minutes.map((m) => `<p>${badge(m)} <a href="${minutesHref(m.id)}">${m.status === 'draft' ? 'Check the draft' : 'Read the minutes'}</a>${m.status === 'approved' ? ` <span class="meta">Approved ${e(showDate(m.approved_on!))}</span>` : ''}</p>`).join('');
-  return `<section aria-labelledby="h-minutes"><h2 id="h-minutes">Minutes</h2>${list || `<p>No minutes yet.</p><p><a class="btn outline" href="${e(newMinutesHref(meeting))}">Draft the minutes</a></p>`}</section>`;
+  return `<section aria-labelledby="h-minutes"><h2 id="h-minutes">Minutes</h2>${list || `<p>No minutes yet.</p><p><a class="btn outline" href="${e(newMinutesHref(meeting))}">Draft the minutes</a></p>`}${minutes.length && ctx.canAct && minutes.every((m) => m.status === 'draft') ? `<p><a href="${e(newMinutesHref(meeting))}">Draft them again</a> <span class="meta">The one above stays until you remove it.</span></p>` : ''}</section>`;
 }

@@ -75,7 +75,7 @@ function saysCount(yes: number, no: number, text: string): boolean {
 
 /** Whether one of these lines was said by the person the draft names. A line with no name on it could be anyone's. */
 const byThem = (lines: Said[], name: string) => {
-  const words = name.toLowerCase().match(/\p{L}+/gu) || [];
+  const words: string[] = name.toLowerCase().match(/\p{L}+/gu) || [];
   return lines.some((l) => !l.who || (l.who.toLowerCase().match(/\p{L}+/gu) || []).some((w) => words.includes(w)));
 };
 
