@@ -3,7 +3,7 @@
 // checked it against the recording, and it's only the approved minutes once a person records that
 // the board approved it. The recording and its transcript are never the record: the minutes are.
 
-import { DEFAULT_MODEL, neuronsOf, replyText, withTimeout, type AiBinding } from './ask.ts';
+import { askForDraft, type BoardAi, type Drafted } from './drafting.ts';
 import type { BoardItem, DecisionRow } from './board.ts';
 import type { Database } from './db.ts';
 import { asideCheck, asideLine, asideNote, asidesIn, closedAt, HELD, isClosed, needsNames, onlyHeld, saysAside } from './minutes-aside.ts';
@@ -30,6 +30,8 @@ export interface MinutesRow {
   details: MinutesDetails;
   text: string;
   drafted_by: 'ai' | 'person';
+  /** The AI that wrote the draft. Null for a person's, and for the oldest drafts. */
+  ai_model: string | null;
   /** Goes up with every save. */
   revision: number;
   status: 'draft' | 'checked' | 'approved';
@@ -254,16 +256,13 @@ export function finishMinutes(text: string, parts: Part[], { unread = [], named:
 }
 
 /** Asks the model for a draft. Null when it fails, takes too long or says nothing usable. */
-export async function draftMinutes(ai: AiBinding, meeting: BoardItem, details: MinutesDetails, projects: BoardItem[], parts: Part[], model = DEFAULT_MODEL, options: FinishOptions = {}): Promise<{ text: string | null; neurons: number }> {
+export async function draftMinutes(ai: BoardAi, meeting: BoardItem, details: MinutesDetails, projects: BoardItem[], parts: Part[], options: FinishOptions = {}): Promise<Partial<Omit<Drafted, 'text'>> & { text: string | null }> {
   try {
-    const result = await withTimeout(
-      ai.run(model, { messages: minutesMessages(meeting, details, projects, parts, options.named), max_tokens: 3500, temperature: 0.2, chat_template_kwargs: { enable_thinking: false } }),
-      120_000,
-    );
-    const text = finishMinutes(replyText(result), parts, options);
-    return { text: /^[-!>] /m.test(text) ? text : null, neurons: neuronsOf(result) };
+    const draft = await askForDraft(ai, minutesMessages(meeting, details, projects, parts, options.named), 3500, 120_000);
+    const text = finishMinutes(draft.text, parts, options);
+    return { ...draft, text: /^[-!>] /m.test(text) ? text : null };
   } catch {
-    return { text: null, neurons: 0 };
+    return { text: null };
   }
 }
 
@@ -364,15 +363,15 @@ export function outcomeOf(text: string): { result: string; vote: string } {
 
 // ---- Keeping them
 
-const COLUMNS = 'id, meeting_id, details, text, drafted_by, revision, status, created_at, created_by, updated_at, updated_by, checked_at, checked_by, approved_on, approved_at, approved_by, meeting_title, meeting_date';
+const COLUMNS = 'id, meeting_id, details, text, drafted_by, ai_model, revision, status, created_at, created_by, updated_at, updated_by, checked_at, checked_by, approved_on, approved_at, approved_by, meeting_title, meeting_date';
 type Row = Omit<MinutesRow, 'details'> & { details: string };
 const toMinutes = (r: Row): MinutesRow => ({ ...r, details: JSON.parse(r.details) as MinutesDetails });
 
-export async function addMinutes(db: Database, m: { meetingId: string; details: MinutesDetails; text: string; by: 'ai' | 'person' }, actor: string, now = new Date()): Promise<number> {
+export async function addMinutes(db: Database, m: { meetingId: string; details: MinutesDetails; text: string; by: 'ai' | 'person'; model?: string }, actor: string, now = new Date()): Promise<number> {
   const at = stamp(now);
   const row = await db
-    .prepare("INSERT INTO board_minutes (meeting_id, details, text, drafted_by, status, created_at, created_by, updated_at, updated_by) VALUES (?, ?, ?, ?, 'draft', ?, ?, ?, ?) RETURNING id")
-    .bind(m.meetingId, JSON.stringify(m.details), m.text.slice(0, MINUTES_MAX), m.by, at, actor, at, actor)
+    .prepare("INSERT INTO board_minutes (meeting_id, details, text, drafted_by, ai_model, status, created_at, created_by, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?) RETURNING id")
+    .bind(m.meetingId, JSON.stringify(m.details), m.text.slice(0, MINUTES_MAX), m.by, m.model ?? null, at, actor, at, actor)
     .first<{ id: number }>();
   return row!.id;
 }

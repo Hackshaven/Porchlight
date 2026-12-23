@@ -18,7 +18,7 @@ import { searchLibrary, similar, wordSet, type LibraryHit } from './library.ts';
 
 /** The Workers AI binding, or anything with the same run() (tests pass a fake). */
 export interface AiBinding {
-  run(model: string, input: Record<string, unknown>): Promise<unknown>;
+  run(model: string, input: Record<string, unknown>, options?: { gateway: { id: string; collectLog?: boolean; skipCache?: boolean } }): Promise<unknown>;
 }
 
 /** On the Workers Free plan and multilingual. Change it with the AI_MODEL setting. */

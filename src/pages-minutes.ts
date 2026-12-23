@@ -3,6 +3,7 @@
 
 import type { Pack } from './types.ts';
 import { showDate } from './clocks.ts';
+import { draftedBy } from './drafting.ts';
 import { editableColumns, meetingHref, type BoardItem, type DecisionRow } from './board.ts';
 import type { FiledRow } from './intake.ts';
 import { escapeHtml as e } from './markdown.ts';
@@ -176,7 +177,7 @@ export interface PartChoice extends CleanPart {
   use: boolean;
 }
 
-export function choosePartsPage(pack: Pack, ctx: BoardContext, m: BoardItem, details: MinutesDetails, parts: PartChoice[], speakers: Array<{ name: string; said: string }>, names: string[], known: string[], problems: string[] = [], who: string[] = []): string {
+export function choosePartsPage(pack: Pack, ctx: BoardContext, m: BoardItem, details: MinutesDetails, parts: PartChoice[], speakers: Array<{ name: string; said: string }>, names: string[], known: string[], reader: string, problems: string[] = [], who: string[] = []): string {
   const removed = parts.reduce((n, p) => n + p.removed, 0);
   const closed = parts.filter((p) => p.closed).length;
   const list = parts
@@ -190,12 +191,12 @@ export function choosePartsPage(pack: Pack, ctx: BoardContext, m: BoardItem, det
     : '';
   const inner = `${crumb(m)}<h1>Choose what the AI reads</h1>${problemsBox(problems)}
 <p>${parts.length} part${parts.length === 1 ? '' : 's'} to choose from. ${removed ? `${removed} name${removed === 1 ? ' or contact detail was' : 's and contact details were'} taken out.` : parts.some((p) => /\[(?:name|address|contact) removed\]/.test(p.text)) ? 'Names and contact details were already taken out when it was filed.' : 'No names or contact details were found to take out.'}</p>
-<p class="callout"><strong>The AI reads the parts you tick, as they're shown here.</strong> Untick anything from a closed session, talk from before and after the meeting, and anything about one owner. Open a part to change its text.${closed ? ` ${closed === 1 ? 'One part sounds' : `${closed} parts sound`} private, so ${closed === 1 ? 'it starts' : 'they start'} unticked.` : ''}</p>
+<p class="callout"><strong>The AI reads the parts you tick, as they're shown here.</strong> ${reader ? `${e(reader)} ` : ''}Untick anything from a closed session, talk from before and after the meeting, and anything about one owner. Open a part to change its text.${closed ? ` ${closed === 1 ? 'One part sounds' : `${closed} parts sound`} private, so ${closed === 1 ? 'it starts' : 'they start'} unticked.` : ''}</p>
 <form method="post" action="${e(newMinutesHref(m))}" enctype="multipart/form-data"><input type="hidden" name="step" value="draft">${hiddenDetails(details)}
 ${people}
 <h2>The recording</h2>
 <ul class="pages">${list}</ul>
-<p>It can take up to two minutes. The draft stays a draft until someone has checked it.</p>
+<p>It can take up to ${reader ? 'three' : 'two'} minutes. The draft stays a draft until someone has checked it.</p>
 <div class="actions"><button class="btn" type="submit">Write the draft</button><a class="btn outline" href="${e(newMinutesHref(m))}">Start over</a></div></form>`;
   return shell(pack, ctx, MINUTES, 'Choose what the AI reads', inner, STYLE);
 }
@@ -270,7 +271,7 @@ ${detailFields(now.details, true)}
   const inner = `${v.meeting ? crumb(v.meeting) : `<p class="label"><a href="${MINUTES}">Minutes</a></p>`}<h1 class="noprint">Minutes ${badge(m)}</h1>${v.notice ? `<p role="status" class="callout noprint">${e(v.notice)}</p>` : ''}${problemsBox(v.problems || [])}
 ${state}${names}${care}
 <article class="minutes">${minutesDocument(pack, v.meeting, m, m.status === 'draft')}</article>
-<p class="meta noprint">${m.drafted_by === 'ai' ? 'Drafted by an AI' : 'Written'} ${e(stampText(pack, m.created_at))} for ${e(m.created_by)}. Last changed ${e(stampText(pack, m.updated_at))} by ${e(m.updated_by)}.</p>
+<p class="meta noprint">${draftedBy(m)} ${e(stampText(pack, m.created_at))} for ${e(m.created_by)}. Last changed ${e(stampText(pack, m.updated_at))} by ${e(m.updated_by)}.</p>
 ${files}${approve}${m.status === 'draft' ? '' : followUpSection(ctx, m, v.links)}${edit}${reopen}${remove}`;
   return shell(pack, ctx, MINUTES, 'Minutes', inner, STYLE);
 }

@@ -4,6 +4,7 @@
 import type { Database } from './db.ts';
 import type { Pack } from './types.ts';
 import type { BoardHttp } from './board-routes.ts';
+import { draftFacts, USUAL_WROTE, whoReads } from './drafting.ts';
 import { showDate } from './clocks.ts';
 import { getItem, isMeeting, listDecisions, listItems, meetingHref, meetingOn, readDate, readTime, type BoardItem } from './board.ts';
 import { filedFor, getFiled, projectIn } from './intake.ts';
@@ -86,16 +87,16 @@ async function newMinutes(form: FormData | null, url: URL, db: Database, pack: P
     const size = chosen.reduce((n, p) => n + p.text.length, 0);
     const back = (text: string, status = 422) => {
       const said = new Map(unnamedSpeakers(parts).map((s) => [s.name, s.said]));
-      return http.page(choosePartsPage(pack, ctx, meeting, details, parts, speakers.map((s) => ({ ...s, said: said.get(s.name) || '' })), names, known, [text], who), status);
+      return http.page(choosePartsPage(pack, ctx, meeting, details, parts, speakers.map((s) => ({ ...s, said: said.get(s.name) || '' })), names, known, whoReads(ai.ai), [text], who), status);
     };
     if (!chosen.length) return back('Tick at least one part.');
     if (size > PACKET_MAX) return back(`That's more than the AI can read at once, by about ${Math.ceil(((size - PACKET_MAX) / size) * chosen.length)} parts. Untick the ones that matter least.`);
     const called = new Map(speakers.map((s, i) => [s.name, who[i]]));
     const started = Date.now();
-    const { text, neurons } = await draftMinutes(ai.ai, meeting, details, projects, chosen.map((p) => ({ ...p, text: nameSpeakers(p.text, called) })), ai.model, { unread: parts.filter((p) => !p.use), named: pack.board?.minutes?.namedVotes });
-    ai.log({ event: 'minutes', step: text ? 'drafted' : 'failed', parts: chosen.length, characters: size, neurons, ms: Date.now() - started });
+    const { text, ...by } = await draftMinutes(ai.ai, meeting, details, projects, chosen.map((p) => ({ ...p, text: nameSpeakers(p.text, called) })), { unread: parts.filter((p) => !p.use), named: pack.board?.minutes?.namedVotes });
+    ai.log({ event: 'minutes', step: text ? 'drafted' : 'failed', parts: chosen.length, characters: size, ...draftFacts(by), ms: Date.now() - started });
     if (!text) return back("The AI didn't answer this time. Try again in a minute, or write the minutes yourself from the meeting's page.", 502);
-    return http.redirect(minutesHref(await addMinutes(db, { meetingId: meeting.id, details, text, by: 'ai' }, ctx.staff, now)));
+    return http.redirect(`${minutesHref(await addMinutes(db, { meetingId: meeting.id, details, text, by: 'ai', model: by.model }, ctx.staff, now))}${by.turnedAway ? '?usual=1' : ''}`);
   }
 
   const pasted = field(form, 'paste');
@@ -109,7 +110,7 @@ async function newMinutes(form: FormData | null, url: URL, db: Database, pack: P
   ].filter(Boolean);
   if (problems.length) return again(problems);
   const parts = cleanParts(partsOf(source), known).map((p) => ({ ...p, use: !p.closed }));
-  return http.page(choosePartsPage(pack, ctx, meeting, details, parts, unnamedSpeakers(parts), names, known));
+  return http.page(choosePartsPage(pack, ctx, meeting, details, parts, unnamedSpeakers(parts), names, known, whoReads(ai.ai)));
 }
 
 async function followUpLinks(db: Database, m: MinutesRow, meeting: BoardItem | null): Promise<FollowUpLink[]> {
@@ -141,7 +142,7 @@ async function oneMinutes(form: FormData | null, url: URL, id: number, db: Datab
   const problem = (text: string, status: number, typed?: MinutesView['typed']) => show({ problems: [text], typed }, status);
   if (!form) {
     const has = (k: string) => url.searchParams.has(k);
-    return show({ fresh: has('checked') || has('approved'), notice: has('saved') ? 'Saved as a draft.' : has('open') ? 'Open for a correction.' : '' });
+    return show({ fresh: has('checked') || has('approved'), notice: has('saved') ? 'Saved as a draft.' : has('open') ? 'Open for a correction.' : has('usual') ? USUAL_WROTE : '' });
   }
   const seen = Number(field(form, 'seen'));
   const action = field(form, 'form-action');

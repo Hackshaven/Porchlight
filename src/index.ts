@@ -33,6 +33,7 @@ import { desk, deskRequest, notSetUp, requestForm, requestsOnlyPage, staffOnly, 
 import { getDocument, lastChecked, listDocuments, readPage, searchLibrary } from './library.ts';
 import { documentPage, libraryEmpty, libraryHome, pageView } from './pages-library.ts';
 import { askLibrary, QUESTION_MAX, type AiBinding } from './ask.ts';
+import { boardAi } from './drafting.ts';
 import { askPage } from './pages-ask.ts';
 import { publishedAnswers } from './answers.ts';
 import { answerRoutes, deskAnswerRoutes, FAQ_PATH, type AnswerHttp } from './answer-routes.ts';
@@ -128,6 +129,13 @@ export interface Env {
   INTAKE_ADDRESS?: string;
   /** The Workers AI model for the Ask page. Defaults to DEFAULT_MODEL in ask.ts. */
   AI_MODEL?: string;
+  /**
+   * The board's drafts (minutes and packet summaries) can use another model than AI_MODEL: one on
+   * Workers AI, or with BOARD_AI_GATEWAY a paid one such as anthropic/claude-sonnet-5.6 (docs/paid-ai.md).
+   */
+  BOARD_AI_MODEL?: string;
+  /** The AI Gateway a paid model goes through. Without it the paid model stays off. */
+  BOARD_AI_GATEWAY?: string;
   /** Optional Workers rate limiter for the Ask page, keyed by visitor address. */
   ASK_LIMIT?: { limit(options: { key: string }): Promise<{ success: boolean }> };
   /** Cloudflare Email Service (a send_email binding), for sign-in codes. Without it sign-in is off. */
@@ -855,7 +863,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     }
     if (!env.DB) return privateHtml(notSetUp(pack));
     if (pack.board && (path === '/desk/board' || path.startsWith('/desk/board/'))) {
-      return boardRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), new Date(), env.CALENDAR_FEEDS === 'on', { ai: env.AI, model: env.AI_MODEL, log });
+      return boardRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), new Date(), env.CALENDAR_FEEDS === 'on', { ai: boardAi(env), log });
     }
     if (pack.forms && (path === '/desk/forms' || path.startsWith('/desk/forms/'))) return deskFormRoutes(request, url, path, env.DB, pack, user, formHttp(pack, env));
     if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return deskAnswerRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), { ai: env.AI, model: env.AI_MODEL, log });

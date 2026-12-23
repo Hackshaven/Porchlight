@@ -3,7 +3,7 @@
 // it against the packet. The packet itself is never kept here. See docs/reports.md.
 
 import type { Database } from './db.ts';
-import { neuronsOf, replyText, withTimeout, DEFAULT_MODEL, type AiBinding } from './ask.ts';
+import { askForDraft, type BoardAi, type Drafted } from './drafting.ts';
 import { cleanTexts, fileWords, HELD_LINE } from './private-text.ts';
 import { managementPages, pageKind, sortPages, type ReportPage, type Sorted } from './report-text.ts';
 import { stamp } from './signin.ts';
@@ -21,6 +21,8 @@ export interface PacketRow {
   docs: PacketDoc[];
   source: string | null;
   drafted_by: 'ai' | 'person';
+  /** The AI that wrote the draft. Null for a person's, and for the oldest drafts. */
+  ai_model: string | null;
   /** Goes up with every save. */
   revision: number;
   status: 'draft' | 'checked';
@@ -218,16 +220,13 @@ export function finishSummary(text: string, pages: ReportPage[]): string {
 }
 
 /** Asks the model for a draft. Null when it fails, takes too long or says nothing usable. */
-export async function draftSummary(ai: AiBinding, pages: ReportPage[], model = DEFAULT_MODEL): Promise<{ summary: string | null; neurons: number }> {
+export async function draftSummary(ai: BoardAi, pages: ReportPage[]): Promise<Partial<Omit<Drafted, 'text'>> & { text: string | null }> {
   try {
-    const result = await withTimeout(
-      ai.run(model, { messages: packetMessages(pages), max_tokens: 1400, temperature: 0.2, chat_template_kwargs: { enable_thinking: false } }),
-      90_000,
-    );
-    const summary = finishSummary(replyText(result), pages);
-    return { summary: /^[-!] /m.test(summary) ? summary : null, neurons: neuronsOf(result) };
+    const draft = await askForDraft(ai, packetMessages(pages), 1400, 90_000);
+    const text = finishSummary(draft.text, pages);
+    return { ...draft, text: /^[-!] /m.test(text) ? text : null };
   } catch {
-    return { summary: null, neurons: 0 };
+    return { text: null };
   }
 }
 
@@ -253,15 +252,15 @@ export function summaryBlocks(text: string): SummaryBlock[] {
   return out;
 }
 
-const COLUMNS = 'id, meeting_id, summary, docs, source, drafted_by, revision, status, created_at, created_by, updated_at, updated_by, checked_at, checked_by';
+const COLUMNS = 'id, meeting_id, summary, docs, source, drafted_by, ai_model, revision, status, created_at, created_by, updated_at, updated_by, checked_at, checked_by';
 type Row = Omit<PacketRow, 'docs'> & { docs: string };
 const toPacket = (r: Row): PacketRow => ({ ...r, docs: JSON.parse(r.docs) as PacketDoc[] });
 
-export async function addPacket(db: Database, p: { meetingId: string; summary: string; docs: PacketDoc[]; source: string | null; by: 'ai' | 'person' }, actor: string, now = new Date()): Promise<number> {
+export async function addPacket(db: Database, p: { meetingId: string; summary: string; docs: PacketDoc[]; source: string | null; by: 'ai' | 'person'; model?: string }, actor: string, now = new Date()): Promise<number> {
   const at = stamp(now);
   const row = await db
-    .prepare("INSERT INTO board_packets (meeting_id, summary, docs, source, drafted_by, status, created_at, created_by, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?) RETURNING id")
-    .bind(p.meetingId, p.summary.slice(0, SUMMARY_MAX), JSON.stringify(p.docs), p.source, p.by, at, actor, at, actor)
+    .prepare("INSERT INTO board_packets (meeting_id, summary, docs, source, drafted_by, ai_model, status, created_at, created_by, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?) RETURNING id")
+    .bind(p.meetingId, p.summary.slice(0, SUMMARY_MAX), JSON.stringify(p.docs), p.source, p.by, p.model ?? null, at, actor, at, actor)
     .first<{ id: number }>();
   return row!.id;
 }

@@ -109,6 +109,8 @@ The start of a word is enough, so "foreclos" finds "foreclosure". Three dots sta
 
 It uses the Workers AI binding that [the Ask page](ask.md) uses, and the same `AI_MODEL`. It gets the ticked parts, the list of who was there and the names of the board's projects. In a trial with a made-up meeting of about 70 minutes (40,000 characters), a draft took 13 seconds and 128 neurons, of the 10,000 a day that Workers AI gives for free. It got the votes, amounts and tasks right, and missed only the motion to adjourn. A real recording is messier: recorders mishear names and amounts, boards decide without a motion, and the AI made some up. The rules above came from that, and they can't catch everything. Cloudflare says it doesn't keep or train on what is sent ([Workers AI data usage](https://developers.cloudflare.com/workers-ai/platform/data-usage/)).
 
+A community can pay for a better one: see [paid-ai.md](paid-ai.md).
+
 At most 150,000 characters go in one draft. A longer meeting has to leave some parts out.
 
 ## Before a board uses this
