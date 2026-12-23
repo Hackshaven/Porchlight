@@ -2,11 +2,11 @@
 // it. A form becomes a request, or one of a set of answers staff see together. docs/forms.md
 // explains the format. Nothing here renders HTML.
 
-import type { FormDef, FormField, FormWho, OnlyWhen, Pack } from './types.ts';
+import type { FormDef, FormField, FormWho, OnlyWhen, Pack, Part } from './types.ts';
 import type { Database } from './db.ts';
 import { showDate, today } from './clocks.ts';
 import { cleanAddress, type HomeRow } from './homes.ts';
-import { timeZoneOf, type Kind, type NewRequest } from './requests.ts';
+import { timeZoneOf, URGENCIES, type Kind, type NewRequest, type Urgency } from './requests.ts';
 import { stamp } from './signin.ts';
 
 export const FORM_MAX = { text: 200, paragraph: 3000, number: 9999, title: 100, details: 1000, options: 30, option: 120, label: 300 };
@@ -21,6 +21,8 @@ export interface Answer {
   label: string;
   type: FormField['type'];
   value: string | string[];
+  /** For "part" and "urgency": the id behind the words, which the request keeps in its own field. */
+  pick?: string;
 }
 
 /** What was typed, by input name, to fill the form in again after a problem. */
@@ -47,6 +49,11 @@ export function formForKind(pack: Pack, kind: string): FormDef | undefined {
   return (pack.forms || []).find((f) => f.becomes === 'request' && f.kind === kind);
 }
 
+/** The question that asks which part of the house, on a form that has one. */
+export function partField(def: FormDef): FormField | undefined {
+  return def.sections.flatMap((s) => s.fields).find((f) => f.type === 'part');
+}
+
 /** The form that stands in for a library document. */
 export function formForDocument(pack: Pack, documentId: string): FormDef | undefined {
   return (pack.forms || []).find((f) => !f.template && whoFor(f) !== 'staff' && f.replaces?.includes(documentId));
@@ -67,13 +74,15 @@ function realDate(value: string): boolean {
   return Boolean(d && !Number.isNaN(d.getTime()) && d.toISOString().startsWith(value));
 }
 
+const PICKED: Array<FormField['type']> = ['choice', 'choices', 'part', 'urgency'];
+
 /** Questions that show only after another answer don't count while they're hidden. */
 export function shows(only: OnlyWhen | undefined, typed: Typed): boolean {
   return !only || (typed[inputName({ id: only.field })] || []).some((v) => only.is.includes(v));
 }
 
-/** Checks the answers to a form's own questions. Problems are worded for the person. */
-export function readAnswers(def: FormDef, typed: Typed): { answers: Answer[]; problems: string[] } {
+/** Checks the answers to a form's own questions. Problems are worded for the person. `parts` are the maintenance chart's. */
+export function readAnswers(def: FormDef, typed: Typed, parts: Part[] = []): { answers: Answer[]; problems: string[] } {
   const answers: Answer[] = [];
   const problems: string[] = [];
   for (const section of def.sections) {
@@ -84,7 +93,7 @@ export function readAnswers(def: FormDef, typed: Typed): { answers: Answer[]; pr
       const given = (typed[inputName(f)] || []).map((v) => v.replace(/\r\n?/g, '\n').trim()).filter(Boolean);
       const problem = (text: string) => problems.push(`${/[.?!]$/.test(label) ? label : `${label}:`} ${text}`);
       if (!given.length) {
-        if (f.required) problem(f.type === 'agree' ? 'Tick the box to go on.' : f.type === 'choice' || f.type === 'choices' ? 'Pick an answer.' : 'Fill this in.');
+        if (f.required) problem(f.type === 'agree' ? 'Tick the box to go on.' : PICKED.includes(f.type) ? 'Pick an answer.' : 'Fill this in.');
         continue;
       }
       const one = given[0];
@@ -111,6 +120,13 @@ export function readAnswers(def: FormDef, typed: Typed): { answers: Answer[]; pr
         case 'agree':
           add('Yes');
           break;
+        case 'part':
+        case 'urgency': {
+          const words = f.type === 'part' ? parts.find((p) => p.id === one)?.label : Object.hasOwn(URGENCIES, one) ? URGENCIES[one as Urgency] : undefined;
+          if (words) answers.push({ id: f.id, label: f.label, type: f.type, value: words, pick: one });
+          else problem('Pick an answer from the list.');
+          break;
+        }
         default: {
           const max = f.max ?? FORM_MAX[f.type as 'text' | 'paragraph'];
           if (one.length > max) problem(`Keep it under ${max} characters.`);
@@ -122,13 +138,16 @@ export function readAnswers(def: FormDef, typed: Typed): { answers: Answer[]; pr
   return { answers, problems };
 }
 
+/** A repair can be at someone's home or anywhere in the neighborhood, so its form asks for the spot. */
+export const asksSpot = (def: FormDef) => def.kind === 'maintenance';
+
 export type AboutPerson = Partial<Record<About, string>>;
 
 /** Checks the name, address, email and phone the form asks for. */
 export function readAbout(def: FormDef, typed: Typed): { about: AboutPerson; problems: string[] } {
   const about: AboutPerson = {};
   const problems: string[] = [];
-  const names: Record<About, string> = { name: 'your name', place: 'your address', email: 'your email', phone: 'your phone number' };
+  const names: Record<About, string> = { name: 'your name', place: asksSpot(def) ? 'the address or place' : 'your address', email: 'your email', phone: 'your phone number' };
   for (const key of ABOUT_KEYS) {
     const asked = def.about?.[key];
     if (!asked) continue;
@@ -162,6 +181,7 @@ export function parseAnswers(json: string | null | undefined): Answer[] | null {
 export function requestFrom(def: FormDef, answers: Answer[], about: AboutPerson): NewRequest {
   const subject = answers.find((a) => a.id === def.subject);
   const title = subject ? `${def.title}: ${answerText(subject)}` : def.title;
+  const pick = (type: FormField['type']) => answers.find((a) => a.type === type)?.pick;
   return {
     kind: def.kind as Kind,
     title: title.length > 140 ? `${title.slice(0, 139).trimEnd()}…` : title,
@@ -170,7 +190,8 @@ export function requestFrom(def: FormDef, answers: Answer[], about: AboutPerson)
     name: about.name,
     email: about.email,
     phone: about.phone,
-    urgency: 'routine',
+    partId: pick('part'),
+    urgency: (pick('urgency') as Urgency | undefined) ?? 'routine',
     form: { id: def.id, answers: JSON.stringify(answers) },
   };
 }

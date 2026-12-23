@@ -29,7 +29,8 @@ export function problemsBox(problems: string[]): string {
   return `<div class="problems" role="alert"><p style="margin-top:0"><strong>Please fix ${problems.length === 1 ? 'this' : 'these'}:</strong></p><ul>${problems.map((p) => `<li>${e(p)}</li>`).join('')}</ul></div>`;
 }
 
-function emergencyNote(pack: Pack): string {
+/** Above any form that someone might reach for in an emergency. */
+export function emergencyNote(pack: Pack): string {
   return `<div class="callout"><p class="label">Emergency</p><p style="margin:0"><strong>Fire, gas or injury? Call 911 first.</strong> ${e(pack.community.contacts.emergency)} This form is not watched around the clock.</p></div>`;
 }
 
@@ -73,6 +74,7 @@ export function requestForm(pack: Pack, values: Record<string, string>, problems
 ${emergencyNote(pack)}
 ${problemsBox(problems)}
 ${forms}
+${forms && kinds ? '<h2>For anything else</h2>' : ''}
 ${kinds ? `<form class="stack" method="post" action="/request"${uploads ? ' enctype="multipart/form-data"' : ''}>
 <fieldset><legend>What is it about?</legend>${kinds}</fieldset>
 ${archNote}

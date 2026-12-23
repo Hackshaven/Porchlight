@@ -33,6 +33,7 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'request', title: 'Send a request', path: '/request' },
   { name: 'forms', title: 'Forms', path: '/forms' },
   { name: 'form-request', title: 'A request form', path: '/forms/exterior-change' },
+  { name: 'form-repair', title: 'A repair request', path: '/forms/repair?part=gutters' },
   { name: 'form-rsvp', title: 'An RSVP', path: '/forms/rsvp/potluck-on-the-green' },
   { name: 'form-tracking', title: 'A request that came in on a form', path: '/r/sample-link-for-request-A-0002' },
   { name: 'tracking', title: "A request, the resident's side", path: '/r/sample-link-for-request-A-0001' },

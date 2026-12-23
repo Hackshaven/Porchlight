@@ -15,6 +15,7 @@ const staff = 'manager@example.org';
 const change = pack.forms!.find((f) => f.id === 'exterior-change')!;
 const rsvp = pack.forms!.find((f) => f.id === 'rsvp')!;
 const poll = pack.forms!.find((f) => f.id === 'poll')!;
+const repair = pack.forms!.find((f) => f.id === 'repair')!;
 
 function setup(extra: Partial<Env> = {}) {
   const db = testDatabase();
@@ -142,6 +143,7 @@ test('the general request page points to the form for its kind, and the paper fo
   const request = await call(env, '/request');
   assert.doesNotMatch(request.body, /name="kind" value="architectural"/);
   assert.match(request.body, /<a href="\/forms\/exterior-change"><strong>Exterior change request<\/strong><\/a>/);
+  assert.match(request.body, /<h2>For anything else<\/h2>/);
   assert.equal((await call(env, '/request?kind=architectural')).to, '/forms/exterior-change');
   const without = { ...pack, forms: undefined } as Pack;
   assert.match((await call(env, '/request?kind=architectural', { p: without })).body, /name="kind" value="architectural" checked/);
@@ -400,6 +402,54 @@ test('links that bring words to a request keep them, and a page of only special 
   assert.doesNotMatch(page, /action="\/request"/);
 });
 
+const leak: Fields = {
+  name: 'Pat Example', place: 'Path by the green', email: 'pat@example.org',
+  'f-what': 'Broken sprinkler', 'f-part': 'common-landscaping', 'f-home': "None, it's in a shared area", 'f-describe': 'It sprays the path.', 'f-water': 'No', 'f-soon': 'urgent',
+};
+
+test('a repair form puts the part and the urgency where the desk looks for them', async () => {
+  const { db, env } = setup();
+  const page = (await call(env, '/forms/repair')).body;
+  assert.match(page, /Call 911 first/);
+  assert.match(page, /<label for="place">Address or place <span class="hint">Where the problem is/);
+  assert.match(page, /<option value="gutters">Gutters<\/option>/);
+  assert.match(page, /<p class="onpaper">Circle one: Roof · /);
+
+  const sent = await call(env, '/forms/repair', { fields: leak });
+  assert.equal(sent.status, 303, sent.body);
+  const row = (await db.prepare('SELECT * FROM requests').first<Record<string, unknown>>())!;
+  assert.deepEqual([row.id, row.title, row.part_id, row.urgency, row.where_text], ['M-0001', 'Repair request: Broken sprinkler', 'common-landscaping', 'urgent', 'Path by the green']);
+  assert.match(String(row.body), /Which part is it\?\nCommon lawns and trees/);
+  const desk = (await call(env, '/desk/r/M-0001')).body;
+  assert.match(desk, /<a href="\/explorer\?part=common-landscaping">/);
+  assert.match(desk, /<dt>Urgency<\/dt><dd>Urgent, but not an emergency/);
+
+  // Without a part it still goes through, as routine unless they say otherwise.
+  const vague = readAnswers(repair, { 'f-what': ['A noise'], 'f-part': [''], 'f-home': ['House'], 'f-describe': ['It hums.'], 'f-water': ['No'], 'f-soon': ['routine'] }, pack.maintenance!.parts);
+  assert.deepEqual(vague.problems, []);
+  assert.equal(requestFrom(repair, vague.answers, {}).partId, undefined);
+  assert.equal(requestFrom(change, [], {}).urgency, 'routine');
+});
+
+test('a repair form keeps the picks after a problem and refuses ones that are not on the list', async () => {
+  const { env } = setup();
+  const bad = await call(env, '/forms/repair', { fields: { ...leak, place: '', 'f-water': 'Yes, right now' } });
+  assert.equal(bad.status, 422);
+  for (const words of [/Fill in the address or place/, /what has it reached\? Fill this in/, /<option value="common-landscaping" selected>/, /name="f-soon" value="urgent" checked/]) assert.match(bad.body, words);
+  for (const wrong of [{ 'f-part': 'castle' }, { 'f-soon': 'toString' }]) assert.match((await call(env, '/forms/repair', { fields: { ...leak, ...wrong } })).body, /Pick an answer from the list/);
+  assert.match((await call(env, '/forms/repair', { fields: { ...leak, 'f-soon': [] } })).body, /need attention\? Pick an answer/);
+});
+
+test('reporting a problem with a part opens the repair form with the part picked', async () => {
+  const { env } = setup();
+  const link = /href="([^"]+)">Report a problem with this/.exec((await call(env, '/explorer?type=rowhome&part=gutters')).body)![1].replaceAll('&amp;', '&');
+  const { to } = await call(env, link);
+  assert.equal(to, '/forms/repair?part=gutters');
+  assert.match((await call(env, to)).body, /<option value="gutters" selected>/);
+  assert.doesNotMatch((await call(env, '/forms/repair?part=castle')).body, / selected>/);
+  assert.equal((await call(env, `${link}&title=Loose+gutter`)).status, 200, 'a link that brings words still opens the general form');
+});
+
 test('a started form keeps its address when the pack has no public forms left', async () => {
   const { env } = setup();
   const key = await start(env, rsvp);
@@ -468,6 +518,10 @@ test('the pack check catches forms that would not work', () => {
   assert.match(problems((f) => (f.sections[1].only!.field = 'describe')), /must name a choice question/);
   assert.match(problems((f) => (f.sections[0].fields[0].only = { field: 'change', is: ['Paint'] })), /must name a choice question earlier/);
   assert.match(problems((f) => (f.sections[0].fields[0].options = ['One'])), /2 to 30 different options/);
+  const [asksPart, asksUrgency] = [{ id: 'p', type: 'part', label: 'Which part?' }, { id: 'u', type: 'urgency', label: 'How soon?' }] as FormDef['sections'][0]['fields'];
+  assert.match(problems((f) => f.sections[0].fields.push(asksPart), rsvp), /only request forms can use/);
+  assert.match(problems((f) => f.sections[0].fields.push(asksUrgency, { ...asksUrgency, id: 'u2' })), /one question of type "urgency"/);
+  assert.match(formProblems({ ...pack, maintenance: undefined }).join('\n'), /needs maintenance\.json/);
   assert.match(problems((f) => (f.note = 'See [this](javascript:alert)')), /links to "javascript:alert"/);
   assert.match(problems((f) => (f.sections[0].fields[1].id = 'change')), /twice/);
   assert.match(problems((f) => (f.template = true)), /can't be a template/);

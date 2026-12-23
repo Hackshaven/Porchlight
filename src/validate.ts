@@ -1,4 +1,4 @@
-import { FIELD_TYPES, LIBRARY_KINDS, SPOTS, TEXT_FROM, type BoardPack, type FormDef, type FormField, type LibraryManifest, type OnlyWhen, type Pack, type Who } from './types.ts';
+import { FIELD_TYPES, LIBRARY_KINDS, SPOTS, TEXT_FROM, type BoardPack, type FieldType, type FormDef, type FormField, type LibraryManifest, type OnlyWhen, type Pack, type Who } from './types.ts';
 import { ABOUT_KEYS, FORM_MAX, perHome } from './forms.ts';
 import { readAnswerFile } from './answers.ts';
 import { KINDS } from './requests.ts';
@@ -294,14 +294,18 @@ export function formProblems(pack: Pack): string[] {
       bad('needs sections, each with a list of fields');
       continue;
     }
-    fieldProblems(f, bad);
+    fieldProblems(f, bad, Boolean(pack.maintenance?.parts?.length));
   }
   return errors;
 }
 
-function fieldProblems(form: FormDef, bad: (text: string) => void): void {
+/** A request has one list of files, one part of the house and one urgency. */
+const ONE_EACH: FieldType[] = ['files', 'part', 'urgency'];
+
+function fieldProblems(form: FormDef, bad: (text: string) => void, hasParts: boolean): void {
   const before = new Map<string, FormField>();
   const all = new Set<string>();
+  const used = new Set<FieldType>();
   const checkOnly = (only: OnlyWhen | undefined, name: string) => {
     if (only === undefined) return;
     const on = before.get(only?.field);
@@ -331,7 +335,12 @@ function fieldProblems(form: FormDef, bad: (text: string) => void): void {
       if (q.type === 'files') {
         if (form.becomes !== 'request') bad(`${name} takes files, which only request forms can`);
         else if (q.required || q.only || section.only) bad(`${name} takes files, so it can't be required or have "only"`);
-        if (form.sections.flatMap((s) => s.fields).filter((x) => x?.type === 'files').length > 1) bad('can have one question for files');
+      }
+      if ((q.type === 'part' || q.type === 'urgency') && form.becomes !== 'request') bad(`${name} has type "${q.type}", which only request forms can use`);
+      if (q.type === 'part' && !hasParts) bad(`${name} lists the parts of the house, so the pack needs maintenance.json`);
+      if (ONE_EACH.includes(q.type)) {
+        if (used.has(q.type)) bad(`can have one question of type "${q.type}"`);
+        used.add(q.type);
       }
       checkOnly(q.only, name);
       // Another question can depend on this one only if it's always shown.

@@ -86,7 +86,7 @@ Yes, with approval first. Send the installer's drawing with your [exterior chang
 - For: Rowhome
 - Source: [Declaration 2.4, page 2](/library/declaration/2)
 
-You keep them clear. When a gutter needs a repair, the manager looks at the cause and decides whether the association or the owner pays. [Send a request](/request?kind=maintenance&part=gutters) with a photo.
+You keep them clear. When a gutter needs a repair, the manager looks at the cause and decides whether the association or the owner pays. [Send a request](/forms/repair?part=gutters) with a photo.
 
 ### Who fixes the roof?
 
@@ -99,7 +99,7 @@ You keep them clear. When a gutter needs a repair, the manager looks at the caus
 | Rowhome | Replaces worn-out shingles | The structure under the shingles |
 | Detached house | Nothing | The whole roof |
 
-After a storm, take photos and [tell the manager](/request?kind=maintenance&part=roof) before you call a roofer. For other parts of a home, see [Who fixes this?](/explorer)
+After a storm, take photos and [tell the manager](/forms/repair?part=roof) before you call a roofer. For other parts of a home, see [Who fixes this?](/explorer)
 
 ### Who shovels the snow?
 

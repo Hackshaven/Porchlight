@@ -77,8 +77,21 @@ export const REQUESTS: SampleRequest[] = [
     ],
   },
   {
-    id: 'M-0002', kind: 'maintenance', person: 'p_sample-jordan', title: 'Downspout came loose in the wind', where: '4 Orchard Lane', part: 'gutters', urgency: 'soon', status: 'scheduled', ago: 9,
+    id: 'M-0002', kind: 'maintenance', person: 'p_sample-jordan', title: 'Repair request: Downspout came loose in the wind', where: '4 Orchard Lane', part: 'gutters', urgency: 'soon', status: 'scheduled', ago: 9,
     body: 'The downspout next to the front door pulled away from the wall in the storm.\nWater now runs onto the steps.',
+    form: {
+      id: 'repair',
+      typed: {
+        'f-what': ['Downspout came loose in the wind'],
+        'f-part': ['gutters'],
+        'f-home': ['Rowhome'],
+        'f-describe': ['The downspout next to the front door pulled away from the wall in the storm.\nWater now runs onto the steps.'],
+        'f-since': ['In the past week'],
+        'f-water': ['No'],
+        'f-soon': ['soon'],
+        'f-access': ['The side gate sticks. Push hard.'],
+      },
+    },
     name: 'Jordan Lee', email: RESIDENT, phone: '555-0142',
     events: [
       { ago: 8, by: 'staff', kind: 'note', text: 'Same storm as the two reports from Building B. Ask for one visit for all three.' },
@@ -181,7 +194,7 @@ export async function loadSamples(db: Database, pack: Pack, staff: string, now =
     const token = sampleToken(r.id);
     const home = PEOPLE.find((p) => p.id === r.person)?.home?.id ?? null;
     const def = r.form && pack.forms?.find((f) => f.id === r.form!.id);
-    const sent = def ? requestFrom(def, readAnswers(def, r.form!.typed).answers, {}) : r;
+    const sent = def ? requestFrom(def, readAnswers(def, r.form!.typed, pack.maintenance?.parts).answers, {}) : r;
     add(
       `INSERT INTO requests (id, kind, tracking_hash, home_id, opened_by, where_text, part_id, title, body, urgency, contact_name, contact_email, contact_phone, status, created_at, updated_at, closed_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
