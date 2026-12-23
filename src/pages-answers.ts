@@ -4,9 +4,10 @@
 import type { Pack } from './types.ts';
 import { escapeHtml as e, inline, renderMarkdown, slugify } from './markdown.ts';
 import { layout } from './render.ts';
-import { showDate } from './clocks.ts';
+import { showDate, today } from './clocks.ts';
 import { deskHead } from './pages-forms.ts';
-import { problemsBox, stampText } from './pages-requests.ts';
+import { problemsBox } from './pages-requests.ts';
+import { timeZoneOf } from './requests.ts';
 import { citation } from './pages-library.ts';
 import { assistantName } from './pages-ask.ts';
 import type { LibraryHit } from './library.ts';
@@ -17,6 +18,8 @@ import {
 } from './answers.ts';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
+/** The day something happened, on the neighborhood's own calendar. */
+const dayOf = (pack: Pack, at: string) => showDate(today(timeZoneOf(pack), new Date(at)));
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 const STYLE = `
@@ -255,19 +258,19 @@ export interface DeskView {
   show: Show;
 }
 
-function noteItem(n: NoteRow, answers: DeskAnswer[], canAct: boolean): string {
+function noteItem(pack: Pack, n: NoteRow, answers: DeskAnswer[], canAct: boolean): string {
   const about = n.answer_id ? answers.find((a) => a.id === n.answer_id) : undefined;
   const lead = n.answer_id ? `About ${about ? `<a href="${deskHref(about.id)}">${e(about.question)}</a>` : `an answer that is gone (${e(n.answer_id)})`}` : 'A new question';
   const act = canAct
     ? `<div class="press">${n.answer_id ? '' : `<a class="btn outline" href="/desk/answers/new?note=${n.id}">Write an answer</a>`}<form method="post" action="/desk/answers"><input type="hidden" name="action" value="note-done"><input type="hidden" name="note" value="${n.id}"><button class="btn outline" type="submit">Done<span class="sr"> with this note</span></button></form></div>`
     : '';
-  return `<li><p class="meta">${lead} · ${e(stampText(n.at))}</p><p class="pre" style="margin:0 0 10px">${e(n.text)}</p>${act}</li>`;
+  return `<li><p class="meta">${lead} · ${e(dayOf(pack, n.at))}</p><p class="pre" style="margin:0 0 10px">${e(n.text)}</p>${act}</li>`;
 }
 
 /** /desk/answers: what needs someone, then every answer. `moved` is false while the site still reads the pack's file. */
 export function deskAnswersPage(pack: Pack, staff: string, all: DeskAnswer[], shown: DeskAnswer[], v: DeskView, o: { moved: boolean; inPack: number; notes: NoteRow[]; canAct: boolean; today: string; notice: string }): string {
   const head = `<div class="titlebar"><div>${deskHead(staff, 'Questions and answers')}</div><p><a href="/faq">See the page residents see</a></p></div>${o.notice ? `<p class="card" role="status">${e(o.notice)}</p>` : ''}`;
-  const notes = o.notes.length ? `<section aria-labelledby="notes" style="margin-top:32px"><h2 id="notes">From readers</h2><ul class="events">${o.notes.map((n) => noteItem(n, all, o.canAct)).join('')}</ul></section>` : '';
+  const notes = o.notes.length ? `<section aria-labelledby="notes" style="margin-top:32px"><h2 id="notes">From readers</h2><ul class="events">${o.notes.map((n) => noteItem(pack, n, all, o.canAct)).join('')}</ul></section>` : '';
   if (!o.moved) {
     const start = `<section class="callout" style="margin-top:20px;max-width:780px"><h2 style="font-size:22px;color:var(--ink)">${o.inPack ? 'Start editing here' : 'Start here'}</h2>
 <p>${o.inPack ? `The site shows ${count(o.inPack, 'answer')} from the file in the settings repository. Bring ${o.inPack === 1 ? 'it' : 'them'} in to edit ${o.inPack === 1 ? 'it' : 'them'} on this desk. Nothing changes for readers when you do. From then on, this desk is where the answers live, and the file is only a starting copy.` : 'There are no questions yet.'}</p>
@@ -357,7 +360,7 @@ function look(pack: Pack, label: string, a: AnswerText): string {
 const HOW: Record<VersionHow, string> = { file: 'from a file', typed: 'typed here', helper: 'began as an AI draft', restored: 'an earlier text put back' };
 const DID: Record<LogRow['what'], string> = { published: 'Published', drafted: 'Saved a draft', dropped: 'Threw the draft away', hidden: 'Took it off the site', checked: 'Checked it is still right' };
 
-function history(a: DeskAnswer, versions: VersionRow[], log: LogRow[], open?: number): string {
+function history(pack: Pack, a: DeskAnswer, versions: VersionRow[], log: LogRow[], open?: number): string {
   if (!log.length) return '';
   const by = new Map(versions.map((v) => [v.version, v]));
   const items = log
@@ -365,7 +368,7 @@ function history(a: DeskAnswer, versions: VersionRow[], log: LogRow[], open?: nu
       const text = l.version_id ? by.get(l.version_id) : undefined;
       const wrote = l.what === 'published' || l.what === 'drafted';
       const see = !wrote || !text || text.version === open ? '' : text.version === a.version ? ' · the newest text' : ` · <a href="${deskHref(a.id)}?version=${text.version}#h-past">see this text</a>`;
-      return `<li>${DID[l.what]}<br><small>${e(stampText(l.at))}, ${e(l.actor)}${wrote && text && text.how !== 'typed' ? ` · ${HOW[text.how]}` : ''}${see}</small></li>`;
+      return `<li>${DID[l.what]}<br><small>${e(dayOf(pack, l.at))}, ${e(l.actor)}${wrote && text && text.how !== 'typed' ? ` · ${HOW[text.how]}` : ''}${see}</small></li>`;
     })
     .join('');
   return `<section class="card" aria-labelledby="h-past-list"><h2 id="h-past-list" style="font-size:20px">History</h2><ul class="past">${items}</ul></section>`;
@@ -409,7 +412,7 @@ ${p.canAct ? `<div class="press"><button class="btn" type="submit" name="action"
     parts.push(`<section class="card" aria-labelledby="h-state"><h2 id="h-state" style="font-size:20px">Where it is</h2><p>${stateBadge(a)}</p>
 <dl class="facts" style="margin-bottom:14px"><dt>Last checked</dt><dd>${a.checkedOn ? `${e(showDate(a.checkedOn))}${a.checkedBy ? `, ${e(a.checkedBy)}` : ''}` : 'Never'}</dd><dt>Check again</dt><dd>${a.checkOn ? `${e(showDate(a.checkOn))}${a.checkOn <= p.today ? ' <span class="due late">(due)</span>' : ''}` : 'No date set'}</dd></dl>
 ${a.live ? `<p><a href="${answerHref(a.id)}">See it on the site</a></p>` : ''}${acts}</section>`);
-    parts.push(history(a, p.versions || [], p.log || [], p.past?.version));
+    parts.push(history(pack, a, p.versions || [], p.log || [], p.past?.version));
   }
 
   const lead = p.draft?.status === 'answered'
@@ -418,7 +421,7 @@ ${a.live ? `<p><a href="${answerHref(a.id)}">See it on the site</a></p>` : ''}${
       ? '<p class="callout">A draft is waiting, and this form shows it. The site still shows the earlier text until you publish.</p>'
       : '';
   const past = p.past
-    ? `<div id="h-past">${look(pack, `The text from ${stampText(p.past.at)}, ${p.past.actor}`, p.past)}${p.canAct && a ? `<form method="post" action="${action}" style="margin:-8px 0 24px"><input type="hidden" name="seen" value="${a.version}"><input type="hidden" name="version" value="${p.past.version}"><button class="btn outline" type="submit" name="action" value="restore">Bring this text back as a draft</button></form>` : ''}</div>`
+    ? `<div id="h-past">${look(pack, `The text from ${dayOf(pack, p.past.at)}, ${p.past.actor}`, p.past)}${p.canAct && a ? `<form method="post" action="${action}" style="margin:-8px 0 24px"><input type="hidden" name="seen" value="${a.version}"><input type="hidden" name="version" value="${p.past.version}"><button class="btn outline" type="submit" name="action" value="restore">Bring this text back as a draft</button></form>` : ''}</div>`
     : '';
   const live = p.liveText ? `<details><summary>What the site shows now</summary>${look(pack, 'On the site', p.liveText)}</details>` : '';
   return deskPage(pack, a ? a.question : 'New answer', `${deskHead(p.staff, a ? 'Edit an answer' : 'Write a new answer', UP)}

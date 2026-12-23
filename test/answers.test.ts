@@ -347,6 +347,18 @@ test('staff write, preview, save, publish and restore an answer', async () => {
   assert.equal((await versionsOf(db, 'can-i-keep-bees'))[0].how, 'restored');
 });
 
+test("the desk's dates follow the neighborhood's calendar", async () => {
+  const db = await filled();
+  const answer = (await deskAnswer(db, BINS))!;
+  await addNote(db, null, 'Where do I park a moving van?', '2027-01-06T02:30:00Z');
+  await actOn(db, BINS, 'check', answer.version, { actor: staff.who, at: '2027-01-06T02:30:00Z', today: '2027-01-05' });
+  for (const path of ['/desk/answers', `/desk/answers/${BINS}`]) {
+    const body = await (await get({ DB: db }, path)).text();
+    assert.match(body, /Jan 5, 2027/, 'that evening');
+    assert.doesNotMatch(body, /Jan 6, 2027/);
+  }
+});
+
 test('the editor says what is missing', async () => {
   const env: Env = { DB: await filled() };
   const res = await post(env, '/desk/answers/new', typed({ body: ' ', topic: '', check_on: '2020-01-01' }));
