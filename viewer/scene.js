@@ -134,11 +134,25 @@ let aimed = null;
 /** The next card is about this spot, so keep it in view. Without this the card is about the middle of the view. */
 export const aim = (spot) => (aimed = spot);
 
+/** How many pixels of the picture's bottom are behind the open card. None on a wide screen, where the card is at the side. */
+function hidden() {
+  const card = $('#card').getBoundingClientRect();
+  const { width, bottom } = stage.getBoundingClientRect();
+  return card.width > width / 2 ? Math.max(0, bottom - card.top) : 0;
+}
+
+/** How far to stand back so that something this many meters from its middle to its edge fits in the part of the picture that shows. */
+export function distanceFor(radius) {
+  const { clientWidth: w, clientHeight: h } = stage;
+  const seen = Math.max(0.2, Math.min(h - hidden(), w - covered) / h);
+  const slope = Math.tan((cam.fov * Math.PI) / 360) * seen;
+  return (radius * Math.hypot(1, slope)) / slope;
+}
+
 /** How far up the picture has to be so that the open card doesn't hide what it is about. */
 function clearance() {
-  const card = $('#card').getBoundingClientRect();
-  const { width, height: h, bottom } = stage.getBoundingClientRect();
-  const under = card.width > width / 2 ? Math.max(0, bottom - card.top) : 0;
+  const h = stage.clientHeight;
+  const under = hidden();
   if (!under) return usual();
   if (!picked) return under / 2;
   cam.updateMatrixWorld();
@@ -172,10 +186,10 @@ scene.background = new T.Color(cssVar('--tint'));
 
 // ---------- moving around
 
-/** Glides to look at a spot from `dist` meters. `from` is the side to look from, as an [x, y, z] direction. */
-export function fly(x, y, dist = 90, from) {
+/** Glides to look at a spot from `dist` meters. `from` is the side to look from, as an [x, y, z] direction. `up` is how far above the ground to look. */
+export function fly(x, y, dist = 90, from, up = from ? 0.3 : 4) {
   framed = null;
-  const to = new T.Vector3(x, y, height(now, x, y) + (from ? 0.3 : 4));
+  const to = new T.Vector3(x, y, height(now, x, y) + up);
   const dir = from ? new T.Vector3(...from).normalize() : cam.position.clone().sub(ctl.target).normalize();
   if (!from && dir.z < 0.5) {
     dir.z = 0.5;

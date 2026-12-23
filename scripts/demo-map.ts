@@ -37,7 +37,7 @@ const lonLat = ([x, y]: P): P => [Number((x / M_PER_LON).toFixed(8)), Number((y 
 
 const heights = Array.from({ length: GRID[0] * GRID[1] }, (_, k) => {
   const [x, y] = [k % GRID[0], Math.floor(k / GRID[0])];
-  const hollow = 1.2 * Math.exp(-((x - 24) ** 2 + (y - 22) ** 2) / 160); // the rain garden
+  const hollow = 1.2 * Math.exp(-((x - 24) ** 2 + (y - 22) ** 2) / 160); // the mill pond
   return Math.round(100 * (2 + x * 0.012 + y * 0.018 + 0.25 * Math.sin(x / 17) * Math.cos(y / 13) - hollow));
 });
 save('terrain.json', { unit: 'cm above the lowest ground, each value is the change from the one before', d: heights.map((h, i) => h - (heights[i - 1] ?? 0)) });
@@ -203,8 +203,10 @@ const KINDS: Record<string, { h: P; r: number; c: string; cone?: boolean }> = {
   Honeylocust: { h: [8, 11], r: 0.4, c: '#6d8a4a' },
   'Blue spruce': { h: [7, 12], r: 0.22, c: '#3f5f55', cone: true },
 };
-interface Tree { x: number; y: number; h: number; r: number; lo: number; pt: number; c: string; names?: Record<string, { name: string; no?: number; where?: string }> }
+interface Tree { x: number; y: number; h: number; r: number; lo: number; pt: number; c: string; title?: string; leaf?: string; names?: Record<string, { name: string; no?: number; where?: string }> }
 const trees: Tree[] = [];
+// The one the neighborhood is named for. It's planted last, in a spot the others keep clear of.
+const OLD_MAPLE = { kind: 'Sugar maple', x: 63, y: 23.9, h: 15.6, r: 4.7 };
 const paved = [...LANES, ...DRIVES, ...PARKING, MAIN_STREET];
 const clear = (x: number, y: number, r: number): boolean =>
   inside(EDGE, x, y) &&
@@ -212,6 +214,7 @@ const clear = (x: number, y: number, r: number): boolean =>
   !HOMES.some((h) => Math.abs(h.x - x) < h.half[0] + r + 0.6 && Math.abs(h.y - y) < h.half[1] + r + 0.6) &&
   WALKS.every((w) => toPath(w.line, x, y) > w.width / 2 + 0.4) &&
   Math.hypot(x - KIOSK[0], y - KIOSK[1]) > 5 &&
+  Math.hypot(x - OLD_MAPLE.x, y - OLD_MAPLE.y) > OLD_MAPLE.r + r &&
   trees.every((t) => Math.hypot(t.x - x, t.y - y) > (t.r + r) * 0.8);
 const plant = (kind: string, x: number, y: number): boolean => {
   const k = KINDS[kind];
@@ -234,6 +237,10 @@ trees.forEach((t, i) => {
   t.names!['visit-2026'] = { name: says, where: i < 20 ? 'Orchard Lane row' : 'Commons and Maple Court' };
   if (i % 11 === 6) delete t.names!['inventory-2019'];
 });
+{
+  const { kind: name, x, y, h, r } = OLD_MAPLE;
+  trees.push({ x, y, h, r, lo: 3.4, pt: 0.5, c: '#B8401F', title: 'The Old Maple', leaf: '#D9421E', names: { 'inventory-2019': { name, no: trees.length + 1 }, 'visit-2026': { name, where: 'The green' } } });
+}
 save('trees.json', trees);
 const wallGap = (t: Tree): number => Math.min(...HOMES.map((h) => Math.hypot(Math.max(0, Math.abs(h.x - t.x) - h.half[0]), Math.max(0, Math.abs(h.y - t.y) - h.half[1])))) - t.r;
 save('near-buildings.json', trees.map((t) => Math.max(0, Math.round(wallGap(t) * 10) / 10)));
@@ -302,8 +309,8 @@ const LOTS: P[][] = [box(119, 20, 154, 40), box(119, 41, 154, 60), box(119, 61, 
 const picture = new Picture(WIDE, HIGH, 8, '#8FA765');
 picture.paint(EDGE, (x) => (Math.floor(x / 3) % 2 ? '#8AA35F' : '#92AB68')); // mown in stripes
 for (const lot of LOTS) picture.paint(lot, '#9DB374');
-picture.paint(circle(24, 22, 9), '#74874F'); // the rain garden
-picture.paint(circle(24, 22, 5), '#5F7A55');
+picture.paint(circle(24, 22, 9), '#74874F'); // the mill pond and its reeds
+picture.paint(circle(24, 22, 6), '#5B8FB0');
 for (const ring of [...LANES, ...PARKING]) picture.paint(ring, '#8B8D90');
 for (const ring of DRIVES) picture.paint(ring, '#B9B7B0');
 for (const w of WALKS) picture.line(w.line, w.width, '#D6D0C2');
@@ -423,7 +430,7 @@ save('grasses.json', collection(beds.map((b) => ({ type: 'MultiPoint', coordinat
 
 const at = (i: number): P => [trees[i].x, trees[i].y];
 save('tree-bid.json', collection([
-  { type: 'Point', coordinates: lonLat(at(24)), properties: { n: 1, title: 'Prune the big tree over the walk', cost: 480, status: 'Waiting for the board', detail: 'Lift the canopy to 8 feet over the walk.' } },
+  { type: 'Point', coordinates: lonLat([OLD_MAPLE.x, OLD_MAPLE.y]), properties: { n: 1, title: 'Prune the Old Maple over the walk', cost: 480, status: 'Waiting for the board', detail: 'Lift the canopy to 8 feet over the walk.' } },
   { type: 'Point', coordinates: lonLat(at(31)), properties: { n: 2, title: 'Remove a dying tree', cost: 1250, status: 'Waiting for the board', detail: 'Includes grinding the stump.' } },
   { type: 'Point', coordinates: lonLat([40, 70.8]), properties: { n: 3, title: 'Shape the crabapple row', cost: 640, status: 'Waiting for the board' } },
   { type: null, properties: { n: 4, title: 'Deep water the new trees', cost: 300, status: 'Waiting for the board', detail: 'The bid does not say which trees.' } },
@@ -435,8 +442,8 @@ save('water-shutoffs.json', collection([
 const loop: P[] = [[12, 30], [80, 30], [100, 60], [80, 104], [20, 104], [10, 70], [12, 30]];
 save('photo-flight.json', collection([{ type: 'LineString', coordinates: loop.map(lonLat), properties: { n: 1, title: 'Roof photo loop', pass: 'High', z: 32, rows: [['Height', '100 ft above takeoff'], ['Length', `${Math.round(length(loop) * 3.28084).toLocaleString('en-US')} ft`]] } }]));
 
-// The barn next door, as bare triangles in centimeters.
-const barn = (): number[] => {
+// The old cider mill next door, as bare triangles in centimeters.
+const mill = (): number[] => {
   const [x0, x1, y0, y1] = [134, 146, 92, 104].map(cm);
   const base = ground(140, 98);
   const [lo, eave, ridge, mid] = [cm(base - 0.5), cm(base + 4.5), cm(base + 8), cm(140)];
@@ -451,12 +458,12 @@ const barn = (): number[] => {
     ...quad([x1, y0, eave], [x1, y1, eave], [mid, y1, ridge], [mid, y0, ridge]),
   ];
 };
-save('neighbors.json', barn());
+save('neighbors.json', mill());
 
 // ---------- map.json, the one file that ties the rest together
 
 const area = 'commons';
-const TREE_COLORS = { 'Red maple': '#C2562D', 'Bur oak': '#8A5A2B', Crabapple: '#D77A9A', Honeylocust: '#E0B93A', 'Blue spruce': '#2F7A6A' };
+const TREE_COLORS = { 'Sugar maple': '#8F1F12', 'Red maple': '#E07B39', 'Bur oak': '#8A5A2B', Crabapple: '#D77A9A', Honeylocust: '#E0B93A', 'Blue spruce': '#2F7A6A' };
 const GRAY = '#A9AFA0';
 const made = { source: 'Made up for the demo', asOf: '2026-12-01' };
 const manifest: MapManifest = {
@@ -477,7 +484,7 @@ const manifest: MapManifest = {
       addresses: HOMES.flatMap((h) => h.units.map((name, i) => ({ name, x: h.x - h.half[0] + ((2 * h.half[0]) / h.units.length) * (i + 0.5), y: h.y, h: h.ridge + (h.units.length > 1 ? 1.4 : 0) }))),
       ranges: HOMES.map((h) => ({ name: h.units.length > 1 ? `Building ${h.paint}` : h.units[0].split(' ')[0], x: h.x, y: h.y, h: h.ridge + 1.4 })),
       streets: [{ name: 'Orchard Lane', x: 44, y: 62.5, turn: 0 }, { name: 'Maple Court', x: 109, y: 46, turn: 90 }, { name: 'Main Street', x: 60, y: 6.5, turn: 0 }],
-      places: [{ name: 'Mail kiosk', x: KIOSK[0], y: KIOSK[1], from: [-0.4, -0.9, 0.42] }],
+      places: [{ name: 'The Old Maple', x: OLD_MAPLE.x, y: OLD_MAPLE.y, from: [-0.4, -0.9, 0.42] }, { name: 'Mail kiosk', x: KIOSK[0], y: KIOSK[1], from: [-0.4, -0.9, 0.42] }],
       sun: SUN,
       around: {
         plate: box(2, 2, 158, 118),
@@ -485,8 +492,8 @@ const manifest: MapManifest = {
         road: [MAIN_STREET, box(105, 11, 113, 14.2)],
         lines: [{ points: [[2, 6.5], [158, 6.5]], width: 0.3, color: '#E3B23C', dash: [3, 3] }],
         models: 'neighbors.json',
-        label: { name: 'Not part of\nMaple Commons', x: 139, y: 86, turn: 0, size: 3.6 },
-        note: 'A neighbor’s land, drawn in plain gray so the homes have a setting.',
+        label: { name: 'Old cider mill,\nnext door', x: 139, y: 86, turn: 0, size: 3.6 },
+        note: 'The old cider mill is a bakery now, on its own land. It’s drawn in plain gray because it isn’t part of Maple Commons.',
         edge: 'Drawn plain only to show where the street is.',
       },
     },
@@ -532,6 +539,6 @@ const manifest: MapManifest = {
   credits: 'Drawn by scripts/demo-map.ts. Viewer: three.js.',
   flat: { areas: { [area]: { file: 'flat.png', from: [0, 0], to: [WIDE, HIGH] } }, credit: 'The picture is drawn by a script for the demo.' },
 };
-save('garden.json', collection([{ type: 'Polygon', coordinates: ring(circle(24, 22, 9)), properties: { title: 'Rain garden', what: 'Holds water for a day after a storm' } }]));
+save('garden.json', collection([{ type: 'Polygon', coordinates: ring(circle(24, 22, 9)), properties: { title: 'Mill pond', what: 'Once held water for the cider mill. Now it catches storm water' } }]));
 writeFileSync(join(out, 'map.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 console.log(`Drew the demo map: ${HOMES.length} buildings, ${trees.length} trees, ${FENCES.length} fences, ${manifest.layers.length} layers.`);

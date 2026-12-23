@@ -118,10 +118,10 @@ test('addresses come from the question, whole words only, and never a word the s
 
 test("every answer in the demo is complete, and its links go somewhere", async () => {
   assert.ok(file.answers.length >= 15);
-  const db = await filled(true);
+  const env = { DB: await filled(true), ASSETS: { fetch: async () => new Response('no', { status: 404 }) } };
   const links = new Set(file.answers.flatMap((a) => [a.body, ...a.sources]).flatMap((t) => [...t.matchAll(/\]\((\/[^)]+)\)/g)].map((m) => m[1])));
   assert.ok(links.size > 5);
-  for (const link of links) assert.equal((await get({ DB: db }, link)).status, 200, link);
+  for (const link of links) assert.equal((await get(env, link)).status, 200, link);
 });
 
 test('search puts the right answer first', () => {

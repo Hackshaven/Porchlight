@@ -194,8 +194,9 @@ test('the list says what the map shows', async () => {
   assert.match(body, /Trees \(5\d\)<\/summary>/);
   assert.match(body, /<strong>Crabapple<\/strong>: \d+ ft tall; \d+ ft wide; Arborist’s visit, 2026: Crabapple, Orchard Lane row; Inventory, 2019: Crabapple, no\. 1; near/);
   assert.match(body, /1\. Roof photo loop<\/strong>: High; Height: 100 ft above takeoff/);
-  assert.match(body, /Rain garden<\/strong>: Holds water for a day after a storm/);
+  assert.match(body, /Mill pond<\/strong>: Once held water for the cider mill\. Now it catches storm water/);
   assert.match(body, /Cut back once a year, in late winter\./);
+  assert.match(body, /<strong>The Old Maple<\/strong>: Sugar maple; \d+ ft tall/, 'the one the community is named for');
   assert.match(body, /Hackberry or [A-Z]/, 'a tree the two lists disagree about');
 });
 
