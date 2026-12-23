@@ -628,7 +628,7 @@ function answerHttp(pack: Pack): AnswerHttp {
     // Browsers ask again each time, so an answer staff just changed is never an old copy.
     open: (body, status = 200) => html(body, status, { 'cache-control': 'public, no-cache' }),
     page: (body, status, check) => privateHtml(body, status, { check }),
-    text: (body) => new Response(body, { headers: { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'public, no-cache', ...SECURITY_HEADERS } }),
+    text: (body) => new Response(body, { headers: { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'public, no-cache', 'x-robots-tag': 'noindex', ...SECURITY_HEADERS } }),
     redirect: (location) => redirect(location),
     refused,
     readForm,
@@ -988,7 +988,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     if (question.length < 3 || !/\p{L}/u.test(question)) return answer(question, null, 'short', 422);
     if (!(await underLimit(env.ASK_LIMIT, visitorKey(request)))) return answer(question, null, 'busy', 429);
     if (!(await passesTurnstile(env, request, form))) return answer(question, null, 'check', 422);
-    const result = await askLibrary({ db: env.DB, ai: env.AI, model: env.AI_MODEL, assistantName: assistant.name, communityName: pack.community.name, homeTypes: pack.community.homeTypes, answers: await publishedAnswers(env.DB, pack) }, question);
+    const result = await askLibrary({ db: env.DB, ai: env.AI, model: env.AI_MODEL, assistantName: assistant.name, communityName: pack.community.name, homeTypes: pack.community.homeTypes, answers: await publishedAnswers(env.DB, pack), maintenance: pack.maintenance }, question);
     // Counts only, for watching the free allowance. Never the question.
     console.log(JSON.stringify({ event: 'ask', status: result.status, sources: result.sources.length, cited: result.cited.length, neurons: Math.round(result.neurons * 10) / 10 }));
     return answer(question, result);

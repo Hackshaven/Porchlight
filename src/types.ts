@@ -169,6 +169,8 @@ export interface Part {
   label: string;
   /** Where the part sits on the house drawing. Defaults to the part id when that is a spot name. */
   spot?: Spot;
+  /** Other names people use for it, so the helper finds it: "entry door", "HVAC". */
+  words?: string[];
   byHomeType: Record<string, PartRule>;
 }
 

@@ -87,6 +87,7 @@ Two more colors are optional. `header` is the background of the site header and 
     {
       "id": "roof",
       "label": "Roof",
+      "words": ["shingles"],
       "byHomeType": {
         "rowhome": {
           "who": "shared",
@@ -102,6 +103,8 @@ Two more colors are optional. `header` is the background of the site header and 
 ```
 
 `who` is one of `association`, `owner`, `shared` or `ask` (ask the manager). Every home type key must exist in `community.homeTypes`.
+
+`words` is optional: up to 20 other names people use for the part. [Ask](ask.md) reads a part's rules when a question has every word of its label (or of either half of a label such as "Siding and paint") or of one of these names.
 
 ### The house drawing
 

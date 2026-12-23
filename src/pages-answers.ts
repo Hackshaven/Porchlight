@@ -398,7 +398,7 @@ ${p.canAct ? `<div class="press"><button class="btn" type="submit" name="action"
   }
   if (p.draft?.sources.length) {
     parts.push(`<section class="card" aria-labelledby="h-read"><h2 id="h-read" style="font-size:20px">What ${e(helperName)} read</h2><p>Check each point in the draft against these.</p><ol class="hits">${p.draft.sources
-      .map((s) => `<li><p class="meta">${s.answer ? `<a href="/faq/${e(s.answer.id)}">${e(s.title)}</a> · Questions and answers` : citation(s, '')}</p><details><summary>Read it</summary><p class="pre">${e(s.text)}</p></details></li>`)
+      .map((s) => `<li><p class="meta">${s.fixes ? `<a href="/explorer?part=${e(s.fixes)}">${e(s.title)}</a> · Who fixes this?` : s.answer ? `<a href="/faq/${e(s.answer.id)}">${e(s.title)}</a> · Questions and answers` : citation(s, '')}</p><details><summary>Read it</summary><p class="pre">${e(s.text)}</p></details></li>`)
       .join('')}</ol></section>`);
   }
   if (a) {

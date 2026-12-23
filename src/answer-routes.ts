@@ -218,7 +218,7 @@ export async function deskAnswerRoutes(request: Request, url: URL, path: string,
   if (action === 'ai' && isNew && ai && pack.library) {
     const question = typed.question.replace(/\s+/g, ' ').trim().slice(0, ANSWER_MAX.question);
     if (question.length < 5) return editor(['Type the question first.']);
-    const draft = await draftAnswer({ db, ai, model, communityName: pack.community.name, homeTypes: pack.community.homeTypes, answers: await publishedAnswers(db, pack) }, question);
+    const draft = await draftAnswer({ db, ai, model, communityName: pack.community.name, homeTypes: pack.community.homeTypes, answers: await publishedAnswers(db, pack), maintenance: pack.maintenance }, question);
     log({ event: 'answer-draft', status: draft.status, sources: draft.sources.length, neurons: Math.round(draft.neurons * 10) / 10 });
     const filled: Typed = { ...typed, question, body: draft.body, sources: draft.from.join('\n'), words: draft.words.join(', ') };
     return editor(draft.status === 'answered' ? [] : [AI_PROBLEMS[draft.status]], { typed: filled, draft, helper: draft.status === 'answered' });

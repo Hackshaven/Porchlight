@@ -96,6 +96,7 @@ export function validatePack(pack: Pack): string[] {
     for (const p of pack.maintenance.parts || []) {
       if (!str(p.id) || !SLUG.test(p.id)) errors.push(`maintenance part "${p.id}" needs a slug id`);
       if (seen.has(p.id)) errors.push(`maintenance part "${p.id}" is listed twice`);
+      if (p.words !== undefined && !(Array.isArray(p.words) && p.words.length <= 20 && p.words.every((w) => str(w) && w.length <= 40))) errors.push(`maintenance part "${p.id}" needs words as a list of up to 20 short names`);
       seen.add(p.id);
       if (p.spot !== undefined && !(SPOTS as readonly string[]).includes(p.spot)) {
         errors.push(`maintenance part "${p.id}" has spot "${p.spot}"; use one of ${SPOTS.join(', ')}`);
