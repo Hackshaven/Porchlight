@@ -3,6 +3,7 @@
 
 import type { Pack } from './types.ts';
 import { showDate } from './clocks.ts';
+import { draftedBy } from './drafting.ts';
 import { editableColumns, meetingHref, type BoardItem, type DecisionRow } from './board.ts';
 import type { FiledRow } from './intake.ts';
 import { escapeHtml as e } from './markdown.ts';
@@ -20,6 +21,7 @@ export const newMinutesHref = (m: BoardItem, o: { from?: number; by?: 'hand' } =
 
 const STYLE = `
 .minutes{background:var(--raised);border:1px solid var(--line);border-radius:6px;padding:20px 28px 24px;margin:0 0 20px;overflow-wrap:anywhere}
+.minutes tr>:first-child{overflow-wrap:break-word}
 .minutes h2{font-size:26px;margin:0 0 4px}
 .minutes h3{font-size:19px;margin:22px 0 6px}
 .minutes ul{margin:0 0 8px;padding-left:20px}
@@ -176,7 +178,7 @@ export interface PartChoice extends CleanPart {
   use: boolean;
 }
 
-export function choosePartsPage(pack: Pack, ctx: BoardContext, m: BoardItem, details: MinutesDetails, parts: PartChoice[], speakers: Array<{ name: string; said: string }>, names: string[], known: string[], problems: string[] = [], who: string[] = []): string {
+export function choosePartsPage(pack: Pack, ctx: BoardContext, m: BoardItem, details: MinutesDetails, parts: PartChoice[], speakers: Array<{ name: string; said: string }>, names: string[], known: string[], reader: string, problems: string[] = [], who: string[] = []): string {
   const removed = parts.reduce((n, p) => n + p.removed, 0);
   const closed = parts.filter((p) => p.closed).length;
   const list = parts
@@ -190,12 +192,12 @@ export function choosePartsPage(pack: Pack, ctx: BoardContext, m: BoardItem, det
     : '';
   const inner = `${crumb(m)}<h1>Choose what the AI reads</h1>${problemsBox(problems)}
 <p>${parts.length} part${parts.length === 1 ? '' : 's'} to choose from. ${removed ? `${removed} name${removed === 1 ? ' or contact detail was' : 's and contact details were'} taken out.` : parts.some((p) => /\[(?:name|address|contact) removed\]/.test(p.text)) ? 'Names and contact details were already taken out when it was filed.' : 'No names or contact details were found to take out.'}</p>
-<p class="callout"><strong>The AI reads the parts you tick, as they're shown here.</strong> Untick anything from a closed session, talk from before and after the meeting, and anything about one owner. Open a part to change its text.${closed ? ` ${closed === 1 ? 'One part sounds' : `${closed} parts sound`} private, so ${closed === 1 ? 'it starts' : 'they start'} unticked.` : ''}</p>
+<p class="callout"><strong>The AI reads the parts you tick, as they're shown here.</strong> It also gets the list of who was there and the names of the board's projects. ${reader ? `${e(reader)} ` : ''}Untick anything from a closed session, talk from before and after the meeting, and anything about one owner. Open a part to change its text.${closed ? ` ${closed === 1 ? 'One part sounds' : `${closed} parts sound`} private, so ${closed === 1 ? 'it starts' : 'they start'} unticked.` : ''}</p>
 <form method="post" action="${e(newMinutesHref(m))}" enctype="multipart/form-data"><input type="hidden" name="step" value="draft">${hiddenDetails(details)}
 ${people}
 <h2>The recording</h2>
 <ul class="pages">${list}</ul>
-<p>It can take up to two minutes. The draft stays a draft until someone has checked it.</p>
+<p>It can take up to ${reader ? 'three' : 'two'} minutes. The draft stays a draft until someone has checked it.</p>
 <div class="actions"><button class="btn" type="submit">Write the draft</button><a class="btn outline" href="${e(newMinutesHref(m))}">Start over</a></div></form>`;
   return shell(pack, ctx, MINUTES, 'Choose what the AI reads', inner, STYLE);
 }
@@ -228,6 +230,8 @@ function followUpSection(ctx: BoardContext, m: MinutesRow, links: FollowUpLink[]
 export interface MinutesView {
   meeting: BoardItem | null;
   links: FollowUpLink[];
+  /** Whether to offer another draft beside this one. */
+  again?: boolean;
   /** It may name an owner, or give an address. */
   names: boolean;
   /** Who wrote what's typed in the form, when a save was turned down. */
@@ -250,7 +254,7 @@ export function minutesPage(pack: Pack, ctx: BoardContext, m: MinutesRow, v: Min
   const names = v.names && m.status !== 'approved' ? '<p class="callout noprint"><strong>This may name an owner, or give an address.</strong> Minutes usually say "an owner" and leave the address out.</p>' : '';
   const { votes, closed } = m.status === 'approved' ? { votes: [], closed: false } : asideProblems(minutesTopics(m.text), pack.board?.minutes?.namedVotes);
   const care = `${votes.length ? `<p class="callout noprint"><strong>${votes.length === 1 ? 'One decision needs' : `${votes.length} decisions need`} each director's vote by name</strong> (${e(pack.board!.minutes!.namedVotes!.source)}). Add who voted after the result, such as "Voting yes: Riley and Morgan. Voting no: Casey." ${votes.length === 1 ? 'It is' : 'They are'}: ${votes.map((t) => `"${e(clip(withoutPlaces(t).replace(CHECK, '').trim(), 120))}"`).join('; ')}</p>` : ''}${closed ? '<p class="callout noprint"><strong>The closed session may say too much.</strong> Minutes usually say only that it was held and its general subject. What was said there stays out.</p>' : ''}`;
-  const files = `<div class="actions noprint"><a class="btn outline" href="${here}.html">Download for Word or Google Docs</a></div>`;
+  const files = `<div class="actions noprint"><a class="btn outline" href="${here}.html">Download for Word or Google Docs</a>${v.again && v.meeting ? againButton(v.meeting) : ''}</div>${v.again && v.meeting ? '<p class="meta noprint">Drafting them again makes a second draft to compare. This one stays until you delete it.</p>' : ''}`;
   const now = v.typed || m;
   const edit = ctx.canAct && m.status !== 'approved'
     ? `<section class="noprint" aria-labelledby="h-edit"><h2 id="h-edit">${m.status === 'draft' ? 'Fix the draft' : 'Change the minutes'}</h2><form method="post" action="${here}" enctype="multipart/form-data" class="stack">${seen}
@@ -270,7 +274,7 @@ ${detailFields(now.details, true)}
   const inner = `${v.meeting ? crumb(v.meeting) : `<p class="label"><a href="${MINUTES}">Minutes</a></p>`}<h1 class="noprint">Minutes ${badge(m)}</h1>${v.notice ? `<p role="status" class="callout noprint">${e(v.notice)}</p>` : ''}${problemsBox(v.problems || [])}
 ${state}${names}${care}
 <article class="minutes">${minutesDocument(pack, v.meeting, m, m.status === 'draft')}</article>
-<p class="meta noprint">${m.drafted_by === 'ai' ? 'Drafted by an AI' : 'Written'} ${e(stampText(pack, m.created_at))} for ${e(m.created_by)}. Last changed ${e(stampText(pack, m.updated_at))} by ${e(m.updated_by)}.</p>
+<p class="meta noprint">${draftedBy(m)} ${e(stampText(pack, m.created_at))} for ${e(m.created_by)}. Last changed ${e(stampText(pack, m.updated_at))} by ${e(m.updated_by)}.</p>
 ${files}${approve}${m.status === 'draft' ? '' : followUpSection(ctx, m, v.links)}${edit}${reopen}${remove}`;
   return shell(pack, ctx, MINUTES, 'Minutes', inner, STYLE);
 }
@@ -286,9 +290,14 @@ ${all.length ? `<ul class="dates">${all.map(row).join('')}</ul>` : '<p>No minute
   return shell(pack, ctx, MINUTES, 'Minutes', inner, STYLE);
 }
 
+/** A meeting can have a few drafts at once, so that they can be compared, until someone has checked one. */
+export const canDraftAgain = (ctx: BoardContext, minutes: MinutesRow[]) => ctx.canAct && minutes.length > 0 && minutes.every((m) => m.status === 'draft');
+const againButton = (meeting: BoardItem) => `<a class="btn outline" href="${e(newMinutesHref(meeting))}">Draft them again</a>`;
+
 /** The part of a meeting's page about its minutes. Nothing before the meeting's day. */
-export function minutesSection(ctx: BoardContext, meeting: BoardItem, minutes: MinutesRow[]): string {
+export function minutesSection(pack: Pack, ctx: BoardContext, meeting: BoardItem, minutes: MinutesRow[]): string {
   if (!minutes.length && (!ctx.canAct || meeting.on_date! > ctx.today)) return '';
-  const list = minutes.map((m) => `<p>${badge(m)} <a href="${minutesHref(m.id)}">${m.status === 'draft' ? 'Check the draft' : 'Read the minutes'}</a>${m.status === 'approved' ? ` <span class="meta">Approved ${e(showDate(m.approved_on!))}</span>` : ''}</p>`).join('');
-  return `<section aria-labelledby="h-minutes"><h2 id="h-minutes">Minutes</h2>${list || `<p>No minutes yet.</p><p><a class="btn outline" href="${e(newMinutesHref(meeting))}">Draft the minutes</a></p>`}${minutes.length && ctx.canAct && minutes.every((m) => m.status === 'draft') ? `<p><a href="${e(newMinutesHref(meeting))}">Draft them again</a> <span class="meta">The one above stays until you remove it.</span></p>` : ''}</section>`;
+  // Newest first, so the first one made is draft 1.
+  const list = minutes.map((m, i) => `<p>${badge(m)} <a href="${minutesHref(m.id)}">${m.status !== 'draft' ? 'Read the minutes' : minutes.length > 1 ? `Check draft ${minutes.length - i}` : 'Check the draft'}</a>${m.status === 'approved' ? ` <span class="meta">Approved ${e(showDate(m.approved_on!))}</span>` : m.status === 'draft' ? ` <span class="meta">${draftedBy(m)} ${e(stampText(pack, m.created_at))}</span>` : ''}</p>`).join('');
+  return `<section aria-labelledby="h-minutes"><h2 id="h-minutes">Minutes</h2>${list || `<p>No minutes yet.</p><p><a class="btn outline" href="${e(newMinutesHref(meeting))}">Draft the minutes</a></p>`}${canDraftAgain(ctx, minutes) ? `<p>${againButton(meeting)}</p><p class="meta">${minutes.length > 1 ? 'The drafts above stay until you delete them.' : 'The draft above stays until you delete it.'}</p>` : ''}</section>`;
 }

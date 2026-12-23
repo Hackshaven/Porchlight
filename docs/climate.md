@@ -99,4 +99,4 @@ The rules are in `src/weather-facts.ts`, without any downloading, so they can be
 
 ## Records
 
-`migrations/0015_weather.sql` has three tables. `weather_days` (a row for each snow, hail and flood day) and `weather_facts` (a row for each part of the climate page) are copies of public records: the script fills them and the app only reads them. `weather_notes` holds what staff wrote about a day, and a refresh never touches it. The demo's weather is made up in `demo/weather.ts`.
+`migrations/0016_weather.sql` has three tables. `weather_days` (a row for each snow, hail and flood day) and `weather_facts` (a row for each part of the climate page) are copies of public records: the script fills them and the app only reads them. `weather_notes` holds what staff wrote about a day, and a refresh never touches it. The demo's weather is made up in `demo/weather.ts`.

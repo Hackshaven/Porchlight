@@ -94,7 +94,7 @@ Add `reports` to the pack's `board.json`. An empty group is enough:
 - `known`: names that aren't owners' and stay in what is saved, such as the manager, directors and vendors. Write each in full: only the whole name stays, so an owner who shares a director's first name is still taken out. The vendors on the board's projects and in the last management report's contracts are added to these.
 - `insuredLimit`: the most one account should hold, in dollars, before asking whether it's insured. Default: 250000.
 
-Packet summaries work on any meeting's page, with or without `reports`. Drafting needs the Workers AI binding that [the Ask page](ask.md) uses, and the same `AI_MODEL`. A draft of a five-page packet took about 6 to 9 seconds and 20 neurons, of the 10,000 a day that Workers AI gives for free. Cloudflare says it doesn't keep or train on what is sent ([Workers AI data usage](https://developers.cloudflare.com/workers-ai/platform/data-usage/)).
+Packet summaries work on any meeting's page, with or without `reports`. Drafting needs the Workers AI binding that [the Ask page](ask.md) uses, and the same `AI_MODEL`. A draft of a five-page packet took about 6 to 9 seconds and 20 neurons, of the 10,000 a day that Workers AI gives for free. Cloudflare says it doesn't keep or train on what is sent ([Workers AI data usage](https://developers.cloudflare.com/workers-ai/platform/data-usage/)). A community can pay for a better one: see [paid-ai.md](paid-ai.md).
 
 `npm run pack` builds the script that reads PDFs (`reader/`, with Mozilla's [pdf.js](https://mozilla.github.io/pdf.js/)) into the site's own files. The two pages that use it are the only board room pages that may run a script. Without it, the text box takes pasted text.
 

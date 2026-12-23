@@ -4,6 +4,7 @@
 import type { Pack } from './types.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { showDate } from './clocks.ts';
+import { draftedBy } from './drafting.ts';
 import { meetingHref, type BoardItem } from './board.ts';
 import { clip, problemsBox, shell, type BoardContext } from './pages-board.ts';
 import { stampText } from './pages-requests.ts';
@@ -91,7 +92,7 @@ export interface PageChoice extends CleanPage {
   use: boolean;
 }
 
-export function choosePagesPage(pack: Pack, ctx: BoardContext, m: BoardItem, pages: PageChoice[], figures: ReportPage[], left: Sorted['left'], known: string[], source: string, problems: string[] = []): string {
+export function choosePagesPage(pack: Pack, ctx: BoardContext, m: BoardItem, pages: PageChoice[], figures: ReportPage[], left: Sorted['left'], known: string[], source: string, reader: string, problems: string[] = []): string {
   const removed = pages.reduce((n, p) => n + p.removed, 0);
   const reports = managementPages(pages);
   const list = pages
@@ -106,10 +107,10 @@ export function choosePagesPage(pack: Pack, ctx: BoardContext, m: BoardItem, pag
     : '';
   const inner = `${crumb(m)}<h1>Choose the pages</h1>${problemsBox(problems)}
 <p>${pages.length} page${pages.length === 1 ? '' : 's'} to choose from. ${takenOut(removed)} ${e(leftOut(left))}</p>
-<p class="callout"><strong>The AI reads the text of the pages you tick, as it's shown here.</strong> Open each one and look for an owner's name the app missed. You can change the text, or untick the page.</p>
+<p class="callout"><strong>The AI reads the text of the pages you tick, as it's shown here.</strong> ${reader ? `${e(reader)} ` : ''}Open each one and look for an owner's name the app missed. You can change the text, or untick the page.</p>
 ${figs}${report}
 <form method="post" action="${e(newPacketHref(m))}"><input type="hidden" name="step" value="draft"><input type="hidden" name="source" value="${e(source)}"><ul class="pages">${list}</ul>
-<p>It can take up to a minute and a half. The draft stays a draft until someone has checked it.</p>
+<p>It can take up to ${reader ? 'three minutes' : 'a minute and a half'}. The draft stays a draft until someone has checked it.</p>
 <div class="actions"><button class="btn" type="submit">Write the draft</button><a class="btn outline" href="${e(newPacketHref(m))}">Start over</a></div></form>`;
   return shell(pack, ctx, '/desk/board/calendar', 'Choose the pages', inner, PACKET_STYLE);
 }
@@ -128,7 +129,7 @@ export function packetPage(pack: Pack, ctx: BoardContext, m: BoardItem | null, p
     : '';
   const inner = `${m ? crumb(m) : '<p class="label"><a href="/desk/board/calendar">Calendar</a></p>'}<h1>The packet on one page</h1>${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}${problemsBox(problems)}
 ${state}${summaryHtml(p.summary)}
-<p class="meta">${p.drafted_by === 'ai' ? 'Drafted by an AI' : 'Written'} ${e(stampText(pack, p.created_at))} for ${e(p.created_by)}.${p.docs.length ? ` From ${e(docsText(p.docs))}.` : ''}${p.source ? ` <a href="${e(p.source)}" rel="noreferrer">Open the packet</a>.` : ''}</p>
+<p class="meta">${draftedBy(p)} ${e(stampText(pack, p.created_at))} for ${e(p.created_by)}.${p.docs.length ? ` From ${e(docsText(p.docs))}.` : ''}${p.source ? ` <a href="${e(p.source)}" rel="noreferrer">Open the packet</a>.` : ''}</p>
 ${edit}`;
   return shell(pack, ctx, '/desk/board/calendar', 'The packet on one page', inner, PACKET_STYLE);
 }

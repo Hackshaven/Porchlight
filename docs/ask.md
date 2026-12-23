@@ -28,7 +28,7 @@ The instructions are in `answerPrompt()` in `src/ask.ts`. They tell the model to
 | Setting | What it does |
 | --- | --- |
 | `ai` binding `AI` | Workers AI. Required. |
-| `AI_MODEL` | The model. Defaults to `@cf/google/gemma-4-26b-a4b-it`, which is on the Workers Free plan and speaks 35+ languages. |
+| `AI_MODEL` | The model. Defaults to `@cf/google/gemma-4-26b-a4b-it`, which is on the Workers Free plan and speaks 35+ languages. The board's drafts can use [another one](paid-ai.md); the Ask page always uses this. |
 | `ratelimits` binding `ASK_LIMIT` | Optional. Limits questions per visitor address, such as 5 a minute. Recommended before the site is public. |
 
 ```jsonc
