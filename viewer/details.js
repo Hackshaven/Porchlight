@@ -11,15 +11,15 @@ import { LISTS_DISAGREE, compareKey, listById, nameOn } from './treelists.js';
 
 // ---------- the card
 
-/** Hides the trees that would cover a line of spots while its card is open. With no line, brings them all back. */
-function clearTrees(line) {
+/** Hides the trees that would cover a line of spots while its card is open, except `keep`. With no line, brings them all back. */
+function clearTrees(line, keep) {
   if (!line && !now.cleared) return;
   now.cleared = Boolean(line);
   for (const m of now.wood) {
     const matrices = m.instanceMatrix.array;
     m.userData.all ??= matrices.slice();
     matrices.set(m.userData.all);
-    if (line) m.userData.list.forEach((t, i) => toPath(line, t.x, t.y) < t.r + 1.2 && matrices.fill(0, i * 16, i * 16 + 15));
+    if (line) m.userData.list.forEach((t, i) => t !== keep && toPath(line, t.x, t.y) < t.r + 1.2 && matrices.fill(0, i * 16, i * 16 + 15));
     m.instanceMatrix.needsUpdate = true;
   }
   reshadow();
@@ -147,16 +147,20 @@ function tree(t) {
     : lists.length && !named.length
       ? lists.length > 1 ? 'On neither tree list.' : `Not on ${lists[0].short}.`
       : lists.filter((l) => l.missing && !named.includes(l)).map((l) => l.missing).join(' ');
-  card('Tree', differ ? names.join(' or ') + '?' : names[0] || 'Tree', rows, says, trees.source);
+  const kind = differ ? names.join(' or ') + '?' : names[0] || 'Tree';
+  card(t.title ? kind : 'Tree', t.title || kind, rows, says, trees.source);
 }
 
-/** Shows a small structure, seen from its front. `spot` is its entry in the area's places. */
+/** Shows a small structure or a tree with a name of its own, seen from its front. `spot` is its entry in the area's places. */
 export function place(spot) {
-  fly(spot.x, spot.y, 19, spot.from);
+  const named = now.crowns.flatMap((m) => m.userData.list).find((t) => t.title === spot.name);
+  const back = named ? Math.max(19, named.h * 2.6) : 19; // far enough to see the whole tree
+  fly(spot.x, spot.y, back, spot.from, named ? named.h / 2 : undefined);
   const t = now.solid.find((o) => o.userData.t?.title === spot.name)?.userData.t;
-  if (t) card('Small structure', t.title, t.rows, t.detail);
+  if (named) tree(named);
+  else if (t) card('Small structure', t.title, t.rows, t.detail);
   const [dx, dy] = spot.from || [0, 0];
-  clearTrees([[spot.x, spot.y], [spot.x + dx * 19, spot.y + dy * 19]]);
+  clearTrees([[spot.x, spot.y], [spot.x + dx * back, spot.y + dy * back]], named);
 }
 
 /** Stands back from a fence section, on the side with the fewest homes in the way. */

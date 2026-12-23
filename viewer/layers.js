@@ -259,6 +259,7 @@ function colorTrees() {
 
 /** A tree's color from the photo, kept to believable greens. Some crowns are too small to read in a photo. */
 function leafColor(c, t, cone) {
+  if (t.leaf) return c.set(t.leaf); // a tree that isn't green, such as a red maple in fall
   c.set(t.c).multiplyScalar(1.9);
   const { h, s, l } = c.getHSL({});
   if (!(h > 0.17 && h < 0.46 && s > 0.12)) return c.setHSL(0.29, 0.27, 0.3);

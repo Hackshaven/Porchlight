@@ -1,4 +1,5 @@
-import type { BuildingView, HomeType, Pack, Part, PartRule, Who } from './types.ts';
+import type { Banner, BuildingView, HomeBanner, HomeType, Pack, Part, PartRule, Who } from './types.ts';
+import { PAGE_BLOCK } from './art.ts';
 import { escapeHtml as e, inline, renderMarkdown } from './markdown.ts';
 import { houseDrawing } from './house.ts';
 import { icon, type IconName } from './icons.ts';
@@ -64,6 +65,8 @@ main{padding:40px 0 64px}
 .timeline li{border-top:3px solid var(--line);padding-top:12px}.timeline b{display:block;font-family:var(--display);font-size:26px;color:var(--brand)}
 .timeline small{display:block;color:var(--muted);margin-top:4px}
 .prose{max-width:780px}.prose h2{margin-top:1.6em}
+.prose.page{max-width:none}.prose.page>*{max-width:780px}.prose.page>section,.prose.page>.view{max-width:none}.prose.page>:first-child{margin-top:0}
+.prose figure{margin:28px 0}.prose figure img{display:block;width:100%;height:auto;border-radius:8px}
 .table-wrap{overflow-x:auto;margin:16px 0}
 .swatch{display:inline-block;width:1.1em;height:1.1em;border-radius:4px;border:1px solid var(--muted);vertical-align:-.2em;margin-right:.4em}
 .paint-key{list-style:none;padding:0;margin:16px 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
@@ -136,9 +139,11 @@ a.cite{font-size:.75em;font-weight:700;vertical-align:super;line-height:0;paddin
 details>summary{display:flex;align-items:center;min-height:44px;font-weight:700;color:var(--brand);cursor:pointer}
 .hero.brand{padding:40px 0 0}
 .hero.brand .wrap{position:relative;z-index:1}
+.hero.brand a.pill{background:var(--header)}
 .lockup{display:block;width:min(400px,78vw);height:auto;margin:0 0 28px}
 .hero-banner{display:block;width:100%;height:auto;margin-top:-48px}
-@media (max-width:820px){.lockup{margin-bottom:20px}.hero-banner{height:190px;object-fit:cover;object-position:var(--focus,center);margin-top:-20px}}
+@media (max-width:820px){.lockup{margin-bottom:20px}.hero-banner{height:190px;object-fit:cover;object-position:var(--focus,center);margin-top:-20px}.hero-banner.rise{height:auto;min-height:240px;margin-top:-8px}}
+@media (min-width:1000px){.hero-banner.rise{margin-top:max(var(--rise)*-1%,-440px)}}
 .features{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;list-style:none;margin:0 0 20px;padding:0}
 .feature{display:flex;flex-direction:column;height:100%;background:var(--raised);border:1px solid var(--line);border-radius:8px;overflow:hidden;color:var(--ink);text-decoration:none}
 .feature:hover{border-color:var(--muted)}
@@ -156,6 +161,8 @@ details>summary{display:flex;align-items:center;min-height:44px;font-weight:700;
 .swatches i{width:20px;height:20px;border-radius:50%;border:1px solid rgba(0,0,0,.25)}
 @media (max-width:820px){.features{grid-template-columns:1fr}.feature{flex-direction:row}.feature .media{width:120px;height:auto;min-height:150px;flex:none}.feature .media img.avatar{width:84px;height:84px}.feature .media svg{width:44px;height:44px}.feature .body{padding:16px}.feature strong{font-size:19px}.feature.photo{flex-direction:column}.feature.photo .media{width:100%;height:180px;min-height:0}}
 hr.rails{border:0;height:10px;border-top:2px solid var(--line);border-bottom:2px solid var(--line);margin:48px 0 40px}
+hr.row{position:relative;border:0;width:282px;height:14px;margin:56px auto 48px;background:radial-gradient(circle at 7px 7px,var(--line) 6.5px,transparent 7px) 0 0/33.5px 14px}
+hr.row::after{content:"";position:absolute;left:167.5px;top:0;width:14px;height:14px;border-radius:50%;background:var(--accent)}
 hr.space{border:0;margin:40px 0 0}
 .story{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:32px;align-items:center}
 .story.single{display:block}
@@ -214,19 +221,20 @@ export function picture(pack: Pack, file: string | undefined, alt = '', attrs = 
   return `<img src="${e(art.src)}" alt="${e(alt)}" width="${art.width}" height="${art.height}"${attrs ? ` ${attrs}` : ''}>`;
 }
 
-/** The style attribute that keeps a banner's chosen part in view when it is cropped. */
-function focusStyle(focus: string | undefined): string {
-  return focus ? `style="--focus:${e(focus)}"` : '';
+/** The class and style that keep a banner's chosen part in view when it is cropped, and say how far it rises. */
+function bannerAttrs(name: string, banner: Banner & Pick<HomeBanner, 'rise'>): string {
+  const vars = [banner.focus ? `--focus:${e(banner.focus)}` : '', banner.rise ? `--rise:${Number(banner.rise)}` : ''].filter(Boolean).join(';');
+  return `class="${name}${banner.rise ? ' rise' : ''}"${vars ? ` style="${vars}"` : ''}`;
 }
 
 export function divider(pack: Pack): string {
-  return pack.theme.divider === 'rails' ? '<hr class="rails">' : '<hr class="space">';
+  return `<hr class="${pack.theme.divider ?? 'space'}">`;
 }
 
 function pageHead(pack: Pack, head: PageHead): string {
   const banner = pack.theme.art?.pageBanner;
   const up = (head.up || []).map(([href, name]) => ` <span aria-hidden="true">/</span> <a href="${e(href)}">${e(name)}</a>`).join('');
-  const strip = banner ? picture(pack, banner.file, '', `class="strip" ${focusStyle(banner.focus)}`.trim()) : '';
+  const strip = banner ? picture(pack, banner.file, '', bannerAttrs('strip', banner)) : '';
   return `<section class="pagehead${strip ? ' art' : ''}"><div class="wrap">
 <nav class="crumbs" aria-label="Breadcrumb"><a href="/">Home</a>${up} <span aria-hidden="true">/</span> <span aria-current="page">${e(head.title)}</span></nav>
 <h1>${e(head.title)}</h1>
@@ -308,9 +316,22 @@ function storyBlock(pack: Pack): string {
   const pic = t.picture ? picture(pack, t.picture.file, t.picture.alt, 'loading="lazy"') : '';
   const fig = pic ? `<figure>${pic}${t.picture?.caption ? `<figcaption>${e(t.picture.caption)}</figcaption>` : ''}</figure>` : '';
   const pano = t.panorama ? picture(pack, t.panorama.file, t.panorama.alt, 'loading="lazy"') : '';
-  const label = t.panorama?.alt || t.panorama?.caption || 'Panorama';
   return `<section class="story${fig ? '' : ' single'}" aria-labelledby="h-timeline">${fig}<div>${timelineInner(pack)}</div></section>
-${pano ? `<figure class="view"><div class="scroll" tabindex="0" role="region" aria-label="${e(label)}">${pano}</div>${t.panorama?.caption ? `<figcaption>${e(t.panorama.caption)}</figcaption>` : ''}</figure>` : ''}`;
+${pano ? wideFigure(pano, t.panorama?.alt || t.panorama?.caption || 'Panorama', t.panorama?.caption) : ''}`;
+}
+
+/** A very wide picture, which scrolls sideways on a phone. */
+function wideFigure(img: string, label: string, caption: string | undefined): string {
+  return `<figure class="view"><div class="scroll" tabindex="0" role="region" aria-label="${e(label)}">${img}</div>${caption ? `<figcaption>${e(caption)}</figcaption>` : ''}</figure>`;
+}
+
+/** A picture on a custom page. One more than three times as wide as it is tall gets the full width of the page. */
+function pageFigure(pack: Pack, file: string, alt: string, caption: string | undefined): string {
+  const img = picture(pack, file, alt, 'loading="lazy"');
+  if (!img) return '';
+  const { width, height } = pack.art![file];
+  if (width > height * 3) return wideFigure(img, alt, caption);
+  return `<figure>${img}${caption ? `<figcaption>${e(caption)}</figcaption>` : ''}</figure>`;
 }
 
 export function porch(pack: Pack): string {
@@ -346,7 +367,7 @@ export function porch(pack: Pack): string {
     tiles.push(['/paint', 'Paint colors', 'The approved colors for each building.', art]);
   }
   if (pack.map?.manifest.audience === 'everyone') tiles.push(['/map', 'Neighborhood map', 'A 3D map of the homes, trees, walks and more.', 'map']);
-  for (const p of c.pages || []) tiles.push([`/p/${p.slug}`, p.title, 'More about the neighborhood.', 'book']);
+  for (const p of c.pages || []) tiles.push([`/p/${p.slug}`, p.title, p.intro || 'More about the neighborhood.', 'book']);
   const portal = c.contacts.portal;
   if (portal?.url) tiles.push([portal.url, portal.name || 'Owner portal', portal.note || 'Dues, statements and official notices.', 'key']);
   const tileHtml = tiles
@@ -356,7 +377,7 @@ export function porch(pack: Pack): string {
     .map((q) => `<li><a class="pill" href="${e(q.href)}">${e(q.label)}</a></li>`)
     .join('');
   const ta = pack.theme.art;
-  const banner = ta?.homeBanner ? picture(pack, ta.homeBanner.file, '', `class="hero-banner" ${focusStyle(ta.homeBanner.focus)}`.trim()) : '';
+  const banner = ta?.homeBanner ? picture(pack, ta.homeBanner.file, '', bannerAttrs('hero-banner', ta.homeBanner)) : '';
   const art = banner || (pack.assets?.hero ? '<img class="hero-art" src="/hero.svg" alt="">' : '');
   const lockup = ta?.logoLarge ? picture(pack, ta.logoLarge.file, ta.logoLarge.alt ?? c.name, 'class="lockup"') : '';
   const story = storyBlock(pack);
@@ -586,10 +607,17 @@ export function customPage(pack: Pack, slug: string): string | null {
   const ref = (pack.community.pages || []).find((p) => p.slug === slug);
   const md = ref ? pack.pages[slug] : undefined;
   if (!ref || md === undefined) return null;
-  // A line holding only {{timeline}} drops in the timeline block.
-  const parts = md.split(/^\{\{timeline\}\}\s*$/m);
-  const html = parts.map((p) => renderMarkdown(p).html).join(timelineBlock(pack));
-  return layout(pack, ref.title, `/p/${slug}`, `<main id="content"><div class="wrap"><article class="prose">${html}</article></div></main>`);
+  // The page's own title goes in the heading band, so a first line repeating it is left out.
+  const text = md.replace(/^\s*#\s+(.*)(?:\r?\n|$)/, (line, title: string) => (title.trim() === ref.title ? '' : line));
+  // Lines that are a block of their own (the timeline, a picture) split the Markdown around them.
+  let html = '';
+  let from = 0;
+  for (const m of text.matchAll(PAGE_BLOCK)) {
+    html += renderMarkdown(text.slice(from, m.index)).html + (m[1] ? timelineBlock(pack) : pageFigure(pack, m[3], m[2], m[4]));
+    from = m.index + m[0].length;
+  }
+  html += renderMarkdown(text.slice(from)).html;
+  return layout(pack, ref.title, `/p/${slug}`, `<main id="content"><div class="wrap"><article class="prose page">${html}</article></div></main>`, { title: ref.title, ...(ref.intro ? { intro: e(ref.intro) } : {}) });
 }
 
 export function notFound(pack: Pack): string {

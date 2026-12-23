@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { artPathProblem, artReferences, imageSize } from '../src/art.ts';
+import { artPathProblem, artReferences, imageSize, pagePictures } from '../src/art.ts';
 import { handle } from '../src/index.ts';
 import { tipSides } from '../src/render.ts';
 import { validatePack } from '../src/validate.ts';
@@ -47,8 +47,16 @@ test('every place a pack can name a picture is collected', () => {
   pack.community.assistant = { name: 'Acorn', avatar: 'art/acorn.png' };
   pack.timeline!.picture = { file: 'art/mill.png', alt: 'The mill' };
   pack.timeline!.panorama = { file: 'art/view.png', alt: 'The view' };
+  pack.pages['our-story'] = 'Words.\n\n![The press](art/press.png "In 1904.")\n';
   const files = artReferences(pack).map((r) => r.file);
-  for (const f of ['art/logo.png', 'art/b.png', 'art/f.png', 'art/acorn.png', 'art/mill.png', 'art/view.png', 'art/rowhomes.svg']) assert.ok(files.includes(f), f);
+  for (const f of ['art/logo.png', 'art/b.png', 'art/f.png', 'art/acorn.png', 'art/mill.png', 'art/view.png', 'art/press.png', 'art/rowhomes.svg']) assert.ok(files.includes(f), f);
+});
+
+test('a page picture is a line of its own, with an optional caption', () => {
+  assert.deepEqual(pagePictures('![One](art/one.png)\n\nText ![two](art/two.png)\n\n{{timeline}}\n\n![](art/three.svg "Third.")'), [
+    { file: 'art/one.png', alt: 'One' },
+    { file: 'art/three.svg', alt: '', caption: 'Third.' },
+  ]);
 });
 
 test('the demo pack copies its building picture with a hashed name', () => {
@@ -64,10 +72,12 @@ test('validation checks building views and banner settings', () => {
     { id: 'Front', label: 'Front', homeType: 'rowhome', file: 'x.png', alt: 'A', pins: { roof: [50, 50] } },
     { id: 'back', label: 'Back', homeType: 'castle', file: 'x.png', alt: '', pins: { chimney: [120, 5], roof: [10] as never } },
   ];
-  broken.theme.art = { homeBanner: { file: 'b.png', focus: 'url(evil)' } };
+  broken.theme.art = { homeBanner: { file: 'b.png', focus: 'url(evil)', rise: 90 } };
+  broken.community.pages![0].intro = 'x'.repeat(301);
+  broken.pages['our-story'] += '\n\n![](art/mill.png)\n';
   broken.theme.divider = 'zigzag' as never;
   const errors = validatePack(broken);
-  for (const want of ['view "Front" needs an id', 'unknown home type "castle"', 'needs alt text', 'pins unknown part "chimney"', 'pin for "chimney"', 'pin for "roof"', 'focus must look like', 'theme.divider']) {
+  for (const want of ['view "Front" needs an id', 'unknown home type "castle"', 'needs alt text', 'pins unknown part "chimney"', 'pin for "chimney"', 'pin for "roof"', 'focus must look like', 'homeBanner.rise', 'theme.divider', 'intro must be', 'needs alt text for art/mill.png']) {
     assert.ok(errors.some((e) => e.includes(want)), want);
   }
 });
@@ -84,7 +94,15 @@ test('"Who fixes this?" shows the building picture with numbered spots', async (
   assert.match(body, /<h1>Who fixes this\?<\/h1>/);
   // The home type without a picture keeps the drawing, as a tab.
   assert.match(body, /<a href="\/explorer\?type=house&amp;part=roof">Detached house<\/a>/);
-  assert.match(body, /<hr class="rails">/);
+  assert.match(body, /<hr class="row">/);
+});
+
+test('sections are divided the way the theme says', async () => {
+  const pack = structuredClone(built);
+  pack.theme.divider = 'rails';
+  assert.match(await (await get('/explorer', pack)).text(), /<hr class="rails">/);
+  delete pack.theme.divider;
+  assert.match(await (await get('/explorer', pack)).text(), /<hr class="space">/);
 });
 
 test('a picked part is marked on the picture and the answer follows', async () => {
@@ -131,6 +149,8 @@ test('home page shows picture cards, the banner art and the story', async () => 
   assert.match(home, /<figure><img src="\/art\/mill-1.png" alt="The cider mill"[^>]*><figcaption>The mill in 1952.<\/figcaption><\/figure>/);
   assert.match(home, /<img src="\/art\/sky-1.png" alt="" width="2600" height="184" class="footer-sky" loading="lazy"><footer class="site">/);
   assert.match(home, /--header:#2d4337/);
+  pack.theme.art.homeBanner!.rise = 22;
+  assert.match(await (await get('/', pack)).text(), /class="hero-banner rise" style="--focus:24% 50%;--rise:22">/);
   const faq = await (await get('/faq', pack)).text();
   assert.match(faq, /<section class="pagehead art">/);
   assert.match(faq, /class="strip" style="--focus:30% 25%">/);

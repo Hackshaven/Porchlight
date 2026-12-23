@@ -1,19 +1,28 @@
 {
   "colors": {
-    "brand": "#1f4e5a",
-    "onBrand": "#f7f5ef",
-    "surface": "#f7f5ef",
+    "brand": "#17345a",
+    "onBrand": "#fff9ec",
+    "surface": "#f4f7fb",
     "raised": "#ffffff",
-    "ink": "#1d1d1b",
-    "inkMuted": "#5a5a55",
-    "accent": "#8a3b12",
-    "line": "#b9b3a6",
-    "tint": "#dfeaec",
-    "warmTint": "#f6e7c9"
+    "ink": "#17212e",
+    "inkMuted": "#4d5b6c",
+    "accent": "#b52a15",
+    "line": "#b4c1cf",
+    "tint": "#dce8f3",
+    "warmTint": "#ffe3b0",
+    "header": "#17345a",
+    "highlight": "#f7a823"
   },
   "fonts": {
-    "display": "Georgia, 'Times New Roman', serif",
-    "body": "system-ui, -apple-system, 'Segoe UI', sans-serif"
+    "display": "Sansita, Georgia, serif",
+    "body": "'Atkinson Hyperlegible Next', system-ui, -apple-system, 'Segoe UI', sans-serif",
+    "googleFontsCss": "https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,700;1,400&family=Sansita:wght@700&display=swap"
   },
-  "divider": "rails"
+  "art": {
+    "logoLarge": { "file": "art/logo-with-name.svg", "alt": "Maple Commons, stubborn since 1888" },
+    "homeBanner": { "file": "art/home-banner.svg", "focus": "84% 50%", "rise": 15 },
+    "pageBanner": { "file": "art/page-banner.svg", "focus": "72% 100%" },
+    "footer": { "file": "art/footer.svg" }
+  },
+  "divider": "row"
 }

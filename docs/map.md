@@ -87,7 +87,7 @@ The map page's Content Security Policy allows the site's own script and requests
 
 Positions are in meters, `x` east and `y` north of the area's southwest corner. `origin` is a longitude and latitude, and `toLocal` turns degrees from there into meters: `x = a·dlon + b·dlat + c`, one row each for x and y. GeoJSON layers use ordinary longitude and latitude.
 
-`size` is the width and height in meters, `grid` the number of terrain points each way (one per meter, so one more than the size). `outline` is the community's edge. `addresses` are the homes in the finder, with a label position and height; `ranges` are the labels shown from far away, one per building. `streets` are names painted on the ground, turned by `turn` degrees. `places` are small structures to offer in the finder. `sun` is where the sun stood when the ground picture was taken, so the shading matches its shadows.
+`size` is the width and height in meters, `grid` the number of terrain points each way (one per meter, so one more than the size). `outline` is the community's edge. `addresses` are the homes in the finder, with a label position and height; `ranges` are the labels shown from far away, one per building. `streets` are names painted on the ground, turned by `turn` degrees. `places` are small structures, and trees with a `title`, to offer in the finder; `name` matches the title, and `from` is the side to look from. `sun` is where the sun stood when the ground picture was taken, so the shading matches its shadows.
 
 `around` draws a plain setting outside the edge: a street, a neighbor's lot in gray, simple gray buildings. It helps people get their bearings, and makes clear what isn't the association's.
 
@@ -99,7 +99,7 @@ Each area names these `files`:
 | `ground` | A picture of the ground from straight above, covering the whole area (north up) |
 | `roofs` | One picture holding every roof, which the buildings' `uv` numbers point into |
 | `buildings` | A list of buildings (below) |
-| `trees` | A list of trees: `x`, `y`, height `h`, crown radius `r`, lowest branches `lo`, shape `pt` (under 0.3 is drawn as a conifer when no list names the tree), color `c`, and `names` by tree list |
+| `trees` | A list of trees: `x`, `y`, height `h`, crown radius `r`, lowest branches `lo`, shape `pt` (under 0.3 is drawn as a conifer when no list names the tree), color `c`, and `names` by tree list. A tree people know by name can have a `title`, and one that isn't green a `leaf` color, drawn as given (other crowns are kept to greens) |
 | `things` | Optional small structures, such as a mail shelter, made of bars (`beams`) and flat `sheets` in centimeters |
 
 A building has its `addresses`, `paint` group, `height`, `body` and `trim` colors, and a `mesh` of triangles in centimeters: corners `v`, picture positions `uv` in 8192nds, a direction `n` per triangle in hundredths, and a `kind` per triangle (0 roof, 1 wall, 2 trim, 4 metal roof). It can also have drawn walls: `walls` are strips along the ground with a surface (metal, siding, stone), `parts` are doors, windows and rails placed on them, `boxes` are light boxes on the roof, and `tones` are the ten colors they use, numbered 0 to 9. A building with `walls` needs all ten. `scripts/demo-map.ts` builds simple gable houses with all of these in about a hundred lines, and says what each number is.

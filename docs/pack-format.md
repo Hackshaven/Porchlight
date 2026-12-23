@@ -15,7 +15,7 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 | `forms.json` | no | Forms people fill in online, such as an exterior change request, an RSVP or a poll (see [forms.md](forms.md)) |
 | `logo.svg` | no | Square mark shown beside the name in the header (served at `/logo.svg`) |
 | `hero.svg` | no | Wide artwork along the bottom of the home page banner (served at `/hero.svg`) |
-| `art/` | no | Pictures named in `theme.json`, `maintenance.json`, `timeline.json` or `community.json` (see [Pictures](#pictures)) |
+| `art/` | no | Pictures named in `theme.json`, `maintenance.json`, `timeline.json`, `community.json` or a custom page (see [Pictures](#pictures)) |
 | `board.json` | no | Turns on the board room on the staff desk, with the columns of the board's project tracker and calendar (see [board.md](board.md)) and when the manager's reports are expected (see [reports.md](reports.md)) |
 | `map/` | no | A 3D map of the community's land, homes, trees and more, with layers that can be for everyone, residents or the board (see [map.md](map.md)) |
 
@@ -36,7 +36,7 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
   },
   "clocks": { "architecturalDecisionDays": 45 },
   "disclaimer": "An informal guide. The governing documents and state law control.",
-  "pages": [{ "slug": "our-story", "title": "Our story", "file": "pages/our-story.md" }],
+  "pages": [{ "slug": "our-story", "title": "Our story", "file": "pages/our-story.md", "intro": "How the neighborhood began." }],
   "assistant": { "name": "Acorn", "intro": "Ask about our rules and documents." },
   "signIn": { "intro": "Owners and residents can sign in to follow their requests." },
   "porch": {
@@ -60,7 +60,7 @@ Ten colors as `#rrggbb` (`brand`, `onBrand`, `surface`, `raised`, `ink`, `inkMut
 
 Two more colors are optional. `header` is the background of the site header and the page headings; match it to the top edge of your banner art (it defaults to `brand`). `highlight` marks the chosen spot on a building picture; it is never used for text, so it can be a light color such as a gold (it defaults to `accent`).
 
-`divider` set to `"rails"` separates page sections with two thin lines in the `line` color, like a two-rail fence. Leave it out for plain space.
+`divider` set to `"rails"` separates page sections with two thin lines in the `line` color, like a two-rail fence. `"row"` draws a short row of dots with one in the `accent` color, like one red tree in an orchard. Leave it out for plain space.
 
 `art` names optional pictures from the pack folder:
 
@@ -74,7 +74,7 @@ Two more colors are optional. `header` is the background of the site header and 
 ```
 
 - `logoLarge`: the full logo with the name, shown large at the top of the home page. Use a transparent background and make it at least 64 px tall on a phone (about 350 px wide for a 4:1 logo).
-- `homeBanner`: wide art along the bottom of the home page banner, in place of `hero.svg`. Its top edge should be the `header` color so it blends in. On phones it is cropped to 190 px tall; `focus` (a CSS `object-position`) says which part stays in view.
+- `homeBanner`: wide art along the bottom of the home page banner, in place of `hero.svg`. Its top edge should be the `header` color so it blends in. On phones it is cropped to 190 px tall; `focus` (a CSS `object-position`) says which part stays in view. For taller art, `rise` (1 to 40) lets it reach up behind the text on wide screens, by that percent of its width. Then keep the left side of the picture calm, because the text sits on it, and phones show 240 px of it.
 - `pageBanner`: a strip along the bottom of the heading on the inner pages, cropped to 150 px (96 px on phones). It can be the same file as `homeBanner` with a different `focus`.
 - `footer`: art that rises into the footer, such as a skyline. Its bottom edge should be the `brand` color.
 
@@ -178,7 +178,11 @@ Only put public documents here. Anyone who can open the site can read and search
 
 ## Pages and blocks
 
-Pages are Markdown. A line holding only `{{timeline}}` inserts the timeline block. More blocks (gallery, people, document list) come in later phases. A block a community needs that others don't can live in its settings repo until it is general enough to add here.
+Pages are Markdown. The page's `title` from `community.json` is its heading, so the file can start with the same `# Title` or leave it out. `intro` is one sentence shown under the title and on the page's home page tile (300 characters at most).
+
+A picture goes on a line of its own, with alt text and an optional caption: `![What it shows](art/mill.png "The mill in 1952.")`. The file must be in the pack ([Pictures](#pictures)). One more than three times as wide as it is tall gets the full width of the page and scrolls sideways on phones.
+
+A line holding only `{{timeline}}` inserts the timeline block. More blocks (gallery, people, document list) come in later phases. A block a community needs that others don't can live in its settings repo until it is general enough to add here.
 
 ## Pictures
 

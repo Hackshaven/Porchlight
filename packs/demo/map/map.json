@@ -217,6 +217,16 @@
       ],
       "places": [
         {
+          "name": "The Old Maple",
+          "x": 63,
+          "y": 23.9,
+          "from": [
+            -0.4,
+            -0.9,
+            0.42
+          ]
+        },
+        {
           "name": "Mail kiosk",
           "x": 88,
           "y": 76,
@@ -333,13 +343,13 @@
         ],
         "models": "neighbors.json",
         "label": {
-          "name": "Not part of\nMaple Commons",
+          "name": "Old cider mill,\nnext door",
           "x": 139,
           "y": 86,
           "turn": 0,
           "size": 3.6
         },
-        "note": "A neighbor’s land, drawn in plain gray so the homes have a setting.",
+        "note": "The old cider mill is a bakery now, on its own land. It’s drawn in plain gray because it isn’t part of Maple Commons.",
         "edge": "Drawn plain only to show where the street is."
       }
     }
@@ -637,7 +647,8 @@
         "name": "Arborist’s visit, 2026",
         "short": "the arborist",
         "colors": {
-          "Red maple": "#C2562D",
+          "Sugar maple": "#8F1F12",
+          "Red maple": "#E07B39",
           "Bur oak": "#8A5A2B",
           "Crabapple": "#D77A9A",
           "Honeylocust": "#E0B93A",
@@ -658,7 +669,8 @@
         "name": "Inventory, 2019",
         "short": "the 2019 inventory",
         "colors": {
-          "Red maple": "#C2562D",
+          "Sugar maple": "#8F1F12",
+          "Red maple": "#E07B39",
           "Bur oak": "#8A5A2B",
           "Crabapple": "#D77A9A",
           "Honeylocust": "#E0B93A",

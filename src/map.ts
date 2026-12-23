@@ -56,7 +56,7 @@ export interface MapArea {
   /** One label per building for when the map is far away. */
   ranges?: MapAddress[];
   streets?: Array<{ name: string; x: number; y: number; turn: number; edge?: boolean }>;
-  /** Small structures to offer in the finder, with the direction to look from. */
+  /** Small structures, and trees with a title, to offer in the finder, with the direction to look from. */
   places?: Array<{ name: string; x: number; y: number; from: [number, number, number] }>;
   /** Where the sun stood when the ground picture was taken, as meters from the middle of the area. */
   sun?: [number, number, number];

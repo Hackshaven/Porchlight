@@ -172,10 +172,10 @@ scene.background = new T.Color(cssVar('--tint'));
 
 // ---------- moving around
 
-/** Glides to look at a spot from `dist` meters. `from` is the side to look from, as an [x, y, z] direction. */
-export function fly(x, y, dist = 90, from) {
+/** Glides to look at a spot from `dist` meters. `from` is the side to look from, as an [x, y, z] direction. `up` is how far above the ground to look. */
+export function fly(x, y, dist = 90, from, up = from ? 0.3 : 4) {
   framed = null;
-  const to = new T.Vector3(x, y, height(now, x, y) + (from ? 0.3 : 4));
+  const to = new T.Vector3(x, y, height(now, x, y) + up);
   const dir = from ? new T.Vector3(...from).normalize() : cam.position.clone().sub(ctl.target).normalize();
   if (!from && dir.z < 0.5) {
     dir.z = 0.5;

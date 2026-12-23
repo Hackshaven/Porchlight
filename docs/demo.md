@@ -27,7 +27,7 @@ It fits the Workers Free plan: no D1 database, no email setup and no secrets. St
 ## Changing it
 
 - **Samples:** `demo/samples.ts`, with the manager's reports and the meeting packet in `demo/reports.ts`. Ages are in days, so nothing goes stale. Use `example.org` addresses and 555-01xx numbers; a test checks.
-- **The community:** `packs/demo`. When you add a kind of file, describe it in `PACKAGE` in `demo/pages.ts`. Until then the About page lists it under "Also in the package".
+- **The community:** `packs/demo`. Its history, names, dates and look are in [demo-brand.md](demo-brand.md); read that before you add content or art, so the story stays one story. When you add a kind of file, describe it in `PACKAGE` in `demo/pages.ts`. Until then the About page lists it under "Also in the package".
 - **New bindings:** if the app starts using one, add it to `wrangler.demo.jsonc` and pass it in `appEnv()` in `demo/sandbox.ts`.
 
 ## Screenshots

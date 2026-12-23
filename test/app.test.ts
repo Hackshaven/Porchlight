@@ -1,8 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { handle } from '../src/index.ts';
+import type { Pack } from '../src/types.ts';
 
-const get = (path: string) => handle(new Request(`https://demo.example${path}`));
+const built = JSON.parse(readFileSync(new URL('../src/generated/pack.json', import.meta.url), 'utf8')) as Pack;
+const get = (path: string, pack: Pack = built) => handle(new Request(`https://demo.example${path}`), {}, pack);
+
+/** A pack with the simplest artwork: hero.svg and no banner pictures. */
+const plain = structuredClone(built);
+plain.assets = { ...plain.assets, hero: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 260"><path d="M0 0h1600v260H0z"/></svg>' };
+delete plain.theme.art;
 
 
 test('home page names the community and links the tasks', async () => {
@@ -17,13 +25,14 @@ test('home page names the community and links the tasks', async () => {
 test('home page shows the pack artwork and quick questions', async () => {
   const body = await (await get('/')).text();
   assert.match(body, /<img src="\/logo.svg"/);
-  assert.match(body, /<img class="hero-art" src="\/hero.svg"/);
+  assert.doesNotMatch(body, /class="hero-art"/, 'the wide banner takes the place of hero.svg');
+  assert.match(await (await get('/', plain)).text(), /<img class="hero-art" src="\/hero.svg"/);
   assert.match(body, /href="\/faq\?q=bins">When can bins go out\?/);
 });
 
 test('artwork is served as SVG with the security headers', async () => {
   for (const path of ['/logo.svg', '/hero.svg']) {
-    const res = await get(path);
+    const res = await get(path, plain);
     assert.equal(res.status, 200, path);
     assert.match(res.headers.get('content-type') || '', /image\/svg\+xml/);
     assert.match(res.headers.get('content-security-policy') || '', /script-src 'none'/);
@@ -79,7 +88,26 @@ test('paint table shows each color code and group notes', async () => {
 
 test('custom pages drop in pack blocks', async () => {
   const body = await (await get('/p/our-story')).text();
-  assert.match(body, /A maple orchard is planted/);
+  assert.match(body, /<b>1888<\/b>/, 'the timeline is on the page');
+  assert.doesNotMatch(body, /\{\{timeline\}\}/);
+});
+
+test('custom pages use the heading band and place their own pictures', async () => {
+  const pack = structuredClone(built);
+  pack.community.pages = [{ slug: 'mill', title: 'The mill', file: 'pages/mill.md', intro: 'Pressed <here> since 1904.' }];
+  pack.pages = { mill: '# The mill\n\nFirst words.\n\n![The mill in snow](art/mill.png "The mill, 1952.")\n\nLast words, with ![no picture](art/mill.png) inside a sentence.\n\n![The long view](art/wide.png)\n' };
+  pack.art = { ...pack.art, 'art/mill.png': { src: '/art/mill-1.png', width: 800, height: 500 }, 'art/wide.png': { src: '/art/wide-1.png', width: 2000, height: 400 } };
+  const body = await (await get('/p/mill', pack)).text();
+  assert.equal(body.match(/<h1/g)?.length, 1, 'the title is not said twice');
+  assert.match(body, /<h1>The mill<\/h1>/);
+  assert.match(body, /Pressed &lt;here&gt; since 1904\./);
+  assert.match(body, /First words\.<\/p>\s*<figure><img src="\/art\/mill-1.png" alt="The mill in snow" width="800" height="500" loading="lazy"><figcaption>The mill, 1952\.<\/figcaption><\/figure>/);
+  assert.equal(body.match(/<img src="\/art\/mill-1.png"/g)?.length, 1, 'only a picture on a line of its own is drawn');
+  assert.match(body, /<figure class="view"><div class="scroll" tabindex="0" role="region" aria-label="The long view"><img src="\/art\/wide-1.png"/, 'a very wide picture scrolls on a phone');
+  assert.match(await (await get('/', pack)).text(), /Pressed &lt;here&gt; since 1904\./, 'the tile says the same');
+  // A first heading that isn't the title stays.
+  pack.pages.mill = '# Before the mill\n\nWords.';
+  assert.match(await (await get('/p/mill', pack)).text(), /Before the mill/);
 });
 
 test('unknown pages and methods are refused', async () => {

@@ -98,7 +98,7 @@ export function sampleFinancials(period: string, steps: number): string {
     `Retained Earnings   ${money(checking + reserves + cd)}`,
     `Total Liabilities and Equity   ${money(checking + reserves + cd + debt)}`,
   ];
-  return `=== page 1 ===\nMaple Commons Homeowners Association\n${balance.join('\n')}\n\n=== page 2 ===\nMaple Commons Homeowners Association\n${budget.join('\n')}`;
+  return `=== page 1 ===\nMaple Commons Owners Association\n${balance.join('\n')}\n\n=== page 2 ===\nMaple Commons Owners Association\n${budget.join('\n')}`;
 }
 
 /** The CD comes due 9 months after the first sample report, so it's always a decision that's coming up. */
@@ -139,7 +139,7 @@ export function sampleManagement(date: string, n: number): string {
 
 /** The next meeting's packet, as it reads once pages about owners are left out. */
 export const SAMPLE_PACKET = `=== Agenda, page 1 ===
-Maple Commons Homeowners Association
+Maple Commons Owners Association
 Board meeting agenda
 1. Call to order and approval of last meeting's minutes
 2. Fountain pump: choose a bid (action needed)

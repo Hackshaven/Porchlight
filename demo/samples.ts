@@ -61,7 +61,7 @@ interface SampleRequest {
 
 export const PEOPLE: SamplePerson[] = [
   { id: 'p_sample-jordan', email: RESIDENT, name: 'Jordan Lee', phone: '555-0142', joined: 40, home: { id: 'h_sample-orchard-4', label: '4 Orchard Lane', type: 'rowhome', paint: 'A' } },
-  { id: 'p_sample-alex', email: 'alex.kim@example.org', name: 'Alex Kim', phone: '555-0117', joined: 33, home: { id: 'h_sample-maple-21', label: '21 Maple Court', type: 'house' } },
+  { id: 'p_sample-alex', email: 'alex.kim@example.org', name: 'Alex Kim', phone: '555-0117', joined: 33, home: { id: 'h_sample-maple-16', label: '16 Maple Court', type: 'house' } },
   // Signed in but not linked to a home yet, so visitors can try linking.
   { id: 'p_sample-taylor', email: 'taylor.brooks@example.org', name: 'Taylor Brooks', joined: 1 },
 ];
@@ -107,7 +107,7 @@ export const REQUESTS: SampleRequest[] = [
     name: 'Robin Diaz', phone: '555-0163',
   },
   {
-    id: 'A-0001', kind: 'architectural', person: 'p_sample-alex', title: 'Cedar fence in the back yard', where: '21 Maple Court', status: 'reviewing', ago: 34, completeAgo: 31,
+    id: 'A-0001', kind: 'architectural', person: 'p_sample-alex', title: 'Cedar fence in the back yard', where: '16 Maple Court', status: 'reviewing', ago: 34, completeAgo: 31,
     body: 'We would like to put a cedar fence around the back yard: five feet tall, in the style shown in the design guide, with one gate on the north side.',
     name: 'Alex Kim', email: 'alex.kim@example.org', phone: '555-0117',
     events: [
@@ -278,7 +278,7 @@ const SAMPLE_FORMS: Array<{ template: string; slug: string; title: string; detai
     details: 'The mailbox kiosks are due for replacement. Before the board asks for prices, which look do you like?',
     question: { label: 'Which color would you pick for the new kiosks?', options: ['Dark green', 'Black', 'Same as now', 'No opinion'] },
     answers: [
-      { person: 'p_sample-alex', place: '21 Maple Court', ago: 2, typed: { 'f-question': ['Dark green'], 'f-comment': ['Please add a shelf for packages.'] } },
+      { person: 'p_sample-alex', place: '16 Maple Court', ago: 2, typed: { 'f-question': ['Dark green'], 'f-comment': ['Please add a shelf for packages.'] } },
       { place: '7 Orchard Lane', byStaff: true, ago: 2, typed: { 'f-question': ['Same as now'] } },
       { place: '12 Maple Court', byStaff: true, ago: 1, typed: { 'f-question': ['Dark green'] } },
     ],
@@ -287,9 +287,9 @@ const SAMPLE_FORMS: Array<{ template: string; slug: string; title: string; detai
 const SAMPLE_VOTE: Typed = {
   'f-vote': ['The yearly budget'],
   'f-how': ['Show of hands at a meeting'],
-  'f-homes': ['19'],
+  'f-homes': ['10'],
   'f-quorum': ['Yes'],
-  'f-count': ['To veto the budget: 3\nNot to veto it: 16'],
+  'f-count': ['To veto the budget: 2\nNot to veto it: 8'],
   'f-result': ['Owners did not veto the budget, so it stands.'],
   'f-counted-by': ['Two owners who are not on the board'],
   'f-kept': ['No ballots. The count is in the minutes.'],
@@ -345,8 +345,8 @@ const SAMPLE_PROJECTS: SampleItem[] = [
     fields: { category: 'Grounds', vendor: 'Example Tree Care (sample)', amount: '$5,100', next: 'Pick a dry week with the vendor and tell owners on the affected lanes.' } },
   { id: 'C-1', title: 'A website for residents', status: 'In progress', owner: 'Riley', due: 3, added: 50,
     fields: { category: 'Communications', next: 'Finish the welcome page and the request form, then ask two owners to try it.', links: 'Draft pages: https://example.org/draft\nNotes: https://example.org/notes' } },
-  { id: 'A-1', title: 'Fix the pool gate lock', status: 'On hold', owner: 'Morgan', due: 'later', added: 70,
-    fields: { category: 'Amenities', next: 'Waiting until the pool opens in spring.' } },
+  { id: 'A-1', title: 'Fix the garden gate latch', status: 'On hold', owner: 'Morgan', due: 'later', added: 70,
+    fields: { category: 'Amenities', next: 'The latch is on order. Fit it before the garden opens in spring.' } },
   { id: 'F-1', title: 'Renew the snow removal contract', status: 'Done', owner: 'Casey', added: 120,
     fields: { category: 'Finance', vendor: 'Plow Partners (sample)', amount: '$3,900', next: 'Signed for this winter.' } },
 ];
