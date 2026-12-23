@@ -4,7 +4,7 @@
 import type { Pack } from './types.ts';
 import { escapeHtml as e, inline } from './markdown.ts';
 import { layout } from './render.ts';
-import { daysBetween, showDate, today } from './clocks.ts';
+import { dayOf, daysBetween, showDate, today } from './clocks.ts';
 import {
   KINDS,
   STATUSES,
@@ -110,8 +110,9 @@ export function statusBadge(status: keyof typeof STATUSES): string {
   return `<span class="badge${status === 'waiting' ? ' owner' : ''}">${e(STATUSES[status])}</span>`;
 }
 
-export function stampText(at: string): string {
-  return showDate(at.slice(0, 10));
+/** The day something happened, in the community's time zone. */
+export function stampText(pack: Pack, at: string): string {
+  return showDate(dayOf(timeZoneOf(pack), at));
 }
 
 export function dueText(pack: Pack, due: string): string {
@@ -143,9 +144,9 @@ function eventWho(ev: EventRow, forStaff: boolean): string {
   return forStaff ? `${e(ev.actor)}${ev.kind === 'note' ? ' · internal note' : ev.public ? '' : ' · staff only'}` : role;
 }
 
-function eventList(events: EventRow[], forStaff: boolean, attached: (ev: EventRow) => string = () => ''): string {
+function eventList(pack: Pack, events: EventRow[], forStaff: boolean, attached: (ev: EventRow) => string = () => ''): string {
   return `<ol class="events">${events
-    .map((ev) => `<li class="${ev.kind === 'note' ? 'note' : ''}"><p class="meta">${e(stampText(ev.at))} · ${eventWho(ev, forStaff)}</p>${eventText(ev, forStaff)}${attached(ev)}</li>`)
+    .map((ev) => `<li class="${ev.kind === 'note' ? 'note' : ''}"><p class="meta">${e(stampText(pack, ev.at))} · ${eventWho(ev, forStaff)}</p>${eventText(ev, forStaff)}${attached(ev)}</li>`)
     .join('')}</ol>`;
 }
 
@@ -158,13 +159,13 @@ export function sizeText(bytes: number): string {
  * (Photo 1, Photo 2, PDF 1). Files sent with the form are under the "opened" entry.
  * `base` is where a file opens: the private link, the signed-in page or the desk.
  */
-export function fileGroups(files: FileRow[], events: EventRow[], base: string, staff: { requestId: string; canAct: boolean } | null = null) {
+export function fileGroups(pack: Pack, files: FileRow[], events: EventRow[], base: string, staff: { requestId: string; canAct: boolean } | null = null) {
   const opened = events.find((ev) => ev.kind === 'opened')?.id ?? null;
   const count = { photo: 0, pdf: 0 };
   const names = new Map(files.map((f) => [f.id, f.kind === 'pdf' ? `PDF ${++count.pdf}` : `Photo ${++count.photo}`]));
   const item = (f: FileRow) => {
     const name = names.get(f.id)!;
-    if (f.removed_at) return `<li class="removed"><small>${e(name)} was removed${staff ? ` by ${e(f.removed_by || 'staff')}` : ''} on ${e(stampText(f.removed_at))}.</small></li>`;
+    if (f.removed_at) return `<li class="removed"><small>${e(name)} was removed${staff ? ` by ${e(f.removed_by || 'staff')}` : ''} on ${e(stampText(pack, f.removed_at))}.</small></li>`;
     const href = e(`${base}${f.id}`);
     const facts: string[] = [];
     if (staff) {
@@ -226,16 +227,16 @@ function requestBody(pack: Pack, req: RequestRow): string {
 export function trackingPage(pack: Pack, action: string, req: RequestRow, events: EventRow[], clocks: ClockRow[], notice = '', extra = '', attach: Attachments = { files: [], base: '', uploads: false }): string {
   const running = clocks.filter((c) => !c.stopped_on);
   // The sender sees files that came with what they can see, and never removed ones.
-  const files = fileGroups(attach.files.filter((f) => !f.removed_at && f.public === 1), events, attach.base);
+  const files = fileGroups(pack, attach.files.filter((f) => !f.removed_at && f.public === 1), events, attach.base);
   const up = attach.uploads;
   const body = main(`<p class="label">Request ${e(req.id)} · ${e(KINDS[req.kind].label)}</p>
 <h1>${e(req.title)}</h1>
-<p>${statusBadge(req.status)} · Sent ${e(stampText(req.created_at))}</p>
+<p>${statusBadge(req.status)} · Sent ${e(stampText(pack, req.created_at))}</p>
 ${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}
 ${extra}
 ${running.length ? `<section aria-labelledby="h-dl"><h2 id="h-dl" style="font-size:21px">Deadlines</h2>${clockList(pack, running)}</section>` : ''}
 <section aria-labelledby="h-what"><h2 id="h-what" style="font-size:21px">What you sent</h2>${requestBody(pack, req)}${files.sent}</section>
-<section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(events, false, files.forEvent)}</section>
+<section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(pack, events, false, files.forEvent)}</section>
 ${req.status === 'closed' ? '<p>This request is closed. To follow up, send a new request.</p>' : `<section aria-labelledby="h-add"><h2 id="h-add" style="font-size:21px">Add details</h2>
 ${problemsBox(attach.problems || [])}
 <form class="stack" method="post" action="${e(action)}"${up ? ' enctype="multipart/form-data"' : ''}><div><label for="msg">Message to the board and manager${up ? ' <span class="hint">Optional when you add files.</span>' : ''}</label><textarea id="msg" name="message" maxlength="5000"${up ? '' : ' required'}></textarea></div>${up ? fileField() : ''}<div><button class="btn" type="submit">Add to my request</button></div></form></section>`}
@@ -257,7 +258,7 @@ export function desk(pack: Pack, staff: string, rows: DeskRow[], show: 'open' | 
     ? `<div class="table-wrap"><table><thead><tr><th scope="col">Request</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Urgency</th><th scope="col">Sent</th><th scope="col">Next deadline</th></tr></thead><tbody>${rows
         .map(
           (r) =>
-            `<tr><th scope="row"><a href="/desk/r/${e(r.id)}">${e(r.id)}</a></th><td>${e(r.title)}<br><small>${e(KINDS[r.kind].label)}</small></td><td>${statusBadge(r.status)}</td><td>${e(URGENCIES[r.urgency])}</td><td>${e(stampText(r.created_at))}</td><td>${r.next_due ? dueText(pack, r.next_due) : '<small>None</small>'}</td></tr>`,
+            `<tr><th scope="row"><a href="/desk/r/${e(r.id)}">${e(r.id)}</a></th><td>${e(r.title)}<br><small>${e(KINDS[r.kind].label)}</small></td><td>${statusBadge(r.status)}</td><td>${e(URGENCIES[r.urgency])}</td><td>${e(stampText(pack, r.created_at))}</td><td>${r.next_due ? dueText(pack, r.next_due) : '<small>None</small>'}</td></tr>`,
         )
         .join('')}</tbody></table></div>`
     : `<p>No ${show} requests.</p>`;
@@ -285,10 +286,10 @@ const EMAIL_ERRORS: Record<string, string> = {
   'hourly-limit': "the site's hourly email limit was reached",
 };
 
-function emailList(rows: EmailLogRow[]): string {
+function emailList(pack: Pack, rows: EmailLogRow[]): string {
   if (!rows.length) return '';
   const items = rows
-    .map((r) => `<li>${e(stampText(r.at))}: ${e(EMAIL_KINDS[r.kind] || r.kind)}. ${r.ok ? 'Sent.' : `<strong>Not sent</strong>: ${e(EMAIL_ERRORS[r.error || ''] || r.error || 'unknown problem')}.`}</li>`)
+    .map((r) => `<li>${e(stampText(pack, r.at))}: ${e(EMAIL_KINDS[r.kind] || r.kind)}. ${r.ok ? 'Sent.' : `<strong>Not sent</strong>: ${e(EMAIL_ERRORS[r.error || ''] || r.error || 'unknown problem')}.`}</li>`)
     .join('');
   return `<section class="card" aria-labelledby="h-emails"><h2 id="h-emails" style="font-size:21px">Emails</h2><ul style="margin:0;padding-left:20px">${items}</ul></section>`;
 }
@@ -302,7 +303,7 @@ export interface OnMap {
 const PLACED: Record<PlaceRow['source'], string> = { map: 'Placed on the map', address: 'Placed at an address', photo: 'Placed where a photo was taken' };
 
 /** Where a request is. Works without a script, for anyone who would rather not use the 3D map. */
-function mapCard(req: RequestRow, { map, place }: OnMap, files: FileRow[], homes: string[], canAct: boolean): string {
+function mapCard(pack: Pack, req: RequestRow, { map, place }: OnMap, files: FileRow[], homes: string[], canAct: boolean): string {
   if (!place && (req.status === 'closed' || !canAct)) return '';
   const near = place ? nearWords(map, place.lon, place.lat) : undefined;
   const form = (action: string, inner: string) => `<form method="post" action="/desk/r/${e(req.id)}" class="inline-form" style="margin-top:12px"><input type="hidden" name="action" value="${action}">${inner}</form>`;
@@ -313,7 +314,7 @@ function mapCard(req: RequestRow, { map, place }: OnMap, files: FileRow[], homes
   const elsewhere = `${form('map-address', `<label for="map-address" class="sr">Address</label><select id="map-address" name="address" required><option value="">Choose an address</option>${addressChoices(map).map((c) => `<option value="${e(c.value)}"${c.value === picked ? ' selected' : ''}>${e(c.name)}</option>`).join('')}</select><button class="btn outline" type="submit">Put it there</button>`)}
 ${photos.map((f) => form('map-photo', `<input type="hidden" name="file" value="${e(f.id)}"><button class="btn outline" type="submit">Use where photo ${files.filter((q) => q.kind === 'photo').indexOf(f) + 1} was taken</button>`)).join('')}`;
   const body = place
-    ? `<p>${place.actor === 'requester' ? 'Marked by the person who sent this' : PLACED[place.source]}${near ? `, near ${e(near)}` : ''}${place.actor === 'requester' ? '' : `, by ${e(place.actor)}`}, ${e(stampText(place.at))}.</p>
+    ? `<p>${place.actor === 'requester' ? 'Marked by the person who sent this' : PLACED[place.source]}${near ? `, near ${e(near)}` : ''}${place.actor === 'requester' ? '' : `, by ${e(place.actor)}`}, ${e(stampText(pack, place.at))}.</p>
 ${open ? `<p><a class="btn" href="/desk/map?request=${e(req.id)}">See it on the map</a></p>` : ''}
 ${canAct ? `<details><summary>Move it or take it off</summary>${open ? `<p><a href="${pick}">Pick another spot on the map</a></p>${elsewhere}` : ''}${form('map-remove', '<button class="btn outline" type="submit">Take it off the map</button>')}</details>` : ''}`
     : `<p>This request isn't on the map yet. Only staff see where it is.</p>
@@ -324,7 +325,7 @@ ${body}</section>`;
 }
 
 export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: EventRow[], clocks: ClockRow[], problem = '', canAct = true, requester: Requester | null = null, emails: EmailLogRow[] = [], fileRows: FileRow[] = [], onMap: OnMap | null = null): string {
-  const files = fileGroups(fileRows, events, `/desk/r/${req.id}/f/`, { requestId: req.id, canAct });
+  const files = fileGroups(pack, fileRows, events, `/desk/r/${req.id}/f/`, { requestId: req.id, canAct });
   const part = req.part_id ? pack.maintenance?.parts.find((p) => p.id === req.part_id) : undefined;
   // Each piece is already safe HTML: the name escaped, the links built from escaped values.
   const contact = [
@@ -347,7 +348,7 @@ export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: 
 ${problem ? `<div class="problems" role="alert">${e(problem)}</div>` : ''}
 <div class="cols" style="margin-top:16px"><div>
 <section aria-labelledby="h-req"><h2 id="h-req" style="font-size:21px">Request</h2>${requestBody(pack, req)}${files.sent}</section>
-<section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(events, true, files.forEvent)}</section>
+<section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(pack, events, true, files.forEvent)}</section>
 ${canAct ? `<section aria-labelledby="h-reply"><h2 id="h-reply" style="font-size:21px">Reply or note</h2>
 <form class="stack" method="post" action="/desk/r/${e(req.id)}"><div><label for="text">Message <span class="hint">A reply shows on the requester's tracking page. A note stays with staff.</span></label><textarea id="text" name="text" maxlength="5000" required></textarea></div>
 <div class="inline-form"><button class="btn" type="submit" name="action" value="reply">Post reply to requester</button><button class="btn outline" type="submit" name="action" value="note">Save internal note</button></div></form></section>` : '<p class="card"><strong>Read-only view.</strong> This sign-in can look at requests but not reply, add notes or change anything.</p>'}
@@ -355,7 +356,7 @@ ${canAct ? `<section aria-labelledby="h-reply"><h2 id="h-reply" style="font-size
 <section class="card" aria-labelledby="h-facts"><h2 id="h-facts" style="font-size:21px">Details</h2><dl class="facts">
 <dt>Status</dt><dd>${statusBadge(req.status)}</dd>
 <dt>Urgency</dt><dd>${e(URGENCIES[req.urgency])}</dd>
-<dt>Sent</dt><dd>${e(stampText(req.created_at))}</dd>
+<dt>Sent</dt><dd>${e(stampText(pack, req.created_at))}</dd>
 ${req.where_text ? `<dt>Where</dt><dd>${e(req.where_text)}</dd>` : ''}
 ${part ? `<dt>Part</dt><dd><a href="/explorer?part=${e(part.id)}">${e(part.label)}</a></dd>` : ''}
 <dt>Contact</dt><dd>${contact || '<small>None given</small>'}</dd>
@@ -365,8 +366,8 @@ ${canAct ? `<form method="post" action="/desk/r/${e(req.id)}" class="inline-form
 <section class="card" aria-labelledby="h-clocks"><h2 id="h-clocks" style="font-size:21px">Deadlines</h2>${clockList(pack, clocks) || '<p>No deadlines running.</p>'}
 ${canStart ? `<form method="post" action="/desk/r/${e(req.id)}"><input type="hidden" name="action" value="start-clock"><p>When the application has everything the guidelines ask for, mark it complete. That starts the ${pack.community.clocks!.architecturalDecisionDays}-day decision clock.</p><button class="btn" type="submit">Application is complete</button></form>` : ''}
 ${stopButtons}</section>
-${onMap ? mapCard(req, onMap, fileRows, requester?.homes || [], canAct) : ''}
-${emailList(emails)}
+${onMap ? mapCard(pack, req, onMap, fileRows, requester?.homes || [], canAct) : ''}
+${emailList(pack, emails)}
 <p><small>Signed in as ${e(staff)}.${canAct ? ' Every action is logged.' : ''}</small></p>
 </aside></div>`);
   return layout(pack, `${req.id} · Staff desk`, '/desk', body);

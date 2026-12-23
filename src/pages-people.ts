@@ -14,7 +14,7 @@ export function peopleList(pack: Pack, staff: string, rows: PersonRow[], q: stri
     ? `<div class="table-wrap"><table><thead><tr><th scope="col">Email</th><th scope="col">Name</th><th scope="col">Homes</th><th scope="col">Requests</th><th scope="col">First signed in</th></tr></thead><tbody>${rows
         .map(
           (p) =>
-            `<tr><th scope="row"><a href="/desk/people/${e(p.id)}">${e(p.email)}</a></th><td>${e(p.display_name || '')}</td><td>${p.homes ? e(p.homes) : '<span class="badge owner">Not linked</span>'}</td><td>${p.requests}</td><td>${e(stampText(p.created_at))}</td></tr>`,
+            `<tr><th scope="row"><a href="/desk/people/${e(p.id)}">${e(p.email)}</a></th><td>${e(p.display_name || '')}</td><td>${p.homes ? e(p.homes) : '<span class="badge owner">Not linked</span>'}</td><td>${p.requests}</td><td>${e(stampText(pack, p.created_at))}</td></tr>`,
         )
         .join('')}</tbody></table></div>`
     : `<p>${q ? 'Nobody matches that search.' : 'Nobody has signed in yet.'}</p>`;
@@ -100,7 +100,7 @@ ${linkForm}
 <section class="card" aria-labelledby="h-person"><h2 id="h-person" style="font-size:21px">Details</h2><dl class="facts">
 <dt>Name</dt><dd>${person.display_name ? e(person.display_name) : '<small>Not given</small>'}</dd>
 <dt>Phone</dt><dd>${person.phone ? e(person.phone) : '<small>Not given</small>'}</dd>
-<dt>First signed in</dt><dd>${e(stampText(person.created_at))}</dd></dl></section>
+<dt>First signed in</dt><dd>${e(stampText(pack, person.created_at))}</dd></dl></section>
 <section class="card" aria-labelledby="h-preq"><h2 id="h-preq" style="font-size:21px">Requests</h2>${reqList}</section>
 <p><small>Signed in as ${e(staff)}.</small></p>
 </aside></div>`);

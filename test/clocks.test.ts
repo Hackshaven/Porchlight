@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { daysBetween, dueDate, today } from '../src/clocks.ts';
+import { dayOf, daysBetween, dueDate, today } from '../src/clocks.ts';
 
 test('calendar clocks count every day', () => {
   assert.equal(dueDate('2027-01-15', 45, 'calendar'), '2027-03-01');
@@ -18,4 +18,10 @@ test('today follows the community time zone, and day counts can go negative', ()
   assert.equal(today('America/Denver', lateEvening), '2027-01-15');
   assert.equal(today('UTC', lateEvening), '2027-01-16');
   assert.equal(daysBetween('2027-01-15', '2027-01-12'), -3);
+});
+
+test('a saved moment falls on the community\'s day, not the day in UTC', () => {
+  assert.equal(dayOf('America/Denver', '2027-01-06T06:25:00Z'), '2027-01-05', '11:25 in the evening');
+  assert.equal(dayOf('America/Denver', '2027-01-06T07:00:00Z'), '2027-01-06', 'midnight');
+  assert.equal(dayOf('America/Denver', '2027-01-06'), '2027-01-06', 'a plain date stays as it is');
 });

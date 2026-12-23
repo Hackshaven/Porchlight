@@ -5,8 +5,9 @@ import type { BoardColumn, Pack } from './types.ts';
 import type { FeedRow } from './feeds.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { layout } from './render.ts';
-import { daysBetween, showDate } from './clocks.ts';
+import { dayOf, daysBetween, showDate } from './clocks.ts';
 import { stampText } from './pages-requests.ts';
+import { timeZoneOf } from './requests.ts';
 import {
   columnLabel, columnsFor, editableColumns, HISTORY_SHOWN, isMeeting, meetingHref, RESULTS, statusGroup, valueOf,
   type BoardItem, type BoardSummary, type CalendarEntry, type ChangeRow, type DecisionRow, type FeedbackRow, type ImportPlan, type ItemKind, type Meeting, type ParsedCsv,
@@ -276,7 +277,7 @@ function factList(pack: Pack, kind: ItemKind, item: BoardItem): string {
   const rows = columnsFor(pack, kind)
     .filter((c) => !c.skip && !['id', 'title'].includes(c.key))
     .map((c) => {
-      const v = valueOf(item, c.key);
+      const v = valueOf(item, c.key, timeZoneOf(pack));
       if (!v) return '';
       const shown = c.key === 'links' ? linkList(v) : c.key === 'status' ? statusBadge(pack, v) : c.key === 'date' ? e(showDate(v)) : c.key === 'updated' ? e(showDate(v)) : e(v);
       return `<dt>${e(c.label)}</dt><dd>${shown}</dd>`;
@@ -323,7 +324,7 @@ function historyList(pack: Pack, kind: ItemKind, changes: ChangeRow[], all: stri
   const more = all !== null && changes.length > HISTORY_SHOWN;
   const items = (more ? changes.slice(0, HISTORY_SHOWN) : changes).map((c) => {
     const who = `${e(c.actor)}${c.via === 'import' ? ' (from the spreadsheet)' : ''}`;
-    const when = e(stampText(c.at));
+    const when = e(stampText(pack, c.at));
     if (c.what !== 'changed') return `<li>${when}: ${c.what === 'added' ? 'Added' : c.what === 'archived' ? 'Archived' : 'Restored'} by ${who}.</li>`;
     const label = e(columnLabel(pack, kind, c.field || ''));
     const old = c.old ? `<del>${e(c.old)}</del> ` : '';
@@ -452,8 +453,6 @@ function exportCard(ctx: BoardContext): string {
 <p class="meta">A file is a copy as of today: changes made here later don't reach it. Each date's page has its own file too.</p>${live}</section>`;
 }
 
-const when = (iso: string | null) => (iso ? short(iso.slice(0, 10)) : '');
-
 /** The live calendar links page. `made` is a link just made, shown this once with its secret address. */
 export function feedsPage(pack: Pack, ctx: BoardContext, feeds: FeedRow[], made?: { label: string; url: string; onlyMeetings: boolean }, problem = '', notice = ''): string {
   const shown = made
@@ -467,6 +466,7 @@ export function feedsPage(pack: Pack, ctx: BoardContext, feeds: FeedRow[], made?
 <li><strong>Outlook:</strong> choose Add calendar, then Subscribe from web, and paste the link.</li>
 </ul></section>`
     : '';
+  const when = (at: string | null) => (at ? short(dayOf(timeZoneOf(pack), at)) : '');
   const items = feeds
     .map((f) => {
       const state = f.turned_off_at ? `Turned off ${e(when(f.turned_off_at))}${f.turned_off_by ? ` by ${e(f.turned_off_by)}` : ''}` : f.last_used_at ? `Last checked ${e(when(f.last_used_at))}` : 'Not used yet';
@@ -642,7 +642,7 @@ export function feedbackPage(pack: Pack, ctx: BoardContext, notes: FeedbackRow[]
             ? `<form method="post" action="/desk/board/feedback"><input type="hidden" name="action" value="${n.done_at ? 'reopen' : 'done'}"><input type="hidden" name="id" value="${n.id}"><button class="btn outline" type="submit" style="min-height:44px;font-size:14px;padding:0 12px">${n.done_at ? 'Not done' : 'Mark done'}</button></form>`
             : '';
           const topic = aboutLabel(n.about);
-          return `<li${n.done_at ? ' class="done"' : ''}><p class="meta">${e(stampText(n.created_at))} · ${e(n.actor)} · from <a href="${e(n.page)}">${e(n.page)}</a>${topic ? ` · about ${e(topic)}` : ''}${n.done_at ? ' · done' : ''}</p><p>${e(n.text)}</p>${toggle}</li>`;
+          return `<li${n.done_at ? ' class="done"' : ''}><p class="meta">${e(stampText(pack, n.created_at))} · ${e(n.actor)} · from <a href="${e(n.page)}">${e(n.page)}</a>${topic ? ` · about ${e(topic)}` : ''}${n.done_at ? ' · done' : ''}</p><p>${e(n.text)}</p>${toggle}</li>`;
         })
         .join('')}</ul>`
     : '<p>No feedback yet.</p>';

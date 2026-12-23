@@ -47,11 +47,11 @@ export function summaryHtml(text: string): string {
 }
 
 /** The part of a meeting's page about its packet. */
-export function packetSection(ctx: BoardContext, meeting: BoardItem, packets: PacketRow[]): string {
+export function packetSection(pack: Pack, ctx: BoardContext, meeting: BoardItem, packets: PacketRow[]): string {
   const checked = packets.find((p) => p.status === 'checked');
   const drafts = packets.filter((p) => p.status === 'draft' && (!checked || p.id > checked.id));
   const about = checked
-    ? `${summaryHtml(checked.summary)}<p class="meta">Checked by ${e(checked.checked_by || '')} ${e(stampText(checked.checked_at || checked.updated_at))}.${checked.docs.length ? ` From ${e(docsText(checked.docs))}.` : ''}${checked.source ? ` <a href="${e(checked.source)}" rel="noreferrer">Open the packet</a>.` : ''} <a href="${packetHref(checked.id)}">Change the summary</a></p>`
+    ? `${summaryHtml(checked.summary)}<p class="meta">Checked by ${e(checked.checked_by || '')} ${e(stampText(pack, checked.checked_at || checked.updated_at))}.${checked.docs.length ? ` From ${e(docsText(checked.docs))}.` : ''}${checked.source ? ` <a href="${e(checked.source)}" rel="noreferrer">Open the packet</a>.` : ''} <a href="${packetHref(checked.id)}">Change the summary</a></p>`
     : '';
   const waiting = drafts.map((p) => `<p class="callout"><strong>A ${p.drafted_by === 'ai' ? 'draft written by an AI' : 'draft'} is waiting to be checked.</strong> <a href="${packetHref(p.id)}">Check it against the packet</a></p>`).join('');
   const make = ctx.canAct ? `<p><a class="btn outline" href="${newPacketHref(meeting)}">${packets.length ? 'Summarize a newer packet' : 'Summarize the packet'}</a></p>` : '';
@@ -119,7 +119,7 @@ export function packetPage(pack: Pack, ctx: BoardContext, m: BoardItem | null, p
   const text = typed ?? p.summary;
   const state = draft
     ? `<p class="callout"><strong>${p.drafted_by === 'ai' ? 'An AI wrote this draft, and it can be wrong.' : 'This is a draft.'}</strong> Check each line against the packet, fix what's off, then mark it checked. Until then the meeting's page only says a draft is waiting.</p>`
-    : `<p class="callout">Checked by ${e(p.checked_by || '')} ${e(stampText(p.checked_at || p.updated_at))}. It shows on the meeting's page.</p>`;
+    : `<p class="callout">Checked by ${e(p.checked_by || '')} ${e(stampText(pack, p.checked_at || p.updated_at))}. It shows on the meeting's page.</p>`;
   const edit = ctx.canAct
     ? `<form method="post" action="${packetHref(p.id)}" class="stack"><input type="hidden" name="seen" value="${p.revision}">
 <div><label for="p-summary">${draft ? 'Fix the draft' : 'Change the summary'}<span class="hint">${FORMAT_HINT} Take out each [check: …] note once you've looked it up.</span></label><textarea id="p-summary" name="summary" maxlength="${SUMMARY_MAX}" required style="min-height:360px">${e(text)}</textarea></div>
@@ -128,7 +128,7 @@ export function packetPage(pack: Pack, ctx: BoardContext, m: BoardItem | null, p
     : '';
   const inner = `${m ? crumb(m) : '<p class="label"><a href="/desk/board/calendar">Calendar</a></p>'}<h1>The packet on one page</h1>${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}${problemsBox(problems)}
 ${state}${summaryHtml(p.summary)}
-<p class="meta">${p.drafted_by === 'ai' ? 'Drafted by an AI' : 'Written'} ${e(stampText(p.created_at))} for ${e(p.created_by)}.${p.docs.length ? ` From ${e(docsText(p.docs))}.` : ''}${p.source ? ` <a href="${e(p.source)}" rel="noreferrer">Open the packet</a>.` : ''}</p>
+<p class="meta">${p.drafted_by === 'ai' ? 'Drafted by an AI' : 'Written'} ${e(stampText(pack, p.created_at))} for ${e(p.created_by)}.${p.docs.length ? ` From ${e(docsText(p.docs))}.` : ''}${p.source ? ` <a href="${e(p.source)}" rel="noreferrer">Open the packet</a>.` : ''}</p>
 ${edit}`;
   return shell(pack, ctx, '/desk/board/calendar', 'The packet on one page', inner, PACKET_STYLE);
 }

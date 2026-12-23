@@ -7,6 +7,11 @@ export function today(timeZone: string, now: Date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 }
 
+/** The day a saved moment fell on in a time zone, as YYYY-MM-DD. A plain date stays as it is. */
+export function dayOf(timeZone: string, at: string): string {
+  return at.length > 10 ? today(timeZone, new Date(at)) : at;
+}
+
 function toUtc(date: string): Date {
   const [y, m, d] = date.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d));
