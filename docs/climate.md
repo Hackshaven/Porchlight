@@ -61,7 +61,7 @@ Give the script what the database holds, and it writes only what changed. In a s
 ```yaml
 on:
   schedule:
-    - cron: '41 14 * * *' # after the volunteers' morning readings have reached NOAA
+    - cron: '41 13 * * *' # any hour works: NOAA posts new readings once a day, in the evening
   workflow_dispatch:
 ```
 
@@ -75,7 +75,7 @@ A morning's run takes about a minute and downloads about 130 MB. A source that c
 
 | What | From | New numbers |
 | --- | --- | --- |
-| Snow and rain | [GHCN-Daily](https://www.ncei.noaa.gov/products/land-based-station/global-historical-climatology-network-daily), mostly volunteers of the CoCoRaHS network | Daily, 1 to 2 days behind |
+| Snow and rain | [GHCN-Daily](https://www.ncei.noaa.gov/products/land-based-station/global-historical-climatology-network-daily), mostly volunteers of the CoCoRaHS network | Daily, 2 to 3 days behind |
 | Heat, latest freeze | GHCN-Daily, up to three stations within 30 miles | Daily, a few days behind |
 | Freeze dates | NOAA's 1991 to 2020 normals for those stations | Every ten years |
 | Good working days | GHCN-Daily, whole years only | Each January |

@@ -392,7 +392,7 @@ async function main(): Promise<void> {
 
   /**
    * Everyone's latest records, by station. NOAA's files for one station can be a week or two behind;
-   * the file for the year is a day or two behind, in order of date, so its end has what's new.
+   * the file for the year is two or three days behind, in order of date, so its end has what's new.
    */
   const recentRecords = async (): Promise<Map<string, string[]>> => {
     const out = new Map<string, string[]>();
