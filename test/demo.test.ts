@@ -142,6 +142,21 @@ test('sign in as the made-up owner, or with a code from the pretend inbox', asyn
   assert.match((await w.go('/me')).body, /someone@example\.org/);
 });
 
+test('a visitor can see the desk the way a requests-only sign-in does, and go back', async () => {
+  const { env, copies } = setup();
+  const v = visitor(env);
+  assert.match((await v.go('/desk')).body, /href="\/demo\/desk\?as=requests"/);
+  assert.equal((await v.go('/demo/desk?as=requests')).location, '/desk');
+  const desk = await v.go('/desk');
+  assert.match(desk.body, /Open the whole desk/);
+  assert.doesNotMatch(desk.body, /href="\/desk\/board"/);
+  assert.equal((await v.go('/desk/board')).status, 403);
+  assert.match((await v.go('/desk/r/M-0002')).body, /Open it in Google Maps/);
+  assert.equal((await v.go('/demo/desk')).location, '/desk');
+  assert.equal((await v.go('/desk/board')).status, 200);
+  assert.deepEqual([...copies.keys()].map((k) => k.split('/')[1]), ['shared'], 'looking starts no private copy');
+});
+
 test("the map shows residents' layers after signing in, and the board's on the desk", async () => {
   const ASSETS = { fetch: async (request: Request) => new Response(new URL(request.url).pathname) };
   const v = visitor(setup({ ASSETS }).env);

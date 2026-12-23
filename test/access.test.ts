@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deskUser, staffEmail } from '../src/access.ts';
+import { deskUser, mayOpenDesk, staffEmail, staffList } from '../src/access.ts';
 import { handle } from '../src/index.ts';
 import { testDatabase } from './helpers/d1.ts';
 
@@ -92,4 +92,24 @@ test('the desk shows a viewer requests without forms and refuses their posts', a
   assert.doesNotMatch(page, /<form method="post"|<form class="stack" method="post"/);
   const post = await handle(new Request(`${site}/desk/r/Q-0001`, { method: 'POST', headers: { ...headers, origin: site, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ action: 'note', text: 'x' }) }), env);
   assert.equal(post.status, 403);
+});
+
+test('someone on the requests-only list gets that access, even when also on the staff list', async () => {
+  const { sign, fetcher } = await setup();
+  const t = 'https://requests-only.cloudflareaccess.com';
+  const s = { teamDomain: t, audience: aud, staffEmails: 'board@example.org, both@example.org', requestStaffEmails: ' Manager@example.org,both@example.org' };
+  const as = async (email: string) => deskUser(req(await sign({ ...good, iss: t, email })), s, fetcher);
+  assert.deepEqual(await as('board@example.org'), { who: 'board@example.org', canAct: true });
+  assert.deepEqual(await as('MANAGER@example.org'), { who: 'manager@example.org', canAct: true, requestsOnly: true });
+  assert.deepEqual(await as('both@example.org'), { who: 'both@example.org', canAct: true, requestsOnly: true });
+  assert.equal(await as('neighbor@example.org'), null);
+  assert.deepEqual(staffList(s), ['board@example.org']);
+  assert.equal(await staffEmail(req(await sign({ ...good, iss: t, email: 'manager@example.org' })), s, fetcher), null, 'not whole-desk staff');
+});
+
+test('a requests-only sign-in opens the requests desk and no other address on it', () => {
+  const manager = { who: 'manager@example.org', canAct: true, requestsOnly: true };
+  for (const path of ['/desk', '/desk/r/M-0001', '/desk/r/M-0001/f/f_abcdefghijklmnop']) assert.equal(mayOpenDesk(manager, path), true, path);
+  for (const path of ['/desk/', '/desk/new-page', '/desk/r', '/desk/r/', '/desk/r/M-0001/', '/desk/r/M-0001/extra', '/desk/r/M-0001/f/a/b', '/desk/r/../board', '/desk/r/M-0001%2F..%2Fboard', '/desk/board']) assert.equal(mayOpenDesk(manager, path), false, path);
+  assert.equal(mayOpenDesk({ who: 'board@example.org', canAct: true }, '/desk/board'), true);
 });

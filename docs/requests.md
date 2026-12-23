@@ -8,6 +8,19 @@ Phase 1 adds requests from owners and residents, a private tracking page for eac
 - **`/r/<link>`**: after sending, the person lands on a private page for that request. The link holds a random secret; the database stores only its SHA-256 hash. The page shows the status, deadlines, replies from staff and the person's own messages, and lets them add details. It never shows contact details or internal notes, is never cached, and sends no referrer.
 - **`/desk`**: open requests, soonest deadline first. Each request page shows everything, including contact details, and lets staff post a reply (shown to the requester), save an internal note, change the status, and start or stop clocks. Every action goes in the audit log with the staff member's email. When the pack has a [3D map](map.md), staff can also say where a request is, and see the open ones on it.
 
+## Requests-only sign-ins
+
+A community manager often answers requests but shouldn't read the board's own work, such as draft questions about the manager's reports. Put their email in `REQUEST_STAFF_EMAILS` instead of `STAFF_EMAILS`, and allow it in the Access application.
+
+- **What opens:** the list at `/desk`, each request's page with its files, and everything staff do there: reply, save an internal note, change the status, start and stop clocks, and remove a file. Each action is logged under their email.
+- **What stays closed:** every other address under `/desk`, including the board room with its minutes and inboxes, reports, forms, questions and answers, people and homes, and the map. `mayOpenDesk` in `src/access.ts` lists what is open, so a page added to the desk later starts closed.
+- **Where a request is:** they see the closest address and a link to the spot in Google Maps, instead of the board's map. Only the whole desk can move it.
+- **Internal notes are shared.** They read every note on every request, old ones included. Once the list has someone on it, the note box tells the board so. Read the notes already there before you add the first person.
+- **Someone on both lists** gets requests only. To see what a manager sees, add your own second address for a few minutes.
+- **Moving someone here from the whole desk** doesn't turn off a [live calendar link](board.md#live-calendar-links) they made. Turn it off at `/desk/board/calendar/links`.
+
+To take the access away, remove the email from the list and from the Access application.
+
 ## Clocks
 
 A clock starts on the event its rule names.
@@ -23,7 +36,8 @@ Deadlines are calendar days in `community.timeZone` (default UTC).
 2. **Staff sign-in.** Put a Cloudflare Access application in front of `/desk` (or the whole site during a pilot), allowing named emails only. Then set these Worker variables:
    - `ACCESS_TEAM_DOMAIN`: your team address, such as `https://yourteam.cloudflareaccess.com`
    - `ACCESS_AUD`: the application's Audience (AUD) tag, from its settings
-   - `STAFF_EMAILS`: comma-separated emails allowed to use the desk
+   - `STAFF_EMAILS`: comma-separated emails allowed to use the whole desk
+   - `REQUEST_STAFF_EMAILS` (optional): comma-separated emails that open requests and nothing else on the desk; see [Requests-only sign-ins](#requests-only-sign-ins)
 
    The app checks the Access token's signature, audience, issuer, expiry and email itself, so the desk stays closed if Access is misconfigured or bypassed.
 
@@ -70,7 +84,7 @@ With Cloudflare Email Service set up (the `EMAIL` binding and `EMAIL_FROM`, as f
 | Receipt | The sender | Their private tracking link |
 | Update | The sender | A staff reply (quoted), a new status, or a started decision clock |
 
-- **Staff** are `NOTICE_EMAILS` if set, otherwise `STAFF_EMAILS` (up to 10 addresses).
+- **Staff** are `NOTICE_EMAILS` if set, otherwise everyone on `STAFF_EMAILS` and `REQUEST_STAFF_EMAILS` (up to 10 addresses).
 - **The sender** is their account's address if they were signed in (signing in proved they get mail there), otherwise the email typed on the form. Internal notes never send an email.
 - **Less is more.** A staff email leaves out the request's text and the sender's contact details: they're on the desk. A receipt never repeats what the sender typed, so the form can't be used to mail strangers someone else's words.
 - **Limits.** `NOTICE_HOURLY_LIMIT` (default 30) caps request emails per hour across the site, counted separately for staff emails and emails to senders, so senders' emails can never use up the staff's share. Every try counts, sent or failed. Emails go out after the page answers, and a failed email never stops a request.

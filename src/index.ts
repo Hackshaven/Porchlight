@@ -7,7 +7,7 @@ import packJson from './generated/pack.json' with { type: 'json' };
 import type { Pack } from './types.ts';
 import type { Database } from './db.ts';
 import { customPage, explorer, hasForms, notFound, paint, porch } from './render.ts';
-import { deskUser, staffList, type DeskUser } from './access.ts';
+import { deskUser, mayOpenDesk, staffList, type DeskUser } from './access.ts';
 import { FEED_PATH, feedFor } from './feeds.ts';
 import { deskFormRoutes, FORM_PATH, formRoutes, type FormHttp, type Sending } from './form-routes.ts';
 import { fieldOf, formForKind, waitingFor } from './forms.ts';
@@ -29,7 +29,7 @@ import {
   type StaffAction,
   type Status,
 } from './requests.ts';
-import { desk, deskRequest, notSetUp, requestForm, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
+import { desk, deskRequest, notSetUp, requestForm, requestsOnlyPage, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
 import { getDocument, listDocuments, readPage, searchLibrary } from './library.ts';
 import { documentPage, libraryEmpty, libraryHome, pageView } from './pages-library.ts';
 import { askLibrary, QUESTION_MAX, type AiBinding } from './ask.ts';
@@ -108,6 +108,8 @@ export interface Env {
   ACCESS_AUD?: string;
   /** Comma-separated emails allowed to use the staff desk. */
   STAFF_EMAILS?: string;
+  /** Comma-separated emails that open the requests desk and nothing else on the staff desk. See docs/requests.md. */
+  REQUEST_STAFF_EMAILS?: string;
   /** Access service token client IDs that may view the desk read-only (debugging during tests). */
   DESK_VIEWER_TOKENS?: string;
   /** Local development only (.dev.vars): act as this staff email on localhost. */
@@ -136,7 +138,7 @@ export interface Env {
   SIGNIN_HOURLY_LIMIT?: string;
   /** Request emails to send: "staff", "requester" or both, comma-separated. Off when empty. See docs/requests.md. */
   NOTICES?: string;
-  /** Who gets staff emails, comma-separated. Defaults to STAFF_EMAILS. */
+  /** Who gets staff emails, comma-separated. Defaults to STAFF_EMAILS and REQUEST_STAFF_EMAILS. */
   NOTICE_EMAILS?: string;
   /** The address request emails come from. Defaults to EMAIL_FROM. */
   NOTICE_FROM?: string;
@@ -827,10 +829,12 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       teamDomain: env.ACCESS_TEAM_DOMAIN,
       audience: env.ACCESS_AUD,
       staffEmails: env.STAFF_EMAILS,
+      requestStaffEmails: env.REQUEST_STAFF_EMAILS,
       viewerTokens: env.DESK_VIEWER_TOKENS,
       devStaffEmail: env.DEV_STAFF_EMAIL,
     });
     if (!user) return privateHtml(staffOnly(pack), 403);
+    if (!mayOpenDesk(user, path)) return privateHtml(requestsOnlyPage(pack), 403);
     if (isPost && !user.canAct) return refused(403, 'This sign-in can look at the desk but not change anything.');
     const staff = user.who;
     if ((path === '/desk/map' || path.startsWith('/desk/map/')) && mayOpen(pack.map, 'board')) {
@@ -846,7 +850,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return deskAnswerRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), { ai: env.AI, model: env.AI_MODEL, log });
     if (path === '/desk' && !isPost) {
       const show = url.searchParams.get('show') === 'closed' ? 'closed' : 'open';
-      return privateHtml(desk(pack, staff, await listForDesk(env.DB, show), show, Boolean(pack.community.signIn)));
+      return privateHtml(desk(pack, staff, await listForDesk(env.DB, show), show, Boolean(pack.community.signIn), user.requestsOnly));
     }
     if (pack.community.signIn && path === '/desk/people' && !isPost) {
       const q = (url.searchParams.get('q') || '').trim().slice(0, 100);
@@ -888,7 +892,9 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     const one = /^\/desk\/r\/([A-Z]-\d{4,})$/.exec(path);
     if (one) {
       const id = one[1];
-      const onMap = mayOpen(pack.map, 'board') ? pack.map : null;
+      const map = mayOpen(pack.map, 'board') ? pack.map : null;
+      // Putting a request on the board's map takes the whole desk. A requests-only sign-in reads where it is.
+      const onMap = user.requestsOnly ? null : map;
       let problem = '';
       if (isPost) {
         const form = await readForm(request);
@@ -935,7 +941,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       const requester = req.opened_by ? await requesterSummary(env.DB, req.opened_by) : null;
       const emails = await emailsFor(env.DB, id);
       const files = await filesFor(env.DB, id);
-      return privateHtml(deskRequest(pack, staff, req, await eventsFor(env.DB, id, false), await clocksFor(env.DB, id), problem, user.canAct, requester, emails, files, onMap && { map: onMap, place: await placeOf(env.DB, id) }), problem ? 422 : 200);
+      return privateHtml(deskRequest(pack, staff, req, await eventsFor(env.DB, id, false), await clocksFor(env.DB, id), problem, user.canAct, requester, emails, files, map && { map, place: await placeOf(env.DB, id) }, { requestsOnly: user.requestsOnly, sharedNotes: Boolean(env.REQUEST_STAFF_EMAILS?.trim()) }), problem ? 422 : 200);
     }
     return privateHtml(notFound(pack), 404);
   }
@@ -1038,6 +1044,6 @@ export default {
   },
   /** Email forwarded to someone's private inbox address. An error here makes the sender's mail system try again later. */
   async email(message: InboundMessage, env: Env): Promise<void> {
-    await receiveEmail(message, env.INTAKE_ADDRESS ? env.DB : undefined, staffList({ staffEmails: env.STAFF_EMAILS }), log, timeZoneOf(builtPack));
+    await receiveEmail(message, env.INTAKE_ADDRESS ? env.DB : undefined, staffList({ staffEmails: env.STAFF_EMAILS, requestStaffEmails: env.REQUEST_STAFF_EMAILS }), log, timeZoneOf(builtPack));
   },
 } satisfies ExportedHandler<Env>;

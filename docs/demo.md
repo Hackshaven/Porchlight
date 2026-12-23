@@ -9,7 +9,7 @@ The demo is the real app with the made-up community in `packs/demo`, on a public
 - **Copies erase themselves.** A visitor's copy lasts 24 hours. The shared copy is new each day, so its deadlines are always a little way off.
 - **No email leaves or comes in.** Sign-in codes, receipts and updates go to the visitor's Emails page (`/demo/inbox`). The board room's inbox starts with two samples from `demo/minutes.ts`, and forwarding is off.
 - **AI has a daily share.** `ASK_DAILY` caps answers for the whole demo, and the shared copy keeps the count. A packet summary and a draft of the minutes use the same share: one answer for each 8,000 characters the AI reads. After that, a question still shows the matching passages, and both can be written by hand.
-- **The staff desk is open.** `handle()` takes a made-up staff member that only the demo passes. No setting turns it on, and `scripts/build-demo.ts` always builds from `packs/demo`, so a real community's pack can't end up behind an open desk.
+- **The staff desk is open.** `handle()` takes a made-up staff member that only the demo passes. No setting turns it on, and `scripts/build-demo.ts` always builds from `packs/demo`, so a real community's pack can't end up behind an open desk. `/demo/desk?as=requests` shows this browser the desk of a [requests-only sign-in](requests.md#requests-only-sign-ins), and `/demo/desk` goes back.
 
 ## Run it
 

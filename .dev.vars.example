@@ -1,3 +1,5 @@
 # Copy to .dev.vars for local development. Never commit .dev.vars.
 # On localhost the staff desk treats you as this person (it must be in STAFF_EMAILS).
 DEV_STAFF_EMAIL=manager@example.org
+# Put the same email here too to see the desk as someone who opens requests only (docs/requests.md).
+# REQUEST_STAFF_EMAILS=manager@example.org

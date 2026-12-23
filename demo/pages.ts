@@ -37,6 +37,8 @@ export const SIDES = {
   faq: '<p>This is what residents see. Staff write and edit these answers.</p><a href="/desk/answers">Edit them as staff</a>',
   deskAnswers: '<p>This is what the board and the manager see. Change an answer and publish it, then look at the site.</p><a href="/faq">See what residents see</a>',
   desk: '<p>This is what the board and the manager see. On a real site, only people on the staff list can open it.</p>',
+  deskHome: '<p>This is what the board and the manager see. On a real site, only people on the staff list can open it.</p><a href="/demo/desk?as=requests">See it with requests only</a>',
+  requestsOnly: '<p>This is the desk for someone the board lets into requests and nothing else, such as a manager.</p><a href="/demo/desk">Open the whole desk</a>',
   deskRequest: (link: string) => `<p>This is what the manager sees. Post a reply or change the status, then look at the other side.</p><a href="${e(link)}">See what the resident sees</a>`,
   tracking: (id: string) => `<p>This is the private page a resident gets for a request.</p><a href="/desk/r/${e(id)}">Open it on the staff desk</a>`,
   me: '<p>This is what an owner sees after signing in.</p>',
@@ -114,6 +116,7 @@ ${pack.map?.manifest.flat ? '<li>Open <a href="/forms/repair">the repair form</a
 <li>Open <a href="/desk/r/A-0002">a solar panel application</a> and mark it complete. That starts the board's ${pack.community.clocks.architecturalDecisionDays ?? 45}-day clock.</li>
 ${pack.forms ? '<li>Fill in <a href="/forms/exterior-change">an exterior change request</a>: pick a fence or solar panels and the form asks about them. Then <a href="/desk/forms">start an RSVP or a straw poll</a> from a template and watch the totals.</li>' : ''}
 <li>See <a href="/me">an owner's page</a> as Jordan Lee, with their paint colors and requests.</li>
+<li>Open <a href="/demo/desk?as=requests">the desk with requests only</a>, for a manager who shouldn't read the board's own work.</li>
 <li><a href="/desk/people">Link a new owner to their home</a>, the way a manager would after checking the owner list.</li>
 ${pack.faq ? '<li>Search <a href="/faq?q=fense">the questions and answers</a>, misspelled on purpose. Then <a href="/desk/answers">edit one as staff</a>, publish it and see it change.</li>' : ''}
 ${helper ? `<li><a href="/ask">Ask ${e(helper)}</a> how tall a fence can be, in any language. The answer shows where it comes from.</li>` : ''}

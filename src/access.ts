@@ -11,6 +11,11 @@ export interface AccessSettings {
   /** Comma-separated emails allowed to use the staff desk. */
   staffEmails?: string;
   /**
+   * Comma-separated emails that open the requests desk and nothing else on the staff desk,
+   * such as a community manager's. Someone on both lists gets this smaller access.
+   */
+  requestStaffEmails?: string;
+  /**
    * Comma-separated Access service token client IDs (they end in ".access") that may
    * look at the desk but never change anything. For debugging while a site holds only
    * test requests; leave empty otherwise.
@@ -56,8 +61,15 @@ async function keysFor(teamDomain: string, fetcher: KeyFetcher): Promise<Jwk[]> 
   return keys;
 }
 
+/** Staff who may open the whole desk. */
 export function staffList(settings: AccessSettings): string[] {
-  return listOf(settings.staffEmails);
+  const requestsOnly = listOf(settings.requestStaffEmails);
+  return listOf(settings.staffEmails).filter((email) => !requestsOnly.includes(email));
+}
+
+function staffMember(settings: AccessSettings, email: string): DeskUser | null {
+  if (listOf(settings.requestStaffEmails).includes(email)) return { who: email, canAct: true, requestsOnly: true };
+  return staffList(settings).includes(email) ? { who: email, canAct: true } : null;
 }
 
 function listOf(value?: string): string[] {
@@ -71,6 +83,19 @@ function listOf(value?: string): string[] {
 export interface DeskUser {
   who: string;
   canAct: boolean;
+  /** Opens the requests desk and nothing else on the staff desk. */
+  requestsOnly?: boolean;
+}
+
+/** The requests desk: the list, one request, and a request's files. */
+const REQUESTS_DESK = /^\/desk(\/r\/[A-Z]-\d{4,}(\/f\/[^/]+)?)?$/;
+
+/**
+ * Whether this person may open a staff desk address. The requests-only list names what is open,
+ * so a page added to the desk later starts closed to it.
+ */
+export function mayOpenDesk(user: DeskUser, path: string): boolean {
+  return !user.requestsOnly || REQUESTS_DESK.test(path);
 }
 
 interface Claims {
@@ -110,28 +135,26 @@ async function verifiedClaims(request: Request, settings: AccessSettings, fetche
 }
 
 /**
- * Returns who is at the desk, or null. People on the staff list may act. A service token
- * on the viewer list may only look. Null means: not signed in through Access, a token
- * that fails any check, or someone on neither list.
+ * Returns who is at the desk, or null. People on a staff list may act; `mayOpenDesk` says
+ * where. A service token on the viewer list may only look. Null means: not signed in through Access, a token
+ * that fails any check, or someone on no list.
  */
 export async function deskUser(request: Request, settings: AccessSettings, fetcher: KeyFetcher = defaultFetcher, now = Date.now()): Promise<DeskUser | null> {
-  const staff = staffList(settings);
   const host = new URL(request.url).hostname;
   if (settings.devStaffEmail && (host === 'localhost' || host === '127.0.0.1')) {
-    const dev = settings.devStaffEmail.toLowerCase();
-    return staff.includes(dev) ? { who: dev, canAct: true } : null;
+    return staffMember(settings, settings.devStaffEmail.toLowerCase());
   }
   const claims = await verifiedClaims(request, settings, fetcher, now);
   if (!claims) return null;
   const email = (claims.email || '').toLowerCase();
-  if (email) return staff.includes(email) ? { who: email, canAct: true } : null;
+  if (email) return staffMember(settings, email);
   const token = (claims.common_name || '').toLowerCase();
   if (token && listOf(settings.viewerTokens).includes(token)) return { who: `service token ${token.slice(0, 8)}… (read-only)`, canAct: false };
   return null;
 }
 
-/** The signed-in staff member's email, or null. Read-only viewers get null. */
+/** The email of someone signed in who may use the whole desk, or null. Read-only and requests-only sign-ins get null. */
 export async function staffEmail(request: Request, settings: AccessSettings, fetcher: KeyFetcher = defaultFetcher, now = Date.now()): Promise<string | null> {
   const user = await deskUser(request, settings, fetcher, now);
-  return user?.canAct ? user.who : null;
+  return user?.canAct && !user.requestsOnly ? user.who : null;
 }

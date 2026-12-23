@@ -2,7 +2,7 @@
 
 The board room is a part of the staff desk, at `/desk/board`, for the board's own work: the projects it is tracking, the dates it must not miss, the decisions it makes, and what directors say about the board room itself. It is a prototype. Turn it on, try it with the board, and use the feedback box on every page to collect what would make it useful.
 
-Only staff signed in through Cloudflare Access can open it, like the rest of the desk. A read-only viewer token sees the pages without their forms.
+Only staff signed in through Cloudflare Access can open it, like the rest of the desk. A [requests-only sign-in](requests.md#requests-only-sign-ins) can't. A read-only viewer token sees the pages without their forms.
 
 ## What it shows
 
