@@ -97,7 +97,7 @@ export function partFor(doc: Pick<LibraryDocument, 'parts'>, page: number | null
 
 // Words that carry no meaning in a question. Leaving them out lets "who fixes my fence"
 // find passages about fences.
-const STOP = new Set(
+export const STOP = new Set(
   'a an and are as at be by can could do does for from how i if in is it me my of on or our should that the their there this to was we what when where which who why will with you your'.split(' '),
 );
 

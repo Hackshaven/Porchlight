@@ -6,7 +6,7 @@
 import packJson from './generated/pack.json' with { type: 'json' };
 import type { Pack } from './types.ts';
 import type { Database } from './db.ts';
-import { customPage, explorer, faq, hasForms, notFound, paint, porch } from './render.ts';
+import { customPage, explorer, hasForms, notFound, paint, porch } from './render.ts';
 import { deskUser, type DeskUser } from './access.ts';
 import { FEED_PATH, feedFor } from './feeds.ts';
 import { deskFormRoutes, FORM_PATH, formRoutes, type FormHttp, type Sending } from './form-routes.ts';
@@ -32,6 +32,8 @@ import { getDocument, listDocuments, readPage, searchLibrary } from './library.t
 import { documentPage, libraryEmpty, libraryHome, pageView } from './pages-library.ts';
 import { askLibrary, QUESTION_MAX, type AiBinding } from './ask.ts';
 import { askPage } from './pages-ask.ts';
+import { publishedAnswers } from './answers.ts';
+import { answerRoutes, deskAnswerRoutes, FAQ_PATH, type AnswerHttp } from './answer-routes.ts';
 import {
   CODE_MINUTES,
   SESSION_COOKIE,
@@ -589,6 +591,19 @@ function formHttp(pack: Pack, env: Env): FormHttp {
   return { ...boardHttp(pack, env), page: privateHtml };
 }
 
+function answerHttp(pack: Pack): AnswerHttp {
+  return {
+    // Browsers ask again each time, so an answer staff just changed is never an old copy.
+    open: (body, status = 200) => html(body, status, { 'cache-control': 'public, no-cache' }),
+    page: privateHtml,
+    text: (body) => new Response(body, { headers: { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'public, no-cache', ...SECURITY_HEADERS } }),
+    redirect: (location) => redirect(location),
+    refused,
+    readForm,
+    notFound: () => html(notFound(pack), 404),
+  };
+}
+
 /** Who is asking for the public map: a signed-in person with a home here is a resident. */
 async function mapLevel(request: Request, env: Env, signinOn: boolean): Promise<{ level: MapAudience; signedIn: boolean }> {
   const person = signinOn ? await currentPerson(env.DB!, request) : null;
@@ -806,6 +821,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       return boardRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), new Date(), env.CALENDAR_FEEDS === 'on', { ai: env.AI, model: env.AI_MODEL, log });
     }
     if (pack.forms && (path === '/desk/forms' || path.startsWith('/desk/forms/'))) return deskFormRoutes(request, url, path, env.DB, pack, user, formHttp(pack, env));
+    if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return deskAnswerRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), { ai: env.AI, model: env.AI_MODEL, log });
     if (path === '/desk' && !isPost) {
       const show = url.searchParams.get('show') === 'closed' ? 'closed' : 'open';
       return privateHtml(desk(pack, staff, await listForDesk(env.DB, show), show, Boolean(pack.community.signIn)));
@@ -902,7 +918,17 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     return privateHtml(notFound(pack), 404);
   }
 
-  // Ask: the AI helper answers from the document library. Questions are sent by POST, so
+  // The knowledge base: questions and answers from the records database, or the pack until staff bring them in.
+  if (FAQ_PATH.test(path)) {
+    const siteKey = turnstileKey(env);
+    const problems = async (form: FormData) => {
+      if (!(await underFormLimit(env, request, 'suggest'))) return [FORM_LIMIT_PROBLEM];
+      return (await passesTurnstile(env, request, form)) ? [] : [TURNSTILE_PROBLEM];
+    };
+    return answerRoutes(request, url, path, env.DB, pack, { check: siteKey ? turnstileField(siteKey) : '', problems }, answerHttp(pack));
+  }
+
+  // Ask: the AI helper answers from the published answers and the document library. Questions are sent by POST, so
   // links and crawlers can't spend the AI allowance, and they're never stored or cached.
   if (path === '/ask') {
     const assistant = pack.community.assistant;
@@ -910,7 +936,8 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     if (!env.DB || !env.AI) return privateHtml(askPage(pack, '', null, 'off'), 503);
     const siteKey = turnstileKey(env);
     const check = siteKey ? turnstileField(siteKey) : '';
-    if (!isPost) return html(askPage(pack, '', null, undefined, check), 200, check ? CHECK_HEADERS : {});
+    // A link can fill the question in, but only the button asks it.
+    if (!isPost) return html(askPage(pack, (url.searchParams.get('q') || '').trim().slice(0, QUESTION_MAX), null, undefined, check), 200, check ? CHECK_HEADERS : {});
     const answer = (q: string, result: Parameters<typeof askPage>[2], problem?: Parameters<typeof askPage>[3], status = 200) =>
       privateHtml(askPage(pack, q, result, problem, check), status, Boolean(check));
     const form = await readForm(request);
@@ -920,7 +947,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     if (question.length < 3 || !/\p{L}/u.test(question)) return answer(question, null, 'short', 422);
     if (!(await underLimit(env.ASK_LIMIT, visitorKey(request)))) return answer(question, null, 'busy', 429);
     if (!(await passesTurnstile(env, request, form))) return answer(question, null, 'check', 422);
-    const result = await askLibrary({ db: env.DB, ai: env.AI, model: env.AI_MODEL, assistantName: assistant.name, communityName: pack.community.name, homeTypes: pack.community.homeTypes.map((h) => h.label) }, question);
+    const result = await askLibrary({ db: env.DB, ai: env.AI, model: env.AI_MODEL, assistantName: assistant.name, communityName: pack.community.name, homeTypes: pack.community.homeTypes, answers: await publishedAnswers(env.DB, pack) }, question);
     // Counts only, for watching the free allowance. Never the question.
     console.log(JSON.stringify({ event: 'ask', status: result.status, sources: result.sources.length, cited: result.cited.length, neurons: Math.round(result.neurons * 10) / 10 }));
     return answer(question, result);
@@ -961,8 +988,6 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       return html(porch(pack));
     case '/explorer':
       return html(explorer(pack, url));
-    case '/faq':
-      return html(faq(pack, url));
     case '/paint': {
       const page = paint(pack);
       return page ? html(page) : html(notFound(pack), 404);

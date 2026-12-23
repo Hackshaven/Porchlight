@@ -61,11 +61,11 @@ test('house explorer falls back to the first part for an unknown id', async () =
   assert.match(await res.text(), /Roof/);
 });
 
-test('question search keeps only matching sections and escapes the query', async () => {
+test('the questions work without a database, from the pack', async () => {
   const body = await (await get('/faq?q=%3Cscript%3Ebins')).text();
   assert.doesNotMatch(body, /<script>bins/);
   const hits = await (await get('/faq?q=bins')).text();
-  assert.match(hits, /1 section mentions “bins”/);
+  assert.match(hits, /1 answer matches “bins”/);
   assert.match(hits, /After 6 PM/);
   assert.doesNotMatch(hits, /How long does approval take/);
 });

@@ -428,6 +428,7 @@ export interface Pack {
   maintenance?: Maintenance;
   paint?: Paint;
   timeline?: Timeline;
+  /** faq.md: the first questions and answers (docs/answers.md). */
   faq?: string;
   pages: Record<string, string>;
   law?: LawPack;
