@@ -21,6 +21,7 @@ export const newMinutesHref = (m: BoardItem, o: { from?: number; by?: 'hand' } =
 
 const STYLE = `
 .minutes{background:var(--raised);border:1px solid var(--line);border-radius:6px;padding:20px 28px 24px;margin:0 0 20px;overflow-wrap:anywhere}
+.minutes tr>:first-child{overflow-wrap:break-word}
 .minutes h2{font-size:26px;margin:0 0 4px}
 .minutes h3{font-size:19px;margin:22px 0 6px}
 .minutes ul{margin:0 0 8px;padding-left:20px}
