@@ -41,13 +41,13 @@ export const CHART_STYLE = `
 .chart .hit:hover{fill:var(--ink);fill-opacity:.06}
 `;
 
-/** Round steps from 0 to just past the largest value: three to five of them. */
+/** Round steps from 0 to the largest value or just past it: up to five of them, and at least one, so a chart of zeros has a scale. */
 function steps(max: number): number[] {
-  const rough = Math.max(max, 1) / 4;
+  const rough = Math.max(max, 4) / 4;
   const size = 10 ** Math.floor(Math.log10(rough));
   const step = [1, 2, 2.5, 5, 10].map((n) => n * size).find((n) => n >= rough)!;
-  const out: number[] = [];
-  for (let v = 0; v < max + step; v += step) out.push(v);
+  const out = [0];
+  while (out.length < 2 || out[out.length - 1] < max) out.push(out[out.length - 1] + step);
   return out;
 }
 
@@ -73,8 +73,9 @@ export function lineChart(points: ChartPoint[], label: string): string {
   const top = ticks[ticks.length - 1];
   const x = (i: number) => LEFT + ((WIDTH - LEFT - RIGHT) * (i + 0.5)) / points.length;
   const y = (v: number) => HEIGHT - BOTTOM - ((HEIGHT - TOP - BOTTOM) * v) / top;
-  const placed = points.flatMap((p, i) => (p.value === null ? [] : [{ ...p, value: p.value, x: x(i), y: y(p.value) }]));
-  const path = placed.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('');
+  // A month with no report breaks the line: nobody said what happened in between.
+  const placed = points.flatMap((p, i) => (p.value === null ? [] : [{ ...p, value: p.value, x: x(i), y: y(p.value), starts: i === 0 || points[i - 1].value === null }]));
+  const path = placed.map((p) => `${p.starts ? 'M' : 'L'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('');
   const last = placed[placed.length - 1];
   const wide = (WIDTH - LEFT - RIGHT) / points.length;
   const dots = placed.map((p) => `<circle class="dot" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4"/>`).join('');

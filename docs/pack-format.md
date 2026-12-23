@@ -15,7 +15,7 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 | `logo.svg` | no | Square mark shown beside the name in the header (served at `/logo.svg`) |
 | `hero.svg` | no | Wide artwork along the bottom of the home page banner (served at `/hero.svg`) |
 | `art/` | no | Pictures named in `theme.json`, `maintenance.json`, `timeline.json` or `community.json` (see [Pictures](#pictures)) |
-| `board.json` | no | Turns on the board room on the staff desk, with the columns of the board's project tracker and calendar (see [board.md](board.md)) and when the manager's reports are due (see [reports.md](reports.md)) |
+| `board.json` | no | Turns on the board room on the staff desk, with the columns of the board's project tracker and calendar (see [board.md](board.md)) and when the manager's reports are expected (see [reports.md](reports.md)) |
 | `map/` | no | A 3D map of the community's land, homes, trees and more, with layers that can be for everyone, residents or the board (see [map.md](map.md)) |
 
 ## community.json

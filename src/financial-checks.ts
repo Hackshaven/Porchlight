@@ -37,7 +37,7 @@ export function maturityOf(name: string): string | null {
 }
 
 export interface ReportSchedule {
-  /** The day of the next month a month's report is due. */
+  /** The day of the next month a month's report is expected by. */
   due: number;
   /** The first month to expect, YYYY-MM. */
   from?: string;
@@ -212,8 +212,9 @@ function steadyCharges(year: FinancialData[]): Finding[] {
         run += 1;
         continue;
       }
-      // It stays changed: a single odd month is a one-time bill, not a new price.
-      const holds = months.slice(i).every((m) => m.cents === months[i].cents);
+      // It stays changed for two months or more: a single odd month is a one-time bill, not a new price.
+      const since = months.slice(i);
+      const holds = since.length >= 2 && since.every((m) => m.cents === months[i].cents);
       if (run >= 3 && before > 0 && months[i].cents > 0 && holds && Math.abs(months[i].cents - before) >= 5_00) {
         const yearly = (months[i].cents - before) * 12;
         out.push({
@@ -374,6 +375,18 @@ export function versionChanges(first: FinancialData, second: FinancialData): str
     }
   };
   pair<BalanceLine>(first.balance, second.balance, (l) => l.cents, '');
-  pair<BudgetLine>(first.budget, second.budget, (l) => l.year[0], ' (year to date)');
+  for (const [part, words] of [['month', 'month'], ['year', 'year to date']] as const) {
+    pair<BudgetLine>(first.budget, second.budget, (l) => l[part][0], ` (${words})`);
+    pair<BudgetLine>(first.budget, second.budget, (l) => l[part][1], ` (budget, ${words})`);
+  }
+  pair<BudgetLine>(first.budget, second.budget, (l) => l.annual, " (year's budget)");
+  // A variance follows from the two columns before it, so it's listed only when it changed some other way.
+  for (const key of new Set([...first.budget, ...second.budget].map(id))) {
+    const [x, y] = [first.budget.find((l) => id(l) === key), second.budget.find((l) => id(l) === key)];
+    for (const [part, words] of [['month', 'month'], ['year', 'year to date']] as const) {
+      const by = (n: 0 | 1 | 2) => (y ? y[part][n] : 0) - (x ? x[part][n] : 0);
+      if (by(2) && Math.abs(by(2)) !== Math.abs(by(0) - by(1))) out.push(`${(y || x)!.name} (variance, ${words}): ${money(x ? x[part][2] : 0)} became ${money(y ? y[part][2] : 0)}`);
+    }
+  }
   return out;
 }

@@ -4,8 +4,8 @@
 
 import type { Database } from './db.ts';
 import { neuronsOf, replyText, withTimeout, DEFAULT_MODEL, type AiBinding } from './ask.ts';
-import { cleanTexts } from './private-text.ts';
-import { pageKind, sortPages, type ReportPage, type Sorted } from './report-text.ts';
+import { cleanTexts, fileWords } from './private-text.ts';
+import { managementPages, pageKind, sortPages, type ReportPage, type Sorted } from './report-text.ts';
 import { stamp } from './signin.ts';
 
 export interface PacketDoc {
@@ -21,6 +21,8 @@ export interface PacketRow {
   docs: PacketDoc[];
   source: string | null;
   drafted_by: 'ai' | 'person';
+  /** Goes up with every save. */
+  revision: number;
   status: 'draft' | 'checked';
   created_at: string;
   created_by: string;
@@ -56,21 +58,37 @@ export function paragraphs(text: string): string[] {
 
 export interface CleanPage extends ReportPage {
   removed: number;
+  /** Part of the manager's monthly report, which the AI reads only when a person ticks the page. */
+  report?: boolean;
 }
 
-/** Sorts a packet's pages and takes names and addresses out of the ones that stay. Pages of figures are set apart: Reports reads those. */
+/**
+ * Sorts a packet's pages and takes names and addresses out of the ones that stay, and out of the
+ * documents' names, which are often files named after an owner. Pages of figures are set apart:
+ * Reports reads those.
+ */
 export function readPacket(pages: ReportPage[], known: string[] = []): { pages: CleanPage[]; figures: ReportPage[]; left: Sorted['left'] } {
   const { kept, left } = sortPages(pages, 'packet');
   const figures = kept.filter((p) => pageKind(p.text) !== 'other');
   const words = kept.filter((p) => pageKind(p.text) === 'other');
+  const reports = managementPages(kept);
   const split = words.map((p) => paragraphs(p.text));
-  const cleaned = cleanTexts(split.flat(), { known });
-  let at = 0;
-  const out = words.map((p, i) => {
-    const mine = cleaned.slice(at, (at += split[i].length));
-    return { ...p, text: mine.map((c) => (c.hold ? OWNER_LINE : c.text)).join('\n'), removed: mine.reduce((n, c) => n + c.removed, 0) };
+  const docs = [...new Set(pages.flatMap((p) => p.doc || []))];
+  // Names in a file's name and names on its pages are looked for together: each can give away the other.
+  const cleaned = cleanTexts([...docs.map(fileWords), ...split.flat()], { known });
+  const labels = new Map<string, string>();
+  docs.forEach((doc, i) => {
+    const label = cleaned[i].hold ? `Document ${i + 1}` : cleaned[i].removed ? cleaned[i].text : doc;
+    const same = [...labels.values()].filter((l) => l === label || l.startsWith(`${label} (`)).length;
+    labels.set(doc, same ? `${label} (${same + 1})` : label);
   });
-  return { pages: out, figures, left };
+  const named = <T extends { doc?: string }>(p: T): T => (p.doc ? { ...p, doc: labels.get(p.doc) } : p);
+  let at = docs.length;
+  const out = words.map((p, i): CleanPage => {
+    const mine = cleaned.slice(at, (at += split[i].length));
+    return { ...named(p), text: mine.map((c) => (c.hold ? OWNER_LINE : c.text)).join('\n'), removed: mine.reduce((n, c) => n + c.removed, 0), ...(reports.has(p) ? { report: true } : {}) };
+  });
+  return { pages: out, figures: figures.map(named), left: left.map(named) };
 }
 
 export function docsOf(pages: ReportPage[]): PacketDoc[] {
@@ -119,8 +137,20 @@ export function packetMessages(pages: ReportPage[]) {
 }
 
 const LABEL = /\s*[[(]\s*P\d{1,3}(?:\s*(?:,|;|&|and|-|–)\s*P?\d{1,3})*\s*[\])]/g;
-const FIGURE = /\$\s?\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?%|\b(?:January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}\b/g;
-const squash = (s: string) => s.toLowerCase().replace(/[\s,]/g, '');
+const NUMBER = String.raw`(\d[\d,]*(?:\.\d+)?|\.\d+)`;
+const MONTH = '(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
+const FIGURE = String.raw`\$\s?${NUMBER}(?:\s?(thousand|million|billion|[KMB])\b)?|${NUMBER}\s?(?:%|percent\b)|\b${MONTH}\.?\s+(\d{1,2})\b(?:,?\s+(\d{4})\b)?`;
+const TIMES: Record<string, number> = { thousand: 1e3, k: 1e3, million: 1e6, m: 1e6, billion: 1e9, b: 1e9 };
+
+/** The amounts, percentages and dates in a text, each whole and written one way, so "$2,400" is "$2,400.00" but never part of "$2,400,000". */
+function figuresIn(text: string, flags = 'g'): Array<{ as: string; is: string; year?: string }> {
+  return [...text.matchAll(new RegExp(FIGURE, flags))].map((m) => {
+    const value = (s: string) => Number(s.replace(/,/g, ''));
+    if (m[1]) return { as: m[0], is: `$${Math.round(value(m[1]) * (TIMES[m[2]?.toLowerCase()] || 1) * 100)}` };
+    if (m[3]) return { as: m[0], is: `${value(m[3])}%` };
+    return { as: m[0], is: `${m[4].slice(0, 3).toLowerCase()} ${Number(m[5])}`, year: m[6] };
+  });
+}
 export const CHECK = /\s*\[check: [^\]]*\]/g;
 
 /** Page labels as a reader would write them: "(p. 3)", or "(Bids, p. 3)" when the packet has several documents. */
@@ -152,8 +182,10 @@ export function finishSummary(text: string, pages: ReportPage[]): string {
     }))].filter((n) => n >= 1 && n <= pages.length);
     const words = body.replace(LABEL, '').replace(/\s+([.,;:])/g, '$1').trim();
     if (!words) continue;
-    const there = squash(named.map((n) => pages[n - 1].text).join('\n'));
-    const missing = named.length ? [...new Set(words.match(FIGURE) || [])].filter((f) => !there.includes(squash(f))) : [];
+    const there = named.flatMap((n) => figuresIn(pages[n - 1].text, 'gi'));
+    // A date given without its year on either side is still the same date.
+    const found = (f: { is: string; year?: string }) => there.some((t) => t.is === f.is && (!f.year || !t.year || f.year === t.year));
+    const missing = named.length ? [...new Set(figuresIn(words).filter((f) => !found(f)).map((f) => f.as))] : [];
     const note = !named.length ? ' [check: no page given]' : missing.length ? ` [check: ${missing.join(' and ')} not found on that page]` : '';
     lines.push(`${decide ? '!' : '-'} ${words}${named.length ? ` ${cite(named, pages)}` : ''}${note}`);
   }
@@ -196,7 +228,7 @@ export function summaryBlocks(text: string): SummaryBlock[] {
   return out;
 }
 
-const COLUMNS = 'id, meeting_id, summary, docs, source, drafted_by, status, created_at, created_by, updated_at, updated_by, checked_at, checked_by';
+const COLUMNS = 'id, meeting_id, summary, docs, source, drafted_by, revision, status, created_at, created_by, updated_at, updated_by, checked_at, checked_by';
 type Row = Omit<PacketRow, 'docs'> & { docs: string };
 const toPacket = (r: Row): PacketRow => ({ ...r, docs: JSON.parse(r.docs) as PacketDoc[] });
 
@@ -226,12 +258,12 @@ export async function draftPackets(db: Database): Promise<Array<Pick<PacketRow, 
 
 /**
  * Saves the wording and, when `checked`, that a person checked it. A change to the wording alone
- * makes it a draft again. False when someone else saved after `seen`.
+ * makes it a draft again. False when someone else saved after the revision this person had `seen`.
  */
-export async function savePacket(db: Database, id: number, summary: string, checked: boolean, seen: string, actor: string, now = new Date()): Promise<boolean> {
+export async function savePacket(db: Database, id: number, summary: string, checked: boolean, seen: number, actor: string, now = new Date()): Promise<boolean> {
   const at = stamp(now);
   const row = await db
-    .prepare('UPDATE board_packets SET summary = ?, status = ?, updated_at = ?, updated_by = ?, checked_at = ?, checked_by = ? WHERE id = ? AND updated_at = ? AND removed_at IS NULL RETURNING id')
+    .prepare('UPDATE board_packets SET summary = ?, status = ?, revision = revision + 1, updated_at = ?, updated_by = ?, checked_at = ?, checked_by = ? WHERE id = ? AND revision = ? AND removed_at IS NULL RETURNING id')
     .bind(summary.slice(0, SUMMARY_MAX), checked ? 'checked' : 'draft', at, actor, checked ? at : null, checked ? actor : null, id, seen)
     .first<{ id: number }>();
   return Boolean(row);

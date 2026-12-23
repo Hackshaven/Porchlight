@@ -105,15 +105,15 @@ async function questionsRoute(form: FormData | null, url: URL, db: Database, pac
   const here = `${REPORTS}/questions`;
   if (!form) {
     const reports = await listReports(db);
-    const questions = await listQuestions(db);
+    const found = allFindings(reportFindings(pack, reports, ctx.today));
     const notice = url.searchParams.has('saved') ? 'Saved.' : url.searchParams.has('asked') ? 'Marked as sent today.' : '';
-    return http.page(questionsPage(pack, ctx, suggestedQuestions(allFindings(reportFindings(pack, reports, ctx.today)), questions), questions, notice));
+    return http.page(questionsPage(pack, ctx, await suggestedQuestions(db, found), await listQuestions(db), notice));
   }
   const id = Number(field(form, 'id'));
   switch (field(form, 'form-action')) {
     case 'decide': {
       // Only questions the checks raise now can be decided, so a made-up key is ignored.
-      const now0 = suggestedQuestions(allFindings(reportFindings(pack, await listReports(db), ctx.today)), await listQuestions(db));
+      const now0 = await suggestedQuestions(db, allFindings(reportFindings(pack, await listReports(db), ctx.today)));
       const chosen = now0.flatMap((f) => {
         const i = [...Array(100).keys()].find((n) => field(form, `key-${n}`) === f.key);
         return i === undefined ? [] : [{ key: f.key, text: field(form, `text-${i}`).trim() || f.question!, keep: form.has(`keep-${i}`) }];
@@ -183,7 +183,7 @@ async function newPacket(form: FormData | null, url: URL, db: Database, pack: Pa
       ? "Only pages with owners' or bank details were found, and those aren't used."
       : read.figures.length ? 'Only pages of figures were found. Add those under Reports.' : 'There is no text to read.']);
   }
-  return http.page(choosePagesPage(pack, ctx, meeting, read.pages.map((p) => ({ ...p, use: true })), read.figures, read.left, names, source || ''));
+  return http.page(choosePagesPage(pack, ctx, meeting, read.pages.map((p) => ({ ...p, use: !p.report })), read.figures, read.left, names, source || ''));
 }
 
 async function onePacket(form: FormData | null, url: URL, id: number, db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, now: Date): Promise<Response> {
@@ -203,7 +203,7 @@ async function onePacket(form: FormData | null, url: URL, id: number, db: Databa
   if (!summaryBlocks(summary).some((b) => b.lines.length)) return again('Write at least one point.', 422);
   const notes = summary.match(CHECK)?.length || 0;
   if (action === 'check' && notes) return again(`${notes} line${notes === 1 ? ' still has' : 's still have'} a [check: …] note. Look ${notes === 1 ? 'it' : 'each'} up in the packet, fix the line if it's wrong, and take the note out.`, 422);
-  if (!(await savePacket(db, id, summary, action === 'check', field(form, 'seen'), ctx.staff, now))) {
+  if (!(await savePacket(db, id, summary, action === 'check', Number(field(form, 'seen')), ctx.staff, now))) {
     return again('Someone else saved this summary while you were working. Your wording is still in the box below: compare it with theirs above, then save again.', 409);
   }
   return http.redirect(action === 'check' ? `${back}#h-packet` : `${packetHref(id)}?saved=1`);
@@ -234,7 +234,9 @@ export async function reportRoutes(form: FormData | null, url: URL, path: string
   if (form) return http.refused(405, 'Nothing to send here.');
   const reports = await listReports(db);
   if (path === `${REPORTS}/money`) return http.page(moneyPage(pack, ctx, reports));
-  return http.page(reportsHome(pack, ctx, reports, reportFindings(pack, reports, ctx.today), await listQuestions(db), url.searchParams.has('removed') ? 'Taken off the list.' : ''));
+  const found = reportFindings(pack, reports, ctx.today);
+  const counts = { suggested: (await suggestedQuestions(db, allFindings(found))).length, kept: (await listQuestions(db)).filter((q) => q.status === 'kept').length };
+  return http.page(reportsHome(pack, ctx, reports, found, counts, url.searchParams.has('removed') ? 'Taken off the list.' : ''));
 }
 
 /** The text a suggested project update starts from: what's there now, and what a report said about it. */

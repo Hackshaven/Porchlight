@@ -7,7 +7,7 @@ import { addItem, boardSummary } from '../src/board.ts';
 import { dueDate, today } from '../src/clocks.ts';
 import { handle, type Env } from '../src/index.ts';
 import { addPacket, CHECK, docsOf, draftPackets, finishSummary, getPacket, PACKET_MAX, packetMessages, packetsFor, pageRanges, paragraphs, readPacket, savePacket, summaryBlocks } from '../src/packets.ts';
-import { splitPages } from '../src/report-text.ts';
+import { managementPages, splitPages } from '../src/report-text.ts';
 import { timeZoneOf } from '../src/requests.ts';
 import type { Pack } from '../src/types.ts';
 import { testDatabase } from './helpers/d1.ts';
@@ -70,6 +70,62 @@ test('a packet is cleaned before an AI could see it, and its figures and owner p
   assert.equal(sample.pages.reduce((n, p) => n + p.removed, 0), 0, 'companies in the sample packet stay');
 });
 
+test("a file named after an owner loses the name, on the page of choices and in what the AI reads", async () => {
+  const text = [
+    '=== dana_reed-GateRequest, page 1 ===\nAsks for a new gate. Dana can meet on site.',
+    '=== Casey Morgan payment plan, page 1 ===\nThe plan runs for six months.',
+    '=== Morgan request, page 1 ===\nAsks about parking.',
+    '=== Pump bids 2027-03, page 1 ===\nPondside Pumps bids $2,400.00.',
+  ].join('\n\n');
+  const { pages } = readPacket(splitPages(text));
+  assert.deepEqual(pages.map((p) => p.doc), ['[name removed] gate request', 'Document 2', '[name removed] request', 'Pump bids 2027-03']);
+  assert.equal(pages[0].text, 'Asks for a new gate. [name removed] can meet on site.');
+  const label = (doc: string) => readPacket([{ page: 1, doc, text: 'One.' }], ['Riley Stone']).pages[0].doc;
+  assert.equal(label('12-orchard-ln fence'), '[address removed] fence');
+  assert.equal(label('DANA REED DECK'), '[name removed] deck');
+  assert.equal(label('Riley Stone_report'), 'Riley Stone_report', 'a known name stays');
+  assert.equal(label('Harbor Aquatics-bid_2027'), 'Harbor Aquatics-bid_2027', 'and so does a name with nothing to take out');
+  assert.equal(label('water_bill_payment'), 'water_bill_payment');
+  const twins = readPacket(splitPages('=== Dana Reed letter, page 1 ===\nOne.\n\n=== Casey Morgan letter, page 1 ===\nTwo.')).pages;
+  assert.deepEqual(docsOf(twins).map((d) => d.name), ['[name removed] letter', '[name removed] letter (2)'], 'two documents stay two');
+
+  const { env, calls, meeting, add } = await desk('# Gate\n- Someone asks for a gate [P1]');
+  const html = await (await post(env, add, { step: 'preview', text })).text();
+  assert.match(html, /\[name removed\] gate request, page 1/);
+  assert.doesNotMatch(html, /dana|casey|morgan/i);
+  assert.equal((await post(env, add, choices(html))).status, 303);
+  assert.doesNotMatch(calls[0].messages[1].content, /dana|casey|morgan/i);
+  assert.doesNotMatch(JSON.stringify(await packetsFor(env.DB!, meeting)), /dana|casey|morgan/i);
+});
+
+test("the manager's monthly report in a packet is left unticked, and other notes are not", async () => {
+  const second = 'B. Parking rules\nIV. Contacts and contracts\nType   Company   Expires   Cost\nThank you,';
+  const packet = [
+    'Board meeting\nAgenda\nI. Call to order\nII. Management report',
+    'Management Report\nMeeting date: March 4, 2027\nI. Items completed\nA. Reset the path lights.\nII. Items in process\nA. New signs\nIII. For board discussion\nA. Pump bids',
+    'The third company has not sent its bid.',
+    second,
+    'Board meeting\nMinutes\nI. Call to order',
+    "Manager's notes\nHalf of the fences are painted.",
+  ].map((t, i) => `=== Packet, page ${i + 1} ===\n${t}`).join('\n\n');
+  assert.deepEqual([...managementPages(splitPages(packet))].map((p) => p.page), [2, 3, 4]);
+  // Without a sign-off, the report ends where the numbering starts over or another document begins.
+  assert.deepEqual([...managementPages(splitPages(packet.replace('\nThank you,', '').replace('\nMinutes', '')))].map((p) => p.page), [2, 3, 4]);
+  assert.deepEqual([...managementPages(splitPages("=== A, page 1 ===\nManager’s Report for March\nA. One\n\n=== B, page 1 ===\nB. Two"))].map((p) => p.doc), ['A']);
+  assert.equal(managementPages(splitPages('=== page 1 ===\nManagement report and minutes were approved.')).size, 0);
+  assert.equal(managementPages(splitPages(SAMPLE_PACKET)).size, 0);
+
+  const { env, calls, add } = await desk('# Fences\n- Half are painted [P3]');
+  const html = await (await post(env, add, { step: 'preview', text: packet })).text();
+  assert.match(html, /3 pages are the manager&#39;s report|3 pages are the manager's report/);
+  assert.deepEqual([...html.matchAll(/name="use-(\d)" value="1"( checked)?/g)].map((m) => Boolean(m[2])), [true, false, false, false, true, true]);
+  const fields = choices(html);
+  for (const n of [1, 2, 3]) delete fields[`use-${n}`];
+  assert.equal((await post(env, add, fields)).status, 303);
+  assert.doesNotMatch(calls[0].messages[1].content, /path lights|third company/);
+  assert.match(calls[0].messages[1].content, /Half of the fences/);
+});
+
 test('pages are named by document, and runs of pages are shortened', () => {
   assert.equal(pageRanges([1, 2, 3, 5, 7, 8]), '1-3, 5, 7-8');
   assert.deepEqual(docsOf(splitPages(SAMPLE_PACKET))[1], { name: 'Pump bids', pages: [1, 2] });
@@ -88,6 +144,14 @@ test("the AI's page labels become page numbers, and what isn't on the page gets 
     '- A page that is not there [check: no page given]',
     "! Decide: the CD (Agenda, p. 1; Manager's notes, p. 1)",
   ]);
+  const check = (line: string, page: string) => finishSummary(`- ${line} [P1]`, [{ page: 1, text: page }]).includes('[check:');
+  for (const [line, page] of [
+    ['The fine is $50', 'The fine is $500.00'], ['The fee is $2,400', 'It costs $2,400,000'], ['It pays 3%', 'It pays 13%'], ['It pays 5%', 'It pays .5%'], ['It pays 3%', 'It pays 3.5%'],
+    ['Bids close May 3', 'Bids close May 31'], ['Bids close May 3, 2027', 'Bids closed May 3, 2026'], ['It costs $1.2 million', 'It costs $1.2 thousand'], ['It pays 50%', 'It costs $50'],
+  ]) assert.ok(check(line, page), `"${line}" isn't what "${page}" says`);
+  for (const [line, page] of [
+    ['It costs $2,400', 'It costs $2,400.00.'], ['It pays 3%', 'It pays 3 percent'], ['Bids close May 3', 'BIDS CLOSE MAY 3, 2027'], ['Bids close October 3, 2027', 'Bids close Oct. 3'], ['It costs $1,200,000', 'It costs $1.2 million'],
+  ]) assert.ok(!check(line, page), `"${line}" is what "${page}" says`);
   assert.match(finishSummary('- One [P1-P3]', splitPages('a\fb\fc')), /^- One \(p\. 1-3\)$/);
   assert.equal(summaryBlocks(SAMPLE_SUMMARY)[0].lines[0].kind, 'decide');
   assert.equal(SAMPLE_SUMMARY.match(CHECK)?.length, 1, 'the demo has one line to look up');
@@ -116,10 +180,10 @@ test('a packet becomes a draft, and the meeting shows it only once a person has 
   assert.ok((await boardSummary(env.DB!, pack, now)).needs.some((n) => /summary|packet/i.test(n.title)), 'the front page asks someone to check it');
 
   const href = `/desk/board/packets/${packet.id}`;
-  const refused = await post(env, href, { 'form-action': 'check', seen: packet.updated_at, summary: `${packet.summary}\n- Unsure [check: no page given]` });
+  const refused = await post(env, href, { 'form-action': 'check', seen: String(packet.revision), summary: `${packet.summary}\n- Unsure [check: no page given]` });
   assert.equal(refused.status, 422);
   assert.equal((await getPacket(env.DB!, packet.id))!.status, 'draft');
-  const checked = await post(env, href, { 'form-action': 'check', seen: packet.updated_at, summary: '# Pump\n! Decide: Choose a bid. (p. 2)\n- <b>Two</b> bids are in. (p. 2)' });
+  const checked = await post(env, href, { 'form-action': 'check', seen: String(packet.revision), summary: '# Pump\n! Decide: Choose a bid. (p. 2)\n- <b>Two</b> bids are in. (p. 2)' });
   assert.equal(checked.status, 303);
   assert.equal(checked.headers.get('location'), `/desk/board/meeting/${date}/${meeting}#h-packet`);
   page = await meetingPage();
@@ -132,9 +196,13 @@ test('a packet becomes a draft, and the meeting shows it only once a person has 
 test('two people checking at once do not overwrite each other', async () => {
   const { env, meeting } = await desk();
   const id = await addPacket(env.DB!, { meetingId: meeting, summary: '- One', docs: [], source: null, by: 'person' }, staff, new Date('2027-01-01T00:00:00Z'));
-  const { updated_at: seen } = (await getPacket(env.DB!, id))!;
-  assert.equal(await savePacket(env.DB!, id, '- Two', false, seen, staff), true);
-  const late = await post(env, `/desk/board/packets/${id}`, { 'form-action': 'check', seen, summary: '- Three' });
+  const { revision: seen } = (await getPacket(env.DB!, id))!;
+  // Both saves fall in the same second, so a time couldn't tell them apart.
+  const at = new Date('2027-01-01T00:00:00Z');
+  assert.equal(await savePacket(env.DB!, id, '- Two', false, seen, staff, at), true);
+  assert.equal(await savePacket(env.DB!, id, '- Four', false, seen, staff, at), false);
+  assert.match(await (await get(env, `/desk/board/packets/${id}`)).text(), new RegExp(`name="seen" value="${seen + 1}"`));
+  const late = await post(env, `/desk/board/packets/${id}`, { 'form-action': 'check', seen: String(seen), summary: '- Three' });
   assert.equal(late.status, 409);
   assert.match(await late.text(), /- Three/, 'what they typed is still there');
   assert.equal((await getPacket(env.DB!, id))!.summary, '- Two');

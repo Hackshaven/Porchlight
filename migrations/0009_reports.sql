@@ -41,6 +41,7 @@ CREATE TABLE board_packets (
   docs TEXT NOT NULL DEFAULT '[]', -- JSON: each document's name and the pages used
   source TEXT,                     -- where the packet is kept, an https address
   drafted_by TEXT NOT NULL CHECK (drafted_by IN ('ai', 'person')),
+  revision INTEGER NOT NULL DEFAULT 1, -- goes up with every save, so a stale one is refused
   status TEXT NOT NULL CHECK (status IN ('draft', 'checked')),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
   created_by TEXT NOT NULL,

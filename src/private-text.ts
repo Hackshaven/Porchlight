@@ -3,7 +3,7 @@
 // person always sees the result, and can change it, before it's saved.
 
 export interface CleanOptions {
-  /** Names that stay: directors, the manager, vendors, and what the community itself is called. */
+  /** Names that stay where they're written in full: directors, the manager, vendors, and what the community itself is called. */
   known?: string[];
 }
 
@@ -56,12 +56,12 @@ const STARTERS = words(`
 /** Common given names, to spot a person where every word is capitalized, such as in a list of titles. */
 const GIVEN = words(`
   aaron abigail adam adrian aidan alan albert alex alexander alexandra alexis alfred alice alicia alison allison alyssa amanda amber amy ana andrea andrew angel angela anita ann anna anne annette anthony antonio april arthur ashley audrey austin
-  barbara beatrice becky ben benjamin bernard beth betty beverly bill billy blair bob bobby bonnie brad bradley brandon brenda brent brett brian brittany brooke bruce bryan caleb calvin cameron carl carla carlos carmen carol caroline carolyn carrie cassandra catherine cathy chad charlene charles charlotte cheryl chris christian christina christine christopher cindy claire clara clarence claudia clayton clifford cody colleen connie connor corey courtney craig crystal curtis cynthia
+  barbara beatrice becky ben benjamin bernard beth betty beverly bill billy blair bob bobby bonnie brad bradley brandon brenda brent brett brian brittany brooke bruce bryan caleb calvin cameron carl carla carlos carmen carol caroline carolyn carrie casey cassandra catherine cathy chad charlene charles charlotte cheryl chris christian christina christine christopher cindy claire clara clarence claudia clayton clifford cody colleen connie connor corey courtney craig crystal curtis cynthia
   dale dan dana daniel danielle danny darlene darrell darren dave david dawn dean deanna debbie deborah debra denise dennis derek diana diane don donald donna doris dorothy doug douglas duane dustin dwayne dylan earl eddie edith edna eduardo edward edwin eileen elaine eleanor elena elizabeth ellen emily emma eric erica erik erin ernest esther ethan eugene eva evan evelyn felicia felix florence frances francis francisco frank fred frederick
-  gabriel gail gary gene geoffrey george gerald geraldine gilbert gina glen glenn gloria gordon grace greg gregory guy hannah harold harry harvey hazel heather hector heidi helen henry herbert holly howard hunter ian irene isaac isabella jack jackie jacob jacqueline jaime james jamie jan jane janet janice jared jasmine jason jay jean jeanette jeff jeffrey jenna jennifer jeremy jerome jerry jesse jessica jesus jill jim jimmy jo joan joann joanne jodi joe joel john johnny jon jonathan jordan jorge jose joseph joshua joy joyce juan juanita judith judy julia julian julie justin
+  gabriel gail gary gene geoffrey george gerald geraldine gilbert gina glen glenn gloria gordon grace greg gregory guy hannah harold harry harvey hayden hazel heather hector heidi helen henry herbert holly howard hunter ian irene isaac isabella jack jackie jacob jacqueline jaime james jamie jan jane janet janice jared jasmine jason jay jean jeanette jeff jeffrey jenna jennifer jeremy jerome jerry jesse jessica jesus jill jim jimmy jo joan joann joanne jodi joe joel john johnny jon jonathan jordan jorge jose joseph joshua joy joyce juan juanita judith judy julia julian julie justin
   kaitlyn karen karl kate katherine kathleen kathryn kathy katie kayla keith kelly ken kenneth kevin kim kimberly kristen kristin kristina kurt kyle lance larry laura lauren laurie lawrence leah lee leo leon leonard leroy leslie lewis liam lillian lily linda lisa logan lois lori louis louise lucas lucille lucy luis luke lydia lynn mackenzie madison marc marcia marcus margaret maria marie marilyn mario marion marissa marjorie mark marlene marsha marshall martha martin marvin mary mason mathew matt matthew maureen maurice max megan melanie melinda melissa melvin meredith michael michele michelle miguel mike mildred milton miranda mitchell molly monica morgan
-  nancy naomi natalie natasha nathan nathaniel neil nicholas nicole nina noah nora norma norman oliver olivia oscar pam pamela patricia patrick patty paul paula pauline pedro peggy penny perry pete peter philip phillip phyllis rachel ralph ramon randall randy raymond rebecca renee ricardo richard rick ricky rita rob robert roberta robin rodney roger roland ron ronald rosa rose rosemary ross roy ruben ruby russell ruth ryan
-  sabrina sally sam samantha samuel sandra sara sarah scott sean sergio seth shane shannon sharon shaun shawn sheila shelby shelley sherri sherry shirley sidney sophia stacey stacy stanley stella stephanie stephen steve steven stuart sue susan suzanne sylvia tamara tammy tanya tara taylor ted teresa terrance terri terry thelma theodore theresa thomas tiffany tim timothy tina todd tom tommy toni tony tonya tracey tracy travis trevor tricia troy tyler valerie vanessa vera vernon veronica vicki vickie victor victoria vincent viola violet virginia vivian walter wanda warren wayne wendy wesley whitney william willie yolanda yvonne zachary zoe
+  nancy naomi natalie natasha nathan nathaniel neil nicholas nicole nina noah nora norma norman oliver olivia oscar pam pamela patricia patrick patty paul paula pauline pedro peggy penny perry pete peter peyton philip phillip phyllis rachel ralph ramon randall randy raymond rebecca renee ricardo richard rick ricky riley rita rob robert roberta robin rodney roger roland ron ronald rosa rose rosemary ross roy ruben ruby russell ruth ryan
+  sabrina sally sam samantha samuel sandra sara sarah scott sean sergio seth shane shannon sharon shaun shawn sheila shelby shelley sherri sherry shirley sidney skyler sophia stacey stacy stanley stella stephanie stephen steve steven stuart sue susan suzanne sylvia tamara tammy tanya tara taylor ted teresa terrance terri terry thelma theodore theresa thomas tiffany tim timothy tina todd tom tommy toni tony tonya tracey tracy travis trevor tricia troy tyler valerie vanessa vera vernon veronica vicki vickie victor victoria vincent viola violet virginia vivian walter wanda warren wayne wendy wesley whitney william willie yolanda yvonne zachary zoe
 `);
 
 const STREETS = 'street st lane ln circle cir drive dr road rd avenue ave court ct way place pl boulevard blvd terrace ter trail trl parkway pkwy loop'.split(' ');
@@ -90,6 +90,24 @@ function takeAddresses(text: string, count: () => void): string {
   });
 }
 
+/**
+ * A file's name as words the rules can read, so "dana_reed-GateRequest" gives up its name: spaces where
+ * there were none, and capitals only where a name or a street may be. People are more likely than
+ * businesses here, so "Dana Reed Gate" isn't taken for a company's name.
+ */
+export function fileWords(name: string): string {
+  const list = name.replace(/_+|(?<=\p{L})-+|-+(?=\p{L})/gu, ' ').replace(/(\p{Ll})(?=\p{Lu})/gu, '$1 ').split(/\s+/).filter(Boolean);
+  // "water bill payment" and "mark lot lines" aren't about Bill or Mark.
+  const person = (w: string | undefined) => Boolean(w) && GIVEN.has(bare(w!)) && !NOT_A_PERSON.has(bare(w!)) && !/^(bill|mark)$/.test(w!);
+  const shouts = name === name.toUpperCase();
+  return list.map((w, i) => {
+    if (NOT_A_PERSON.has(bare(w))) return list.some(person) ? w.toLowerCase() : w;
+    const word = shouts ? w.toLowerCase() : w;
+    const surname = person(list[i - 1]) && (shouts || !/^\p{Lu}/u.test(list[i - 2] || ''));
+    return person(w) || surname || /^\d+$/.test(list[i - 1] || '') ? word.charAt(0).toUpperCase() + word.slice(1) : word;
+  }).join(' ');
+}
+
 interface Token {
   text: string;
   word: string;
@@ -114,9 +132,48 @@ function tokensOf(text: string): Token[] {
   return out;
 }
 
+/** Endings a company's name is often written without. */
+const COMPANY_ENDING = new Set(['llc', 'inc', 'co', 'corp', 'ltd', 'company', 'corporation']);
+
+/** Finds where a known name stands complete in a text. Part of one, such as the first name it shares with an owner, doesn't count. */
+function knownFinder(known: string[]): (tokens: Token[], text: string) => Set<number> {
+  // Each name as its words, under the first one, longest first.
+  const names = new Map<string, string[][]>();
+  const add = (parts: string[]) => {
+    if (parts.join('').length > 1) names.set(parts[0], [...(names.get(parts[0]) || []), parts].sort((a, b) => b.length - a.length));
+  };
+  for (const entry of known) {
+    // "Juniper Services (gates)" and "Reed Paving / Green Row" are also known by their parts.
+    for (const name of new Set([entry, ...entry.split(/[()/,;]|\b(?:and|or)\b/)])) {
+      const parts = tokensOf(name).map((t) => t.word);
+      add(parts);
+      if (parts.length > 2 && COMPANY_ENDING.has(parts[parts.length - 1])) add(parts.slice(0, -1));
+    }
+  }
+  return (tokens, text) => {
+    const kept = new Set<number>();
+    const end = (t: Token) => t.start + t.text.length;
+    // The words of a name can have a dot, an "&" or a line's end between them, and not much more.
+    const runs = (i: number, parts: string[]) => parts.every((w, n) => tokens[i + n]?.word === w && (!n || tokens[i + n].start - end(tokens[i + n - 1]) <= 3));
+    const mayBeName = (t: Token | undefined) => Boolean(t?.capital) && !NOT_A_PERSON.has(t!.word) && !(t!.first && !GIVEN.has(t!.word));
+    const touch = (a: Token, b: Token) => !text.slice(end(a), b.start).trim();
+    for (let i = 0; i < tokens.length; i++) {
+      const parts = names.get(tokens[i].word)?.find((p) => runs(i, p));
+      if (!parts) continue;
+      const [before, after] = [tokens[i - 1], tokens[i + 1]];
+      // One word on its own, such as a company called "Juniper", isn't complete inside "Juniper Brooks".
+      if (parts.length === 1 && ((mayBeName(before) && touch(before, tokens[i])) || (mayBeName(after) && touch(tokens[i], after)))) continue;
+      for (let n = 0; n < parts.length; n++) kept.add(tokens[i + n].start);
+      i += parts.length - 1;
+    }
+    return kept;
+  };
+}
+
 /** Where a person's name seems to be, as [start, end) in the text, and the words in it. */
-function findNames(text: string, keep: Set<string>): Array<{ from: number; to: number; words: string[] }> {
+function findNames(text: string, knownIn: ReturnType<typeof knownFinder>): Array<{ from: number; to: number; words: string[] }> {
   const tokens = tokensOf(text);
+  const known = knownIn(tokens, text);
   const caps = tokens.filter((t) => t.capital).length;
   // Where most words have capitals, such as "Trellis Removal", a capital says nothing: ask for a given name too.
   const titled = tokens.length > 0 && caps / tokens.length > 0.6;
@@ -137,7 +194,7 @@ function findNames(text: string, keep: Set<string>): Array<{ from: number; to: n
     const prior = run[run.length - 1];
     // Words of one name have only a space between them.
     if (prior && (t.first || !/^\s+$/.test(text.slice(prior.start + prior.text.length, t.start)))) close();
-    if (!t.capital || NOT_A_PERSON.has(t.word) || keep.has(t.word) || (STARTERS.has(t.word) && !t.first)) {
+    if (!t.capital || NOT_A_PERSON.has(t.word) || known.has(t.start) || (STARTERS.has(t.word) && !t.first)) {
       // A business: "Dana Reed Plumbing" keeps its name.
       if (t.capital && NOT_A_PERSON.has(t.word) && run.length) run = [];
       close();
@@ -149,24 +206,25 @@ function findNames(text: string, keep: Set<string>): Array<{ from: number; to: n
   return found;
 }
 
-/** Whether a first name on its own is left, such as "met with Dana". The rules can't tell whose it is, so a person should look. */
+/**
+ * Whether a first name on its own is left, such as "met with Dana". The rules can't tell whose it is, so a person should look.
+ * A director's or the manager's first name doesn't count: minutes use those on every page, and a warning everywhere warns of nothing.
+ */
 export function mayName(text: string, known: string[] = []): boolean {
-  const keep = keepOf(known);
-  return tokensOf(text).some((t) => t.capital && !t.first && GIVEN.has(t.word) && !NOT_A_PERSON.has(t.word) && !keep.has(t.word));
+  const usual = new Set(known.flatMap((k) => k.split(/[^\p{L}'’-]+/u)).map(bare));
+  return tokensOf(text).some((t) => t.capital && !t.first && GIVEN.has(t.word) && !NOT_A_PERSON.has(t.word) && !usual.has(t.word));
 }
-
-const keepOf = (known: string[]) => new Set(known.flatMap((k) => k.split(/[^\p{L}'’-]+/u)).map(bare).filter((w) => w.length > 1));
 
 /** Takes names and addresses out of each of several texts. A name found in one is taken out of all, given name alone included. */
 export function cleanTexts(texts: string[], { known = [] }: CleanOptions = {}): CleanText[] {
-  const keep = keepOf(known);
+  const knownIn = knownFinder(known);
   const counts = texts.map(() => 0);
   let out = texts.map((t, i) => takeAddresses(t.replace(CONTACT, () => ((counts[i] += 1), CONTACT_REMOVED)), () => (counts[i] += 1)));
   const people = new Set<string>();
   out = out.map((t, i) => {
     let next = '';
     let at = 0;
-    for (const n of findNames(t, keep)) {
+    for (const n of findNames(t, knownIn)) {
       next += t.slice(at, n.from) + NAME_REMOVED;
       at = n.to;
       counts[i] += 1;
@@ -175,12 +233,19 @@ export function cleanTexts(texts: string[], { known = [] }: CleanOptions = {}): 
     return next + t.slice(at);
   });
   if (people.size) {
-    out = out.map((t, i) => t.replace(/\p{Lu}[\p{L}'’-]+/gu, (w) => {
-      const word = bare(w);
-      if (!people.has(word) || keep.has(word) || NOT_A_PERSON.has(word)) return w;
-      counts[i] += 1;
-      return NAME_REMOVED + (/['’]s?$/.exec(w)?.[0] || '');
-    }));
+    out = out.map((t, i) => {
+      const tokens = tokensOf(t);
+      const kept = knownIn(tokens, t);
+      let next = '';
+      let at = 0;
+      for (const w of tokens) {
+        if (!/^\p{Lu}[\p{L}'’-]/u.test(w.text) || !people.has(w.word) || NOT_A_PERSON.has(w.word) || kept.has(w.start)) continue;
+        next += t.slice(at, w.start) + NAME_REMOVED + (/['’]s?$/.exec(w.text)?.[0] || '');
+        at = w.start + w.text.length;
+        counts[i] += 1;
+      }
+      return next + t.slice(at);
+    });
   }
   return out.map((text, i) => ({ text, removed: counts[i], hold: counts[i] > 0 && ACCOUNT_MATTER.test(text) }));
 }

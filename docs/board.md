@@ -92,7 +92,7 @@ The board room is on when the community pack has a `board.json`. Every part of i
   `long` makes a column a paragraph instead of one line. `skip` leaves a column out of imports and downloads, for one a spreadsheet formula fills in. Without `columns`, projects use ID, Project, Owner, Status, Next step, Due, Documents, and the calendar uses Date, Time, Item, Category, Lead, Notes, Source.
 - `waiting` and `done`: statuses that mean a project is paused or finished. Any other status counts as active. Defaults: on hold, paused, waiting, tabled, deferred; done, closed, complete, completed, finished, cancelled, canceled.
 - `meetings`: calendar categories that mean a board meeting. Default: Meeting and Meetings.
-- `reports`: turns on the Reports pages and says when the manager's reports are due ([reports.md](reports.md#turning-it-on)).
+- `reports`: turns on the Reports pages and says when the manager's reports are expected ([reports.md](reports.md#turning-it-on)).
 - `coming`: ideas that aren't built yet, each shown on the front page with a link to say whether it would help. Without it, the board room shows its own.
 
 `links` turns each `https://` address into a link, named by the words before it on the same line ("Bid sheet: https://…").

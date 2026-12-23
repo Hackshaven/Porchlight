@@ -5,6 +5,7 @@ import { sampleFinancials, sampleManagement } from '../demo/reports.ts';
 import { handle, type Env } from '../src/index.ts';
 import type { DeskUser } from '../src/access.ts';
 import { addItem, boardSummary, getItem } from '../src/board.ts';
+import { columnChart, lineChart } from '../src/charts.ts';
 import { dueDate, today } from '../src/clocks.ts';
 import { checkFinancials, lateMonths, maturityOf, monthsOf, operatingCash, reserveCash, versionChanges } from '../src/financial-checks.ts';
 import { readFinancials, sumProblems, type FinancialData } from '../src/financials.ts';
@@ -13,7 +14,7 @@ import { checkManagement, matchProjects, openInDone, sameItem } from '../src/man
 import { HELD_TEXT, readManagement } from '../src/management.ts';
 import { cleanTexts, mayName } from '../src/private-text.ts';
 import { joinPages, pageKind, pageLines, sortPages, splitPages } from '../src/report-text.ts';
-import { addReport, listQuestions, listReports } from '../src/reports.ts';
+import { addReport, decideQuestions, listQuestions, listReports, markAsked, suggestedQuestions } from '../src/reports.ts';
 import { timeZoneOf } from '../src/requests.ts';
 import type { Pack } from '../src/types.ts';
 import { validatePack } from '../src/validate.ts';
@@ -128,6 +129,7 @@ test('a monthly charge that changes for good is noticed, and a single odd month 
   assert.ok(!titles(checkFinancials(reports, { day: '2027-07-01' })).some((t) => t.startsWith('Management Fee')));
   reports.slice(4).forEach((r) => (r.budget.find((b) => b.code === '5000')!.month[0] = 93600));
   assert.ok(titles(checkFinancials(reports, { day: '2027-07-01' })).includes('Management Fee went from $900.00 to $936.00 a month'));
+  assert.ok(!titles(checkFinancials(reports.slice(0, 5), { day: '2027-06-01' })).some((t) => t.startsWith('Management Fee')), 'one month at the new amount could be a one-time bill');
   reports[5].budget.find((b) => b.code === '5000')!.month[0] = 90000;
   assert.ok(!titles(checkFinancials(reports, { day: '2027-07-01' })).some((t) => t.startsWith('Management Fee')));
 });
@@ -137,6 +139,15 @@ test('two versions of a month are compared line by line', () => {
   const second = structuredClone(first);
   second.budget.find((b) => b.code === '6200')!.year[0] += 5000;
   assert.deepEqual(versionChanges(first, second), ['Snow Removal (year to date): $1,940.00 became $1,990.00']);
+  Object.assign(second.budget.find((b) => b.code === '6200')!, { month: [54000, 40000, -14000], annual: 400000 });
+  second.budget.find((b) => b.code === '5000')!.month[2] = 100;
+  second.budget.push({ ...second.budget.find((b) => b.code === '6200')!, code: '6250', name: 'Path Lights', month: [0, 1000, 1000], year: [0, 3000, 3000], annual: 12000 });
+  assert.deepEqual(versionChanges(first, second), [
+    'Snow Removal (budget, month): $325.00 became $400.00', 'Path Lights (budget, month): $0.00 became $10.00',
+    'Snow Removal (year to date): $1,940.00 became $1,990.00', 'Path Lights (budget, year to date): $0.00 became $30.00',
+    "Snow Removal (year's budget): $3,900.00 became $4,000.00", "Path Lights (year's budget): $0.00 became $120.00",
+    'Management Fee (variance, month): $0.00 became $1.00',
+  ], 'every column counts, and a variance only when it changed on its own');
   assert.deepEqual(versionChanges(first, first), []);
 });
 
@@ -146,6 +157,10 @@ test("owners' names, addresses and contact details are taken out, and vendors an
   assert.equal(clean('Asked Example Tree Care for a bid.'), 'Asked Example Tree Care for a bid.');
   assert.equal(clean('Dana Reed Plumbing fixed the leak.'), 'Dana Reed Plumbing fixed the leak.', 'a business keeps its name');
   assert.equal(clean('Spoke to Riley Stone about the budget.', ['Riley Stone']), 'Spoke to Riley Stone about the budget.');
+  assert.equal(clean('Dana Reed and the crew met Dana Brooks by the gate, and then Riley Stone spoke to Riley Brooks about it.', ['Dana Reed', 'Riley Stone']), 'Dana Reed and the crew met [name removed] by the gate, and then Riley Stone spoke to [name removed] about it.', 'only the whole known name stays');
+  assert.equal(clean("Dana Brooks called. Dana's gate is stuck. Riley Stone will look.", ['Dana Reed', 'Riley Stone']), "[name removed] called. [name removed]'s gate is stuck. Riley Stone will look.");
+  assert.equal(clean('Juniper wrote. Met Dana Juniper about the fence.', ['Juniper']), 'Juniper wrote. Met [name removed] about the fence.', "a one-word company isn't part of a person's name");
+  assert.equal(clean('Harbor Blackwood sent a price, and so did Alder Finch.', ['Harbor Blackwood, LLC', 'Pine Marsh / Alder Finch (gates)']), 'Harbor Blackwood sent a price, and so did Alder Finch.', 'a company is known without its ending or note');
   assert.equal(clean('Call 555-0142 or write to dana@example.org by 6:00 PM on May 3, 2027.'), 'Call [contact removed] or write to [contact removed] by 6:00 PM on May 3, 2027.');
   assert.equal(clean('The 2027 Budget passed. Owners have 30 days. It costs $1,200.00.'), 'The 2027 Budget passed. Owners have 30 days. It costs $1,200.00.');
   const both = cleanTexts(['Dana Reed asked about the gate.', "Fixed Dana's gate."]);
@@ -292,6 +307,41 @@ test("a report's item can fill in a project's next step, and nothing changes unt
   assert.match(project, /Get three bids\.\n[^<]*management report: Received a second fountain pump bid/);
   assert.equal((await getItem(e.DB!, 'project', 'G-1'))!.fields.next, 'Get three bids.');
   assert.equal((await get(e, '/desk/board/projects/G-1?suggest=999.1')).status, 200, 'an old link still opens the project');
+});
+
+test('open questions are never lost behind newer ones, and a decided one never comes back', async () => {
+  const e = env();
+  await decideQuestions(e.DB!, [{ key: 'old:kept', text: 'Still waiting to be sent.', keep: true }, { key: 'old:dropped', text: 'Left out long ago.', keep: false }], staff);
+  const more = Array.from({ length: 320 }, (_, i) => ({ key: `new:${i}`, text: `Question ${i}`, keep: false }));
+  await decideQuestions(e.DB!, more, staff);
+  const listed = await listQuestions(e.DB!);
+  assert.equal(listed[0].key, 'old:kept', 'the oldest open question is listed');
+  assert.equal(listed.length, 301);
+  const finding = (key: string) => ({ key, level: 'ask' as const, title: key, text: key, question: `${key}?` });
+  assert.deepEqual((await suggestedQuestions(e.DB!, [finding('old:dropped'), finding('old:kept'), finding('fresh')])).map((f) => f.key), ['fresh']);
+  await decideQuestions(e.DB!, Array.from({ length: 120 }, (_, i) => ({ key: `ready:${i}`, text: `Ready ${i}`, keep: true })), staff);
+  const ready = (await listQuestions(e.DB!)).filter((q) => q.status === 'kept').map((q) => q.id);
+  await markAsked(e.DB!, ready, now, staff);
+  assert.equal((await listQuestions(e.DB!)).filter((q) => q.status === 'asked').length, 121, 'a long list is marked whole');
+});
+
+test('every item of a management report is on its saved page, whatever its heading', async () => {
+  const e = env();
+  const { data } = manage(sampleManagement(now, 1).replace('IV. Contacts and contracts', 'IV. Neighborhood events\nA. The spring picnic is on the green.\nV. Contacts and contracts'));
+  assert.equal(data!.items.find((i) => i.text.includes('picnic'))!.section, 'other');
+  const id = await addReport(e.DB!, { kind: 'management', data: data! }, null, staff);
+  const html = await (await get(e, `/desk/board/reports/${id}`)).text();
+  assert.match(html, /Also in the report<\/h2><ul class="ritems"><li>The spring picnic is on the green\./);
+  assert.match(await (await get(e, '/desk/board/reports')).text(), /Expected /, 'the next month is expected, not owed');
+});
+
+test('a chart of zeros has a scale, and a missing month breaks the line', () => {
+  const points = (values: Array<number | null>) => values.map((value, i) => ({ label: `M${i}`, name: `Month ${i}`, value }));
+  for (const svg of [lineChart(points([0, 0, 0]), 'Zeros.'), columnChart(points([0, 0]), 'Zeros.')]) assert.doesNotMatch(svg, /NaN|Infinity/);
+  const line = (values: Array<number | null>) => /class="line" d="([^"]*)"/.exec(lineChart(points(values), 'Balance.'))![1].replace(/[\d. ]+/g, '');
+  assert.equal(line([1, 2, 3]), 'MLL');
+  assert.equal(line([null, 1, 2, null, null, 3, 4]), 'MLML');
+  assert.equal(line([1, null, 2]), 'MM');
 });
 
 test('the front page says when a report is late, new or has questions ready', async () => {

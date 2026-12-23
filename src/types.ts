@@ -300,16 +300,16 @@ export interface BoardColumn {
   skip?: boolean;
 }
 
-/** When a kind of monthly report is due. */
+/** When a kind of monthly report is expected. */
 export interface ReportSchedulePack {
-  /** The day of the next month each month's report is due. */
+  /** The day of the next month each month's report is expected by. */
   due: number;
   /** The first month to expect, such as "2027-01". Without it, the month of the first report added. */
   from?: string;
 }
 
 export interface BoardReportsPack {
-  /** The balance sheet and budget comparison. A month past its due day is flagged. */
+  /** The balance sheet and budget comparison. A month that hasn't come by then is flagged. */
   financials?: ReportSchedulePack;
   /** The manager's written report. Leave it out when one comes only with meetings. */
   management?: ReportSchedulePack;

@@ -70,6 +70,39 @@ export function pageKind(text: string): PageKind {
   return 'other';
 }
 
+const REPORT_TITLE = /^(?:(?:monthly|property|community|association|hoa)\s+)*(?:management|manager(?:['’]s|s)?)\s+report\b(?:$|\s*[-–—:,(]|\s+(?:for|of)\b|\s+(?:january|february|march|april|may|june|july|august|september|october|november|december)\b|\s+\d)/i;
+const OTHER_TITLE = /^(?:(?:draft|board|meeting|annual|special|executive|session|of|the)\s+)*(?:agenda|minutes|proposal|bid|estimate|quote|quotation|contract|agreement|resolution|policy|rules)\b/i;
+const SIGN_OFF = /^(?:if you have any questions|thank you|sincerely|respectfully)\b/i;
+const ITEM_MARK = /^([IVX]{1,4}|[A-Z]{1,2}|\d{1,2})[.)]\s+\S/;
+
+/**
+ * The pages of a packet that are the manager's monthly report. Only its first page has the title, so
+ * the ones after it count until it's signed off, another title comes, or the numbering starts over.
+ */
+export function managementPages(pages: ReportPage[]): Set<ReportPage> {
+  const out = new Set<ReportPage>();
+  let open: { doc?: string; mark: string } | null = null;
+  for (const p of pages) {
+    const lines = p.text.split('\n').map((l) => l.trim()).filter(Boolean);
+    const heading = lines.slice(0, HEADING_LINES);
+    const marks = lines.flatMap((l) => ITEM_MARK.exec(l)?.[1] || []);
+    // An agenda lists "II. Management report", which isn't a title.
+    const starts = heading.findIndex((l) => REPORT_TITLE.test(l));
+    const other = heading.findIndex((l) => OTHER_TITLE.test(l));
+    if (starts >= 0 && (other < 0 || starts < other)) open = { doc: p.doc, mark: '' };
+    else if (open) {
+      const [first] = marks;
+      const over = (first === 'I' && open.mark !== 'H') || (first === 'A' && !/^[IVX]+$/.test(open.mark)) || (first === '1' && /^\d+$/.test(open.mark));
+      if (p.doc !== open.doc || other >= 0 || over || pageKind(p.text) !== 'other') open = null;
+    }
+    if (!open) continue;
+    out.add(p);
+    open.mark = marks[marks.length - 1] || open.mark;
+    if (lines.some((l) => SIGN_OFF.test(l))) open = null;
+  }
+  return out;
+}
+
 export interface Sorted {
   kept: ReportPage[];
   left: Array<{ page: number; doc?: string; why: 'private' | 'empty' | 'not needed' }>;

@@ -107,7 +107,7 @@ export function reportFindings(pack: Pack, reports: Reports, day: string): { lat
           key: `late:${kind}:${late.join(',')}`,
           level: 'ask' as const,
           title: `The ${word} for ${months} ${late.length === 1 ? "isn't" : "aren't"} here`,
-          text: `Each month's is due by day ${pack.board!.reports![kind === 'financial' ? 'financials' : 'management']!.due} of the next month. If it came, add it; if not, ask for it.`,
+          text: `Each month's is expected by day ${pack.board!.reports![kind === 'financial' ? 'financials' : 'management']!.due} of the next month. If it came, add it; if not, ask for it.`,
           question: `Please send the board the ${word} for ${months}.`,
         };
       }),
@@ -162,16 +162,25 @@ export interface QuestionRow {
 }
 
 export const QUESTION_MAX = 1500;
+const KEY_MAX = 200;
 const tidy = (v: unknown) => String(v ?? '').replace(/\r\n?/g, '\n').trim().slice(0, QUESTION_MAX);
 
+/** Answered and left-out questions shown on the page, newest first. Open ones are always all there. */
+const MOST_CLOSED = 300;
+
+/** Every question still open, and the latest closed ones, oldest first. */
 export async function listQuestions(db: Database): Promise<QuestionRow[]> {
-  return (await db.prepare('SELECT id, key, text, status, answer, asked_on, updated_at, updated_by FROM board_questions ORDER BY id DESC LIMIT 300').all<QuestionRow>()).results.reverse();
+  return (await db
+    .prepare(`SELECT id, key, text, status, answer, asked_on, updated_at, updated_by FROM board_questions
+      WHERE status IN ('kept', 'asked') OR id IN (SELECT id FROM board_questions WHERE status IN ('answered', 'dropped') ORDER BY id DESC LIMIT ?) ORDER BY id`)
+    .bind(MOST_CLOSED)
+    .all<QuestionRow>()).results;
 }
 
-/** Findings with a draft question that nobody has kept or left out yet. */
-export function suggestedQuestions(findings: Finding[], questions: QuestionRow[]): Finding[] {
-  const known = new Set(questions.map((q) => q.key));
-  return findings.filter((f) => f.level === 'ask' && f.question && !known.has(f.key));
+/** Findings with a draft question that nobody has ever kept or left out, however long ago. */
+export async function suggestedQuestions(db: Database, findings: Finding[]): Promise<Finding[]> {
+  const decided = new Set((await db.prepare('SELECT key FROM board_questions').all<{ key: string }>()).results.map((q) => q.key));
+  return findings.filter((f) => f.level === 'ask' && f.question && !decided.has(f.key.slice(0, KEY_MAX)));
 }
 
 /** Keeps or leaves out suggested questions, with whatever wording the reviewer gave them. */
@@ -182,7 +191,7 @@ export async function decideQuestions(db: Database, chosen: Array<{ key: string;
   await db.batch(rows.map((c) =>
     // Someone else may have decided the same one a moment ago. Theirs stands.
     db.prepare('INSERT INTO board_questions (key, text, status, created_at, created_by, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(key) DO NOTHING')
-      .bind(c.key.slice(0, 200), c.text, c.keep ? 'kept' : 'dropped', at, actor, at, actor)));
+      .bind(c.key.slice(0, KEY_MAX), c.text, c.keep ? 'kept' : 'dropped', at, actor, at, actor)));
 }
 
 /** Adds a question a person wrote. */
@@ -196,8 +205,8 @@ export async function addQuestion(db: Database, text: string, actor: string, now
 /** Marks every kept question as asked on `day`, once a person has sent them. */
 export async function markAsked(db: Database, ids: number[], day: string, actor: string, now = new Date()): Promise<void> {
   if (!ids.length) return;
-  await db.batch(ids.slice(0, 100).map((id) =>
-    db.prepare("UPDATE board_questions SET status = 'asked', asked_on = ?, updated_at = ?, updated_by = ? WHERE id = ? AND status = 'kept'").bind(day, stamp(now), actor, id)));
+  await db.prepare("UPDATE board_questions SET status = 'asked', asked_on = ?, updated_at = ?, updated_by = ? WHERE status = 'kept' AND id IN (SELECT value FROM json_each(?))")
+    .bind(day, stamp(now), actor, JSON.stringify(ids)).run();
 }
 
 /** Records an answer, changes the wording, or moves a question back to the list or off it. */

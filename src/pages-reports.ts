@@ -14,7 +14,7 @@ import type { ManagementData, ManagementItem } from './management.ts';
 import { mayName } from './private-text.ts';
 import { inProcess, matchProjects, newlyDone, openInDone } from './management-checks.ts';
 import { addMonths, dayLabel, listWords, money, monthLabel, type Finding } from './findings.ts';
-import { allFindings, lateReports, REPORT_WORDS, suggestedQuestions, type FinancialReport, type ManagementReport, type QuestionRow, type Report, type reportFindings, type Reports } from './reports.ts';
+import { lateReports, REPORT_WORDS, type FinancialReport, type ManagementReport, type QuestionRow, type Report, type reportFindings, type Reports } from './reports.ts';
 import { CHART_STYLE, columnChart, lineChart, type ChartPoint } from './charts.ts';
 
 const STYLE = `${CHART_STYLE}
@@ -108,13 +108,11 @@ function figureTiles(latest: FinancialData, before?: FinancialData): string {
   return `<ul class="figures">${tile('Operating cash', money(operatingCash(latest)), change(operatingCash(latest), before && operatingCash(before), since))}${tile('Reserves', money(reserveCash(latest)), change(reserveCash(latest), before && reserveCash(before), since))}${tile(`Spent in ${latest.period.slice(0, 4)}, through ${monthLabel(latest.period).split(' ')[0]}`, money(s.spent), `${money(Math.abs(left))} ${left >= 0 ? 'under' : 'over'} the ${money(s.budget)} budgeted by now`)}</ul>`;
 }
 
-export function reportsHome(pack: Pack, ctx: BoardContext, reports: Reports, found: ReturnType<typeof reportFindings>, questions: QuestionRow[], notice = ''): string {
+export function reportsHome(pack: Pack, ctx: BoardContext, reports: Reports, found: ReturnType<typeof reportFindings>, { suggested: waiting, kept }: { suggested: number; kept: number }, notice = ''): string {
   const money0 = reports.financials[reports.financials.length - 1];
   const before = reports.financials[reports.financials.length - 2];
   const manager = reports.management[reports.management.length - 1];
   const add = ctx.canAct ? '<a class="btn" href="/desk/board/reports/add">Add a report</a>' : '';
-  const waiting = suggestedQuestions(allFindings(found), questions).length;
-  const kept = questions.filter((q) => q.status === 'kept').length;
   const ask = waiting
     ? `<section class="callout"><p style="margin-top:0"><strong>${waiting} suggested question${waiting === 1 ? '' : 's'} for the manager.</strong> ${e(capital(reviewer(pack)))} can change or leave out any of them. Nothing is sent from here.</p><a class="btn outline" href="/desk/board/reports/questions">Go through the questions</a></section>`
     : kept
@@ -155,7 +153,7 @@ function monthTable(pack: Pack, ctx: BoardContext, reports: Reports): string {
     if (have.length) return have.map((r) => `<a href="${reportHref(r.id)}">${kind === 'financial' ? 'Open' : e(dayLabel(r.as_of))}<span class="sr">: ${e(titleOf(r))}</span></a>`).join(' ') + (old.length ? ' <span class="badge cat">Revised</span>' : '');
     const w = waits.find((x) => x.kind === kind);
     if (w?.late.includes(month)) return '<span class="over">Not here</span>';
-    if (w?.next.period === month) return `Due ${e(dayLabel(w.next.due))}`;
+    if (w?.next.period === month) return `Expected ${e(dayLabel(w.next.due))}`;
     return '';
   };
   const rows = [...months].sort().reverse().map((m) => `<tr><th scope="row">${e(monthLabel(m))}</th><td>${cell('financial', m)}</td><td>${cell('management', m)}</td></tr>`).join('');
@@ -224,6 +222,8 @@ export function managementPage(pack: Pack, ctx: BoardContext, r: ManagementRepor
   const { fresh, routine } = newlyDone(all);
   const stalled = inProcess(all);
   const open = openInDone(r.data);
+  // Items under a heading that isn't about finished work, work in process or the board.
+  const other = r.data.items.filter((i) => i.section === 'other');
   const live = projects.filter((p) => statusGroup(pack, p.status) !== 'done');
   const matches = matchProjects(r.data, live.map((p) => ({ id: p.id, title: p.title, vendor: p.fields.vendor })));
   const none = live.filter((p) => !matches.some((m) => m.id === p.id));
@@ -249,6 +249,7 @@ ${around(about(ctx, r, replaced), `
 <section aria-labelledby="h-open"><h2 id="h-open">Listed as finished, with something still open</h2><p class="meta">Their own words say something is still to come.</p>${list(open)}</section>
 <section aria-labelledby="h-fresh"><h2 id="h-fresh">${all.length > 1 ? 'Finished since the last report' : 'Finished'}</h2>${list(fresh.filter((i) => !open.includes(i)))}
 ${routine.length ? `<details><summary>Also done, as in most reports (${routine.length})</summary>${list(routine)}</details>` : ''}</section>
+${other.length ? `<section aria-labelledby="h-other"><h2 id="h-other">Also in the report</h2>${list(other)}</section>` : ''}
 <section aria-labelledby="h-projects"><h2 id="h-projects">Matched to the board's projects</h2><p class="meta">Matched by the words they share, so check each one. "Add" opens the project with the text filled in, and nothing changes until you save it.</p>${matched}
 ${none.length ? `<h3>Open projects the report doesn't seem to mention</h3><ul>${none.map((p) => `<li><a href="${projectHref(p.id)}">${e(p.id)}: ${e(p.title)}</a></li>`).join('')}</ul>` : ''}</section>
 <section aria-labelledby="h-contracts"><h2 id="h-contracts">Contracts</h2>${contracts}</section>`)}`;

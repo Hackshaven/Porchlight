@@ -292,3 +292,16 @@ test("a visitor's packet draft uses the same daily share of AI as every question
   assert.equal(calls, 2);
   assert.equal((await visitor(env).go('/demo/ai-share?n=1', {})).status, 405, 'a visitor has no way to use up the share');
 });
+
+test("a packet that doesn't fit in what's left of the share takes none of it", async () => {
+  let calls = 0;
+  const AI = { run: async () => (calls++, { choices: [{ message: { content: '# Pump\n- Two bids [P1]' } }] }) } as unknown as NonNullable<DemoEnv['AI']>;
+  const { env } = setup({ AI, ASK_DAILY: '2' });
+  const summarize = async (text: string) => (await visitor(env).go('/desk/board/packets/new?meeting=D-2', { step: 'draft', 'page-0': '1', 'text-0': text, 'use-0': '1' })).status;
+  assert.equal(await summarize('word '.repeat(20_000)), 502, 'larger than a whole day of answers');
+  assert.equal(calls, 0);
+  assert.equal(await summarize(SAMPLE_PACKET), 303);
+  assert.equal(await summarize('word '.repeat(20_000)), 502);
+  assert.equal(await summarize(SAMPLE_PACKET), 303, 'the refused packet left the rest of the share alone');
+  assert.equal(await summarize(SAMPLE_PACKET), 502);
+});

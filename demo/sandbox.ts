@@ -219,8 +219,12 @@ export class DemoSandbox {
   private takeShare(n: number): boolean {
     const most = Number(this.env.ASK_DAILY) > 0 ? Number(this.env.ASK_DAILY) : DEFAULT_ASK_DAILY;
     const day = new Date().toISOString().slice(0, 10);
-    const [{ asked }] = this.storage.sql.exec('INSERT INTO demo_asks (day, asked) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET asked = asked + excluded.asked RETURNING asked', day, n).toArray();
-    return Number(asked) <= most;
+    // Counted only when it fits, so one long packet that is refused leaves the rest for shorter questions.
+    return this.storage.sql.exec(
+      `INSERT INTO demo_asks (day, asked) SELECT ?, ? WHERE ? <= ?
+       ON CONFLICT(day) DO UPDATE SET asked = asked + excluded.asked WHERE asked + excluded.asked <= ? RETURNING asked`,
+      day, n, n, most, most,
+    ).toArray().length > 0;
   }
 
   /** What the bar says about this page. */

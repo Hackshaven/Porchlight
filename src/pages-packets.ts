@@ -9,7 +9,7 @@ import { clip, problemsBox, shell, type BoardContext } from './pages-board.ts';
 import { stampText } from './pages-requests.ts';
 import { leftOut, readerBox, takenOut } from './pages-reports.ts';
 import { mayName } from './private-text.ts';
-import type { ReportPage, Sorted } from './report-text.ts';
+import { managementPages, type ReportPage, type Sorted } from './report-text.ts';
 import { pageRanges, summaryBlocks, SUMMARY_MAX, type CleanPage, type PacketDoc, type PacketRow } from './packets.ts';
 
 export const packetHref = (id: number) => `/desk/board/packets/${id}`;
@@ -93,17 +93,21 @@ export interface PageChoice extends CleanPage {
 
 export function choosePagesPage(pack: Pack, ctx: BoardContext, m: BoardItem, pages: PageChoice[], figures: ReportPage[], left: Sorted['left'], known: string[], source: string, problems: string[] = []): string {
   const removed = pages.reduce((n, p) => n + p.removed, 0);
+  const reports = managementPages(pages);
   const list = pages
-    .map((p, i) => `<li><input type="hidden" name="doc-${i}" value="${e(p.doc || '')}"><input type="hidden" name="page-${i}" value="${p.page}"><label class="check"><input type="checkbox" name="use-${i}" value="1"${p.use ? ' checked' : ''}> ${e(pageName(p))}${p.removed ? ` <span class="badge waiting">${p.removed} taken out</span>` : ''}${mayName(p.text, known) ? ' <span class="badge waiting">May name someone</span>' : ''}</label>
+    .map((p, i) => `<li><input type="hidden" name="doc-${i}" value="${e(p.doc || '')}"><input type="hidden" name="page-${i}" value="${p.page}"><label class="check"><input type="checkbox" name="use-${i}" value="1"${p.use ? ' checked' : ''}> ${e(pageName(p))}${p.removed ? ` <span class="badge waiting">${p.removed} taken out</span>` : ''}${reports.has(p) ? ' <span class="badge cat">Manager\'s report</span>' : ''}${mayName(`${p.doc || ''}\n${p.text}`, known) ? ' <span class="badge waiting">May name someone</span>' : ''}</label>
 <details><summary>${e(clip(p.text.replace(/\s+/g, ' '), 90) || 'No text')}</summary><label for="t-${i}" class="sr">Text of ${e(pageName(p))}</label><textarea id="t-${i}" name="text-${i}" style="min-height:260px">${e(p.text)}</textarea></details></li>`)
     .join('');
   const figs = figures.length
     ? `<p class="callout">${figures.length} page${figures.length === 1 ? ' of figures is' : 's of figures are'} set aside (${e(figures.map(pageName).join(', '))}). The AI doesn't read balances or budgets.${pack.board?.reports ? ' <a href="/desk/board/reports/add">Add the financial report</a> under Reports, where plain rules read the numbers.' : ''}</p>`
     : '';
+  const report = reports.size
+    ? `<p class="callout">${reports.size === 1 ? "One page is the manager's report, so it starts" : `${reports.size} pages are the manager's report, so they start`} unticked. The AI reads ${reports.size === 1 ? 'it' : 'them'} only if you tick ${reports.size === 1 ? 'it' : 'them'}.${pack.board?.reports ? ' <a href="/desk/board/reports/add?kind=management">Add the management report</a> under Reports, where plain rules read it.' : ''}</p>`
+    : '';
   const inner = `${crumb(m)}<h1>Choose the pages</h1>${problemsBox(problems)}
 <p>${pages.length} page${pages.length === 1 ? '' : 's'} to choose from. ${takenOut(removed)} ${e(leftOut(left))}</p>
 <p class="callout"><strong>The AI reads the text of the pages you tick, as it's shown here.</strong> Open each one and look for an owner's name the app missed. You can change the text, or untick the page.</p>
-${figs}
+${figs}${report}
 <form method="post" action="${e(newPacketHref(m))}"><input type="hidden" name="step" value="draft"><input type="hidden" name="source" value="${e(source)}"><ul class="pages">${list}</ul>
 <p>It can take up to a minute and a half. The draft stays a draft until someone has checked it.</p>
 <div class="actions"><button class="btn" type="submit">Write the draft</button><a class="btn outline" href="${e(newPacketHref(m))}">Start over</a></div></form>`;
@@ -117,7 +121,7 @@ export function packetPage(pack: Pack, ctx: BoardContext, m: BoardItem | null, p
     ? `<p class="callout"><strong>${p.drafted_by === 'ai' ? 'An AI wrote this draft, and it can be wrong.' : 'This is a draft.'}</strong> Check each line against the packet, fix what's off, then mark it checked. Until then the meeting's page only says a draft is waiting.</p>`
     : `<p class="callout">Checked by ${e(p.checked_by || '')} ${e(stampText(p.checked_at || p.updated_at))}. It shows on the meeting's page.</p>`;
   const edit = ctx.canAct
-    ? `<form method="post" action="${packetHref(p.id)}" class="stack"><input type="hidden" name="seen" value="${e(p.updated_at)}">
+    ? `<form method="post" action="${packetHref(p.id)}" class="stack"><input type="hidden" name="seen" value="${p.revision}">
 <div><label for="p-summary">${draft ? 'Fix the draft' : 'Change the summary'}<span class="hint">${FORMAT_HINT} Take out each [check: …] note once you've looked it up.</span></label><textarea id="p-summary" name="summary" maxlength="${SUMMARY_MAX}" required style="min-height:360px">${e(text)}</textarea></div>
 <div class="actions"><button class="btn" type="submit" name="form-action" value="check">${draft ? "I've checked it" : 'Save, still checked'}</button><button class="btn outline" type="submit" name="form-action" value="save">Save as a draft</button></div></form>
 <details><summary>Delete this summary</summary><form method="post" action="${packetHref(p.id)}"><input type="hidden" name="form-action" value="remove"><p>The packet itself isn't touched.</p><button class="btn outline" type="submit">Delete it</button></form></details>`
