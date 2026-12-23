@@ -6,7 +6,8 @@ import type { DeskUser } from '../src/access.ts';
 import { addDecision, addItem, getItem, listDecisions, updateItem } from '../src/board.ts';
 import { dueDate, today } from '../src/clocks.ts';
 import { handle, type Env } from '../src/index.ts';
-import { cleanParts, finishMinutes, followUps, getMinutes, listMinutes, minutesMessages, minutesTopics, nameSpeakers, outcomeOf, unnamedSpeakers, withoutPlaces, type MinutesDetails } from '../src/minutes.ts';
+import { saysAmount } from '../src/minutes-heard.ts';
+import { addMinutes, cleanParts, finishMinutes, followUps, getMinutes, listMinutes, minutesMessages, minutesTopics, nameSpeakers, outcomeOf, unnamedSpeakers, withoutPlaces, type MinutesDetails } from '../src/minutes.ts';
 import { CHECK, PACKET_MAX } from '../src/packets.ts';
 import { timeZoneOf } from '../src/requests.ts';
 import { partsOf } from '../src/transcript.ts';
@@ -116,6 +117,79 @@ test("the AI's draft marks every decision, and what it can't back up, for a pers
   assert.match(text, /^- The pump is old\. \[check: where this was said\]$/m);
   assert.match(text, /^> Property manager: ask one more company\. \[check: where this was said\]$/m, 'a part that was never sent');
   assert.match(text, /^- An owner reported a drip\. \[6:18 to 10:14\]$/m, 'marks for what was taken out stay out');
+});
+
+/** A meeting the way recorders write one: numbered voices, misheard names, and hardly a motion. */
+const MESSY = `[0:04] Speaker 1: Hi Moira, good morning. I'm just getting set up. Yeah Riley, can you hear me?
+[0:40] Speaker 2: I'm here. Thanks Casey. I'm sorry I'm late.
+[3:30] Speaker 1: Who will run the spring picnic? Riley, would you?
+[3:50] Speaker 2: I'm happy to.
+[4:10] Speaker 3: Then I'll bring the chairs. Okay Riley, all yours.
+[6:40] Speaker 2: Pond filters. I ordered all three of those last week. Casey, you have the key to the shed.
+[7:05] Speaker 3: I can do that. Give me one second.
+[9:50] Speaker 2: The tree plan is forty two hundred. The other bid was thirteen six fifty, so let's get one from Otter River, too.
+[10:20] Speaker 1: All in favor of the tree plan?
+[10:25] Speaker 2: Yes.
+[10:27] Speaker 3: I'm good.
+[13:00] Speaker 2: I I vote to adjourn.
+[13:04] Speaker 3: I second. Riley, call me at 555-010-01422.`;
+
+test('first names of people who were there stay, and so do "I\'m" and companies', () => {
+  const parts = cleanParts(partsOf(MESSY), ['Riley Stone', 'Kacey Field', 'Moira Lane']);
+  const text = parts.map((p) => p.text).join('\n');
+  assert.doesNotMatch(text, /name removed/);
+  assert.match(text, /Hi Moira[\s\S]*I'm here\. Thanks Casey\. I'm sorry[\s\S]*from Otter River/);
+  assert.match(text, /call me at \[contact removed\]\.$/, 'a phone number a recorder got wrong is still one');
+  assert.ok(parts.every((p) => !p.closed));
+});
+
+test("a motion, a second, a count or an opening that nobody says is taken out of the AI's draft", () => {
+  const who = new Map([['Speaker 1', 'Moira Lane'], ['Speaker 2', 'Riley Stone'], ['Speaker 3', 'Kacey Field']]);
+  const parts = partsOf(MESSY).map((p) => ({ ...p, text: nameSpeakers(p.text, who) }));
+  const text = finishMinutes([
+    '# Call to order',
+    '- The meeting was called to order by Moira Lane at 6 PM. [P1]',
+    '# Pond',
+    '! Motion to approve the filters, by Riley Stone, seconded by Kacey Field. Passed, 3 to 0. [P3]',
+    '# Trees',
+    '! Motion to approve the tree plan for $4,200, by Riley Stone, seconded by Kacey Field, passed 3 to 0. [P4]',
+    '- The other bid was $13,650, not $16,350. [P4]',
+  ].join('\n'), parts);
+  assert.match(text, /^- The meeting was called to order\. \[0:04 to 3:30\] \[check: who opened the meeting, and when\]$/m);
+  assert.match(text, /^! The board agreed to approve the filters\. \[[^\]]*\] \[check: how the board decided\. Nobody makes a motion there\]$/m);
+  assert.match(text, /^! The board agreed to approve the tree plan for \$4,200\. \[[^\]]*\] \[check: how the board decided\. Nobody makes a motion there\]$/m, 'an amount said in words is still said');
+  assert.match(text, /\[check: \$16,350 not heard there\]$/m);
+  assert.match(text, /\n\n# Adjournment\n! Motion to adjourn, by Riley Stone, seconded by Kacey Field\. \[[^\]]*\] \[check: the motion and the vote\]$/, 'and the motion the AI missed is there');
+});
+
+test('a motion keeps only the names and the count the recording backs up', () => {
+  const parts = partsOf('[0:03] Riley: Do I have a motion on the paint?\n[0:09] Casey: I move that we approve it.\n[0:14] Morgan: Second.\n[0:20] Riley: All in favor? That\'s three. It passes.\n[4:00] Casey: I move to wait on the fence.\n[4:05] Riley: No second? Then it fails.');
+  const line = (text: string) => finishMinutes(text, parts).split('\n')[0];
+  assert.equal(line('! Motion to approve the paint, by Casey, seconded by Morgan. Passed, 3 to 0. [P1]'), '! Motion to approve the paint, by Casey, seconded by Morgan. Passed, 3 to 0. [0:03 to 4:00] [check: the motion and the vote]');
+  assert.equal(line('! Motion to approve the paint, by Riley, seconded by Morgan. Passed, 5 to 0. [P1]'), "! Motion to approve the paint, seconded by Morgan. Passed. [0:03 to 4:00] [check: the motion and the vote. The recording doesn't back up who moved it or the count]");
+  assert.equal(line('! Motion to wait on the fence, by Casey, seconded by Riley. Failed. [P2]'), "! Motion to wait on the fence, by Casey. Failed. [4:00 to 4:05] [check: the motion and the vote. The recording doesn't back up who seconded it]");
+});
+
+test('amounts are heard however people say them', () => {
+  const said = (amount: string, text: string) => saysAmount(amount, [{ page: 1, text }]);
+  for (const words of ['It is forty-two hundred.', 'four thousand two hundred', 'four thousand, two hundred', 'the 4200 one', '4,200 even']) assert.ok(said('$4,200', words), words);
+  assert.ok(said('$2,861', 'the garages have two thousand eight sixty one'));
+  assert.ok(said('$2,861', 'twenty eight sixty one'));
+  assert.ok(said('$6,127', 'sixty one twenty seven'));
+  assert.ok(said('$24,000', 'twenty four thousand'));
+  assert.ok(said('$318', 'three hundred and eighteen'));
+  assert.ok(!said('$4,200', 'one hundred forty two hundred'));
+  assert.ok(!said('$4,200', 'forty two'));
+  assert.ok(!said('$4,200.50', 'forty two hundred'));
+});
+
+test('the motion to adjourn is shown once, at the end, with when the meeting ended', async () => {
+  const { env, db, meeting } = await desk();
+  const text = '# Trees\n- The board looked at bids.\n> Casey: call them.\n\n# Adjournment\n! Motion to adjourn, by Morgan, seconded by Casey. Passed.';
+  await addMinutes(db, { meetingId: meeting, details, text, by: 'person' }, staff);
+  const html = (await page(env, '/desk/board/minutes/1')).match(/<article[\s\S]*<\/article>/)![0];
+  assert.equal(html.match(/Adjournment/g)!.length, 1);
+  assert.match(html, /Action items[\s\S]*Adjournment<\/h3><p class="motion">[\s\S]*Motion to adjourn[\s\S]*The meeting ended at 7:12 PM/);
 });
 
 test('minutes read back as topics, decisions and tasks', () => {

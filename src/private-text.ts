@@ -42,7 +42,7 @@ const NOT_A_PERSON = words(`
   bank banks credit union law legal counsel attorney attorneys partners group company co inc llc corp corporation services service solutions systems supply design designs studio enterprises brothers sons associates professional
   city county state federal town district department authority utility public central resource resources grant survey conservation
   north south east west northern southern eastern western upper lower
-  street streets lane circle drive road avenue court way place boulevard trail park pool clubhouse playground creek pond lake
+  street streets lane circle drive road avenue court way place boulevard trail park pool clubhouse playground creek pond lake river mountain mountains valley canyon prairie
   restriction restrictions communication communications request requests pending possible possibly proposed broken new old current previous general administrative administration
   street st ln cir dr rd ave ct blvd pl
 `);
@@ -54,6 +54,14 @@ const STARTERS = words(`
   after again all also although and any are because been before being both but can could did do does due during each either every few had has have here how however is may might more most much must no nor not now off other out over please same should still very what would yes
   met sent spoke set cut held gave got made took wrote told found asked let kept paid put read ran saw left began begun brought sought
 `);
+
+/** How people start a sentence when they talk. "Hi Dana" is a greeting and a name, not a full name. */
+const SPOKEN = words(`
+  hi hello hey yeah yep yup nope ok okay alright um uh oh ah thanks thank sorry well right sure great good perfect absolutely exactly
+`);
+
+/** "I'm" and "Don't" start with a capital and are never a name. */
+const CONTRACTION = /^(?:i|you|he|she|it|we|they|that|there|this|these|what|who|where|how|let|here)['’](?:m|ll|ve|re|d|s)$|n['’]t$/i;
 
 /** Common given names, to spot a person where every word is capitalized, such as in a list of titles. */
 const GIVEN = words(`
@@ -80,7 +88,7 @@ const ACCOUNT_MATTER = /\b(delinquen\w*|past due|balances?|owes?|owed|owing|unpa
 const CLOSED = /\b(?:executive session|closed session|attorney|legal counsel|lawsuit|litigation|delinquen\w*|past due|liens?|foreclos\w*|(?:sent|send|turned over|went|gone|go) to collections?|in collections|payment plan|bankrupt\w*)\b/i;
 export const soundsPrivate = (text: string) => CLOSED.test(text) || text.includes(HELD_LINE);
 
-const CONTACT = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?<![\d-])(?:\+?1[-. ])?(?:\(\d{3}\)\s?|\d{3}[-. ])?\d{3}[-.]\d{4}(?![\d-])/g;
+const CONTACT = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?<![\d-])(?:\+?1[-. ])?(?:\(\d{3}\)\s?|\d{3}[-. ])?\d{3}[-.]\d{4}(?![\d-])|(?<![\d-])\d{3}[-.]\d{3}[-.]\d{4,6}(?![\d-])/g;
 
 function takeAddresses(text: string, count: () => void): string {
   return text.replace(ADDRESS, (all, number: string, first: string, second: string | undefined, street: string | undefined) => {
@@ -131,7 +139,7 @@ function tokensOf(text: string): Token[] {
       text: m[0],
       word: bare(m[0]),
       start: m.index,
-      capital: /^\p{Lu}[\p{Ll}'’]/u.test(m[0]) || /^\p{Lu}\.$/u.test(m[0]),
+      capital: (/^\p{Lu}[\p{Ll}'’]/u.test(m[0]) && !CONTRACTION.test(m[0])) || /^\p{Lu}\.$/u.test(m[0]),
       first: !before || (/[.!?:;•–—]$/.test(before) && !/\b\p{Lu}\.$/u.test(before)),
     });
   }
@@ -141,8 +149,42 @@ function tokensOf(text: string): Token[] {
 /** Endings a company's name is often written without. */
 const COMPANY_ENDING = new Set(['llc', 'inc', 'co', 'corp', 'ltd', 'company', 'corporation']);
 
-/** Finds where a known name stands complete in a text. Part of one, such as the first name it shares with an owner, doesn't count. */
-function knownFinder(known: string[]): (tokens: Token[], text: string) => Set<number> {
+/** How a name sounds, more or less, so that a recorder's "Catherine" is still "Kathryn". Too short a name says nothing. */
+function soundOf(word: string): string {
+  const first = /^[aeiou]/.test(word) ? word[0] : '';
+  const key = first + word.replace(/ph/g, 'f').replace(/gh/g, '').replace(/ck/g, 'k').replace(/c(?=[eiy])/g, 's').replace(/g(?=[eiy])/g, 'j').replace(/[cq]/g, 'k').replace(/z/g, 's').replace(/[^a-z]|[aeiouyh]/g, '').replace(/(.)\1+/g, '$1');
+  return key.length > 1 ? key : '';
+}
+
+interface FirstNames {
+  /** The words of each known person's name after the first, under the first one. */
+  words: Map<string, Set<string>>;
+  sounds: Set<string>;
+}
+
+/** The first names of the people among the known names. A company's first word isn't one. */
+function firstNamesOf(known: string[]): FirstNames {
+  const out: FirstNames = { words: new Map(), sounds: new Set() };
+  for (const entry of known) {
+    const parts = tokensOf(entry);
+    // "Riley Stone" is a person, though stone is a thing, too. "Harbor Stone" could be either, so it isn't.
+    const given = parts.length > 0 && GIVEN.has(parts[0].word);
+    if (parts.length > 3 || parts.some((t) => !t.capital) || (parts.length === 1 && !given) || (!(given && parts.length === 2) && parts.some((t) => NOT_A_PERSON.has(t.word)))) continue;
+    const [first, ...rest] = parts.map((t) => t.word);
+    if (!first) continue;
+    out.words.set(first, new Set([...(out.words.get(first) || []), ...rest]));
+    if (soundOf(first)) out.sounds.add(soundOf(first));
+  }
+  return out;
+}
+
+type KnownFinder = (tokens: Token[], text: string, first?: FirstNames) => Set<number>;
+
+/**
+ * Finds where a known name stands complete in a text. Part of one, such as the first name it shares with an owner, doesn't
+ * count, unless `first` is given: then a known person's first name on its own does, too.
+ */
+function knownFinder(known: string[]): KnownFinder {
   // Each name as its words, under the first one, longest first.
   const names = new Map<string, string[][]>();
   const add = (parts: string[]) => {
@@ -156,7 +198,7 @@ function knownFinder(known: string[]): (tokens: Token[], text: string) => Set<nu
       if (parts.length > 2 && COMPANY_ENDING.has(parts[parts.length - 1])) add(parts.slice(0, -1));
     }
   }
-  return (tokens, text) => {
+  return (tokens, text, first) => {
     const kept = new Set<number>();
     const end = (t: Token) => t.start + t.text.length;
     // The words of a name can have a dot, an "&" or a line's end between them, and not much more.
@@ -164,11 +206,15 @@ function knownFinder(known: string[]): (tokens: Token[], text: string) => Set<nu
     const mayBeName = (t: Token | undefined) => Boolean(t?.capital) && !NOT_A_PERSON.has(t!.word) && !(t!.first && !GIVEN.has(t!.word));
     const touch = (a: Token, b: Token) => !text.slice(end(a), b.start).trim();
     for (let i = 0; i < tokens.length; i++) {
-      const parts = names.get(tokens[i].word)?.find((p) => runs(i, p));
+      const { word, capital } = tokens[i];
+      const called = Boolean(first && capital && (first.words.has(word) || first.sounds.has(soundOf(word))));
+      const parts = names.get(word)?.find((p) => runs(i, p)) || (called ? [word] : null);
       if (!parts) continue;
       const [before, after] = [tokens[i - 1], tokens[i + 1]];
+      // Recorders write a word twice when someone starts over: "Riley Riley's back already".
+      const other = (t: Token | undefined) => mayBeName(t) && t!.word !== word;
       // One word on its own, such as a company called "Juniper", isn't complete inside "Juniper Brooks".
-      if (parts.length === 1 && ((mayBeName(before) && touch(before, tokens[i])) || (mayBeName(after) && touch(tokens[i], after)))) continue;
+      if (parts.length === 1 && ((other(before) && touch(before, tokens[i])) || (other(after) && touch(tokens[i], after)))) continue;
       for (let n = 0; n < parts.length; n++) kept.add(tokens[i + n].start);
       i += parts.length - 1;
     }
@@ -177,9 +223,9 @@ function knownFinder(known: string[]): (tokens: Token[], text: string) => Set<nu
 }
 
 /** Where a person's name seems to be, as [start, end) in the text, and the words in it. */
-function findNames(text: string, knownIn: ReturnType<typeof knownFinder>): Array<{ from: number; to: number; words: string[] }> {
+function findNames(text: string, knownIn: KnownFinder, first: FirstNames): Array<{ from: number; to: number; words: string[] }> {
   const tokens = tokensOf(text);
-  const known = knownIn(tokens, text);
+  const known = knownIn(tokens, text, first);
   const caps = tokens.filter((t) => t.capital).length;
   // Where most words have capitals, such as "Trellis Removal", a capital says nothing: ask for a given name too.
   const titled = tokens.length > 0 && caps / tokens.length > 0.6;
@@ -188,9 +234,10 @@ function findNames(text: string, knownIn: ReturnType<typeof knownFinder>): Array
   const close = () => {
     const [head] = run;
     // "Scheduled Dana Reed": the verb that starts a sentence isn't part of the name.
-    if (head?.first && !GIVEN.has(head.word) && (STARTERS.has(head.word) || (run.length !== 2 && !titled) || /(ed|ing)$/.test(head.word))) run = run.slice(1);
+    const greeted = Boolean(head?.first) && SPOKEN.has(head.word);
+    if (head?.first && !GIVEN.has(head.word) && (greeted || STARTERS.has(head.word) || (run.length !== 2 && !titled) || /(ed|ing)$/.test(head.word))) run = run.slice(1);
     const names = run.filter((t) => t.word.length > 1);
-    if (names.length >= 2 && (!titled || GIVEN.has(names[0].word))) {
+    if ((names.length >= 2 && (!titled || GIVEN.has(names[0].word))) || (greeted && names.length === 1 && GIVEN.has(names[0].word))) {
       const last = run[run.length - 1];
       found.push({ from: run[0].start, to: last.start + last.text.replace(/['’]s?$|\.$/, '').length, words: names.map((t) => t.word) });
     }
@@ -224,16 +271,19 @@ export function mayName(text: string, known: string[] = []): boolean {
 /** Takes names and addresses out of each of several texts. A name found in one is taken out of all, given name alone included. */
 export function cleanTexts(texts: string[], { known = [] }: CleanOptions = {}): CleanText[] {
   const knownIn = knownFinder(known);
+  const first = firstNamesOf(known);
   const counts = texts.map(() => 0);
   let out = texts.map((t, i) => takeAddresses(t.replace(CONTACT, () => ((counts[i] += 1), CONTACT_REMOVED)), () => (counts[i] += 1)));
   const people = new Set<string>();
   out = out.map((t, i) => {
     let next = '';
     let at = 0;
-    for (const n of findNames(t, knownIn)) {
+    for (const n of findNames(t, knownIn, first)) {
       next += t.slice(at, n.from) + NAME_REMOVED;
       at = n.to;
       counts[i] += 1;
+      // Two directors' names with nothing between them, "Riley Morgan", are most likely the two of them.
+      if (n.words.every((w) => first.words.has(w) || first.sounds.has(soundOf(w)))) continue;
       for (const w of n.words) people.add(w);
     }
     return next + t.slice(at);

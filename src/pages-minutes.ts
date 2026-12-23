@@ -6,7 +6,7 @@ import { showDate } from './clocks.ts';
 import { meetingHref, type BoardItem, type DecisionRow } from './board.ts';
 import type { FiledRow } from './intake.ts';
 import { escapeHtml as e } from './markdown.ts';
-import { meetingFor, MINUTES_MAX, minutesTopics, outcomeOf, peopleIn, withoutPlaces, type CleanPart, type FollowUp, type MinutesDetails, type MinutesRow, type NamedMeeting } from './minutes.ts';
+import { meetingFor, MINUTES_MAX, minutesTopics, outcomeOf, peopleIn, withoutPlaces, type CleanPart, type FollowUp, type MinutesDetails, type MinutesRow, type MinutesTopic, type NamedMeeting } from './minutes.ts';
 import { clip, problemsBox, projectHref, shell, type BoardContext } from './pages-board.ts';
 import { stampText } from './pages-requests.ts';
 import { mayName } from './private-text.ts';
@@ -71,7 +71,7 @@ export function minutesDocument(pack: Pack, item: NamedMeeting | null, m: Omit<M
     ['Present', peopleIn(d.present).join('\n')], ['Absent', peopleIn(d.absent).join('\n')],
   ];
   const actions: Array<{ who: string; text: string }> = [];
-  const topics = minutesTopics(m.text)
+  const topicHtml = (list: MinutesTopic[]) => list
     .map((t) => {
       let html = t.title ? h(1, line(t.title)) : '';
       let points: string[] = [];
@@ -97,13 +97,17 @@ export function minutesDocument(pack: Pack, item: NamedMeeting | null, m: Omit<M
     })
     .join('');
   const state = m.status === 'approved' && m.approved_on ? `Approved by the board on ${e(longDay(m.approved_on))}.` : 'Draft for the board to review. Not approved yet.';
+  // The motion to adjourn goes last, with when the meeting ended.
+  const all = minutesTopics(m.text);
+  const closing = all.filter((t) => /^adjourn(?:ment|ed)?$/i.test(t.title) && t.lines.every((l) => l.kind !== 'action'));
+  const topics = topicHtml(all.filter((t) => !closing.includes(t)));
   const end = [d.ended ? `The meeting ended at ${e(d.ended.replace(/\.$/, ''))}.` : '', d.next ? `Next meeting: ${e(d.next.replace(/\.$/, ''))}.` : ''].filter(Boolean);
   return `${h(0, `${e(meeting?.title || 'Board meeting')}: minutes${m.status === 'approved' ? '' : ' (DRAFT)'}`)}
 <p><strong>${e(pack.community.name)}</strong><br>${state}</p>
 <dl>${facts.filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${e(v)}</dd>`).join('')}</dl>
 ${topics}
 ${actions.length ? `${h(1, 'Action items')}<table><thead><tr><th scope="col">Who</th><th scope="col">What</th></tr></thead><tbody>${actions.map((a) => `<tr><td>${a.who}</td><td>${a.text}</td></tr>`).join('')}</tbody></table>` : ''}
-${end.length ? `${h(1, 'Adjournment')}<p>${end.join(' ')}</p>` : ''}`;
+${topicHtml(closing)}${end.length ? `${closing.length ? '' : h(1, 'Adjournment')}<p>${end.join(' ')}</p>` : ''}`;
 }
 
 /** The document on its own, as a file Word and Google Docs open with its headings and table. */
@@ -222,7 +226,7 @@ function followUpSection(ctx: BoardContext, m: MinutesRow, links: FollowUpLink[]
 export interface MinutesView {
   meeting: BoardItem | null;
   links: FollowUpLink[];
-  /** It may name someone who isn't on the list of who was there. */
+  /** It may name an owner, or give an address. */
   names: boolean;
   /** Who wrote what's typed in the form, when a save was turned down. */
   typed?: { details: MinutesDetails; text: string };
@@ -241,7 +245,7 @@ export function minutesPage(pack: Pack, ctx: BoardContext, m: MinutesRow, v: Min
     : m.status === 'checked'
       ? `<p class="callout noprint"${news}>Checked by ${e(m.checked_by || '')} ${e(stampText(pack, m.checked_at || m.updated_at))}. The board can approve them now.</p>`
       : `<p class="callout noprint"${news}>Approved by the board on ${e(showDate(m.approved_on!))}. Recorded by ${e(m.approved_by || '')} ${e(stampText(pack, m.approved_at!))}.</p>`;
-  const names = v.names && m.status !== 'approved' ? '<p class="callout noprint"><strong>This may name someone who isn\'t on the list of who was there.</strong> Minutes usually say "an owner" instead.</p>' : '';
+  const names = v.names && m.status !== 'approved' ? '<p class="callout noprint"><strong>This may name an owner, or give an address.</strong> Minutes usually say "an owner" and leave the address out.</p>' : '';
   const files = `<div class="actions noprint"><a class="btn outline" href="${here}.html">Download for Word or Google Docs</a></div>`;
   const now = v.typed || m;
   const edit = ctx.canAct && m.status !== 'approved'
