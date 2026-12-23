@@ -289,6 +289,20 @@ export function readZones(answer: FemaAnswer): NonNullable<WeatherFacts['flood']
   return [...zones.values()].sort((a, b) => Number(b.high) - Number(a.high) || b.note.localeCompare(a.note));
 }
 
+/** The flood zones around the middle of the community, and the map panel they're on. `ask` answers for one of FEMA's layers, around the middle or right at it. An answer that isn't a list stops it, so that what was known stays. */
+export async function readFlood(ask: (layer: 28 | 3, around: boolean, fields: string) => Promise<FemaAnswer>): Promise<Pick<NonNullable<WeatherFacts['flood']>, 'zones' | 'panel' | 'effective'>> {
+  const list = async (...what: Parameters<typeof ask>) => {
+    const answer = await ask(...what);
+    if (!answer.features) throw new Error(answer.error?.message || 'FEMA sent no list');
+    return answer.features.map((f) => f.attributes);
+  };
+  const zones = readZones(await ask(28, true, 'FLD_ZONE,ZONE_SUBTY,SFHA_TF'));
+  // A neighboring county's panels can reach over the line, so only one from the same study as the zones counts.
+  const studies = new Set((await list(28, false, 'DFIRM_ID')).map((a) => a.DFIRM_ID));
+  const panel = (await list(3, false, 'FIRM_PAN,EFF_DATE,DFIRM_ID')).find((a) => studies.has(a.DFIRM_ID));
+  return { zones, panel: panel?.FIRM_PAN as string | undefined, effective: typeof panel?.EFF_DATE === 'number' ? new Date(panel.EFF_DATE).toISOString().slice(0, 10) : undefined };
+}
+
 // Writing to the database.
 
 export interface Have {
@@ -503,16 +517,11 @@ async function main(): Promise<void> {
   /** Flood zones around the middle of the community, from FEMA's current map. */
   const flood = async () => {
     const [up, over] = [FLOOD_FEET / 364_000, FLOOD_FEET / (364_000 * Math.cos((at[0] * Math.PI) / 180))];
-    const ask = async (layer: number, shape: string, fields: string) => JSON.parse(await must(`${FEMA}/${layer}/query?${shape}&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=${fields}&returnGeometry=false&f=json`)) as FemaAnswer;
     const box = `geometry=${[at[1] - over, at[0] - up, at[1] + over, at[0] + up].map((n) => n.toFixed(5)).join(',')}&geometryType=esriGeometryEnvelope`;
     const middle = `geometry=${at[1]},${at[0]}&geometryType=esriGeometryPoint`;
-    const zones = readZones(await ask(28, box, 'FLD_ZONE,ZONE_SUBTY,SFHA_TF'));
-    // A neighboring county's panels can reach over the line, so only one from the same study as the zones counts.
-    const studies = new Set((await ask(28, middle, 'DFIRM_ID')).features?.map((f) => f.attributes.DFIRM_ID));
-    const panel = (await ask(3, middle, 'FIRM_PAN,EFF_DATE,DFIRM_ID')).features?.find((f) => studies.has(f.attributes.DFIRM_ID))?.attributes;
-    const effective = typeof panel?.EFF_DATE === 'number' ? new Date(panel.EFF_DATE).toISOString().slice(0, 10) : undefined;
-    facts.push({ id: 'flood', value: { at, feet: FLOOD_FEET, zones, panel: panel?.FIRM_PAN, effective }, through: null });
-    said.push(`FEMA zones: ${zones.map((z) => z.zone).join(', ') || 'none mapped'}.`);
+    const found = await readFlood(async (layer, around, fields) => JSON.parse(await must(`${FEMA}/${layer}/query?${around ? box : middle}&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=${fields}&returnGeometry=false&f=json`)) as FemaAnswer);
+    facts.push({ id: 'flood', value: { at, feet: FLOOD_FEET, ...found }, through: null });
+    said.push(`FEMA zones: ${found.zones.map((z) => z.zone).join(', ') || 'none mapped'}.`);
   };
 
   let gaugesRead = true;

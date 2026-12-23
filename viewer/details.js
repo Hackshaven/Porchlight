@@ -119,7 +119,7 @@ export function pickOut(f) {
 export const grassBed = (l, f) => card(l.name, f.properties.title, [['Clumps counted', f.properties.count], ['Looks like', f.properties.kind]], f.properties.seen, l.cardNote);
 
 /** Which of a layer's shapes a building stands on, in words, the one painted on top first. */
-const standing = (l, h) => standsOn(area, h, l.geo).reverse().map(([f, share]) => `${f.properties.title || valueOf(l, f)}${share === 'part' ? ', under part of the building' : ''}`).join('; ') || 'None under this building';
+const standing = (l, h) => standsOn(area, h, l.geo).reverse().map(([f, share]) => `${f.properties.title || f.properties.who || f.properties.what || valueOf(l, f) || l.name}${share === 'part' ? ', under part of the building' : ''}`).join('; ') || 'None under this building';
 
 export function home(h, name) {
   const paint = (map.paint || []).find((g) => g.id === String(h.paint));

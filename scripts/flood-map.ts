@@ -11,12 +11,14 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { MapArea, MapLayer, MapManifest, Spot } from '../src/map.ts';
-import { inside, local, lonlat, onPolygon } from '../viewer/geo.js';
+import { inside, local, lonlat } from '../viewer/geo.js';
 import { FEMA, download } from './download.ts';
 
 const FILE = 'flood-zones.json';
 /** Zones that cover less of a community than this, in square meters, are only the ragged edge of a neighbor's. */
 const LEAST = 10;
+/** How many spots of a community's land to look up when asking which study it is in. */
+const SPOTS = 40;
 
 /** Each kind of zone, with the color it's painted, from the least risk to the most. */
 export const RISKS: Record<string, string> = {
@@ -66,27 +68,31 @@ export function cut(ring: Spot[], [x0, y0, x1, y1]: [number, number, number, num
   }, ring);
 }
 
-/** Square meters of the community that are on some polygons, counted a meter at a time. */
-function covered(a: MapArea, polygons: Spot[][][]): number {
-  let n = 0;
-  for (let x = 0.5; x < a.size[0]; x++) for (let y = 0.5; y < a.size[1]; y++) if (inside(a.outline, x, y) && polygons.some((rings) => onPolygon(a, rings, x, y))) n++;
-  return n;
-}
+/** Whether a spot is on any of these polygons. A spot in a hole is not. */
+const on = (polygons: Spot[][][], [x, y]: Spot) => polygons.some((rings) => rings.filter((ring) => inside(ring, x, y)).length % 2 === 1);
+/** Whether polygons cover enough of a piece of land to count. The land is given as spots a meter apart. */
+const covers = (polygons: Spot[][][], land: Spot[]) => land.filter((spot) => on(polygons, spot)).length >= LEAST;
 
+interface Found {
+  properties: Record<string, unknown>;
+  geometry: { type: string; coordinates: any } | null;
+}
 export interface Answer {
   error?: { message?: string };
   exceededTransferLimit?: boolean;
   properties?: { exceededTransferLimit?: boolean };
-  features?: Array<{ properties: Record<string, unknown>; geometry: { type: string; coordinates: any } | null }>;
+  features?: Found[];
 }
-/** Asks one of FEMA's map layers what is in a box of longitude and latitude (west, south, east, north). With `shapes`, only the flood zones, and their outlines. */
-export type Ask = (layer: 28 | 3, box: number[], fields: string, shapes: boolean) => Promise<Answer>;
+/** FEMA's map layers: the flood zones and the map panels. */
+type Source = 28 | 3;
+/** Asks one of them what is at some spots, or anywhere in the box around them when `shapes` is set. Then the answer has outlines, and leaves out the land with little risk. Spots are longitude and latitude. */
+export type Ask = (layer: Source, spots: Spot[], fields: string, shapes: boolean) => Promise<Answer>;
 
 export interface Panel {
   name: string;
   /** The day its map came into force. */
   since: string;
-  /** Whether it's the one for an area that has flood zones. */
+  /** Whether any of the community's flood zones are on it. */
   zones: boolean;
 }
 
@@ -95,40 +101,49 @@ export async function floodZones(areas: MapArea[], ask: Ask) {
   const features: Array<{ type: 'Feature'; properties: Zone; geometry: { type: 'MultiPolygon'; coordinates: Spot[][][] } }> = [];
   const panels: Panel[] = [];
   for (const a of areas) {
-    const read = async (layer: 28 | 3, spots: Spot[], fields: string, shapes = false) => {
-      const at = spots.map((p) => lonlat(a, p));
-      const [lon, lat] = [0, 1].map((k) => at.map((p) => p[k]));
-      const answer = await ask(layer, [Math.min(...lon), Math.min(...lat), Math.max(...lon), Math.max(...lat)], fields, shapes);
+    const read = async (layer: Source, spots: Spot[], fields: string, shapes = false) => {
+      const answer = await ask(layer, spots.map((p) => lonlat(a, p) as Spot), fields, shapes);
       if (!answer.features) throw new Error(answer.error?.message || 'FEMA’s answer had no features in it');
-      if (answer.exceededTransferLimit || answer.properties?.exceededTransferLimit) throw new Error(`FEMA has more zones around "${a.id}" than it sends at once`);
+      if (answer.exceededTransferLimit || answer.properties?.exceededTransferLimit) throw new Error(`FEMA has more around "${a.id}" than it sends at once`);
       return answer.features;
     };
     // A meter in from the edge, so that every shape starts inside its area.
     const [x1, y1] = [a.size[0] - 1, a.size[1] - 1];
-    const found = new Map<string, { zone: Zone; polygons: Spot[][][] }>();
-    for (const f of await read(28, [[1, 1], [x1, 1], [x1, y1], [1, y1]], 'FLD_ZONE,ZONE_SUBTY,SFHA_TF', true)) {
+    const box: Spot[] = [[1, 1], [x1, 1], [x1, y1], [1, y1]];
+    /** A shape's polygons in the area's meters, cut to the area. */
+    const here = ({ geometry: g }: Found): Spot[][][] => (!g ? [] : g.type === 'MultiPolygon' ? g.coordinates : [g.coordinates])
+      .map((rings: Spot[][]) => rings.map((ring) => cut(ring.slice(0, -1).map((p) => local(a, p) as Spot), [1, 1, x1, y1])).filter((ring) => ring.length > 2))
+      .filter((rings: Spot[][]) => rings.length);
+    const land: Spot[] = [];
+    for (let x = 0.5; x < a.size[0]; x++) for (let y = 0.5; y < a.size[1]; y++) if (inside(a.outline, x, y)) land.push([x, y]);
+
+    const found = new Map<string, { zone: Zone; polygons: Spot[][][]; studies: unknown[] }>();
+    for (const f of await read(28, box, 'FLD_ZONE,ZONE_SUBTY,SFHA_TF,DFIRM_ID', true)) {
       const zone = zoneOf(f.properties);
-      if (!zone || !f.geometry) continue;
-      const mine = found.get(zone.title) || { zone, polygons: [] };
+      const polygons = here(f);
+      if (!zone || !polygons.length) continue;
+      const mine = found.get(zone.title) || { zone, polygons: [], studies: [] };
       found.set(zone.title, mine);
-      for (const rings of (f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates : [f.geometry.coordinates]) as Spot[][][]) {
-        const kept = rings.map((ring) => cut(ring.slice(0, -1).map((p) => local(a, p) as Spot), [1, 1, x1, y1])).filter((ring) => ring.length > 2);
-        if (kept.length) mine.polygons.push(kept.map((ring) => [...ring, ring[0]].map((p) => lonlat(a, p).map((n) => Number(n.toFixed(7))) as Spot)));
-      }
+      mine.polygons.push(...polygons);
+      if (covers(polygons, land)) mine.studies.push(f.properties.DFIRM_ID);
     }
     const order = Object.keys(RISKS);
-    const drawn = [...found.values()].filter(({ polygons }) => covered(a, polygons) >= LEAST).sort((p, q) => order.indexOf(p.zone.risk) - order.indexOf(q.zone.risk));
+    const drawn = [...found.values()].filter(({ polygons }) => covers(polygons, land)).sort((p, q) => order.indexOf(p.zone.risk) - order.indexOf(q.zone.risk));
     for (const { zone, polygons } of drawn) {
-      features.push({ type: 'Feature', properties: zone, geometry: { type: 'MultiPolygon', coordinates: polygons } });
+      const coordinates = polygons.map((rings) => rings.map((ring) => [...ring, ring[0]].map((p) => lonlat(a, p).map((n) => Number(n.toFixed(7))) as Spot)));
+      features.push({ type: 'Feature', properties: zone, geometry: { type: 'MultiPolygon', coordinates } });
     }
-    // A neighboring county's panels can reach over the line, so only the ones from the same study as the zones count.
-    const middle = [0, 1].map((k) => a.outline.reduce((sum, p) => sum + p[k], 0) / a.outline.length) as Spot;
-    const studies = new Set((await read(28, [middle], 'DFIRM_ID')).map((f) => f.properties.DFIRM_ID));
-    for (const { properties: p } of await read(3, [middle], 'FIRM_PAN,EFF_DATE,DFIRM_ID')) {
-      if (!studies.has(p.DFIRM_ID) || typeof p.EFF_DATE !== 'number') continue;
-      const panel = panels.find((q) => q.name === p.FIRM_PAN) || { name: String(p.FIRM_PAN), since: new Date(p.EFF_DATE).toISOString().slice(0, 10), zones: false };
+
+    // A neighboring county's panels can reach over the line, so only the ones from the same study as the land's zones count.
+    const some = land.filter((_, i) => i % Math.ceil(land.length / SPOTS) === 0);
+    const studies = new Set([...drawn.flatMap((d) => d.studies), ...(await read(28, some, 'DFIRM_ID')).map((f) => f.properties.DFIRM_ID)]);
+    for (const f of await read(3, box, 'FIRM_PAN,EFF_DATE,DFIRM_ID', true)) {
+      const { FIRM_PAN: name, EFF_DATE: since, DFIRM_ID: study } = f.properties;
+      const sheet = here(f);
+      if (!studies.has(study) || typeof since !== 'number' || !covers(sheet, land)) continue;
+      const panel = panels.find((q) => q.name === name) || { name: String(name), since: new Date(since).toISOString().slice(0, 10), zones: false };
       if (!panels.includes(panel)) panels.push(panel);
-      panel.zones ||= drawn.length > 0;
+      panel.zones ||= drawn.some((d) => covers(sheet, land.filter((spot) => on(d.polygons, spot))));
     }
   }
   return { geo: { type: 'FeatureCollection' as const, features }, panels };
@@ -142,7 +157,7 @@ export function floodLayer({ geo, panels }: Awaited<ReturnType<typeof floodZones
     id: 'flood', group: 'Water', name: 'FEMA flood zones', kind: 'shapes', audience, data: FILE,
     by: 'risk', colors: Object.fromEntries(Object.entries(RISKS).filter(([risk]) => used.has(risk)).reverse()),
     opacity: 0.42, edge: true, homes: true,
-    source: `FEMA’s National Flood Hazard Layer, ${drawn.length > 1 ? 'panels' : 'panel'} ${drawn.map((p) => p.name).join(' and ')}`,
+    source: `FEMA’s National Flood Hazard Layer${drawn.length ? `, ${drawn.length > 1 ? 'panels' : 'panel'} ${drawn.map((p) => p.name).join(' and ')}` : ''}`,
     asOf: drawn.map((p) => p.since).sort().at(-1),
     note: 'Tap a home to see which zone its building stands on. FEMA’s lines can be off by several feet, and a letter from FEMA can take one building out of a zone.',
   };
@@ -153,22 +168,27 @@ async function main(): Promise<void> {
   const folder = join(resolve(process.env.PACK_DIR || join(root, 'packs', 'demo')), 'map');
   if (!existsSync(join(folder, 'map.json'))) throw new Error(`There is no map.json in ${folder}`);
   const map = JSON.parse(readFileSync(join(folder, 'map.json'), 'utf8')) as MapManifest;
-  const found = await floodZones(map.areas, async (layer, box, fields, shapes) => {
-    const wanted = shapes ? "SFHA_TF='T' OR FLD_ZONE='D' OR ZONE_SUBTY<>'AREA OF MINIMAL FLOOD HAZARD'" : '1=1';
-    const query = new URLSearchParams({ where: wanted, geometry: box.map((n) => n.toFixed(7)).join(','), geometryType: 'esriGeometryEnvelope', inSR: '4326', outSR: '4326', spatialRel: 'esriSpatialRelIntersects', outFields: fields, returnGeometry: String(shapes), f: 'geojson' });
+  const found = await floodZones(map.areas, async (layer, spots, fields, shapes) => {
+    const wanted = shapes && layer === 28 ? "SFHA_TF='T' OR FLD_ZONE='D' OR ZONE_SUBTY<>'AREA OF MINIMAL FLOOD HAZARD'" : '1=1';
+    const points = spots.map((p) => p.map((n) => Number(n.toFixed(7))));
+    const [lon, lat] = [0, 1].map((k) => points.map((p) => p[k]));
+    const place = shapes
+      ? { geometry: [Math.min(...lon), Math.min(...lat), Math.max(...lon), Math.max(...lat)].join(','), geometryType: 'esriGeometryEnvelope' }
+      : { geometry: JSON.stringify({ points }), geometryType: 'esriGeometryMultipoint' };
+    const query = new URLSearchParams({ where: wanted, ...place, inSR: '4326', outSR: '4326', spatialRel: 'esriSpatialRelIntersects', outFields: fields, returnGeometry: String(shapes), f: 'geojson' });
     const answer = await download(`${FEMA}/${layer}/query?${query}`);
     if (!answer) throw new Error('FEMA’s flood map service has moved');
     return JSON.parse(answer.toString('utf8')) as Answer;
   });
-  if (!found.panels.length) return void console.log('FEMA has no digital flood map for this place.');
+  if (!found.panels.length && !found.geo.features.length) return void console.log('FEMA has no digital flood map for this place.');
   const since = found.panels.map((p) => `${p.name}, in force since ${p.since}`).join('; ');
   if (!found.geo.features.length) return void console.log(`FEMA maps no flood zone on this land (${since}), so there is nothing to draw. If map.json has a flood layer, take it out.`);
   writeFileSync(join(folder, FILE), JSON.stringify(found.geo));
-  console.log(`Wrote ${join(folder, FILE)}: ${found.geo.features.map((f) => f.properties.title).join(', ')}. FEMA panel ${since}.`);
+  console.log(`Wrote ${join(folder, FILE)}: ${found.geo.features.map((f) => f.properties.title).join(', ')}. FEMA panel ${since || 'not found'}.`);
   const layer = floodLayer(found, map.audience);
   const old = map.layers.find((l) => l.data === FILE);
   if (!old) return void console.log(`Put this in the layers of map.json, and choose who may see it:\n\n${JSON.stringify(layer, null, 2)}\n`);
-  if (old.asOf !== layer.asOf) console.log(`FEMA’s map is newer than the one in map.json. Change the layer’s asOf to ${layer.asOf} and its source to "${layer.source}".`);
+  if (layer.asOf && old.asOf !== layer.asOf) console.log(`FEMA’s map is newer than the one in map.json. Change the layer’s asOf to ${layer.asOf} and its source to "${layer.source}".`);
   const missing = Object.keys(layer.colors!).filter((risk) => !old.colors?.[risk]);
   if (missing.length) console.log(`Add to the layer’s colors: ${missing.map((risk) => `"${risk}": "${RISKS[risk]}"`).join(', ')}.`);
 }
