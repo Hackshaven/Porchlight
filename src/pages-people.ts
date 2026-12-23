@@ -90,7 +90,7 @@ ${paintOptions}
   const reqList = requests.length
     ? `<ul>${requests.map((r) => `<li><a href="/desk/r/${e(r.id)}">${e(r.id)}</a> ${e(r.title)} <small>${e(KINDS[r.kind].label)}</small> ${statusBadge(r.status)}</li>`).join('')}</ul>`
     : '<p>No requests on their page.</p>';
-  const body = main(`<p class="label"><a href="/desk">Staff desk</a> · <a href="/desk/people">People</a></p>
+  const body = main(`<p class="label"><a href="/desk">Staff desk</a> · <a href="/desk/people">People</a> · ${atDesk(staff)}</p>
 <h1 style="overflow-wrap:anywhere">${e(person.email)}</h1>
 ${noticeHtml}
 <div class="cols" style="margin-top:16px"><div>

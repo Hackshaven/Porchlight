@@ -12,8 +12,11 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { join, resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright-core';
 
-/** The pages to photograph. `signedIn` pages use the demo's made-up owner. */
-const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boolean }> = [
+/**
+ * The pages to photograph. `signedIn` pages use the demo's made-up owner. `requestsOnly` pages use
+ * the desk as someone who opens requests and nothing else. `status` is the answer to expect, if not 200.
+ */
+const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boolean; requestsOnly?: boolean; status?: number }> = [
   { name: 'home', title: 'Home', path: '/' },
   { name: 'explorer', title: 'Who fixes this?', path: '/explorer' },
   { name: 'explorer-part', title: 'Who fixes this? (gutters)', path: '/explorer?part=gutters' },
@@ -81,7 +84,10 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'board-reports-add', title: 'Add a report', path: '/desk/board/reports/add' },
   { name: 'board-feedback', title: 'Board room feedback', path: '/desk/board/feedback' },
   { name: 'board-import', title: 'Bring in a spreadsheet', path: '/desk/board/import?kind=project' },
-  { name: 'not-found', title: 'Page not found', path: '/no-such-page' },
+  { name: 'requests-only', title: 'The desk with requests only', path: '/desk', requestsOnly: true },
+  { name: 'requests-only-request', title: 'A request, with requests only', path: '/desk/r/M-0002', requestsOnly: true },
+  { name: 'requests-only-closed', title: 'A staff page closed to requests only', path: '/desk/board', requestsOnly: true, status: 403 },
+  { name: 'not-found', title: 'Page not found', path: '/no-such-page', status: 404 },
   { name: 'about', title: 'About the demo', path: '/demo' },
   { name: 'me', title: 'Your home', path: '/me', signedIn: true },
   { name: 'form-poll', title: 'A straw poll, signed in', path: '/forms/poll/new-mailbox-kiosks', signedIn: true },
@@ -165,7 +171,14 @@ async function photograph(browser: Browser, url: string): Promise<Map<string, Sh
     const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, isMobile: size.name === 'phone', reducedMotion: 'reduce' });
     const page = await context.newPage();
     let signedIn = false;
+    let requestsOnly = false;
     for (const p of PAGES) {
+      if (Boolean(p.requestsOnly) !== requestsOnly) {
+        const switched = await page.goto(`${url}/demo/desk${p.requestsOnly ? '?as=requests' : ''}`);
+        // The version before may not have this kind of sign-in, so it has no page to compare.
+        if (!switched?.ok()) continue;
+        requestsOnly = !requestsOnly;
+      }
       if (p.signedIn && !signedIn) {
         await page.goto(`${url}/signin`);
         await page.click('form[action="/demo/signin"] button');
@@ -272,7 +285,7 @@ try {
   for (const size of SIZES) {
     for (const p of PAGES) {
       const key = `${p.name}-${size.name}`;
-      const expected = p.name === 'not-found' ? 404 : 200;
+      const expected = p.status ?? 200;
       const [b, a] = [older.get(key), after.get(key)!];
       const [was, is] = [b?.status === expected, a.status === expected];
       const result: Result = { key, title: `${p.title}, ${size.title.toLowerCase()}`, state: was ? (is ? 'same' : 'gone') : 'new', share: 0, problems: [] };

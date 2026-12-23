@@ -215,6 +215,11 @@ test('the Worker takes email only for a site that has turned it on', async () =>
   await worker.email(off as never, { ...env, INTAKE_ADDRESS: undefined } as Env);
   assert.match(off.out.rejected, /doesn't take mail/);
   assert.equal(await countItems(env.DB!, staff), 1);
+  // Someone moved to requests only can't open the inbox any more, so it stops filling.
+  const moved = message(to, plain('Hello', 'Words.'));
+  await worker.email(moved as never, { ...env, REQUEST_STAFF_EMAILS: staff } as Env);
+  assert.match(moved.out.rejected, /doesn't take mail/);
+  assert.equal(await countItems(env.DB!, staff), 1);
 });
 
 // ---- The inbox
