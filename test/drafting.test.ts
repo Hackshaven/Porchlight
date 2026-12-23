@@ -87,7 +87,7 @@ test('minutes from the paid AI: what is sent, how, and who the page says wrote t
   const { env, calls, meeting } = await desk();
   const add = `/desk/board/minutes/new?meeting=${meeting}`;
   const choose = await (await post(env, add, { step: 'look', present: SAMPLE_DETAILS.present, paste: SAMPLE_TRANSCRIPT })).text();
-  assert.match(choose, /They go through Cloudflare to Claude Sonnet 5\.6, an AI made by Anthropic\./);
+  assert.match(choose, /It also gets the list of who was there and the names of the board(?:'|&#39;)s projects\. All of it goes through Cloudflare to Claude Sonnet 5\.6, an AI made by Anthropic\./);
   let to = '';
   const log = await logged(async () => (to = (await post(env, add, minutes)).headers.get('location') || ''));
   assert.equal(to, '/desk/board/minutes/1');
@@ -109,7 +109,13 @@ test('when the paid AI turns a draft away, the usual one writes it and the page 
   const cases: Array<[unknown, string]> = [
     [limit, '2045'],
     [Object.assign(new Error('Riley said the prompt is too long'), { name: 'AiGatewayError' }), 'AiGatewayError'],
+    // Lower-case words alone look like a stop reason.
+    [new Error('riley has unpaid dues'), 'Error'],
+    [Object.assign(new Error('no'), { name: 'Riley has unpaid dues' }), 'Error'],
+    [claude('', 'riley has unpaid dues'), 'no answer'],
     [claude('', 'refusal'), 'refusal'],
+    [claude(' \n'), 'blank'],
+    [{ ...claude(''), content: [] }, 'blank'],
     [claude(DRAFT, 'max_tokens'), 'max_tokens'],
     [{ error: 'something new' }, 'no answer'],
   ];
@@ -123,14 +129,28 @@ test('when the paid AI turns a draft away, the usual one writes it and the page 
     assert.match(html, /the site(?:'|&#39;)s usual AI wrote it/);
     assert.match(html, /Drafted by an AI \(Gemma 4\)/);
     assert.ok(log.includes(`"turnedAway":"${reason}"`), log);
-    assert.doesNotMatch(log, /Riley/, 'an error can quote what was sent');
+    assert.doesNotMatch(log, /riley/i, 'an error can quote what was sent');
+    assert.equal(log.includes('"tokensRead":9000,"tokensWritten":700'), Boolean((answer as { usage?: unknown }).usage), 'an answer that was not used is still paid for');
   }
+});
+
+test('when neither AI gives a draft, the log still has what the paid one cost', async () => {
+  const { env, meeting } = await desk(claude('', 'refusal'));
+  const { run } = env.AI!;
+  env.AI!.run = async (model, ...rest) => {
+    if (model.startsWith('@cf/')) throw new Error('out of capacity');
+    return run(model, ...rest);
+  };
+  let status = 0;
+  const log = await logged(async () => (status = (await post(env, `/desk/board/minutes/new?meeting=${meeting}`, minutes)).status));
+  assert.equal(status, 502);
+  assert.match(log, /"step":"failed".*"tokensRead":9000,"tokensWritten":700,"turnedAway":"refusal"/);
 });
 
 test('a packet summary uses the paid AI too', async () => {
   const { env, calls, meeting } = await desk(claude('# Trees\n- Pruning starts in March [P1]'));
   const add = `/desk/board/packets/new?meeting=${meeting}`;
-  assert.match(await (await post(env, add, { text: 'Tree pruning starts in March, the tree company says.' })).text(), /They go through Cloudflare to Claude Sonnet 5\.6/);
+  assert.match(await (await post(env, add, { text: 'Tree pruning starts in March, the tree company says.' })).text(), /All of it goes through Cloudflare to Claude Sonnet 5\.6/);
   const res = await post(env, add, { step: 'draft', 'page-0': '1', 'use-0': '1', 'text-0': 'Tree pruning starts in March, the tree company says.' });
   assert.equal(res.headers.get('location'), '/desk/board/packets/1');
   assert.deepEqual(calls.map((c) => c.model), [PAID.BOARD_AI_MODEL]);

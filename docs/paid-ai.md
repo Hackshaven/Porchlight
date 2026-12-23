@@ -13,7 +13,7 @@ It is off until someone sets it up. Residents' questions, and drafts of publishe
 
 ## What it costs
 
-Claude Sonnet 5.6 is $2 for a million tokens it reads and $10 for a million it writes, thinking included (Cloudflare's price list, December 2026), and Cloudflare adds 5% when you buy credit. A token is about four letters, or three with the newest models. By that arithmetic an hour's meeting costs about 10 cents, and the longest one the app takes less than 30. These are estimates: the app writes the real counts to the Worker's log as `tokensRead` and `tokensWritten`.
+Claude Sonnet 5.6 is $2 for a million tokens it reads and $10 for a million it writes, thinking included (Cloudflare's price list, December 2026), and Cloudflare adds 5% when you buy credit. A token is about four letters, or three with the newest models. By that arithmetic an hour's meeting costs about 10 cents, and the longest one the app takes less than 30. These are estimates: the app writes the real counts to the Worker's log as `tokensRead` and `tokensWritten`, also for an answer it couldn't use.
 
 ## Set it up
 
@@ -36,7 +36,7 @@ Then give the Worker both settings:
 "vars": { "BOARD_AI_MODEL": "anthropic/claude-sonnet-5.6", "BOARD_AI_GATEWAY": "board" }
 ```
 
-Try it with a made-up transcript first. The page where you tick the parts should name Claude, and so should the draft. If it doesn't, a setting is missing or the model isn't one the app can use. If the draft says the free AI wrote it, look for `turnedAway` in the Worker's log: `2045` is the spending limit.
+Try it with a made-up transcript first. The page where you tick the parts should name Claude, and so should the draft. If it doesn't, a setting is missing or the model isn't one the app can use. If the draft says the free AI wrote it, look for `turnedAway` in the Worker's log: `2045` is the spending limit. It holds a code or a kind of error and never the message, which can quote what was sent.
 
 To stop, take either setting out.
 

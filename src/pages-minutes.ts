@@ -191,7 +191,7 @@ export function choosePartsPage(pack: Pack, ctx: BoardContext, m: BoardItem, det
     : '';
   const inner = `${crumb(m)}<h1>Choose what the AI reads</h1>${problemsBox(problems)}
 <p>${parts.length} part${parts.length === 1 ? '' : 's'} to choose from. ${removed ? `${removed} name${removed === 1 ? ' or contact detail was' : 's and contact details were'} taken out.` : parts.some((p) => /\[(?:name|address|contact) removed\]/.test(p.text)) ? 'Names and contact details were already taken out when it was filed.' : 'No names or contact details were found to take out.'}</p>
-<p class="callout"><strong>The AI reads the parts you tick, as they're shown here.</strong> ${reader ? `${e(reader)} ` : ''}Untick anything from a closed session, talk from before and after the meeting, and anything about one owner. Open a part to change its text.${closed ? ` ${closed === 1 ? 'One part sounds' : `${closed} parts sound`} private, so ${closed === 1 ? 'it starts' : 'they start'} unticked.` : ''}</p>
+<p class="callout"><strong>The AI reads the parts you tick, as they're shown here.</strong> It also gets the list of who was there and the names of the board's projects. ${reader ? `${e(reader)} ` : ''}Untick anything from a closed session, talk from before and after the meeting, and anything about one owner. Open a part to change its text.${closed ? ` ${closed === 1 ? 'One part sounds' : `${closed} parts sound`} private, so ${closed === 1 ? 'it starts' : 'they start'} unticked.` : ''}</p>
 <form method="post" action="${e(newMinutesHref(m))}" enctype="multipart/form-data"><input type="hidden" name="step" value="draft">${hiddenDetails(details)}
 ${people}
 <h2>The recording</h2>

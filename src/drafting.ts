@@ -41,15 +41,15 @@ export function modelName(id: string): string {
   return words.slice(0, size < 0 ? undefined : size).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
 }
 
-/** Where the ticked parts go, for the page where someone ticks them. Blank when they stay with Cloudflare. */
-export const whoReads = (ai: BoardAi | undefined) => (ai?.paid ? `They go through Cloudflare to ${modelName(ai.paid.model)}, an AI made by Anthropic.` : '');
+/** Where it all goes, for the page where someone ticks what the AI reads. Blank when they stay with Cloudflare. */
+export const whoReads = (ai: BoardAi | undefined) => (ai?.paid ? `All of it goes through Cloudflare to ${modelName(ai.paid.model)}, an AI made by Anthropic.` : '');
 
 export interface Drafted {
   text: string;
   /** The model that wrote it. */
   model: string;
   neurons: number;
-  /** What the paid model read and wrote, which is what it charges for. */
+  /** What the paid model read and wrote, which is what it charges for, even when its answer wasn't used. */
   tokens?: { read: number; wrote: number };
   /** Why the paid model didn't write it: a code or a kind of error, never its message. */
   turnedAway?: string;
@@ -63,26 +63,42 @@ const TOO_LATE = 30_000;
 
 type Message = { role: string; content: string };
 
-/** Claude's answer, or an error when it declined or ran out of room: half a meeting's minutes would read as all of it. */
-function claudeAnswer(result: unknown): { text: string; tokens: { read: number; wrote: number } } {
+/** The ways Claude can stop short of a whole answer. The log names only these, since anything else could be quoting the meeting. */
+const STOPS = ['refusal', 'max_tokens', 'model_context_window_exceeded', 'pause_turn', 'stop_sequence', 'tool_use'];
+
+/** An answer that can't be used, with what it cost. */
+class NoDraft extends Error {
+  reason: string;
+  tokens: Drafted['tokens'];
+  constructor(reason: string, tokens: Drafted['tokens']) {
+    super(reason);
+    this.reason = reason;
+    this.tokens = tokens;
+  }
+}
+
+/** Claude's answer, or an error when it declined, said nothing or ran out of room: half a meeting's minutes would read as all of it. */
+function claudeAnswer(result: unknown): { text: string; tokens: Drafted['tokens'] } {
   const r = result as { content?: Array<{ type?: unknown; text?: unknown }>; stop_reason?: unknown; usage?: Record<string, unknown> } | null;
-  if (r?.stop_reason !== 'end_turn' || !Array.isArray(r.content)) throw new Error(String(r?.stop_reason || 'no answer'));
-  const count = (k: string) => Number(r.usage?.[k]) || 0;
-  return {
-    text: r.content.map((b) => (b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join(''),
-    tokens: { read: count('input_tokens') + count('cache_creation_input_tokens') + count('cache_read_input_tokens'), wrote: count('output_tokens') },
-  };
+  const count = (k: string) => Number(r?.usage?.[k]) || 0;
+  const tokens = r?.usage ? { read: count('input_tokens') + count('cache_creation_input_tokens') + count('cache_read_input_tokens'), wrote: count('output_tokens') } : undefined;
+  if (r?.stop_reason !== 'end_turn' || !Array.isArray(r.content)) throw new NoDraft(STOPS.find((s) => s === r?.stop_reason) || 'no answer', tokens);
+  const text = r.content.map((b) => (b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('');
+  if (!text.trim()) throw new NoDraft('blank', tokens);
+  return { text, tokens };
 }
 
-/** Enough of an error to look up, and nothing it might quote: "2045", "refusal", "AiGatewayError". */
+/** Enough of an error to look up, and none of its message, which can quote what was sent: "2045", "refusal", "AiGatewayError". */
 function kindOf(error: unknown): string {
-  const { message = '', name = 'Error' } = (error ?? {}) as { message?: string; name?: string };
-  return /^\s*(\d{3,5})\b/.exec(message)?.[1] || (/^[a-z_ ]{1,40}$/.test(message) ? message : name);
+  if (error instanceof NoDraft) return error.reason;
+  const { message = '', name = '' } = (error ?? {}) as { message?: string; name?: string };
+  return /^\s*(\d{3,5})\b/.exec(message)?.[1] || (/^[A-Z][A-Za-z]{0,30}Error$/.test(name) ? name : 'Error');
 }
 
-/** Asks for a draft. Throws when no model gives one. */
+/** Asks for a draft. Its text is blank when no model gives one. */
 export async function askForDraft(o: BoardAi, messages: Message[], room: number, wait: number): Promise<Drafted> {
-  let turnedAway: string | undefined;
+  /** What the paid model leaves behind when it doesn't write the draft. */
+  let paid: Pick<Drafted, 'tokens' | 'turnedAway'> = {};
   if (o.paid) {
     const started = Date.now();
     try {
@@ -99,12 +115,16 @@ export async function askForDraft(o: BoardAi, messages: Message[], room: number,
       );
       return { text, model: o.paid.model, neurons: 0, tokens };
     } catch (error) {
-      if (Date.now() - started > TOO_LATE) throw error;
-      turnedAway = kindOf(error);
+      paid = { tokens: error instanceof NoDraft ? error.tokens : undefined, turnedAway: kindOf(error) };
+      if (Date.now() - started > TOO_LATE) return { text: '', model: o.paid.model, neurons: 0, ...paid };
     }
   }
-  const result = await withTimeout(o.ai.run(o.model, { messages, max_tokens: room, temperature: 0.2, chat_template_kwargs: { enable_thinking: false } }), wait);
-  return { text: replyText(result), model: o.model, neurons: neuronsOf(result), ...(turnedAway ? { turnedAway } : {}) };
+  try {
+    const result = await withTimeout(o.ai.run(o.model, { messages, max_tokens: room, temperature: 0.2, chat_template_kwargs: { enable_thinking: false } }), wait);
+    return { text: replyText(result), model: o.model, neurons: neuronsOf(result), ...paid };
+  } catch {
+    return { text: '', model: o.model, neurons: 0, ...paid };
+  }
 }
 
 /** What the log keeps about a draft: counts and names, no text. */
