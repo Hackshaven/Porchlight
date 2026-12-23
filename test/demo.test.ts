@@ -233,6 +233,10 @@ test('the samples are plainly made up and fit the demo community', () => {
   const parts = new Set(build.pack.maintenance!.parts.map((p) => p.id));
   const types = new Set(build.pack.community.homeTypes.map((t) => t.id));
   for (const r of REQUESTS) if (r.part) assert.ok(parts.has(r.part), `${r.id}: ${r.part}`);
+  for (const r of REQUESTS) {
+    const form = r.form?.typed;
+    for (const [field, value] of [['f-part', r.part], ['f-soon', r.urgency]] as const) if (form?.[field]) assert.equal(form[field][0], value, `${r.id}: ${field}`);
+  }
   for (const p of PEOPLE) if (p.home) assert.ok(types.has(p.home.type), p.id);
 });
 

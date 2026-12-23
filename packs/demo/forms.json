@@ -66,6 +66,58 @@
       ]
     },
     {
+      "id": "repair",
+      "title": "Repair request",
+      "summary": "Tell the board and the manager about something that is broken, leaking or worn out, at your home or in a shared area.",
+      "becomes": "request",
+      "kind": "maintenance",
+      "subject": "what",
+      "about": { "name": "required", "place": "required", "email": "optional", "phone": "optional" },
+      "sections": [
+        {
+          "title": "The problem",
+          "text": "The association looks after some things and owners look after others. [Who fixes this?](/explorer) shows which. If you can't tell, send this anyway.",
+          "fields": [
+            { "id": "what", "type": "text", "label": "What needs fixing?", "hint": "A few words, such as \"Gutter hanging loose over the garage\".", "required": true, "max": 90 },
+            { "id": "part", "type": "part", "label": "Which part is it?" },
+            { "id": "home", "type": "choice", "label": "What kind of home is it at?", "required": true, "options": ["Rowhome", "House", "None, it's in a shared area"] }
+          ]
+        },
+        {
+          "only": { "field": "home", "is": ["House"] },
+          "text": "Owners of houses look after the whole house, so this is usually yours to arrange. Send it if a shared area is involved, or if you aren't sure.",
+          "fields": []
+        },
+        {
+          "title": "What you see",
+          "fields": [
+            { "id": "describe", "type": "paragraph", "label": "What is happening?", "hint": "What you see or hear, where it is, and whether it's getting worse. Please leave out anyone else's private details.", "required": true },
+            { "id": "since", "type": "choice", "label": "When did it start?", "options": ["Today", "In the past week", "In the past month", "Longer ago", "I'm not sure"] },
+            { "id": "water", "type": "choice", "label": "Is water getting into a home?", "required": true, "options": ["No", "Yes, right now", "Yes, when it rains or snows", "I'm not sure"] }
+          ]
+        },
+        {
+          "only": { "field": "water", "is": ["Yes, right now"] },
+          "text": "**Please also call the after-hours line now, [555-0199](tel:555-0199).** This form isn't watched around the clock.",
+          "fields": []
+        },
+        {
+          "only": { "field": "water", "is": ["Yes, right now", "Yes, when it rains or snows"] },
+          "fields": [
+            { "id": "water-where", "type": "text", "label": "Where is it coming in, and what has it reached?", "hint": "Include a neighbor's home, if you know.", "required": true }
+          ]
+        },
+        {
+          "title": "The visit",
+          "fields": [
+            { "id": "soon", "type": "urgency", "label": "How soon does it need attention?", "required": true },
+            { "id": "access", "type": "text", "label": "Is there anything a crew should know before they come?", "hint": "Such as a locked gate or a dog. Please don't send codes." },
+            { "id": "files", "type": "files", "label": "Photos", "hint": "One from a few steps back and one close up help most." }
+          ]
+        }
+      ]
+    },
+    {
       "id": "rsvp",
       "title": "RSVP",
       "summary": "Tell us who's coming, so there's enough for everyone.",

@@ -4,7 +4,7 @@ A community pack can describe forms in one file, `forms.json`: an exterior chang
 
 ## Two kinds
 
-**A form that becomes a request** (`"becomes": "request"`) works like `/request`, with its own questions. Sending it makes a numbered request with a private tracking link, a place on the staff desk, files, emails and clocks ([requests.md](requests.md)). When a form has the `kind` "architectural", it takes that choice's place on `/request`, and old links to `/request?kind=architectural` go to the form.
+**A form that becomes a request** (`"becomes": "request"`) works like `/request`, with its own questions. Sending it makes a numbered request with a private tracking link, a place on the staff desk, files, emails and clocks ([requests.md](requests.md)). When a form has the `kind` "architectural", it takes that choice's place on `/request`, and old links to `/request?kind=architectural` go to the form. A form of kind "maintenance" does the same for repairs: it starts with the emergency note, asks for the place the problem is, and "Report a problem with this" on the "Who fixes this?" page opens it with that part picked.
 
 **A form that collects answers** (`"becomes": "answers"`) keeps every answer together on the desk, with totals and a download for a spreadsheet. `who` says who can fill it in:
 
@@ -35,6 +35,8 @@ A form with `"template": true` is a pattern. Staff start it from `/desk/forms` a
 ```json
 { "title": "Fence", "only": { "field": "change", "is": ["Fence or gate"] }, "fields": [] }
 ```
+
+A section can hold only `text`, with an empty `fields`, to say something that matters for one answer: who looks after that kind of home, or whom to call when water is coming in.
 
 It works without scripts. Paper and older browsers show every question with a line saying who it's for. An answer to a question that doesn't apply is dropped, and a required one is only required when it applies.
 
@@ -86,6 +88,8 @@ A field has an `id`, a `type`, a `label`, and optional `hint`, `required`, `max`
 | `choice`, `choices` | Pick one, or any number, from `options` |
 | `agree` | A box to tick beside a statement |
 | `files` | Photos and PDFs (requests only, one per form; needs the `FILES` bucket) |
+| `part` | A list of the parts in `maintenance.json` (requests only, one per form). The desk shows the part with a link to who looks after it |
+| `urgency` | Routine, soon or urgent (requests only, one per form). It becomes the request's urgency, which the desk list and the manager's email show. Without it, requests are routine |
 
 `note`, `text`, `label`, `hint` and `thanks` can hold links like `[paint colors](/paint)`. `npm run pack` checks all of it and says what to fix.
 

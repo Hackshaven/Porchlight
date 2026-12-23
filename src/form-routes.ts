@@ -13,7 +13,7 @@ import { toCsv } from './csv.ts';
 import { homeLabels, homesFor, type HomeRow } from './homes.ts';
 import { timeZoneOf } from './requests.ts';
 import {
-  answerCounts, answersFor, answerTable, changeForm, closedForms, closeForm, earlierAnswers, findForm, homeForStaff, homesThatCount, openForms, perHome, readAbout, readAnswers,
+  answerCounts, answersFor, answerTable, changeForm, closedForms, closeForm, earlierAnswers, findForm, homeForStaff, homesThatCount, inputName, openForms, partField, perHome, readAbout, readAnswers,
   removeAnswer, reopenForm, requestCounts, requestFrom, saveAnswers, startForm, totals, typedAgain, typedFrom, whoFor, type LiveForm, type Typed,
 } from './forms.ts';
 import { addPage, deskForm, deskForms, fillPage, formsPage, shutPage, startPage, thanksPage } from './pages-forms.ts';
@@ -94,6 +94,10 @@ export async function formRoutes(request: Request, url: URL, key: string | undef
       typed.email = [person.email];
       if (linked.size === 1) typed.place = [...linked.values()];
     }
+    // "Report a problem with this" brings the part it was pressed for.
+    const part = url.searchParams.get('part');
+    const asks = partField(form.def);
+    if (part && asks) typed[inputName(asks)] = [part];
     return page(typed, []);
   }
 
@@ -104,7 +108,7 @@ export async function formRoutes(request: Request, url: URL, key: string | undef
   const again = sending.chooseAgain(got.form);
   const tooMany = await sending.tooMany();
   if (tooMany.length) return page(typed, [...tooMany, ...again], 429);
-  const { answers, problems } = readAnswers(form.def, typed);
+  const { answers, problems } = readAnswers(form.def, typed, pack.maintenance?.parts);
   const { about, problems: aboutProblems } = readAbout(form.def, typed);
   problems.unshift(...aboutProblems);
   const home = perHome(form.def) ? homes.find((h) => h.id === typed.home?.[0]) : undefined;
