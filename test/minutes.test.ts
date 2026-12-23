@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SAMPLE_DETAILS, SAMPLE_MINUTES, SAMPLE_TRANSCRIPT, SAMPLE_WALK } from '../demo/minutes.ts';
 import type { DeskUser } from '../src/access.ts';
-import { addDecision, addItem, getItem, listDecisions } from '../src/board.ts';
+import { addDecision, addItem, getItem, listDecisions, updateItem } from '../src/board.ts';
 import { dueDate, today } from '../src/clocks.ts';
 import { handle, type Env } from '../src/index.ts';
 import { cleanParts, finishMinutes, followUps, getMinutes, listMinutes, minutesMessages, minutesTopics, nameSpeakers, outcomeOf, unnamedSpeakers, withoutPlaces, type MinutesDetails } from '../src/minutes.ts';
@@ -136,6 +136,33 @@ test('how a motion came out is read from its words', () => {
   assert.deepEqual(outcomeOf('Agreed by consensus to wait 10 to 14 days.'), { result: 'By consensus', vote: '' });
   assert.deepEqual(outcomeOf('Approved unanimously.'), { result: 'Passed', vote: 'Unanimous' });
   assert.deepEqual(outcomeOf('Motion to send the draft to owners.'), { result: '', vote: '' });
+  assert.deepEqual(outcomeOf('Motion to adjourn, by Morgan, seconded by Casey, passed 3-0.'), { result: 'Passed', vote: '3 to 0' });
+  assert.deepEqual(outcomeOf('Motion to approve the paint. The motion failed. The vote was 1 to 2.'), { result: 'Failed', vote: '1 to 2' });
+  assert.deepEqual(outcomeOf('The board tabled the bid until February.'), { result: 'Tabled', vote: '' });
+});
+
+test('what a motion is about is not taken for how it came out', () => {
+  const passed = { result: 'Passed', vote: '3 to 0' };
+  const blank = { result: '', vote: '' };
+  assert.deepEqual(outcomeOf('Motion to approve the contract starting 2027-01-05. Passed, 3 to 0.'), passed);
+  assert.deepEqual(outcomeOf('Motion to approve the contract starting 2027-01-05.'), blank);
+  assert.deepEqual(outcomeOf('Motion to approve the previously tabled pump proposal. Passed, 3 to 0.'), passed);
+  assert.deepEqual(outcomeOf('Motion to approve the previously tabled pump proposal.'), blank);
+  assert.deepEqual(outcomeOf('Motion to reconsider the fee the board approved.'), blank);
+  assert.deepEqual(outcomeOf('Motion to raise the fee from 10 to 12. Passed.'), { result: 'Passed', vote: '' });
+  assert.deepEqual(outcomeOf('Motion to make decisions by consensus. Failed, 1 to 2.'), { result: 'Failed', vote: '1 to 2' });
+  assert.deepEqual(outcomeOf('The board approved pruning 10 to 12 trees, 3 to 0.'), passed);
+});
+
+test('a date that was not said is marked, however it is written', () => {
+  const parts = partsOf('[0:03] Riley: Work starts 2027-01-05.\n[0:20] Casey: And the walk is February 9th.');
+  const note = (line: string) => /\[check: ([^\]]*)\]/.exec(finishMinutes(`- ${line} [P1]`, parts))?.[1] || '';
+  assert.equal(note('Work starts 2027-02-05.'), '2027-02-05 not heard there');
+  assert.equal(note('Work starts 1/6.'), '1/6 not heard there');
+  assert.equal(note('Work starts 1/5/2026.'), '1/5/2026 not heard there');
+  for (const same of ['2027-01-05', '1/5/27', '1/5', 'January 5', 'January 5th, 2027']) assert.equal(note(`Work starts ${same}.`), '', same);
+  assert.equal(note('The walk is 2/9.'), '');
+  assert.equal(note('The pipe is 3/4 inch, and the pump runs 24/7.'), '', 'a size is not a date');
 });
 
 // ---- From a transcript to approved minutes
@@ -289,6 +316,39 @@ test('checked minutes fill in the decision log, a project and a new project, and
   assert.equal((await getItem(db, 'project', 'G-1'))!.fields.next, 'Ask for bids.');
   assert.match(await page(env, '/desk/board/projects/new?minutes=1.1'), /value="Set the dates"/);
   assert.equal((await get(env, '/desk/board/projects/new?minutes=1.99')).status, 200, 'a line that is gone fills in nothing');
+});
+
+test('a decision counts as logged only when the log has the same words', async () => {
+  const { env, db, date, add } = await desk();
+  const motion = (amount: string) => `Motion to approve the Example Tree Care proposal for ${amount}, by Casey. Passed, 3 to 0.`;
+  const text = `# Trees\n! ${motion('$5,100')}\n! ${motion('$5,200')}`;
+  await post(env, `${add}&by=hand`, { present: 'Riley', text });
+  await post(env, '/desk/board/minutes/1', { ...(await editing(env, 1, text)), 'form-action': 'check' });
+  await addDecision(db, { decided_on: date, text: motion('$5,100'), result: 'Passed', vote: '3 to 0', project_id: null, source: null }, staff);
+  const shown = await page(env, '/desk/board/minutes/1');
+  assert.equal(shown.match(/Already in the decision log/g)!.length, 1);
+  assert.doesNotMatch(shown, /minutes=1\.0#record/);
+  assert.match(shown, /The log may already have it: "[^"]*\$5,100[^"]*"<\/p><a href="\/desk\/board\/decisions\?minutes=1\.1#record"/);
+});
+
+test("approved minutes keep the meeting's name and day when the calendar changes", async () => {
+  const { env, db, date, meeting, add } = await desk();
+  await post(env, `${add}&by=hand`, { present: 'Riley', text: '- Discussed.' });
+  await post(env, '/desk/board/minutes/1', { ...(await editing(env, 1, '- Discussed.')), 'form-action': 'check' });
+  await post(env, '/desk/board/minutes/1', { seen: '2', on: now, 'form-action': 'approve' });
+  const article = async () => (await page(env, '/desk/board/minutes/1')).match(/<article[\s\S]*<\/article>/)![0];
+  const before = await article();
+  assert.match(before, /Board meeting: minutes/);
+  const moved = dueDate(date, -3, 'calendar');
+  assert.deepEqual(await updateItem(db, 'date', meeting, { date: moved, title: 'Renamed meeting', category: 'Meeting' }, staff), []);
+  assert.equal(await article(), before);
+  const file = await get(env, '/desk/board/minutes/1.html');
+  assert.match(file.headers.get('content-disposition') || '', new RegExp(`minutes-${date}\\.html`));
+  assert.doesNotMatch(await file.text(), /Renamed/);
+  assert.doesNotMatch(await page(env, '/desk/board/minutes'), /Renamed/);
+
+  await post(env, '/desk/board/minutes/1', { 'form-action': 'reopen' });
+  assert.match(await article(), /Renamed meeting: minutes/, 'open for a correction, they follow the calendar again');
 });
 
 test('the download is a plain document without places, notes to staff or scripts', async () => {

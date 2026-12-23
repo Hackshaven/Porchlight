@@ -39,7 +39,15 @@ export interface MinutesRow {
   approved_on: string | null;
   approved_at: string | null;
   approved_by: string | null;
+  /** The meeting's name and day as the board approved them. Null until then. */
+  meeting_title: string | null;
+  meeting_date: string | null;
 }
+
+/** The meeting that minutes name. Approved minutes keep its name and day, whatever happens to the calendar. */
+export type NamedMeeting = Pick<BoardItem, 'title' | 'on_date'>;
+export const meetingFor = (m: Pick<MinutesRow, 'status' | 'meeting_title' | 'meeting_date'>, now: NamedMeeting | null): NamedMeeting | null =>
+  (m.status === 'approved' && m.meeting_date ? { title: m.meeting_title || 'Board meeting', on_date: m.meeting_date } : now);
 
 export const MINUTES_MAX = 40_000;
 export const DETAIL_KEYS: Array<keyof MinutesDetails> = ['time', 'place', 'present', 'absent', 'ended', 'next'];
@@ -232,21 +240,51 @@ export function followUps(text: string): FollowUp[] {
   return minutesTopics(text).flatMap((t) => t.lines.filter((l) => l.kind === 'motion' || l.kind === 'action').map((l) => ({ ...l, text: withoutPlaces(l.text).replace(CHECK, '').trim(), topic: t.title })));
 }
 
-/** How a motion came out, as far as its words say. */
+const RESULT_WORDS: Array<[string, string]> = [
+  ['by consensus', 'By consensus'],
+  ['failed|did not pass|didn[\'’]t pass|(?:was )?defeated|voted down', 'Failed'],
+  ['tabled|postponed|deferred', 'Tabled'],
+  ['ratified', 'Ratified'],
+  ['withdrawn|withdrew', 'Withdrawn'],
+  ['passed|carried|approved|adopted|accepted', 'Passed'],
+];
+const ANY_RESULT = RESULT_WORDS.map(([words]) => words).join('|');
+/** A count set off on its own: after a comma, "vote of" or the result, and before the end of the clause. */
+const COUNT = new RegExp(String.raw`(?:^|[,;:(]\s*|\b(?:${ANY_RESULT}|unanimously|vote|vote (?:of|was)|by|was)\s+)(\d{1,2}) ?(?:to|-|–) ?(\d{1,2})(?=\s*(?:[.,;:)]?(?:\s|$)|[-–]\d\b))(?!\s+(?!with\b|in favor\b|and\b|vote\b)[a-z])`, 'gi');
+/** How the board voted, in the ways minutes say it. */
+const TALLY = String.raw`(?:unanimously|by consensus|(?:by |on )?(?:a vote of )?\d{1,2} ?(?:to|-|–) ?\d{1,2}(?:[-–]\d)?)`;
+/**
+ * In a sentence that says what the motion is, its result can only be at the end, after a comma or
+ * before the count: "Motion to adjourn, by Casey, passed 3 to 0."
+ */
+const ENDING = new RegExp(String.raw`(?:[,;]\s+(?:and\s+)?(?:was\s+)?(?:unanimously\s+)?(?:${ANY_RESULT})|\b(?:${ANY_RESULT})(?=,?\s+${TALLY}))(?:,?\s+${TALLY})?(?:,? with [^,;]*)?[.!]?$`, 'i');
+/** Anywhere else, it follows who or what did it: "Passed", "The motion failed", "The board approved the bid". */
+const SAID = new RegExp(String.raw`(?:^|\b(?:motion|vote|board|directors|members|it|all|unanimously|agreed|was|were|and|then)\s+|,\s*)(?:(?:was|were|has|have|had|been|unanimously|agreed)\s+)*(${ANY_RESULT})\b`, 'i');
+
+/**
+ * How a motion came out, as far as its words say. What the motion is about can mention an earlier
+ * result, a range or a date, so only the words that tell its own outcome count. Blank when unsure.
+ */
 export function outcomeOf(text: string): { result: string; vote: string } {
-  const vote = /\b(\d{1,2}) ?(?:to|-|–) ?(\d{1,2})\b(?! ?(?:%|percent|days?|weeks?|months?|years?|feet|inches|hours?|homes?))/i.exec(text);
-  const result = /\bconsensus\b/i.test(text) ? 'By consensus'
-    : /\b(?:failed|did not pass|didn['’]t pass|defeated|voted down)\b/i.test(text) ? 'Failed'
-    : /\b(?:tabled|postponed|deferred)\b/i.test(text) ? 'Tabled'
-    : /\bratified\b/i.test(text) ? 'Ratified'
-    : /\bwithdrawn\b/i.test(text) ? 'Withdrawn'
-    : /\b(?:passed|carried|approved|unanimous(?:ly)?)\b/i.test(text) ? 'Passed' : '';
-  return { result, vote: vote ? `${vote[1]} to ${vote[2]}` : /\bunanimous(?:ly)?\b/i.test(text) ? 'Unanimous' : '' };
+  let result = '';
+  let vote = '';
+  // The outcome comes last: "Motion to take up the tabled bid. Passed, 3 to 0."
+  for (const sentence of text.trim().split(/(?<=[.!?;])\s+(?=[A-Z\d])/).reverse()) {
+    const about = /^(?:an? |the )?motion (?:to|by|that|for)\b/i.test(sentence) || /\bmoved (?:to|that)\b/i.test(sentence);
+    const said = about ? ENDING.exec(sentence)?.[0] || '' : sentence;
+    if (!said) continue;
+    const word = about ? new RegExp(`\\b(?:${ANY_RESULT})\\b`, 'i').exec(said)?.[0] : SAID.exec(said)?.[1];
+    if (word && !result) result = RESULT_WORDS.find(([words]) => new RegExp(`^(?:${words})$`, 'i').test(word))?.[1] || '';
+    const count = [...said.matchAll(COUNT)].pop();
+    if (!vote) vote = count ? `${count[1]} to ${count[2]}` : /\bunanimous(?:ly)?\b/i.test(said) ? 'Unanimous' : '';
+    if (result) break;
+  }
+  return { result, vote };
 }
 
 // ---- Keeping them
 
-const COLUMNS = 'id, meeting_id, details, text, drafted_by, revision, status, created_at, created_by, updated_at, updated_by, checked_at, checked_by, approved_on, approved_at, approved_by';
+const COLUMNS = 'id, meeting_id, details, text, drafted_by, revision, status, created_at, created_by, updated_at, updated_by, checked_at, checked_by, approved_on, approved_at, approved_by, meeting_title, meeting_date';
 type Row = Omit<MinutesRow, 'details'> & { details: string };
 const toMinutes = (r: Row): MinutesRow => ({ ...r, details: JSON.parse(r.details) as MinutesDetails });
 
@@ -288,10 +326,12 @@ export async function saveMinutes(db: Database, id: number, m: { details: Minute
   return Boolean(row);
 }
 
-/** Records that the board approved the checked minutes, as they were at the revision this person had `seen`. */
+/** Records that the board approved the checked minutes, as they were at the revision this person had `seen`, and which meeting they were of. */
 export async function approveMinutes(db: Database, id: number, on: string, seen: number, actor: string, now = new Date()): Promise<boolean> {
   const row = await db
-    .prepare("UPDATE board_minutes SET status = 'approved', revision = revision + 1, approved_on = ?, approved_at = ?, approved_by = ? WHERE id = ? AND revision = ? AND status = 'checked' AND removed_at IS NULL RETURNING id")
+    .prepare(`UPDATE board_minutes SET status = 'approved', revision = revision + 1, approved_on = ?, approved_at = ?, approved_by = ?,
+        meeting_title = (SELECT title FROM board_items WHERE kind = 'date' AND id = meeting_id), meeting_date = (SELECT on_date FROM board_items WHERE kind = 'date' AND id = meeting_id)
+      WHERE id = ? AND revision = ? AND status = 'checked' AND removed_at IS NULL RETURNING id`)
     .bind(on, stamp(now), actor, id, seen)
     .first<{ id: number }>();
   return Boolean(row);
@@ -300,7 +340,7 @@ export async function approveMinutes(db: Database, id: number, on: string, seen:
 /** Opens approved minutes for a correction. They go back to waiting for the board. */
 export async function reopenMinutes(db: Database, id: number, actor: string, now = new Date()): Promise<void> {
   await db
-    .prepare("UPDATE board_minutes SET status = 'checked', revision = revision + 1, approved_on = NULL, approved_at = NULL, approved_by = NULL, updated_at = ?, updated_by = ? WHERE id = ? AND status = 'approved' AND removed_at IS NULL")
+    .prepare("UPDATE board_minutes SET status = 'checked', revision = revision + 1, approved_on = NULL, approved_at = NULL, approved_by = NULL, meeting_title = NULL, meeting_date = NULL, updated_at = ?, updated_by = ? WHERE id = ? AND status = 'approved' AND removed_at IS NULL")
     .bind(stamp(now), actor, id)
     .run();
 }

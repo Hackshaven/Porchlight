@@ -5,7 +5,7 @@
 import PostalMime, { type Email } from 'postal-mime';
 import type { Database } from './db.ts';
 import { today } from './clocks.ts';
-import { addItem, addressUsed, ownerOf, tokenIn, type NewItem } from './intake.ts';
+import { addItems, addressUsed, ownerOf, tokenIn, type NewItem } from './intake.ts';
 import { readTranscript } from './transcript.ts';
 
 /** What Cloudflare passes for each message. */
@@ -87,7 +87,7 @@ export function itemsFrom(mail: Email, timeZone = 'UTC'): NewItem[] {
   const subject = (mail.subject || '').replace(/^(?:\s*(?:fwd?|fw)\s*:)+\s*/i, '').trim();
   const inner = forwardedFrom(body);
   const own = mail.from?.address ? (mail.from.name ? `${mail.from.name} <${mail.from.address}>` : mail.from.address) : null;
-  const from = { sender: inner?.sender || own, sentOn: inner?.sentOn || dayOf(mail.date, timeZone), via: 'email' as const, trusted };
+  const from = { sender: inner?.sender || own, forwarder: inner?.sender ? mail.from?.address || null : null, sentOn: inner?.sentOn || dayOf(mail.date, timeZone), via: 'email' as const, trusted };
   const files: NewItem[] = [];
   const left: string[] = [];
   for (const [i, a] of mail.attachments.entries()) {
@@ -102,7 +102,9 @@ export function itemsFrom(mail: Email, timeZone = 'UTC'): NewItem[] {
     files.push({ ...from, kind: readTranscript(text) ? 'recording' : 'notes', title: files.length || !subject ? title : `${subject}: ${title}`, text });
   }
   const main: NewItem = { ...from, kind: readTranscript(body) ? 'recording' : 'email', title: subject, text: body, attachments: left };
-  return body || !files.length ? [main, ...files] : files;
+  if (body || !files.length) return [main, ...files];
+  // With no words of its own there's nothing to file, so its first text file says what wasn't kept.
+  return [{ ...files[0], attachments: left }, ...files.slice(1)];
 }
 
 /** Takes in one message, or turns it away with a reason its sender's mail system passes on. */
@@ -117,9 +119,7 @@ export async function receiveEmail(message: InboundMessage, db: Database | undef
   if (!db || !token || !owner || !staff.includes(owner)) return refuse('unknown', "This address doesn't take mail.");
   if (message.rawSize > EMAIL_MAX) return refuse('too-big', `This message is over ${EMAIL_MAX / 1_000_000} MB. Send it without its photos or large files.`);
   const items = itemsFrom(await PostalMime.parse(message.raw), timeZone);
-  let kept = 0;
-  for (const item of items) if (await addItem(db, owner, item, now)) kept += 1;
-  if (!kept) return refuse('full', 'This inbox is full. File or delete some of what is in it, then send this again.');
+  if (!(await addItems(db, owner, items, now))) return refuse('full', 'This inbox is full. File or delete some of what is in it, then send this again.');
   await addressUsed(db, token, now);
-  log({ event: 'intake', step: 'kept', items: kept, bytes: message.rawSize });
+  log({ event: 'intake', step: 'kept', items: items.length, bytes: message.rawSize });
 }

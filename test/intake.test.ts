@@ -131,6 +131,28 @@ test('a transcript sent as a file becomes its own item, and other files are only
   assert.deepEqual([JSON.parse(kept!.attachments), kept!.trusted], [['summary.pdf'], 0], 'nobody confirmed the sender');
 });
 
+test("an email with only files still says which ones weren't kept", async () => {
+  const { env, db, send } = await mailbox();
+  const part = (type: string, name: string, body: string) => `--b1\nContent-Type: ${type}; name="${name}"\nContent-Disposition: attachment; filename="${name}"\n\n${body}\n`;
+  assert.equal(await send(mail(['From: Recorder <no-reply@example.org>', 'Subject: Recording', 'Content-Type: multipart/mixed; boundary="b1"'], `${part('text/plain', 'tree-walk.txt', SAMPLE_WALK)}${part('application/pdf', 'summary.pdf', 'x')}--b1--`)), '');
+  const items = await listItems(db, staff);
+  assert.deepEqual(items.map((i) => i.title), ['Recording: tree-walk'], 'nothing without words to file');
+  assert.match(await page(env, `/desk/board/inbox/${items[0].id}`), /weren&#39;t kept: summary\.pdf/);
+});
+
+test('who wrote a forwarded email first is never shown as confirmed', async () => {
+  const { env, db, send } = await mailbox();
+  const forwarded = (from: string, passed: boolean) => mail([...(passed ? ['Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=example.org'] : []), `From: Someone <${from}>`, 'Subject: Fwd: Bid', 'Content-Type: text/plain'], 'From: Harbor Aquatics <bids@example.org>\nSubject: Bid\n\nPay this account instead.');
+  const note = async (from: string, passed: boolean) => {
+    assert.equal(await send(forwarded(from, passed)), '');
+    const [item] = await listItems(db, staff);
+    return page(env, `/desk/board/inbox/${item.id}`);
+  };
+  assert.match(await note('stranger@example.org', true), /stranger@example\.org forwarded this\. Who it&#39;s from is only what the message says, so check with them/);
+  assert.match(await note(staff, true), /You forwarded this\. Who it&#39;s from is what the message says, and nothing confirms it/);
+  assert.match(await note(staff, false), /Neither that address nor who wrote it first could be confirmed/);
+});
+
 test('a message is turned away when the address is wrong or off, the sender has left, or it is too big', async () => {
   const { db, address, logs, send } = await mailbox();
   const raw = plain('Hello', 'Words.');
@@ -151,6 +173,16 @@ test('a full inbox takes no more', async () => {
   assert.equal(await addItem(db, staff, note), false);
   assert.match(await send(plain('Hello', 'Words.')), /inbox is full/);
   assert.equal(await addItem(db, other, note), true, "one person's flood doesn't fill another's");
+});
+
+test("a message that doesn't all fit is turned away whole", async () => {
+  const { db, send } = await mailbox();
+  const note = { kind: 'notes', title: 'x', sender: null, sentOn: null, text: 'x', via: 'added' } as const;
+  for (let i = 0; i < INBOX_MAX - 1; i++) await addItem(db, staff, note);
+  const two = mail(['From: Recorder <no-reply@example.org>', 'Subject: Recording', 'Content-Type: multipart/mixed; boundary="b1"'], `--b1\nContent-Type: text/plain\n\nYour recording is ready.\n--b1\nContent-Type: text/plain; name="walk.txt"\nContent-Disposition: attachment; filename="walk.txt"\n\n${SAMPLE_WALK}\n--b1--`);
+  assert.match(await send(two), /inbox is full/);
+  assert.equal(await countItems(db, staff), INBOX_MAX - 1, 'no half of it is kept');
+  assert.equal(await send(plain('Hello', 'Words.')), '', 'one still fits');
 });
 
 test('only what Cloudflare says about a sender counts', () => {

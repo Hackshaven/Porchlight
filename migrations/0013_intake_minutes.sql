@@ -20,11 +20,12 @@ CREATE TABLE intake_items (
   kind TEXT NOT NULL CHECK (kind IN ('email', 'recording', 'notes')),
   title TEXT NOT NULL,
   sender TEXT,                     -- who it's from, as the message says
+  forwarder TEXT,                  -- for email someone forwarded: the address that sent it here
   sent_on TEXT,                    -- YYYY-MM-DD
   text TEXT NOT NULL,
   attachments TEXT NOT NULL DEFAULT '[]', -- JSON: names of files that came with it and weren't kept
   via TEXT NOT NULL CHECK (via IN ('email', 'added')),
-  trusted INTEGER,                 -- for email: 1 when the sender's domain was confirmed, 0 when it wasn't
+  trusted INTEGER,                 -- for email: 1 when the domain it was sent here from was confirmed, 0 when it wasn't
   cut INTEGER NOT NULL DEFAULT 0,  -- 1 when it was too long to keep whole
   received_at TEXT NOT NULL
 );
@@ -67,6 +68,8 @@ CREATE TABLE board_minutes (
   approved_on TEXT,                -- YYYY-MM-DD: the meeting where the board approved them
   approved_at TEXT,
   approved_by TEXT,                -- who recorded the approval
+  meeting_title TEXT,              -- the meeting's name and day when the board approved them, so a change
+  meeting_date TEXT,               -- to the calendar later doesn't change approved minutes
   removed_at TEXT,
   removed_by TEXT
 );

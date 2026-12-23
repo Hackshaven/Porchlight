@@ -6,7 +6,7 @@ import { showDate } from './clocks.ts';
 import { meetingHref, type BoardItem, type DecisionRow } from './board.ts';
 import type { FiledRow } from './intake.ts';
 import { escapeHtml as e } from './markdown.ts';
-import { MINUTES_MAX, minutesTopics, outcomeOf, peopleIn, withoutPlaces, type CleanPart, type FollowUp, type MinutesDetails, type MinutesRow } from './minutes.ts';
+import { meetingFor, MINUTES_MAX, minutesTopics, outcomeOf, peopleIn, withoutPlaces, type CleanPart, type FollowUp, type MinutesDetails, type MinutesRow, type NamedMeeting } from './minutes.ts';
 import { clip, problemsBox, projectHref, shell, type BoardContext } from './pages-board.ts';
 import { stampText } from './pages-requests.ts';
 import { mayName } from './private-text.ts';
@@ -58,7 +58,8 @@ const longDay = (date: string) => new Intl.DateTimeFormat('en-US', { timeZone: '
  * The minutes as a document. For the person checking, it keeps the places in the recording and
  * marks the [check: …] notes; the copy for everyone else leaves the places out.
  */
-export function minutesDocument(pack: Pack, meeting: BoardItem | null, m: Pick<MinutesRow, 'details' | 'text' | 'status' | 'approved_on'>, checking: boolean, level = 2): string {
+export function minutesDocument(pack: Pack, item: NamedMeeting | null, m: Omit<MinutesRow, 'id'>, checking: boolean, level = 2): string {
+  const meeting = meetingFor(m, item);
   const d = m.details;
   const h = (n: number, text: string) => `<h${level + n}>${text}</h${level + n}>`;
   const line = (t: string) =>
@@ -106,11 +107,11 @@ ${end.length ? `${h(1, 'Adjournment')}<p>${end.join(' ')}</p>` : ''}`;
 }
 
 /** The document on its own, as a file Word and Google Docs open with its headings and table. */
-export function minutesFile(pack: Pack, meeting: BoardItem | null, m: MinutesRow): string {
+export function minutesFile(pack: Pack, item: NamedMeeting | null, m: MinutesRow): string {
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>${e(meeting?.title || 'Board meeting')}: minutes</title>
+<html lang="en"><head><meta charset="utf-8"><title>${e(meetingFor(m, item)?.title || 'Board meeting')}: minutes</title>
 <style>body{font:12pt/1.45 Georgia,serif;max-width:7in;margin:0.5in auto;color:#000}dt{font-weight:bold}dd{margin:0 0 8pt;white-space:pre-line}td,th{border:1px solid #888;padding:4pt 8pt;text-align:left;vertical-align:top}table{border-collapse:collapse}</style></head>
-<body>${minutesDocument(pack, meeting, m, false, 1)}</body></html>`;
+<body>${minutesDocument(pack, item, m, false, 1)}</body></html>`;
 }
 
 const crumb = (m: BoardItem) => `<p class="label"><a href="${meetingHref(m)}">${e(meetingName(m))}</a></p>`;
@@ -197,8 +198,10 @@ ${people}
 export interface FollowUpLink extends FollowUp {
   n: number;
   project: BoardItem | null;
-  /** For a motion: the decision already in the log. */
+  /** For a motion: the decision already in the log, word for word. */
   decision?: DecisionRow;
+  /** One from the same day in other words, which may or may not be the same decision. */
+  similar?: DecisionRow;
 }
 
 function followUpSection(ctx: BoardContext, m: MinutesRow, links: FollowUpLink[]): string {
@@ -208,7 +211,7 @@ function followUpSection(ctx: BoardContext, m: MinutesRow, links: FollowUpLink[]
     .map((l) => {
       const text = `<p>${l.kind === 'motion' ? '<strong>Decision:</strong> ' : `<strong>${e(l.who || 'Unassigned')}:</strong> `}${e(capital(l.text))}</p>`;
       if (l.kind === 'motion') {
-        return `<li>${text}${l.decision ? `<p class="meta">Already in the decision log${outcomeOf(l.text).result ? '' : `: ${e(l.decision.result)}`}.</p>` : `<a href="/desk/board/decisions?${ref(l)}#record">Put it in the decision log<span class="sr">: ${e(clip(l.text, 80))}</span></a>`}</li>`;
+        return `<li>${text}${l.decision ? `<p class="meta">Already in the decision log${outcomeOf(l.text).result ? '' : `: ${e(l.decision.result)}`}.</p>` : `${l.similar ? `<p class="meta">The log may already have it: "${e(clip(l.similar.text, 160))}"</p>` : ''}<a href="/desk/board/decisions?${ref(l)}#record">Put it in the decision log<span class="sr">: ${e(clip(l.text, 80))}</span></a>`}</li>`;
       }
       return `<li>${text}${l.project ? `<a href="${projectHref(l.project.id)}?${ref(l)}#change">Add it to ${e(l.project.id)}'s next step<span class="sr">: ${e(clip(l.text, 80))}</span></a>` : ''}<a href="/desk/board/projects/new?${ref(l)}">Start a project with it<span class="sr">: ${e(clip(l.text, 80))}</span></a></li>`;
     })
@@ -264,8 +267,8 @@ ${files}${approve}${m.status === 'draft' ? '' : followUpSection(ctx, m, v.links)
   return shell(pack, ctx, MINUTES, 'Minutes', inner, STYLE);
 }
 
-export function minutesHome(pack: Pack, ctx: BoardContext, all: Array<{ minutes: MinutesRow; meeting: BoardItem | null }>, missing: BoardItem[], notice = ''): string {
-  const row = ({ minutes: m, meeting }: { minutes: MinutesRow; meeting: BoardItem | null }) => `<li><time datetime="${e(meeting?.on_date || '')}">${meeting?.on_date ? e(showDate(meeting.on_date).replace(/^\w+, /, '')) : ''}</time><div><a href="${minutesHref(m.id)}">${e(meeting?.title || 'Minutes')}</a> ${badge(m)}${m.status === 'approved' ? `<small>Approved ${e(showDate(m.approved_on!))}</small>` : m.status === 'checked' ? `<small>Checked by ${e(m.checked_by || '')}</small>` : `<small>${m.drafted_by === 'ai' ? 'Drafted by an AI' : 'Written'} for ${e(m.created_by)}</small>`}</div></li>`;
+export function minutesHome(pack: Pack, ctx: BoardContext, all: Array<{ minutes: MinutesRow; meeting: NamedMeeting | null }>, missing: BoardItem[], notice = ''): string {
+  const row = ({ minutes: m, meeting }: { minutes: MinutesRow; meeting: NamedMeeting | null }) => `<li><time datetime="${e(meeting?.on_date || '')}">${meeting?.on_date ? e(showDate(meeting.on_date).replace(/^\w+, /, '')) : ''}</time><div><a href="${minutesHref(m.id)}">${e(meeting?.title || 'Minutes')}</a> ${badge(m)}${m.status === 'approved' ? `<small>Approved ${e(showDate(m.approved_on!))}</small>` : m.status === 'checked' ? `<small>Checked by ${e(m.checked_by || '')}</small>` : `<small>${m.drafted_by === 'ai' ? 'Drafted by an AI' : 'Written'} for ${e(m.created_by)}</small>`}</div></li>`;
   const without = missing.length && ctx.canAct
     ? `<section aria-labelledby="h-missing"><h2 id="h-missing">Meetings with no minutes here</h2><ul class="dates">${missing.map((d) => `<li><time datetime="${e(d.on_date!)}">${e(showDate(d.on_date!).replace(/^\w+, /, ''))}</time><div><a href="${e(newMinutesHref(d))}">Draft the minutes<span class="sr"> of the ${e(d.title)}</span></a><small>${e(d.title)}</small></div></li>`).join('')}</ul></section>`
     : '';

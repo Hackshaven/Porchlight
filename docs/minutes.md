@@ -45,9 +45,9 @@ Email Routing, which is free, hands the messages to the Worker. To turn it on:
 
 Then make an address on the inbox page and send it a message to test.
 
-The Worker keeps a message's words and each text file that came with it, and nothing else. It never answers, forwards, opens links or loads pictures. These are turned away, and the sender's mail system says so: an address that was never made or is off, the address of someone no longer on staff, a message over 5 MB, and a full inbox. The logs hold the size and the number of items, never an address, a subject or words.
+The Worker keeps a message's words and each text file that came with it, and nothing else. It never answers, forwards, opens links or loads pictures. These are turned away, and the sender's mail system says so: an address that was never made or is off, the address of someone no longer on staff, a message over 5 MB, and one that doesn't fit whole in what's left of an inbox. The logs hold the size and the number of items, never an address, a subject or words.
 
-A message whose sender Cloudflare couldn't confirm is kept with a note to check with them. Email is only ever text to read here. Nothing in a message can change the board room or give the AI an instruction that does.
+A message whose sender Cloudflare couldn't confirm is kept with a note to check with them. So is a forwarded one: the app can confirm who forwarded it, but who wrote it first is only what its text says. Email is only ever text to read here. Nothing in a message can change the board room or give the AI an instruction that does.
 
 ## Minutes
 
@@ -58,9 +58,9 @@ To draft them from a recording:
 1. On the meeting's page, press **Draft the minutes**. List who was there, and choose a transcript filed with the meeting, a text file, or pasted text.
 2. **Choose what the AI reads.** The page shows the whole transcript in parts of about three minutes, with names and contact details already taken out. Untick closed sessions, talk from before and after the meeting, and anything about one owner. Parts that sound private start unticked. If the recorder numbered the speakers, say who they are.
 3. **Write the draft** sends the ticked parts to the AI, as shown (`src/minutes.ts` has its instructions).
-4. **Check the draft against the recording.** Each line says where in the recording it came from. Every motion and decision has a `[check: …]` note, because the vote is what minutes are for. So does a line with an amount or a date that wasn't said there, and a line that doesn't say where it came from. The minutes can't be marked checked while a note is left.
+4. **Check the draft against the recording.** Each line says where in the recording it came from. Every motion and decision has a `[check: …]` note, because the vote is what minutes are for. So does a line with an amount or a date that wasn't said there, in words or in numbers, and a line that doesn't say where it came from. The minutes can't be marked checked while a note is left.
 5. **I've checked it** makes them ready for the board. The page then offers each decision to the decision log and each task to a project, one form at a time, filled in and not saved.
-6. When the board has approved them, **Record the approval** with the day. Approved minutes can't be changed until someone opens them for a correction, and then the board has to approve them again.
+6. When the board has approved them, **Record the approval** with the day. Approved minutes can't be changed until someone opens them for a correction, and then the board has to approve them again. They keep the meeting's name and day as approved, even if the calendar changes.
 
 The finished minutes leave out the places in the recording. **Download for Word or Google Docs** gives an `.html` file that both open, with headings and a table of action items.
 

@@ -138,16 +138,28 @@ export function packetMessages(pages: ReportPage[]) {
 const LABEL = /\s*[[(]\s*P\d{1,3}(?:\s*(?:,|;|&|and|-|–)\s*P?\d{1,3})*\s*[\])]/g;
 const NUMBER = String.raw`(\d[\d,]*(?:\.\d+)?|\.\d+)`;
 const MONTH = '(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
-const FIGURE = String.raw`\$\s?${NUMBER}(?:\s?(thousand|million|billion|[KMB])\b)?|${NUMBER}\s?(?:%|percent\b)|\b${MONTH}\.?\s+(\d{1,2})\b(?:,?\s+(\d{4})\b)?`;
+const FIGURE = [
+  String.raw`\$\s?${NUMBER}(?:\s?(thousand|million|billion|[KMB])\b)?`,
+  String.raw`${NUMBER}\s?(?:%|percent\b)`,
+  String.raw`\b${MONTH}\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4})\b)?`,
+  // 2027-01-05, then 1/5/27 or 1/5, which can also be a fraction or a size.
+  String.raw`(?<![\d/.-])(\d{4})-(\d{1,2})-(\d{1,2})(?![\d/-])`,
+  String.raw`(?<![\d/.$-])(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?![\d/-])`,
+  String.raw`(?<![\d/.$-])(\d{1,2})/(\d{1,2})(?:/(\d{2}))?(?![\d/]|[\s-]?(?:inch|in\.|"|”|hp|horse|of\b|mile|yard|cup))`,
+].join('|');
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const TIMES: Record<string, number> = { thousand: 1e3, k: 1e3, million: 1e6, m: 1e6, billion: 1e9, b: 1e9 };
 
-/** The amounts, percentages and dates in a text, each whole and written one way, so "$2,400" is "$2,400.00" but never part of "$2,400,000". */
+/** The amounts, percentages and dates in a text, each whole and written one way, so "$2,400" is "$2,400.00" but never part of "$2,400,000", and "1/5" is "January 5". */
 function figuresIn(text: string, flags = 'g'): Array<{ as: string; is: string; year?: string }> {
-  return [...text.matchAll(new RegExp(FIGURE, flags))].map((m) => {
+  return [...text.matchAll(new RegExp(FIGURE, flags))].flatMap((m) => {
     const value = (s: string) => Number(s.replace(/,/g, ''));
-    if (m[1]) return { as: m[0], is: `$${Math.round(value(m[1]) * (TIMES[m[2]?.toLowerCase()] || 1) * 100)}` };
-    if (m[3]) return { as: m[0], is: `${value(m[3])}%` };
-    return { as: m[0], is: `${m[4].slice(0, 3).toLowerCase()} ${Number(m[5])}`, year: m[6] };
+    if (m[1]) return [{ as: m[0], is: `$${Math.round(value(m[1]) * (TIMES[m[2]?.toLowerCase()] || 1) * 100)}` }];
+    if (m[3]) return [{ as: m[0], is: `${value(m[3])}%` }];
+    if (m[4]) return [{ as: m[0], is: `${m[4].slice(0, 3).toLowerCase()} ${Number(m[5])}`, year: m[6] }];
+    const [year, month, day] = m[7] ? [m[7], m[8], m[9]] : m[10] ? [m[12], m[10], m[11]] : [m[15] && `20${m[15]}`, m[13], m[14]];
+    const name = MONTHS[Number(month) - 1];
+    return name && Number(day) >= 1 && Number(day) <= 31 ? [{ as: m[0], is: `${name} ${Number(day)}`, year }] : [];
   });
 }
 export const CHECK = /\s*\[check: [^\]]*\]/g;

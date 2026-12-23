@@ -86,10 +86,17 @@ export interface FilingValues extends Cleaned {
   about: string;
 }
 
+/** How far to trust who an email says it's from. A forwarded message can name anyone as its first writer. */
+function senderNote(x: IntakeItem): string {
+  if (x.trusted === 0) return x.forwarder ? `It came from ${x.forwarder}. Neither that address nor who wrote it first could be confirmed, so check with them before you rely on this.` : "The sender's address couldn't be confirmed, so check with them before you rely on this.";
+  if (!x.forwarder) return '';
+  return x.forwarder.toLowerCase() === x.owner ? "You forwarded this. Who it's from is what the message says, and nothing confirms it." : `${x.forwarder} forwarded this. Who it's from is only what the message says, so check with them before you rely on it.`;
+}
+
 export function itemPage(pack: Pack, ctx: BoardContext, x: IntakeItem, f: FilingValues, mayNameSomeone: boolean, projects: BoardItem[], dates: BoardItem[], problems: string[] = []): string {
   const kinds = (Object.keys(KIND_WORDS) as IntakeKind[]).map((k) => `<option value="${k}"${k === f.kind ? ' selected' : ''}>${KIND_WORDS[k]}</option>`).join('');
   const notes = [
-    x.trusted === 0 ? "The sender's address couldn't be confirmed, so check with them before you rely on this." : '',
+    senderNote(x),
     x.attachments.length ? `These files came with it and weren't kept: ${x.attachments.join(', ')}. They're still in your own email.` : '',
     x.cut ? 'It was too long to keep whole, so the end is missing.' : '',
   ].filter(Boolean);

@@ -23,7 +23,9 @@ export interface NewItem {
   /** Names of files that came with it and weren't kept. */
   attachments?: string[];
   via: 'email' | 'added';
-  /** For email: whether the sender's domain was confirmed. */
+  /** For email someone forwarded: the address that sent it here. `sender` is then only what the message says. */
+  forwarder?: string | null;
+  /** For email: whether the domain it was sent here from was confirmed. */
   trusted?: boolean;
 }
 
@@ -33,6 +35,7 @@ export interface IntakeItem {
   kind: IntakeKind;
   title: string;
   sender: string | null;
+  forwarder: string | null;
   sent_on: string | null;
   text: string;
   attachments: string[];
@@ -42,7 +45,7 @@ export interface IntakeItem {
   received_at: string;
 }
 
-export type IntakeSummary = Omit<IntakeItem, 'owner' | 'attachments' | 'trusted' | 'cut'>;
+export type IntakeSummary = Omit<IntakeItem, 'owner' | 'forwarder' | 'attachments' | 'trusted' | 'cut'>;
 
 export interface FiledRow {
   id: number;
@@ -115,20 +118,26 @@ export async function addressUsed(db: Database, token: string, now = new Date())
 
 // ---- The inbox. Every query here names the owner.
 
-/** Adds an item to someone's inbox. False when it's full. */
-export async function addItem(db: Database, owner: string, item: NewItem, now = new Date()): Promise<boolean> {
-  const text = item.text.trim();
-  const row = await db
-    .prepare(`INSERT INTO intake_items (owner, kind, title, sender, sent_on, text, attachments, via, trusted, cut, received_at)
-      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM intake_items WHERE owner = ?) < ? RETURNING id`)
-    .bind(
-      owner, item.kind, item.title.trim().slice(0, TITLE_MAX) || 'No subject', item.sender?.slice(0, 200) || null, item.sentOn, text.slice(0, ITEM_MAX),
+/** Adds what came together to someone's inbox: all of it, or none when it doesn't all fit. */
+export async function addItems(db: Database, owner: string, items: NewItem[], now = new Date()): Promise<boolean> {
+  const rows = items.map((item) => {
+    const text = item.text.trim();
+    return [
+      owner, item.kind, item.title.trim().slice(0, TITLE_MAX) || 'No subject', item.sender?.slice(0, 200) || null, item.forwarder?.slice(0, 200) || null, item.sentOn, text.slice(0, ITEM_MAX),
       JSON.stringify((item.attachments || []).slice(0, 30)), item.via, item.trusted === undefined ? null : Number(item.trusted), Number(text.length > ITEM_MAX), stamp(now),
-      owner, INBOX_MAX,
-    )
-    .first<{ id: number }>();
-  return Boolean(row);
+    ];
+  });
+  // One statement, so the room is counted once for all of them. VALUES, because D1 joins only five SELECTs with UNION.
+  const { results } = await db
+    .prepare(`INSERT INTO intake_items (owner, kind, title, sender, forwarder, sent_on, text, attachments, via, trusted, cut, received_at)
+      SELECT * FROM (VALUES ${rows.map((r) => `(${r.map(() => '?').join(', ')})`).join(', ')}) WHERE (SELECT COUNT(*) FROM intake_items WHERE owner = ?) + ? <= ? RETURNING id`)
+    .bind(...rows.flat(), owner, rows.length, INBOX_MAX)
+    .all<{ id: number }>();
+  return results.length > 0;
 }
+
+/** Adds an item to someone's inbox. False when it's full. */
+export const addItem = (db: Database, owner: string, item: NewItem, now = new Date()): Promise<boolean> => addItems(db, owner, [item], now);
 
 /** The person's items, newest first, with only the start of each text. */
 export async function listItems(db: Database, owner: string): Promise<IntakeSummary[]> {

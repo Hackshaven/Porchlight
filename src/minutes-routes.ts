@@ -10,7 +10,7 @@ import { filedFor, getFiled, projectIn } from './intake.ts';
 import { boardNames, readTextFile } from './intake-routes.ts';
 import { sameItem } from './management-checks.ts';
 import {
-  addMinutes, approveMinutes, cleanParts, DETAIL_KEYS, draftMinutes, followUps, getMinutes, listMinutes, minutesOutline, minutesTopics, MINUTES_MAX, namesIn, nameSpeakers, removeMinutes, reopenMinutes, saveMinutes, unnamedSpeakers, withoutPlaces,
+  addMinutes, approveMinutes, cleanParts, DETAIL_KEYS, draftMinutes, followUps, getMinutes, listMinutes, meetingFor, minutesOutline, minutesTopics, MINUTES_MAX, namesIn, nameSpeakers, removeMinutes, reopenMinutes, saveMinutes, unnamedSpeakers, withoutPlaces,
   type FollowUp, type MinutesDetails, type MinutesRow,
 } from './minutes.ts';
 import { CHECK, PACKET_MAX } from './packets.ts';
@@ -114,11 +114,18 @@ async function newMinutes(form: FormData | null, url: URL, db: Database, pack: P
 
 async function followUpLinks(db: Database, m: MinutesRow, meeting: BoardItem | null): Promise<FollowUpLink[]> {
   const projects = await listItems(db, 'project');
-  const decisions = meeting?.on_date ? await listDecisions(db, { on: meeting.on_date }) : [];
-  return followUps(m.text).map((l, n) => ({
-    ...l, n, project: projectIn(l.text, projects) || projectIn(l.topic, projects),
-    decision: l.kind === 'motion' ? decisions.find((d) => d.text === l.text || sameItem(d.text, l.text)) : undefined,
-  }));
+  const day = meetingFor(m, meeting)?.on_date;
+  const decisions = day ? await listDecisions(db, { on: day }) : [];
+  const plain = (text: string) => text.toLowerCase().replace(/\s+/g, ' ').replace(/[.\s]+$/, '').trim();
+  return followUps(m.text).map((l, n) => {
+    const motion = l.kind === 'motion';
+    // Two motions can differ only by an amount or a building, so close isn't the same.
+    const decision = motion ? decisions.find((d) => plain(d.text) === plain(l.text)) : undefined;
+    return {
+      ...l, n, project: projectIn(l.text, projects) || projectIn(l.topic, projects), decision,
+      similar: motion && !decision ? decisions.find((d) => sameItem(d.text, l.text)) : undefined,
+    };
+  });
 }
 
 async function oneMinutes(form: FormData | null, url: URL, id: number, db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, now: Date): Promise<Response> {
@@ -170,8 +177,9 @@ export async function minutesRoutes(form: FormData | null, url: URL, path: strin
     const byId = new Map([...off, ...dates].map((d) => [d.id, d]));
     const recent = new Date(now.getTime() - 200 * 86_400_000).toISOString().slice(0, 10);
     const missing = dates.filter((d) => isMeeting(pack, d) && d.on_date! <= ctx.today && d.on_date! >= recent && !all.some((m) => m.meeting_id === d.id)).reverse().slice(0, 4);
-    const day = (m: MinutesRow) => byId.get(m.meeting_id)?.on_date || '';
-    return http.page(minutesHome(pack, ctx, all.sort((a, b) => day(b).localeCompare(day(a)) || b.id - a.id).map((minutes) => ({ minutes, meeting: byId.get(minutes.meeting_id) || null })), missing));
+    const named = all.map((minutes) => ({ minutes, meeting: meetingFor(minutes, byId.get(minutes.meeting_id) || null) }));
+    const day = (m: (typeof named)[number]) => m.meeting?.on_date || '';
+    return http.page(minutesHome(pack, ctx, named.sort((a, b) => day(b).localeCompare(day(a)) || b.minutes.id - a.minutes.id), missing));
   }
   if (path === `${MINUTES}/new`) return newMinutes(form, url, db, pack, ctx, http, ai, now);
   const file = /^\/desk\/board\/minutes\/(\d{1,9})\.html$/.exec(path);
@@ -179,7 +187,7 @@ export async function minutesRoutes(form: FormData | null, url: URL, path: strin
     const m = form ? null : await getMinutes(db, Number(file[1]));
     if (!m) return http.notFound();
     const meeting = await getItem(db, 'date', m.meeting_id);
-    return http.download(minutesFile(pack, meeting, m), `minutes-${meeting?.on_date || m.id}${m.status === 'approved' ? '' : '-draft'}.html`, 'text/html; charset=utf-8');
+    return http.download(minutesFile(pack, meeting, m), `minutes-${meetingFor(m, meeting)?.on_date || m.id}${m.status === 'approved' ? '' : '-draft'}.html`, 'text/html; charset=utf-8');
   }
   const one = /^\/desk\/board\/minutes\/(\d{1,9})$/.exec(path);
   return one ? oneMinutes(form, url, Number(one[1]), db, pack, ctx, http, now) : null;
@@ -192,6 +200,6 @@ export async function fromMinutes(db: Database, ref: string | null): Promise<{ l
   const line = minutes && minutes.status !== 'draft' ? followUps(minutes.text)[Number(at![2])] : undefined;
   if (!minutes || !line) return null;
   const projects = await listItems(db, 'project');
-  const day = (await getItem(db, 'date', minutes.meeting_id))?.on_date || '';
+  const day = meetingFor(minutes, await getItem(db, 'date', minutes.meeting_id))?.on_date || '';
   return { line, minutes, day, projectId: (projectIn(line.text, projects) || projectIn(line.topic, projects))?.id || '' };
 }
