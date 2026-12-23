@@ -3,11 +3,12 @@
 // checked it against the recording, and it's only the approved minutes once a person records that
 // the board approved it. The recording and its transcript are never the record: the minutes are.
 
-import { DEFAULT_MODEL, neuronsOf, replyText, withTimeout, type AiBinding } from './ask.ts';
+import { askForDraft, type BoardAi, type Drafted } from './drafting.ts';
 import type { BoardItem, DecisionRow } from './board.ts';
 import type { Database } from './db.ts';
 import { asideCheck, asideLine, asideNote, asidesIn, closedAt, HELD, isClosed, needsNames, onlyHeld, saysAside } from './minutes-aside.ts';
 import { adjournment, heardMotion, heardOpening, saysAmount, speakersOf } from './minutes-heard.ts';
+import { alsoHas, gapsIn, noPresident, taskIn, type Task } from './minutes-missing.ts';
 import { answerLines, CHECK, headingOf, readLine } from './packets.ts';
 import { cleanTexts, HELD_LINE, soundsPrivate } from './private-text.ts';
 import { stamp } from './signin.ts';
@@ -30,6 +31,8 @@ export interface MinutesRow {
   details: MinutesDetails;
   text: string;
   drafted_by: 'ai' | 'person';
+  /** The AI that wrote the draft. Null for a person's, and for the oldest drafts. */
+  ai_model: string | null;
   /** Goes up with every save. */
   revision: number;
   status: 'draft' | 'checked' | 'approved';
@@ -112,16 +115,16 @@ Use this format and nothing else:
 > Name: what they agreed to do, and by when [P4]
 
 Rules:
-- One topic for each subject, in the order they came up. Start with "# Call to order" if the transcript says who opened the meeting or whether there was a quorum.
-- Use "!" only for a motion that was made or something the board plainly agreed to, put off or turned down. If someone only suggested it, use "-". Work a person did on their own, such as approving an invoice in a portal, isn't a board decision.
+- One topic for each subject the board spent time on, in the order they came up, whether or not anything was decided and whether or not it's on the list of projects. How the board gets its reports and keeps track of its work is a subject too. Start with "# Call to order" if the transcript says who opened the meeting or whether there was a quorum.
+- Use "!" only for a motion that was made or something the board plainly agreed to, put off or turned down. If someone only suggested it, use "-". Work a person did on their own, such as approving an invoice in a portal, isn't a board decision, and neither is a task someone offers to take on.
 - Many boards decide without a motion. Write "Motion" only when someone in the transcript says "I move" or "motion". Name who moved or who seconded only when the transcript says it, and put the count after "Passed" only when someone says it. Otherwise write "The board agreed to" and end with "Agreed by consensus." Never fill these in because meetings usually have them.
 - If someone votes no or abstains, name them after the result, such as "Passed, 2 to 1. Voting no: Name." or "Abstaining: Name." List who voted yes, as "Voting yes: Name and Name.", only when each person says their own vote. Never guess who voted which way.
 - If someone says they have a conflict of interest, steps aside from a decision or leaves the room, write a "-" line that says who and on what subject.
 - If the board met in a closed or executive session, say only that it did and the general subject, such as "a legal matter".
 - Put what owners raised under "# Owner comments", with one line for each subject.
-- When the board fills its offices, give every office and who took it, the president first.
+- When the board fills its offices, give every office and who took it, the president first. They may be settled at different times in the meeting, so look through the whole transcript.
 - If someone moves to adjourn, end with "# Adjournment" and that motion.
-- Use ">" for each task someone took on or was given. Start with the person's name, or "Manager", or "Unassigned". The date of the next meeting isn't a task.
+- Use ">" for each task someone took on or was given. Start with the person's name, or "Manager", or "Unassigned". If a task passes from one person to another as they talk, give it only to the one who has it in the end. The date of the next meeting isn't a task.
 - Minutes record what was decided, not who said what. Write in the past tense and the third person, with no opinions, jokes, praise, blame or quotes. Leave out small talk and talk about the recording itself.
 - End every line with the part it came from in square brackets, such as [P3], or [P3][P4] for two. Use only part labels you were given.
 - Copy amounts, dates and company names exactly as the transcript gives them. Transcripts mishear words: if one makes no sense, leave it out rather than guess.
@@ -172,11 +175,15 @@ export interface FinishOptions {
  * listens for the vote. So does a line that says nothing of where it came from, that has an amount
  * or a date that wasn't said there, or that says someone stepped aside. A mover, a second or a count
  * that nobody says is taken out, and so is what was said in a closed session. A motion to adjourn,
- * someone stepping aside, or a closed session that the model missed is added.
+ * someone stepping aside, or a closed session that the model missed is added. So is a note where a
+ * stretch of talk has no line, where two people have one task, and where officers have no president.
  */
 export function finishMinutes(text: string, parts: Part[], { unread = [], named: byName }: FinishOptions = {}): string {
   const lines: Array<{ text: string; named: number[] }> = [];
   const everyone = speakersOf(parts);
+  const tasks: Task[] = [];
+  /** Every part the model drew on, with what was then left out. */
+  const used = new Set<number>();
   /** Where a closed session's topic starts, or -1 outside one. */
   let closed = -1;
   let left = 0;
@@ -201,6 +208,7 @@ export function finishMinutes(text: string, parts: Part[], { unread = [], named:
     const m = /^(?:[-*•]\s*)?([!>])\s*(.+)$/.exec(line);
     const { words, named, missing } = readLine(m ? m[2] : line.replace(/^(?:[-*•]|\d{1,2}[.)])\s+/, ''), parts);
     if (!words) continue;
+    for (const n of named) used.add(n);
     // "The board decided to wait" is a decision, whatever the model marked it as.
     const kind = m?.[1] ?? (/^the board (?:decided|agreed|voted|approved|chose)\b/i.test(words) ? '!' : '-');
     if (closed >= 0 && kind !== '!' && !onlyHeld(words)) {
@@ -212,6 +220,9 @@ export function finishMinutes(text: string, parts: Part[], { unread = [], named:
     const opening = named.length ? heardOpening(words, there, everyone) : null;
     const unsaid = missing.filter((f) => !saysAmount(f, there));
     const said = opening || heard?.words || words;
+    const task = kind === '>' ? taskIn(said, named) : null;
+    const other = task ? alsoHas(task, tasks, everyone) : '';
+    if (task) tasks.push(task);
     const notes = [
       heard?.note || '',
       heard && needsNames(said, byName) ? `how each director voted, by name (${byName!.source})` : '',
@@ -219,6 +230,7 @@ export function finishMinutes(text: string, parts: Part[], { unread = [], named:
       kind !== '>' ? asideNote(said, there.length ? there : parts) : '',
       kind === '-' && isClosed(words) ? 'that it says no more than the general subject of the closed session' : '',
       opening ? 'who opened the meeting, and when' : '',
+      other ? `who has this task. ${other} has the same one` : '',
       !named.length ? 'where this was said' : unsaid.length ? `${unsaid.join(' and ')} not heard there` : '',
     ].filter(Boolean);
     lines.push({ text: `${kind} ${withoutMarks(said)}${named.length ? ` ${cite(named, parts)}` : ''}${notes.map((n) => ` [check: ${n}]`).join('')}`, named });
@@ -234,11 +246,22 @@ export function finishMinutes(text: string, parts: Part[], { unread = [], named:
     else lines.splice(under + 1, 0, motion);
   }
   const end = () => (lines.some(isEnd) ? lines.findIndex(isEnd) : lines.length);
+  /** The last line before the end that comes from this part or an earlier one, or -1. */
+  const lastBy = (at: number) => lines.slice(0, end()).reduce((k, l, i) => (l.named.length && Math.min(...l.named) - 1 <= at ? i : k), -1);
   if (lines.length) {
+    const slate = noPresident(lines.map((l) => l.text.replace(CHECK, '')));
+    if (slate >= 0) lines[slate].text += ' [check: whether a president was chosen too. The draft names none]';
+    // Talk after the motion to adjourn isn't part of the meeting.
+    const over = Math.max(0, ...lines.filter((l) => /^! .*\badjourn/i.test(l.text)).flatMap((l) => l.named));
+    for (const gap of gapsIn(parts, used, over || parts.length)) {
+      const where = cite(gap.map((i) => i + 1), parts).slice(1, -1).replace(/^From (.*)$/, '$1 on');
+      // Before the first line, it goes under the first heading.
+      lines.splice((lastBy(gap[0]) + 1) || 1, 0, { text: `[check: whether something is missing. No line comes from ${where}]`, named: [] });
+    }
     const { found: asides, lost } = asidesIn(parts, unread);
     for (const a of asides) {
       if (lines.some((l) => saysAside(l.text.replace(CHECK, ''), a, everyone) && (!l.named.length || l.named.some((n) => Math.abs(n - 1 - a.at) < 2)))) continue;
-      const last = lines.slice(0, end()).reduce((k, l, i) => (l.named.length && Math.min(...l.named) - 1 <= a.at ? i : k), -1);
+      const last = lastBy(a.at);
       const line = { text: `- ${asideLine(a)} [${partName(parts[a.at])}] [check: ${asideCheck(a)}]`, named: [a.at + 1] };
       if (last < 0) lines.splice(0, 0, { text: '# Disclosures', named: [] }, line, { text: '', named: [] });
       else lines.splice(last + 1, 0, line);
@@ -254,16 +277,13 @@ export function finishMinutes(text: string, parts: Part[], { unread = [], named:
 }
 
 /** Asks the model for a draft. Null when it fails, takes too long or says nothing usable. */
-export async function draftMinutes(ai: AiBinding, meeting: BoardItem, details: MinutesDetails, projects: BoardItem[], parts: Part[], model = DEFAULT_MODEL, options: FinishOptions = {}): Promise<{ text: string | null; neurons: number }> {
+export async function draftMinutes(ai: BoardAi, meeting: BoardItem, details: MinutesDetails, projects: BoardItem[], parts: Part[], options: FinishOptions = {}): Promise<Partial<Omit<Drafted, 'text'>> & { text: string | null }> {
   try {
-    const result = await withTimeout(
-      ai.run(model, { messages: minutesMessages(meeting, details, projects, parts, options.named), max_tokens: 3500, temperature: 0.2, chat_template_kwargs: { enable_thinking: false } }),
-      120_000,
-    );
-    const text = finishMinutes(replyText(result), parts, options);
-    return { text: /^[-!>] /m.test(text) ? text : null, neurons: neuronsOf(result) };
+    const draft = await askForDraft(ai, minutesMessages(meeting, details, projects, parts, options.named), 3500, 120_000);
+    const text = finishMinutes(draft.text, parts, options);
+    return { ...draft, text: /^[-!>] /m.test(text) ? text : null };
   } catch {
-    return { text: null, neurons: 0 };
+    return { text: null };
   }
 }
 
@@ -364,15 +384,15 @@ export function outcomeOf(text: string): { result: string; vote: string } {
 
 // ---- Keeping them
 
-const COLUMNS = 'id, meeting_id, details, text, drafted_by, revision, status, created_at, created_by, updated_at, updated_by, checked_at, checked_by, approved_on, approved_at, approved_by, meeting_title, meeting_date';
+const COLUMNS = 'id, meeting_id, details, text, drafted_by, ai_model, revision, status, created_at, created_by, updated_at, updated_by, checked_at, checked_by, approved_on, approved_at, approved_by, meeting_title, meeting_date';
 type Row = Omit<MinutesRow, 'details'> & { details: string };
 const toMinutes = (r: Row): MinutesRow => ({ ...r, details: JSON.parse(r.details) as MinutesDetails });
 
-export async function addMinutes(db: Database, m: { meetingId: string; details: MinutesDetails; text: string; by: 'ai' | 'person' }, actor: string, now = new Date()): Promise<number> {
+export async function addMinutes(db: Database, m: { meetingId: string; details: MinutesDetails; text: string; by: 'ai' | 'person'; model?: string }, actor: string, now = new Date()): Promise<number> {
   const at = stamp(now);
   const row = await db
-    .prepare("INSERT INTO board_minutes (meeting_id, details, text, drafted_by, status, created_at, created_by, updated_at, updated_by) VALUES (?, ?, ?, ?, 'draft', ?, ?, ?, ?) RETURNING id")
-    .bind(m.meetingId, JSON.stringify(m.details), m.text.slice(0, MINUTES_MAX), m.by, at, actor, at, actor)
+    .prepare("INSERT INTO board_minutes (meeting_id, details, text, drafted_by, ai_model, status, created_at, created_by, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?) RETURNING id")
+    .bind(m.meetingId, JSON.stringify(m.details), m.text.slice(0, MINUTES_MAX), m.by, m.model ?? null, at, actor, at, actor)
     .first<{ id: number }>();
   return row!.id;
 }

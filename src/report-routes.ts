@@ -1,7 +1,7 @@
 // The addresses for the manager's reports, the questions they raise and the meeting packets, all
 // under /desk/board. board-routes.ts has read the form and checked who's asking before this runs.
 
-import type { AiBinding } from './ask.ts';
+import { draftFacts, USUAL_WROTE, whoReads, type BoardAi } from './drafting.ts';
 import type { Database } from './db.ts';
 import type { Pack } from './types.ts';
 import type { BoardContext } from './pages-board.ts';
@@ -27,8 +27,7 @@ import { choosePagesPage, newPacketPage, packetHref, packetPage, type PageChoice
 export const TEXT_LIMIT = 600_000;
 
 export interface PacketAi {
-  ai?: AiBinding;
-  model?: string;
+  ai?: BoardAi;
   log(data: Record<string, unknown>): void;
 }
 
@@ -199,15 +198,15 @@ async function newPacket(form: FormData | null, url: URL, db: Database, pack: Pa
     }
     const chosen = pages.filter((p) => p.use && p.text.trim());
     const size = chosen.reduce((n, p) => n + p.text.length, 0);
-    const back = async (text: string, status = 422) => http.page(choosePagesPage(pack, ctx, meeting, pages, [], [], await knownNames(db, pack), source || '', [text]), status);
+    const back = async (text: string, status = 422) => http.page(choosePagesPage(pack, ctx, meeting, pages, [], [], await knownNames(db, pack), source || '', whoReads(ai.ai), [text]), status);
     if (!chosen.length) return back('Tick at least one page.');
     if (size > PACKET_MAX) return back(`That's more than the AI can read at once, by about ${Math.ceil(((size - PACKET_MAX) / size) * chosen.length)} pages. Untick the ones that matter least.`);
     const started = Date.now();
-    const { summary, neurons } = await draftSummary(ai.ai, chosen, ai.model);
-    ai.log({ event: 'packet', step: summary ? 'drafted' : 'failed', pages: chosen.length, characters: size, neurons, ms: Date.now() - started });
+    const { text: summary, ...by } = await draftSummary(ai.ai, chosen);
+    ai.log({ event: 'packet', step: summary ? 'drafted' : 'failed', pages: chosen.length, characters: size, ...draftFacts(by), ms: Date.now() - started });
     if (!summary) return back("The AI didn't answer this time. Try again in a minute, or write the summary yourself from the meeting's page.", 502);
-    const id = await addPacket(db, { meetingId: meeting.id, summary, docs: docsOf(chosen), source, by: 'ai' }, ctx.staff, now);
-    return http.redirect(packetHref(id));
+    const id = await addPacket(db, { meetingId: meeting.id, summary, docs: docsOf(chosen), source, by: 'ai', model: by.model }, ctx.staff, now);
+    return http.redirect(`${packetHref(id)}${by.turnedAway ? '?usual=1' : ''}`);
   }
   if (problem) return again([problem]);
   const names = await knownNames(db, pack);
@@ -217,7 +216,7 @@ async function newPacket(form: FormData | null, url: URL, db: Database, pack: Pa
       ? "Only pages with owners' or bank details were found, and those aren't used."
       : read.figures.length ? 'Only pages of figures were found. Add those under Reports.' : 'There is no text to read.']);
   }
-  return http.page(choosePagesPage(pack, ctx, meeting, read.pages.map((p) => ({ ...p, use: !p.report })), read.figures, read.left, names, source || ''));
+  return http.page(choosePagesPage(pack, ctx, meeting, read.pages.map((p) => ({ ...p, use: !p.report })), read.figures, read.left, names, source || '', whoReads(ai.ai)));
 }
 
 async function onePacket(form: FormData | null, url: URL, id: number, db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, now: Date): Promise<Response> {
@@ -225,7 +224,7 @@ async function onePacket(form: FormData | null, url: URL, id: number, db: Databa
   if (!packet) return http.notFound();
   const meeting = await getItem(db, 'date', packet.meeting_id);
   const back = meeting?.on_date ? meetingHref(meeting) : '/desk/board/calendar';
-  if (!form) return http.page(packetPage(pack, ctx, meeting?.on_date ? meeting : null, packet, [], undefined, url.searchParams.has('saved') ? 'Saved as a draft.' : ''));
+  if (!form) return http.page(packetPage(pack, ctx, meeting?.on_date ? meeting : null, packet, [], undefined, url.searchParams.has('saved') ? 'Saved as a draft.' : url.searchParams.has('usual') ? USUAL_WROTE : ''));
   const action = field(form, 'form-action');
   if (action === 'remove') {
     await removePacket(db, id, ctx.staff, now);
