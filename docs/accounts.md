@@ -1,0 +1,103 @@
+# Accounts and roles
+
+**Staff desk, Accounts and roles** (`/desk/accounts`) is where a board decides who gets onto the staff desk and what each person can do there. Administrators add someone, give them a role, and take the access away again, without opening Cloudflare's settings each time.
+
+Residents have [their own sign-in](signin.md) and aren't part of this.
+
+## Getting to the desk
+
+- **Board and manager sign-in** is at the foot of every public page. Everyone sees it, and it opens only for people with access.
+- **Your home** has an **Open the staff desk** button for someone whose email opens the desk. The desk still asks for its own sign-in.
+- **The staff menu** is at the top of every page of the desk, in place of the residents' menu: requests, reviews, the board room, news, questions, forms, people, the map and accounts. Each person sees only the parts their role opens. On a phone it folds into one line that says where you are. **Main site** goes back.
+
+## Who gets in
+
+Two questions are asked at the door, by two different doorkeepers:
+
+1. **Who are you?** Cloudflare Access asks before the desk opens, and lets in only people on its sign-in list.
+2. **What may you open?** Porchlight answers from its own records, on every click.
+
+So someone needs a place on the list and a role. The page always sets the role. It can keep the list too, if you [give it a key for that one list](#letting-the-site-keep-the-sign-in-list). Without one, it says which address to add and where.
+
+**The people in the settings come first.** `STAFF_EMAILS` opens everything, and `REQUEST_STAFF_EMAILS` opens [requests and nothing else](requests.md#requests-only-sign-ins). The page shows these people and can't change them. That is on purpose: whatever happens on the page, someone who can open the Cloudflare account can always get back in. Keep one or two people there and add everyone else on the page.
+
+## Roles
+
+A role gives each part of the desk a level: **Closed**, **Look**, or **Look and change**. A site starts with five:
+
+| Role | What it opens |
+| --- | --- |
+| Administrator | Everything, and this page. It can't be changed, and it opens parts of the desk added later |
+| Board member | Everything except this page |
+| Community manager | Requests, without the ones sent to only the board |
+| Review committee | Architectural reviews |
+| Look only | Reads everything except this page and requests sent to only the board. Changes nothing |
+
+Change any of them except Administrator, add your own, or start a new one from one you have. A change counts from the next click of everyone who has the role. A role nobody has can be deleted.
+
+What the parts are:
+
+| Part | What's in it |
+| --- | --- |
+| Requests | The list at `/desk`, each request with its files, contact details and internal notes |
+| Requests sent to only the board | Open or closed. Closed, these [aren't there](requests.md#only-the-board): not in a list, not on the map, not in an email |
+| Architectural reviews | [The review screen](reviews.md), past decisions and letters, with the files sent with an application |
+| People and homes | Who has signed in, and which home is theirs |
+| Questions and answers | [The answers](answers.md) the site gives |
+| News and dates | [Announcements and the residents' calendar](news.md) |
+| Forms | [Forms](forms.md) with every answer |
+| The board's map | [Pins, conditions](map.md) and where requests are |
+| Board room | [Projects, calendar, meetings, decisions, minutes](board.md) and [records](records.md) |
+| Money, reports and contracts | [Budget, reserves, insurance](money.md), [the manager's reports](reports.md) and vendor contracts. It's inside the board room, so a role needs that too |
+
+- **New parts start closed.** When an update adds a page, only administrators open it until someone gives it to a role.
+- **Pages show only what the person may open.** The board room's front page leaves out money for a role without it, and links to closed pages aren't shown.
+- **Accounts come only with Administrator**, because whoever gives out roles could give themselves any of them.
+
+## Adding someone
+
+1. Choose **Add someone**. Type the address they'll sign in with, and choose a role. A personal address is better than one several people share: the desk writes down who did what by address.
+2. **Request emails** are a choice for each person. They get the ones their role opens, up to 10 people in all with the settings' lists. On Cloudflare's free plan, email reaches only [addresses the account has checked](signin.md#setting-up-the-sending-domain).
+3. The next page says whether they can sign in yet, and has a message to send them. The site never writes to them by itself.
+
+If nobody but members of your Cloudflare account can sign in, turn on emailed codes once: step 2 of [Put the sign-in in front](setup.md#5-put-the-sign-in-in-front-then-open-the-address).
+
+## Taking access away
+
+Open the person's page and choose **Take their access away**.
+
+- The desk closes to them at once, even if they're signed in.
+- Their [live calendar links](board.md#live-calendar-links) stop, and mail to their [inbox address](minutes.md) is turned away. The same happens when a new role leaves out the board room.
+- They come off Cloudflare's sign-in list if the site put them on it. Someone who was on it already may be there for another reason, such as a neighbor trying out the site, so the page asks.
+- What they wrote stays, with their address on it. Their inbox stays private to them, so ask them to file what the board needs first.
+
+Still by hand: the [AI agents](agents.md) application has a list of its own, though an agent can't read anything once its person's role is gone. If they could open the Cloudflare account or the GitHub repository, remove them there.
+
+## What the page won't do
+
+- **Lock anyone out by accident.** You can't change your own access, and the people in the settings can't be changed here.
+- **Break the form's promise.** The request form promises some senders that the manager won't read their request. While there is such a request, the manager's address (from `community.json`) can't get a role that opens those. If there is none and you choose such a role anyway, the form stops offering "Only the board". The database checks this again as each one is saved, so a request and a role saved at the same moment can't get past it.
+- **Overwrite someone else's change.** If two people edit the same person or role, the second save is turned away and shows the latest.
+
+Every change is in the list at the foot of the page, with who made it and when.
+
+## Letting the site keep the sign-in list
+
+This is optional. With it, adding someone and taking access away are one step each. It needs a key that can edit **one** Access policy and nothing else in the Cloudflare account.
+
+1. **Find the policy.** In Cloudflare, open **Zero Trust**, **Access controls**, **Policies**, and the policy that lets staff in. It has to be a reusable policy with the action **Allow** that lists people under **Emails**. Copy its id.
+2. **Make the key.** In Cloudflare, open [Account API tokens](https://dash.cloudflare.com/?to=/:account/settings/api-tokens), not the page of the same kind under your own profile: a key made there stops working if you leave. Choose **Create token**, then **Start from scratch**. For the scope, choose **Specified Access Policies** and pick that one policy. For the permission, choose **Individual Access Policy** with **Admin**. Leave out an end date and a limit on addresses.
+3. **Give it to the site.** In `wrangler.jsonc`, set `ACCESS_ACCOUNT_ID` (the account's id) and `ACCESS_POLICY_ID` (the policy's). On the Worker, add the key as a **Secret** named `ACCESS_POLICY_TOKEN`: **Workers & Pages**, the Worker, **Settings**, **Variables and Secrets**. Never put it in a file.
+4. **Look at the page.** "The sign-in list" says that it keeps the list in step. If the key doesn't work, it says why.
+
+What the site does with it: it reads the list when an administrator opens the page, adds one address or takes one off, and sends every other setting of the policy back as it was. Changes go one at a time, so two administrators can't undo each other's. It never empties the list, and never touches a policy that isn't an Allow policy. If Cloudflare doesn't answer, the role still counts and the page offers to try again.
+
+**If the key got out,** someone could let more people past the first door, to the pages behind the sign-in that aren't the desk. The desk stays closed to them, because they have no role. Delete the key in Cloudflare, make a new one, and look over the list.
+
+## For developers
+
+- `src/roles.ts` has the parts of the desk, which address belongs to which part, and what a role's levels mean. An address that belongs to none is closed to everyone who doesn't open everything. `src/index.ts` checks it before any staff page runs.
+- `src/accounts.ts` keeps `staff_accounts` and `staff_roles` in the database (migration 0027), and `signin_list_turn`, which lets one change to Cloudflare's list go at a time. `src/signin-list.ts` is the only code that talks to Cloudflare's API.
+- A new page on the desk needs a line in `DESK_PAGES` or `BOARD_PAGES`, and a place in `PAGES` in `scripts/screenshots.ts`. `test/accounts.test.ts` then opens it with every role, and fails if a page links to one the role can't open.
+- `asStaff` in `src/index.ts` puts the staff menu on every page of the desk, so a new page gets it without doing anything. A new part of the desk needs a line in `deskParts` in `src/pages-requests.ts`.
+- Hiding a link isn't enough. If a page shows something from another part, such as a request on the map, leave it out of the query for people who can't open that part.

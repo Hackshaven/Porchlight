@@ -11,6 +11,7 @@ import { escapeHtml as e, inline, messageHtml } from './markdown.ts';
 import { answerList, atDesk, boardOnlyBadge, dueText, fileGroups, problemsBox, stampText, statusBadge } from './pages-requests.ts';
 import { layout } from './render.ts';
 import { DECISION_CLOCK, STATUSES, timeZoneOf, type ClockRow, type EventRow, type RequestRow } from './requests.ts';
+import { NOT_FOR_AI } from './review-ai.ts';
 import {
   answerFor, askDraft, changeOptions, checkSeen, draftLetter, earliestDue, itemsFor, lastRevision, limitsFor, listOf, OUTCOMES, ownWords, REVIEW_MAX, sameHome, similarTo, stageOf, STAGES, valuesOf, VIEWS,
   type CheckRow, type DecisionRow, type DecisionValues, type Facts, type Outcome, type QueueRow, type ReviewRow, type Stage, type View, type ViewRow,
@@ -218,12 +219,15 @@ ${more.map(([name, text]) => `<p class="pre"><strong>${name}:</strong> ${e(text)
 }
 
 function firstReadCard(pack: Pack, v: ReviewView, canEdit: boolean): string {
-  const ask = v.ai && canEdit;
+  const kept = Boolean(v.req.board_only);
+  const ask = v.ai && canEdit && !kept;
   const button = (label: string) => `<form method="post" action="${reviewHref(v.req.id)}#rules"><input type="hidden" name="action" value="read"><button class="btn outline" type="submit">${label}</button></form>`;
   if (!v.read) {
     return ask
       ? `<section class="card ai" aria-labelledby="h-ai"><h3 id="h-ai">Ask an AI for a first read</h3><p>It lists what looks missing and which rules apply, with a link to each rule. It doesn't say how to decide. It reads the answers without the sender's name, address or contact details, and it can't see photos or files. It takes up to half a minute.</p>${button('Get a first read')}</section>`
-      : '';
+      : v.ai && canEdit && kept
+        ? `<p><small>${NOT_FOR_AI}</small></p>`
+        : '';
   }
   const { read } = v;
   const { html } = renderAnswer(read.text, read.sources.length);

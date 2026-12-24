@@ -569,6 +569,28 @@ test('the AI reads the request without its sender, cites rules, and never says h
   assert.doesNotMatch((await call({ ...priya, AI: undefined }, HERE)).body, /Read it again/);
 });
 
+test('the AI never reads an application that only the board sees', async () => {
+  const asked: unknown[] = [];
+  const { priya, db } = setup({ AI: { run: async (_: string, input: unknown) => (asked.push(input), { response: '- Fences may be five feet tall [1].' }) } as unknown as Env['AI'] });
+  loadLibrary(db);
+  await send(priya);
+  await call(priya, HERE, FENCE);
+  const keep = () => db.exec("UPDATE requests SET board_only = 'board' WHERE id = 'A-0001'");
+  // The board keeps it to itself after someone pressed the button, while the rules are looked up.
+  const late = new Proxy(db, { get: (t, k) => (k === 'prepare' ? (sql: string) => (sql.includes('library') && keep(), t.prepare(sql)) : typeof t[k as keyof typeof t] === 'function' ? (t[k as keyof typeof t] as unknown as () => unknown).bind(t) : t[k as keyof typeof t]) });
+  const res = await call({ ...priya, DB: late }, HERE, { action: 'read' });
+  assert.equal(res.status, 422);
+  assert.match(res.body, /so the AI doesn't read it/);
+  const { body } = await call(priya, HERE);
+  assert.match(body, /so the AI doesn't read it/);
+  assert.doesNotMatch(body, /Get a first read/);
+  assert.equal((await call(priya, HERE, { action: 'read' })).status, 422);
+  assert.equal(asked.length, 0);
+  db.exec("UPDATE requests SET board_only = NULL WHERE id = 'A-0001'");
+  assert.equal((await call(priya, HERE, { action: 'read' })).status, 303);
+  assert.equal(asked.length, 1);
+});
+
 test('sentences about how to decide are dropped, and plain rules are kept', () => {
   const kept = ['- Fences must be approved before they are built [1].', '- The request does not say how tall it is.', 'Front yard fences are not allowed [2].'];
   assert.equal(withoutVerdict(kept.join('\n')), kept.join('\n'));

@@ -515,11 +515,11 @@ export async function filesFor(db: Database, requestId: string): Promise<FileRow
   return (await db.prepare(sql).bind(requestId).all<FileRow>()).results;
 }
 
-/** One file of one request, if it exists and hasn't been removed. */
-export async function findFile(db: Database, requestId: string, fileId: string): Promise<FileRow | null> {
+/** One file of one request, if it exists and hasn't been removed. With `sharedOnly`, files of a request kept to the board aren't there. */
+export async function findFile(db: Database, requestId: string, fileId: string, sharedOnly = false): Promise<FileRow | null> {
   if (!FILE_ID.test(fileId)) return null;
   const row = await db
-    .prepare('SELECT f.*, e.public AS public FROM request_files f LEFT JOIN request_events e ON e.id = f.event_id WHERE f.id = ? AND f.request_id = ? AND f.removed_at IS NULL')
+    .prepare('SELECT f.*, e.public AS public FROM request_files f LEFT JOIN request_events e ON e.id = f.event_id WHERE f.id = ? AND f.request_id = ? AND f.removed_at IS NULL' + (sharedOnly ? ' AND EXISTS (SELECT 1 FROM requests r WHERE r.id = f.request_id AND r.board_only IS NULL)' : ''))
     .bind(fileId, requestId)
     .first<FileRow>();
   return row ?? null;
@@ -529,8 +529,8 @@ export async function findFile(db: Database, requestId: string, fileId: string):
  * Staff remove a file: the stored copy is deleted, and the desk shows who removed it and when. The
  * copy goes first: if either step fails the file stays listed, and removing it again finishes the job.
  */
-export async function removeFile(db: Database, store: FileStore, requestId: string, fileId: string, actor: string, now = new Date()): Promise<string | null> {
-  const row = await findFile(db, requestId, fileId);
+export async function removeFile(db: Database, store: FileStore, requestId: string, fileId: string, actor: string, now = new Date(), sharedOnly = false): Promise<string | null> {
+  const row = await findFile(db, requestId, fileId, sharedOnly);
   if (!row) return 'That file was already removed.';
   await store.delete(fileKey(requestId, fileId));
   const at = stamp(now);

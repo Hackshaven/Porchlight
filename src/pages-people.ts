@@ -9,12 +9,13 @@ import { HOME_ROLES, paintStreets, type HomeRow, type PersonRow } from './homes.
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
 
-export function peopleList(pack: Pack, staff: string, rows: PersonRow[], q: string): string {
+/** `withRequests` is off for someone who can't open requests, so the page doesn't count them. */
+export function peopleList(pack: Pack, staff: string, rows: PersonRow[], q: string, withRequests = true): string {
   const table = rows.length
-    ? `<div class="table-wrap"><table><thead><tr><th scope="col">Email</th><th scope="col">Name</th><th scope="col">Homes</th><th scope="col">Requests</th><th scope="col">First signed in</th></tr></thead><tbody>${rows
+    ? `<div class="table-wrap"><table><thead><tr><th scope="col">Email</th><th scope="col">Name</th><th scope="col">Homes</th>${withRequests ? '<th scope="col">Requests</th>' : ''}<th scope="col">First signed in</th></tr></thead><tbody>${rows
         .map(
           (p) =>
-            `<tr><th scope="row"><a href="/desk/people/${e(p.id)}">${e(p.email)}</a></th><td>${e(p.display_name || '')}</td><td>${p.homes ? e(p.homes) : '<span class="badge owner">Not linked</span>'}</td><td>${p.requests}</td><td>${e(stampText(pack, p.created_at))}</td></tr>`,
+            `<tr><th scope="row"><a href="/desk/people/${e(p.id)}">${e(p.email)}</a></th><td>${e(p.display_name || '')}</td><td>${p.homes ? e(p.homes) : '<span class="badge owner">Not linked</span>'}</td>${withRequests ? `<td>${p.requests}</td>` : ''}<td>${e(stampText(pack, p.created_at))}</td></tr>`,
         )
         .join('')}</tbody></table></div>`
     : `<p>${q ? 'Nobody matches that search.' : 'Nobody has signed in yet.'}</p>`;
@@ -38,7 +39,8 @@ export function personPage(
   staff: string,
   person: PersonRow,
   homes: HomeRow[],
-  requests: DeskRow[],
+  /** Null for someone who can't open requests. */
+  requests: DeskRow[] | null,
   labels: string[],
   canAct: boolean,
   problems: string[] = [],
@@ -87,7 +89,7 @@ ${paintOptions}
 <div><button class="btn" type="submit">Link to this home</button></div>
 </form></section>`
     : '<p class="card"><strong>Read-only view.</strong> This sign-in can look at people but not link or unlink homes.</p>';
-  const reqList = requests.length
+  const reqList = requests?.length
     ? `<ul>${requests.map((r) => `<li><a href="/desk/r/${e(r.id)}">${e(r.id)}</a> ${e(r.title)} <small>${e(KINDS[r.kind].label)}</small> ${statusBadge(r.status)}</li>`).join('')}</ul>`
     : '<p>No requests on their page.</p>';
   const body = main(`<p class="label"><a href="/desk">Staff desk</a> · <a href="/desk/people">People</a> · ${atDesk(staff)}</p>
@@ -101,7 +103,7 @@ ${linkForm}
 <dt>Name</dt><dd>${person.display_name ? e(person.display_name) : '<small>Not given</small>'}</dd>
 <dt>Phone</dt><dd>${person.phone ? e(person.phone) : '<small>Not given</small>'}</dd>
 <dt>First signed in</dt><dd>${e(stampText(pack, person.created_at))}</dd></dl></section>
-<section class="card" aria-labelledby="h-preq"><h2 id="h-preq" style="font-size:21px">Requests</h2>${reqList}</section>
+${requests ? `<section class="card" aria-labelledby="h-preq"><h2 id="h-preq" style="font-size:21px">Requests</h2>${reqList}</section>` : ''}
 <p><small>Signed in as ${e(staff)}.</small></p>
 </aside></div>`);
   return layout(pack, `${person.email} · Staff desk`, '/desk', body);

@@ -2,7 +2,7 @@
 // sign-in (and that it may change things, for a form) before anything here runs.
 
 import type { Database } from './db.ts';
-import type { DeskUser } from './access.ts';
+import { opens, type DeskUser } from './roles.ts';
 import type { FileKind, FileStore } from './files.ts';
 import type { Pack } from './types.ts';
 import { showDate, today } from './clocks.ts';
@@ -120,6 +120,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
   const staff = user.who;
   const ctx: BoardContext = {
     staff,
+    user,
     canAct: user.canAct,
     openFeedback: await openFeedbackCount(db),
     path,
@@ -141,7 +142,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
 
   if (path === '/desk/board') {
     if (isPost) return http.refused(405, 'Nothing to send here.');
-    return http.page(boardHome(pack, ctx, await boardSummary(db, pack, ctx.today)));
+    return http.page(boardHome(pack, ctx, await boardSummary(db, pack, ctx.today, user)));
   }
 
   const report = await reportRoutes(form, url, path, db, pack, ctx, http, ai, now);
@@ -301,7 +302,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     const status = problems.length ? (problems.includes(STALE_EDIT) ? 409 : 422) : 200;
     if (kind === 'project') {
       // From a report's page: the next step with what the report said added, for a person to edit and save.
-      const ref = isPost || !pack.board?.reports || !user.canAct ? null : url.searchParams.get('suggest');
+      const ref = isPost || !pack.board?.reports || !user.canAct || !opens(user, 'money') ? null : url.searchParams.get('suggest');
       const suggested = ref && editableColumns(pack, 'project').some((c) => c.key === 'next') ? await suggestedNext(db, ref, fresh.fields.next || '') : null;
       if (suggested) values = { next: suggested.next };
       const task = !suggested && !isPost && user.canAct ? await fromMinutes(db, url.searchParams.get('minutes')) : null;

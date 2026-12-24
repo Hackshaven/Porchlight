@@ -242,7 +242,7 @@ test('only a staff page with a box for it runs the editor', async () => {
   const details = { time: '', place: '', present: 'Riley, President', absent: '', ended: '', next: '' } as MinutesDetails;
   await addMinutes(db, { meetingId: meeting!, details, text: SAMPLE_MINUTES, by: 'person' }, staff);
   await addPacket(db, { meetingId: meeting!, summary: '# Trees\n- One bid (p. 1)', docs: [], source: null, by: 'person' }, staff);
-  const { id: request, token } = await createRequest(db, pack, { kind: 'maintenance', title: 'Loose gutter', body: 'It *rattles*.', urgency: 'routine' } as Parameters<typeof createRequest>[2]);
+  const { id: request, token } = (await createRequest(db, pack, { kind: 'maintenance', title: 'Loose gutter', body: 'It *rattles*.', urgency: 'routine' } as Parameters<typeof createRequest>[2]))!;
   await applyStaffAction(db, pack, request, staff, { action: 'reply', text: 'Thanks. **Tuesday** it is.' });
   await applyStaffAction(db, pack, request, staff, { action: 'note', text: '- Ask for a ladder' });
   const look = async (path: string) => {

@@ -17,6 +17,8 @@ The first release. Everything the [README](README.md#what-it-does) lists is in i
 New since the last commit before it, for anyone already running Porchlight from `main`:
 
 - **A setup guide and a running guide**: [docs/setup.md](docs/setup.md) goes from nothing to a working site, and [docs/running.md](docs/running.md) covers updates, backups, people coming and going, and what to do when something breaks. `npm run new-community` makes a community's private settings folder.
+- **Accounts and roles**: at `/desk/accounts`, administrators add people to the staff desk, give each a role, and take the access away again. A role says which parts of the desk someone can look at or change. There are five to start with, for administrators, directors, a manager, a review committee and someone who only looks, and a board can change them or add its own. The site can also keep Cloudflare's sign-in list in step, with a key for that one list ([docs/accounts.md](docs/accounts.md)).
+- **A staff menu, and a way in**: every page of the staff desk has one menu with the parts your role opens. The foot of every public page has a **Board and manager sign-in** link, and **Your home** has a button for people with access ([docs/accounts.md](docs/accounts.md#getting-to-the-desk)).
 - **An AI's suggestions for a request**: on the desk, staff can ask the AI how to sort a request and for a draft reply with its sources. A person saves the sorting and posts the reply. It needs Workers AI, and the forms that send a request then say that staff can ask an AI about it ([docs/requests.md](docs/requests.md#an-ais-suggestions)).
 - **The AI helper in people's own AI apps**: the Ask page can offer the helper as a download for Claude, ChatGPT and Gemini, with the steps for each. Porchlight has the guides, your pack fills them in, and a few notes of your own add the rest. The download always has today's published answers, and an older copy says when there is a newer one ([docs/ask.md](docs/ask.md#the-helper-in-peoples-own-ai-apps)).
 - **News and dates**: staff write announcements that show on the home page on the days they choose. A residents' calendar lists meetings and other dates, and people can follow it in Apple Calendar, Google Calendar or Outlook. The board's own calendar stays private: a meeting shows only when someone picks it. The home page can also show weather alerts from the National Weather Service ([docs/news.md](docs/news.md)).
@@ -34,10 +36,11 @@ New since the last commit before it, for anyone already running Porchlight from 
 - **The version** a site runs is at the foot of every staff page.
 - Browsers are told to use only `https` for the site (`Strict-Transport-Security`, one year).
 
-Migration 0025 adds one table, for the suggestions. Migration 0026 adds two, for the announcements and the residents' dates.
+Migration 0025 adds one table, for the suggestions. Migration 0026 adds two, for the announcements and the residents' dates. Migration 0027 adds three, for accounts and roles.
 
-**To do:** nothing, if your pack has a `lawPack` that exists. Three new things are off until you turn them on:
+**To do:** nothing, if your pack has a `lawPack` that exists. Everyone in `STAFF_EMAILS` and `REQUEST_STAFF_EMAILS` keeps what they had. Four new things are off until you turn them on:
 
+- Cloudflare's sign-in list, kept in step by the site: make the key in [docs/accounts.md](docs/accounts.md#letting-the-site-keep-the-sign-in-list)
 - the helper as a download: add `assistant.skill` to `community.json`
 - the residents' calendar: add `calendar` to `community.json`, and if the site is behind a sign-in, let `/calendar.ics` through so calendar apps can read it
 - weather alerts: add `"alerts": true` to `weather.json`

@@ -133,6 +133,7 @@
 .map summary, .mapmain .below summary { justify-content: space-between; gap: 12px; min-height: 48px; }
 .map summary::after, .mapmain .below summary::after { content: ''; flex: none; width: 9px; height: 9px; margin: 0 5px 4px 0; border: solid var(--brand); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .map [open] > summary::after, .mapmain .below [open] > summary::after { transform: rotate(225deg); margin-bottom: -4px; }
+.map summary::before, .mapmain .below summary::before { content: none; }
 .group > summary::-webkit-details-marker { display: none; }
 .group .badge { margin-left: auto; white-space: nowrap; }
 .layer > label { display: flex; gap: 12px; align-items: center; min-height: 44px; cursor: pointer; line-height: 1.3; }

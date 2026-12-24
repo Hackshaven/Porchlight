@@ -97,6 +97,9 @@ export interface NewRequest {
   spot?: { lon: number; lat: number };
 }
 
+/** Said when the form offered "Only the board" and that isn't true any more. */
+export const CANT_KEEP = "This site can't keep a request to only the board right now. If you send it again, the board and the manager will both see it.";
+
 const LIMITS = { title: 140, body: 5000, where: 200, name: 120, email: 200, phone: 40 };
 
 /**
@@ -116,7 +119,7 @@ export function parseRequestForm(form: FormData, pack: Pack, offerBoardOnly = fa
   if (!(urgency in URGENCIES)) problems.push('Choose how soon it needs attention.');
   if (offerBoardOnly && !['', 'all', 'board'].includes(get('to'))) problems.push('Choose who should see the request.');
   // The choice was there when they opened the form and isn't true any more. Never share it without asking.
-  if (!offerBoardOnly && get('to') === 'board') problems.push("This site can't keep a request to only the board right now. If you send it again, the board and the manager will both see it.");
+  if (!offerBoardOnly && get('to') === 'board') problems.push(CANT_KEEP);
   const email = get('email');
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) problems.push('Check the email address.');
   const partId = get('part');
@@ -167,7 +170,8 @@ export function recordsDue(pack: Pack, at: string): { rule: LawClock; start: str
 }
 
 /** Saves a new request and starts any clock that runs from receipt. Returns its id and the secret tracking token. */
-export async function createRequest(db: Database, pack: Pack, r: NewRequest, now = new Date()): Promise<{ id: string; token: string }> {
+/** Saves a new request. Null, with nothing saved, when `only` was given and doesn't hold as it's saved. */
+export async function createRequest(db: Database, pack: Pack, r: NewRequest, only?: Pick<Condition, 'sql' | 'values'>, now = new Date()): Promise<{ id: string; token: string } | null> {
   const prefix = KINDS[r.kind].prefix;
   const counter = await db
     .prepare('INSERT INTO counters (prefix, value) VALUES (?, 1) ON CONFLICT(prefix) DO UPDATE SET value = value + 1 RETURNING value')
@@ -180,24 +184,23 @@ export async function createRequest(db: Database, pack: Pack, r: NewRequest, now
     db
       .prepare(
         `INSERT INTO requests (id, kind, tracking_hash, home_id, opened_by, where_text, part_id, title, body, urgency, contact_name, contact_email, contact_phone, board_only, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${only?.sql ?? '1'} RETURNING id`,
       )
-      .bind(id, r.kind, await hashToken(token), r.homeId ?? null, r.openedBy ?? null, r.where ?? null, r.partId ?? null, r.title, r.body, r.urgency, r.name ?? null, r.email ?? null, r.phone ?? null, r.boardOnly ? 'sender' : null, at, at),
-    db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) VALUES (?, ?, 'requester', 'opened', 1, NULL)`).bind(id, at),
+      .bind(id, r.kind, await hashToken(token), r.homeId ?? null, r.openedBy ?? null, r.where ?? null, r.partId ?? null, r.title, r.body, r.urgency, r.name ?? null, r.email ?? null, r.phone ?? null, r.boardOnly ? 'sender' : null, at, at, ...(only?.values ?? [])),
+    db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) SELECT id, ?, 'requester', 'opened', 1, NULL FROM requests WHERE id = ?`).bind(at, id),
   ];
-  if (r.form) statements.push(db.prepare('INSERT INTO request_answers (request_id, form_id, answers) VALUES (?, ?, ?)').bind(id, r.form.id, r.form.answers));
-  if (r.spot) statements.push(db.prepare("INSERT INTO map_places (request_id, lon, lat, source, at, actor) VALUES (?, ?, ?, 'map', ?, 'requester')").bind(id, r.spot.lon, r.spot.lat, at));
+  if (r.form) statements.push(db.prepare('INSERT INTO request_answers (request_id, form_id, answers) SELECT id, ?, ? FROM requests WHERE id = ?').bind(r.form.id, r.form.answers, id));
+  if (r.spot) statements.push(db.prepare("INSERT INTO map_places (request_id, lon, lat, source, at, actor) SELECT id, ?, ?, 'map', ?, 'requester' FROM requests WHERE id = ?").bind(r.spot.lon, r.spot.lat, at, id));
   // A records request starts its legal clock on receipt.
   const clock = r.kind === 'records' ? recordsDue(pack, at) : null;
   if (clock) {
     statements.push(
       db
-        .prepare('INSERT INTO clocks (request_id, rule_id, label, citation, started_on, due_on) VALUES (?, ?, ?, ?, ?, ?)')
-        .bind(id, clock.rule.id, clock.rule.label, clock.rule.citation, clock.start, clock.due),
+        .prepare('INSERT INTO clocks (request_id, rule_id, label, citation, started_on, due_on) SELECT id, ?, ?, ?, ?, ? FROM requests WHERE id = ?')
+        .bind(clock.rule.id, clock.rule.label, clock.rule.citation, clock.start, clock.due, id),
     );
   }
-  await db.batch(statements);
-  return { id, token };
+  return (await db.batch(statements))[0].results.length ? { id, token } : null;
 }
 
 /** A request with the answers behind it, when it came in on a form or with a spot marked. */
@@ -208,9 +211,9 @@ export async function findByToken(db: Database, token: string): Promise<RequestR
   return db.prepare(`${REQUEST_ROW} WHERE r.tracking_hash = ?`).bind(await hashToken(token)).first<RequestRow>();
 }
 
-/** To a requests-only sign-in, a request kept to the board isn't there. */
-export async function findById(db: Database, id: string, requestsOnly = false): Promise<RequestRow | null> {
-  return db.prepare(`${REQUEST_ROW} WHERE r.id = ?${requestsOnly ? ' AND r.board_only IS NULL' : ''}`).bind(id).first<RequestRow>();
+/** `sharedOnly` is for someone whose role leaves out what only the board sees: to them, a request kept to the board isn't there. */
+export async function findById(db: Database, id: string, sharedOnly = false): Promise<RequestRow | null> {
+  return db.prepare(`${REQUEST_ROW} WHERE r.id = ?${sharedOnly ? ' AND r.board_only IS NULL' : ''}`).bind(id).first<RequestRow>();
 }
 
 export async function eventsFor(db: Database, id: string, publicOnly: boolean): Promise<EventRow[]> {
@@ -226,9 +229,9 @@ export interface DeskRow extends RequestRow {
   next_due: string | null;
 }
 
-/** Requests for the staff desk, soonest deadline first, then oldest first. A requests-only sign-in doesn't get the board's own. */
-export async function listForDesk(db: Database, show: 'open' | 'closed', requestsOnly = false): Promise<DeskRow[]> {
-  const where = `${show === 'open' ? "r.status <> 'closed'" : "r.status = 'closed'"}${requestsOnly ? ' AND r.board_only IS NULL' : ''}`;
+/** Requests for the staff desk, soonest deadline first, then oldest first. `sharedOnly` leaves out the board's own. */
+export async function listForDesk(db: Database, show: 'open' | 'closed', sharedOnly = false): Promise<DeskRow[]> {
+  const where = `${show === 'open' ? "r.status <> 'closed'" : "r.status = 'closed'"}${sharedOnly ? ' AND r.board_only IS NULL' : ''}`;
   const sql = `SELECT r.*, (SELECT MIN(due_on) FROM clocks c WHERE c.request_id = r.id AND c.stopped_on IS NULL) AS next_due
     FROM requests r WHERE ${where}
     ORDER BY next_due IS NULL, next_due, r.created_at
@@ -305,15 +308,15 @@ const mayDecide = (also?: Condition): Condition => ({
 
 /**
  * Applies one staff action and records who did it. Returns a problem to show, or null.
- * `requestsOnly`: the sign-in opens requests and nothing else, so it can't change one kept to the board.
+ * `sharedOnly`: this person can't see a request kept to the board, so they can't change one either.
  */
-export async function applyStaffAction(db: Database, pack: Pack, id: string, actor: string, a: StaffAction, now = new Date(), requestsOnly = false, also?: Condition): Promise<string | null> {
-  const req = await findById(db, id, requestsOnly);
+export async function applyStaffAction(db: Database, pack: Pack, id: string, actor: string, a: StaffAction, now = new Date(), sharedOnly = false, also?: Condition): Promise<string | null> {
+  const req = await findById(db, id, sharedOnly);
   if (!req) return GONE;
   const at = stamp(now);
   const only = a.action === 'sort' ? maySort(a.kind) : a.action === 'start-clock' ? mayDecide(also) : also;
   // Every statement looks for the request again. If the board kept it to itself since the line above, nothing is saved.
-  const its = `FROM requests WHERE id = ?${requestsOnly ? ' AND board_only IS NULL' : ''}${only ? ` AND ${only.sql}` : ''}`;
+  const its = `FROM requests WHERE id = ?${sharedOnly ? ' AND board_only IS NULL' : ''}${only ? ` AND ${only.sql}` : ''}`;
   // What `its` needs. It comes last in every statement.
   const itself = [id, ...(only?.values ?? [])];
   const event = (kind: EventRow['kind'], isPublic: boolean, detail: string) =>
@@ -325,7 +328,7 @@ export async function applyStaffAction(db: Database, pack: Pack, id: string, act
   /** Saves them together. The first one gives the request's id back if it was still there. If not, it says what changed. */
   const save = async (...statements: Statement[]) => {
     if ((await db.batch(statements))[0].results.length) return null;
-    const left = await findById(db, id, requestsOnly);
+    const left = await findById(db, id, sharedOnly);
     if (!left || !only) return GONE;
     return a.action === 'start-clock' && left.kind !== 'architectural' ? NO_DECISION_CLOCK : only.otherwise;
   };
@@ -420,7 +423,7 @@ export async function applyStaffAction(db: Database, pack: Pack, id: string, act
       if (req.board_only === 'sender') return 'The person who sent this chose that only the board sees it, so it stays that way.';
       await db.batch([
         db.prepare("UPDATE requests SET board_only = ?, updated_at = ? WHERE id = ? AND board_only IS NOT 'sender'").bind(keep ? 'board' : null, at, id),
-        event('note', false, keep ? 'Kept to the board. Requests-only sign-ins no longer see this request.' : 'Shared again. Requests-only sign-ins see this request, with every note on it.'),
+        event('note', false, keep ? 'Kept to the board. The manager no longer sees this request.' : 'Shared again. The manager sees this request, with every note on it.'),
         audit(a.action),
         ...(keep ? [forget] : []),
       ]);

@@ -182,15 +182,18 @@ export function stageOf(r: Pick<QueueRow, 'status' | 'due_on' | 'last_from' | 'l
   return r.status === 'waiting' && !(r.last_from && r.last_to && r.last_from > r.last_to) ? 'owner' : 'check';
 }
 
+/** What someone who can't open the board's own requests doesn't get, for a query on requests as `r`. */
+const notKept = (sharedOnly: boolean) => (sharedOnly ? ' AND r.board_only IS NULL' : '');
+
 /** Open architectural requests, soonest deadline first, and approved work nobody has marked finished. */
-export async function reviewQueue(db: Database): Promise<QueueRow[]> {
+export async function reviewQueue(db: Database, sharedOnly = false): Promise<QueueRow[]> {
   const sql = `SELECT r.id, r.title, r.status, r.where_text, r.board_only, r.created_at, d.outcome, d.sent_at, d.finish_by, d.finished_on,
       (SELECT MIN(due_on) FROM clocks c WHERE c.request_id = r.id AND c.rule_id = '${DECISION_CLOCK}' AND c.stopped_on IS NULL) AS due_on,
       (SELECT MAX(at) FROM request_events ev WHERE ev.request_id = r.id AND ev.actor = 'requester') AS last_from,
       (SELECT MAX(at) FROM request_events ev WHERE ev.request_id = r.id AND ev.actor <> 'requester' AND ev.kind = 'reply') AS last_to,
       (SELECT COUNT(*) FROM review_views v WHERE v.request_id = r.id) AS views
     FROM requests r LEFT JOIN review_decisions d ON d.request_id = r.id AND d.replaced_at IS NULL
-    WHERE r.kind = 'architectural' AND (r.status <> 'closed' OR (d.sent_at IS NOT NULL AND d.finished_on IS NULL AND d.outcome <> 'denied'))
+    WHERE r.kind = 'architectural' AND (r.status <> 'closed' OR (d.sent_at IS NOT NULL AND d.finished_on IS NULL AND d.outcome <> 'denied'))${notKept(sharedOnly)}
     ORDER BY due_on IS NULL, due_on, r.created_at, r.id`;
   return (await db.prepare(sql).all<QueueRow>()).results;
 }
@@ -266,16 +269,20 @@ const UNSENT = `${OPEN} AND EXISTS (SELECT 1 FROM review_decisions d WHERE d.req
 /** No decision stands, and none was made since this person looked. */
 const UNDECIDED = `${OPEN} AND NOT EXISTS (SELECT 1 FROM review_decisions d WHERE d.request_id = requests.id AND d.replaced_at IS NULL) AND ${LAST} = ?`;
 
+/** One of the conditions above, for someone whose role leaves out what only the board sees: once the board keeps the request to itself, nothing they had open is saved. */
+const within = (holds: string, sharedOnly: boolean) => (sharedOnly ? holds.replace(OPEN, `${OPEN} AND board_only IS NULL`) : holds);
+
 /** Saves them together. False when the first one saved nothing, because the letter went out or the request was closed. */
 const savedAll = async (db: Database, statements: Statement[]) => (await db.batch(statements))[0].results.length > 0;
 
 /** Staff say what kind of change it is, when the form didn't ask or the answer was wrong. */
-export async function setFacts(db: Database, id: string, changes: string[], homeType: string | null, actor: string, now: Date): Promise<boolean> {
+export async function setFacts(db: Database, id: string, changes: string[], homeType: string | null, actor: string, now: Date, sharedOnly = false): Promise<boolean> {
+  const untold = within(UNTOLD, sharedOnly);
   const at = stamp(now);
   return savedAll(db, [
-    db.prepare(`INSERT INTO reviews (request_id, changes, home_type) SELECT id, ?, ? ${UNTOLD}
+    db.prepare(`INSERT INTO reviews (request_id, changes, home_type) SELECT id, ?, ? ${untold}
       ON CONFLICT(request_id) DO UPDATE SET changes = excluded.changes, home_type = excluded.home_type RETURNING request_id`).bind(JSON.stringify(changes), homeType, id),
-    auditIf(db, at, actor, 'facts', UNTOLD, id),
+    auditIf(db, at, actor, 'facts', untold, id),
   ]);
 }
 
@@ -311,34 +318,37 @@ export function changedChecks(form: FormData, items: ReviewItem[]): { checks: Ne
 /** What a line's form fields hold, to tell later whether someone changed it. */
 export const checkSeen = (c: CheckRow | undefined) => `${c?.answer || ''}|${c?.note || ''}`;
 
-export async function saveChecks(db: Database, id: string, checks: NewCheck[], actor: string, now: Date): Promise<boolean> {
+export async function saveChecks(db: Database, id: string, checks: NewCheck[], actor: string, now: Date, sharedOnly = false): Promise<boolean> {
+  const untold = within(UNTOLD, sharedOnly);
   if (!checks.length) return true;
   const at = stamp(now);
   return savedAll(db, [
     ...checks.map((c) =>
-      db.prepare(`INSERT INTO review_checks (request_id, item_id, answer, note, at, actor) SELECT id, ?, ?, ?, ?, ? ${UNTOLD}
+      db.prepare(`INSERT INTO review_checks (request_id, item_id, answer, note, at, actor) SELECT id, ?, ?, ?, ?, ? ${untold}
         ON CONFLICT(request_id, item_id) DO UPDATE SET answer = excluded.answer, note = excluded.note, at = excluded.at, actor = excluded.actor RETURNING request_id`).bind(c.item, c.answer, c.note, at, actor, id),
     ),
-    auditIf(db, at, actor, 'checks', UNTOLD, id),
+    auditIf(db, at, actor, 'checks', untold, id),
   ]);
 }
 
-export async function saveView(db: Database, id: string, who: string, view: View, comment: string | null, now: Date): Promise<boolean> {
+export async function saveView(db: Database, id: string, who: string, view: View, comment: string | null, now: Date, sharedOnly = false): Promise<boolean> {
+  const untold = within(UNTOLD, sharedOnly);
   const at = stamp(now);
   return savedAll(db, [
-    db.prepare(`INSERT INTO review_views (request_id, who, view, comment, at) SELECT id, ?, ?, ?, ? ${UNTOLD}
+    db.prepare(`INSERT INTO review_views (request_id, who, view, comment, at) SELECT id, ?, ?, ?, ? ${untold}
       ON CONFLICT(request_id, who) DO UPDATE SET view = excluded.view, comment = excluded.comment, at = excluded.at RETURNING request_id`).bind(who, view, comment, at, id),
-    auditIf(db, at, who, 'view', UNTOLD, id),
+    auditIf(db, at, who, 'view', untold, id),
   ]);
 }
 
-export async function saveFirstRead(db: Database, id: string, read: { text: string; sources: Array<{ label: string; href: string }>; model: string }, actor: string, now: Date): Promise<boolean> {
+export async function saveFirstRead(db: Database, id: string, read: { text: string; sources: Array<{ label: string; href: string }>; model: string }, actor: string, now: Date, sharedOnly = false): Promise<boolean> {
+  const untold = within(UNTOLD, sharedOnly);
   const at = stamp(now);
   return savedAll(db, [
-    db.prepare(`INSERT INTO reviews (request_id, ai_text, ai_sources, ai_model, ai_at, ai_by) SELECT id, ?, ?, ?, ?, ? ${UNTOLD}
+    db.prepare(`INSERT INTO reviews (request_id, ai_text, ai_sources, ai_model, ai_at, ai_by) SELECT id, ?, ?, ?, ?, ? ${untold}
       ON CONFLICT(request_id) DO UPDATE SET ai_text = excluded.ai_text, ai_sources = excluded.ai_sources, ai_model = excluded.ai_model, ai_at = excluded.ai_at, ai_by = excluded.ai_by RETURNING request_id`)
       .bind(read.text, JSON.stringify(read.sources), read.model, at, actor, id),
-    auditIf(db, at, actor, 'ai-read', UNTOLD, id),
+    auditIf(db, at, actor, 'ai-read', untold, id),
   ]);
 }
 
@@ -423,15 +433,18 @@ const columnValues = (d: NewDecision) => COLUMNS.map((c) => (c === 'changes' ? J
  * `seen` is the last revision the person had in front of them, 0 when there was no decision yet. False
  * means someone else was first, and nothing was saved.
  */
-export async function saveDecision(db: Database, requestId: string, d: NewDecision, seen: number, actor: string, now: Date): Promise<boolean> {
+export async function saveDecision(db: Database, requestId: string, d: NewDecision, seen: number, actor: string, now: Date, sharedOnly = false): Promise<boolean> {
+  const untold = within(UNTOLD, sharedOnly);
+  const unsent = within(UNSENT, sharedOnly);
+  const undecided = within(UNDECIDED, sharedOnly);
   const at = stamp(now);
   // At most one of the two finds its row: the first changes the decision that stands, the second adds one when none does.
   const [, changed, added] = await db.batch<{ id: number }>([
-    auditIf(db, at, actor, `decision:${d.outcome}`, `${UNTOLD} AND ${LAST} = ?`, requestId, seen),
+    auditIf(db, at, actor, `decision:${d.outcome}`, `${untold} AND ${LAST} = ?`, requestId, seen),
     db.prepare(`UPDATE review_decisions SET ${COLUMNS.map((c) => `${c} = ?`).join(', ')}, letter = NULL, revision = revision + 1, updated_at = ?, updated_by = ?
-      WHERE replaced_at IS NULL AND request_id IN (SELECT id ${UNSENT}) RETURNING id`).bind(...columnValues(d), at, actor, requestId, seen),
+      WHERE replaced_at IS NULL AND request_id IN (SELECT id ${unsent}) RETURNING id`).bind(...columnValues(d), at, actor, requestId, seen),
     db.prepare(`INSERT INTO review_decisions (request_id, ${COLUMNS.join(', ')}, revision, created_at, created_by, updated_at, updated_by)
-      SELECT id, ${COLUMNS.map(() => '?').join(', ')}, ${LAST} + 1, ?, ?, ?, ? ${UNDECIDED} RETURNING id`).bind(...columnValues(d), at, actor, at, actor, requestId, seen),
+      SELECT id, ${COLUMNS.map(() => '?').join(', ')}, ${LAST} + 1, ?, ?, ?, ? ${undecided} RETURNING id`).bind(...columnValues(d), at, actor, at, actor, requestId, seen),
   ]);
   return changed.results.length + added.results.length > 0;
 }
@@ -472,11 +485,12 @@ export function draftLetter(pack: Pack, req: Pick<RequestRow, 'id' | 'contact_na
   ].filter(Boolean).join('\n\n');
 }
 
-export async function saveLetter(db: Database, requestId: string, letter: string | null, seen: number, actor: string, now: Date): Promise<boolean> {
+export async function saveLetter(db: Database, requestId: string, letter: string | null, seen: number, actor: string, now: Date, sharedOnly = false): Promise<boolean> {
+  const unsent = within(UNSENT, sharedOnly);
   const at = stamp(now);
   const [, { results }] = await db.batch<{ id: number }>([
-    auditIf(db, at, actor, 'letter', UNSENT, requestId, seen),
-    db.prepare(`UPDATE review_decisions SET letter = ?, revision = revision + 1, updated_at = ?, updated_by = ? WHERE replaced_at IS NULL AND request_id IN (SELECT id ${UNSENT}) RETURNING id`).bind(letter, at, actor, requestId, seen),
+    auditIf(db, at, actor, 'letter', unsent, requestId, seen),
+    db.prepare(`UPDATE review_decisions SET letter = ?, revision = revision + 1, updated_at = ?, updated_by = ? WHERE replaced_at IS NULL AND request_id IN (SELECT id ${unsent}) RETURNING id`).bind(letter, at, actor, requestId, seen),
   ]);
   return results.length > 0;
 }
@@ -486,23 +500,24 @@ export async function saveLetter(db: Database, requestId: string, letter: string
  * decision clock stops, all together or not at all. Returns the decision's id, or null when someone
  * changed or sent it first.
  */
-export async function sendLetter(db: Database, pack: Pack, requestId: string, letter: string, seen: number, actor: string, now: Date): Promise<number | null> {
+export async function sendLetter(db: Database, pack: Pack, requestId: string, letter: string, seen: number, actor: string, now: Date, sharedOnly = false): Promise<number | null> {
+  const unsent = within(UNSENT, sharedOnly);
   const at = stamp(now);
   const day = dayOf(timeZoneOf(pack), at);
   // Every line looks for the decision as this person saw it, not yet sent. The last one marks it sent.
   const event = (kind: EventRow['kind'], isPublic: 0 | 1, detail: string) =>
-    db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) SELECT id, ?, ?, ?, ?, ? ${UNSENT}`).bind(at, actor, kind, isPublic, detail, requestId, seen);
+    db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) SELECT id, ?, ?, ?, ?, ? ${unsent}`).bind(at, actor, kind, isPublic, detail, requestId, seen);
   const statements: Statement[] = [
     event('reply', 1, letter),
-    db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) SELECT id, ?, ?, 'status', 1, 'decided' ${UNSENT} AND status <> 'decided'`).bind(at, actor, requestId, seen),
-    db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) SELECT id, ?, ?, 'clock', 0, 'Architectural decision clock stopped.' ${UNSENT} AND EXISTS (SELECT 1 FROM clocks c WHERE c.request_id = requests.id AND c.rule_id = '${DECISION_CLOCK}' AND c.stopped_on IS NULL)`).bind(at, actor, requestId, seen),
-    db.prepare(`UPDATE clocks SET stopped_on = ? WHERE rule_id = '${DECISION_CLOCK}' AND stopped_on IS NULL AND request_id IN (SELECT id ${UNSENT})`).bind(day, requestId, seen),
-    auditIf(db, at, actor, 'letter-sent', UNSENT, requestId, seen),
-    db.prepare(`UPDATE requests SET status = 'decided', updated_at = ? WHERE id IN (SELECT id ${UNSENT})`).bind(at, requestId, seen),
+    db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) SELECT id, ?, ?, 'status', 1, 'decided' ${unsent} AND status <> 'decided'`).bind(at, actor, requestId, seen),
+    db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) SELECT id, ?, ?, 'clock', 0, 'Architectural decision clock stopped.' ${unsent} AND EXISTS (SELECT 1 FROM clocks c WHERE c.request_id = requests.id AND c.rule_id = '${DECISION_CLOCK}' AND c.stopped_on IS NULL)`).bind(at, actor, requestId, seen),
+    db.prepare(`UPDATE clocks SET stopped_on = ? WHERE rule_id = '${DECISION_CLOCK}' AND stopped_on IS NULL AND request_id IN (SELECT id ${unsent})`).bind(day, requestId, seen),
+    auditIf(db, at, actor, 'letter-sent', unsent, requestId, seen),
+    db.prepare(`UPDATE requests SET status = 'decided', updated_at = ? WHERE id IN (SELECT id ${unsent})`).bind(at, requestId, seen),
     // The letter is a reply, so a draft an AI wrote before it (request-ai.ts) is out of date.
-    db.prepare(`DELETE FROM request_suggestions WHERE request_id IN (SELECT id ${UNSENT})`).bind(requestId, seen),
+    db.prepare(`DELETE FROM request_suggestions WHERE request_id IN (SELECT id ${unsent})`).bind(requestId, seen),
     db.prepare(`UPDATE review_decisions SET letter = ?, sent_at = ?, sent_by = ?, revision = revision + 1, updated_at = ?, updated_by = ?
-      WHERE replaced_at IS NULL AND request_id IN (SELECT id ${UNSENT}) RETURNING id`).bind(letter, at, actor, at, actor, requestId, seen),
+      WHERE replaced_at IS NULL AND request_id IN (SELECT id ${unsent}) RETURNING id`).bind(letter, at, actor, at, actor, requestId, seen),
   ];
   const results = await db.batch<{ id: number }>(statements);
   return results[results.length - 1].results[0]?.id ?? null;
@@ -519,9 +534,9 @@ export async function letterSent(db: Database, requestId: string): Promise<boole
 }
 
 /** Takes a request up again. The old decision stays on the record as replaced, and a new one can be written. */
-export async function reopenDecision(db: Database, requestId: string, why: string, seen: number, actor: string, now: Date): Promise<boolean> {
+export async function reopenDecision(db: Database, requestId: string, why: string, seen: number, actor: string, now: Date, sharedOnly = false): Promise<boolean> {
   const at = stamp(now);
-  const still = `${OPEN} AND EXISTS (SELECT 1 FROM review_decisions d WHERE d.request_id = requests.id AND d.replaced_at IS NULL AND d.revision = ?)`;
+  const still = within(`${OPEN} AND EXISTS (SELECT 1 FROM review_decisions d WHERE d.request_id = requests.id AND d.replaced_at IS NULL AND d.revision = ?)`, sharedOnly);
   const results = await db.batch([
     db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) SELECT id, ?, ?, 'status', 1, 'reviewing' ${still} AND status <> 'reviewing'`).bind(at, actor, requestId, seen),
     auditIf(db, at, actor, 'reopen', still, requestId, seen),
@@ -532,9 +547,9 @@ export async function reopenDecision(db: Database, requestId: string, why: strin
 }
 
 /** The day the approved work was finished, or null to take it back. Works after the request is closed too. False when the approval isn't the one this person was looking at. */
-export async function setFinished(db: Database, requestId: string, day: string | null, seen: number, actor: string, now: Date): Promise<boolean> {
+export async function setFinished(db: Database, requestId: string, day: string | null, seen: number, actor: string, now: Date, sharedOnly = false): Promise<boolean> {
   const at = stamp(now);
-  const approval = "request_id = ? AND replaced_at IS NULL AND sent_at IS NOT NULL AND outcome <> 'denied' AND revision = ?";
+  const approval = `request_id = ? AND replaced_at IS NULL AND sent_at IS NOT NULL AND outcome <> 'denied' AND revision = ?${sharedOnly ? ' AND request_id IN (SELECT id FROM requests WHERE board_only IS NULL)' : ''}`;
   const [, { results }] = await db.batch([
     auditIf(db, at, actor, day ? 'finished' : 'not-finished', `FROM requests WHERE id IN (SELECT request_id FROM review_decisions WHERE ${approval})`, requestId, seen),
     db.prepare(`UPDATE review_decisions SET finished_on = ?, revision = revision + 1, updated_at = ?, updated_by = ? WHERE ${approval} RETURNING id`).bind(day, at, actor, requestId, seen),
@@ -546,8 +561,9 @@ export async function setFinished(db: Database, requestId: string, day: string |
 // Past decisions
 
 /** Decisions that stand and that owners were told about, with the ones entered from old papers, newest first. */
-export async function pastDecisions(db: Database): Promise<DecisionRow[]> {
-  return (await db.prepare('SELECT * FROM review_decisions WHERE replaced_at IS NULL AND (request_id IS NULL OR sent_at IS NOT NULL) ORDER BY decided_on DESC, id DESC').all<DecisionRow>()).results;
+export async function pastDecisions(db: Database, sharedOnly = false): Promise<DecisionRow[]> {
+  const seen = sharedOnly ? ' AND NOT EXISTS (SELECT 1 FROM requests r WHERE r.id = review_decisions.request_id AND r.board_only IS NOT NULL)' : '';
+  return (await db.prepare(`SELECT * FROM review_decisions WHERE replaced_at IS NULL AND (request_id IS NULL OR sent_at IS NOT NULL)${seen} ORDER BY decided_on DESC, id DESC`).all<DecisionRow>()).results;
 }
 
 /** A decision entered from old papers. One that came from a request is on the request's review. */
@@ -602,9 +618,9 @@ export function sameHome(a: string | null, b: string | null): boolean {
 }
 
 /** Other architectural requests from the same home. */
-export async function othersAt(db: Database, req: Pick<RequestRow, 'id' | 'where_text'>): Promise<Array<Pick<RequestRow, 'id' | 'title' | 'status' | 'created_at' | 'where_text'>>> {
+export async function othersAt(db: Database, req: Pick<RequestRow, 'id' | 'where_text'>, sharedOnly = false): Promise<Array<Pick<RequestRow, 'id' | 'title' | 'status' | 'created_at' | 'where_text'>>> {
   if (!req.where_text || !homeKey(req.where_text)) return [];
-  const { results } = await db.prepare("SELECT id, title, status, created_at, where_text FROM requests WHERE kind = 'architectural' AND id <> ? AND where_text IS NOT NULL ORDER BY created_at DESC").bind(req.id).all<Pick<RequestRow, 'id' | 'title' | 'status' | 'created_at' | 'where_text'>>();
+  const { results } = await db.prepare(`SELECT r.id, r.title, r.status, r.created_at, r.where_text FROM requests r WHERE r.kind = 'architectural' AND r.id <> ? AND r.where_text IS NOT NULL${notKept(sharedOnly)} ORDER BY r.created_at DESC`).bind(req.id).all<Pick<RequestRow, 'id' | 'title' | 'status' | 'created_at' | 'where_text'>>();
   return results.filter((r) => sameHome(r.where_text, req.where_text));
 }
 

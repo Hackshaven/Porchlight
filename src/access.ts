@@ -3,6 +3,10 @@
 // token itself, so a mistake in the Access setup can't open the desk on its own.
 // Docs: https://developers.cloudflare.com/cloudflare-one/identity/authorization-cookie/validating-json/
 
+import { sharedOnly, type Access, type DeskUser } from './roles.ts';
+
+export { mayOpenDesk, type DeskUser } from './roles.ts';
+
 export interface AccessSettings {
   /** Your Access team address, such as https://example.cloudflareaccess.com */
   teamDomain?: string;
@@ -23,6 +27,11 @@ export interface AccessSettings {
   viewerTokens?: string;
   /** Local development only: act as this staff email when the request comes from localhost. */
   devStaffEmail?: string;
+  /**
+   * What someone on neither list opens, from the accounts the site keeps itself (src/accounts.ts), or
+   * null. The lists come first, so nothing saved on the site can lock out the people named in them.
+   */
+  roleOf?: (email: string) => Promise<Access | null>;
 }
 
 interface Jwk {
@@ -61,25 +70,36 @@ async function keysFor(teamDomain: string, fetcher: KeyFetcher): Promise<Jwk[]> 
   return keys;
 }
 
-/** Staff who may open the whole desk. */
+/** People the settings let into the whole desk. */
 export function staffList(settings: AccessSettings): string[] {
-  const requestsOnly = listOf(settings.requestStaffEmails);
+  const requestsOnly = requestsList(settings);
   return listOf(settings.staffEmails).filter((email) => !requestsOnly.includes(email));
+}
+
+/** People the settings let into requests and nothing else. */
+export const requestsList = (settings: AccessSettings): string[] => listOf(settings.requestStaffEmails);
+
+/** Someone the settings name, or null. */
+export function listedUser(settings: AccessSettings, email: string): DeskUser | null {
+  if (requestsList(settings).includes(email)) return { who: email, canAct: true, requestsOnly: true };
+  return staffList(settings).includes(email) ? { who: email, canAct: true } : null;
+}
+
+async function staffMember(settings: AccessSettings, email: string): Promise<DeskUser | null> {
+  const listed = listedUser(settings, email);
+  if (listed) return listed;
+  const access = await settings.roleOf?.(email);
+  return access ? { who: email, canAct: true, access } : null;
 }
 
 /**
  * Whether the request form may offer "only the board". It says the manager won't see the request, so it
- * is offered only when that is true: the board has a list, and the manager's own address isn't on it.
+ * is offered only when that is true: someone on the desk can read such a request, and the manager can't.
  */
-export function canKeepToBoard(settings: AccessSettings, managerEmail?: string): boolean {
-  const board = staffList(settings);
-  if (!board.length || (!managerEmail && !listOf(settings.requestStaffEmails).length)) return false;
-  return !managerEmail || !board.includes(managerEmail.trim().toLowerCase());
-}
-
-function staffMember(settings: AccessSettings, email: string): DeskUser | null {
-  if (listOf(settings.requestStaffEmails).includes(email)) return { who: email, canAct: true, requestsOnly: true };
-  return staffList(settings).includes(email) ? { who: email, canAct: true } : null;
+export function canKeepToBoard(staff: DeskUser[], managerEmail?: string): boolean {
+  const board = staff.filter((u) => !sharedOnly(u));
+  if (!board.length || (!managerEmail && board.length === staff.length)) return false;
+  return !managerEmail || !board.some((u) => u.who === managerEmail.trim().toLowerCase());
 }
 
 function listOf(value?: string): string[] {
@@ -87,25 +107,6 @@ function listOf(value?: string): string[] {
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
-}
-
-/** Who is at the desk, and whether they may change anything. */
-export interface DeskUser {
-  who: string;
-  canAct: boolean;
-  /** Opens the requests desk and nothing else on the staff desk. */
-  requestsOnly?: boolean;
-}
-
-/** The requests desk: the list, one request, and a request's files. */
-const REQUESTS_DESK = /^\/desk(\/r\/[A-Z]-\d{4,}(\/f\/[^/]+)?)?$/;
-
-/**
- * Whether this person may open a staff desk address. The requests-only list names what is open,
- * so a page added to the desk later starts closed to it.
- */
-export function mayOpenDesk(user: DeskUser, path: string): boolean {
-  return !user.requestsOnly || REQUESTS_DESK.test(path);
 }
 
 interface Claims {
@@ -145,9 +146,9 @@ async function verifiedClaims(request: Request, settings: AccessSettings, fetche
 }
 
 /**
- * Returns who is at the desk, or null. People on a staff list may act; `mayOpenDesk` says
- * where. A service token on the viewer list may only look. Null means: not signed in through Access, a token
- * that fails any check, or someone on no list.
+ * Returns who is at the desk, or null. People on a staff list or with a role may act; `mayOpenDesk`
+ * says where. A service token on the viewer list may only look. Null means: not signed in through
+ * Access, a token that fails any check, or someone with no access here.
  */
 export async function deskUser(request: Request, settings: AccessSettings, fetcher: KeyFetcher = defaultFetcher, now = Date.now()): Promise<DeskUser | null> {
   const host = new URL(request.url).hostname;
@@ -163,8 +164,8 @@ export async function deskUser(request: Request, settings: AccessSettings, fetch
   return null;
 }
 
-/** The email of someone signed in who may use the whole desk, or null. Read-only and requests-only sign-ins get null. */
+/** The email of someone the settings let into the whole desk, or null. */
 export async function staffEmail(request: Request, settings: AccessSettings, fetcher: KeyFetcher = defaultFetcher, now = Date.now()): Promise<string | null> {
   const user = await deskUser(request, settings, fetcher, now);
-  return user?.canAct && !user.requestsOnly ? user.who : null;
+  return user?.canAct && !user.requestsOnly && !user.access ? user.who : null;
 }

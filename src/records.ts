@@ -152,20 +152,20 @@ export function readRecords(pack: Pack, day: string, field: (key: string) => unk
 
 // Reading and saving.
 
-export async function getRecords(db: Database, id: number): Promise<RecordsRow | null> {
-  return db.prepare('SELECT * FROM records_requests WHERE id = ?').bind(id).first<RecordsRow>();
+export async function getRecords(db: Database, id: number, sharedOnly = false): Promise<RecordsRow | null> {
+  return db.prepare(`SELECT * FROM records_requests WHERE id = ?${sharedOnly ? LOG_NOT_KEPT : ''}`).bind(id).first<RecordsRow>();
 }
 
 const COLUMNS = ['asked_on', 'due_on', 'who', 'what', 'came', 'outcome', 'answered_on', 'gave', 'held', 'held_note', 'fee_cents', 'links', 'note'] as const;
 
 /** True for a line whose request is still a records request, or that has none. Staff can sort a request as something else. */
-const STILL_RECORDS = "EXISTS (SELECT 1 FROM requests q WHERE q.kind = 'records' AND q.id =";
+const stillRecords = (sharedOnly: boolean) => `EXISTS (SELECT 1 FROM requests q WHERE q.kind = 'records'${sharedOnly ? ' AND q.board_only IS NULL' : ''} AND q.id =`;
 
-/** Writes one down. For one sent on the site, null when someone else already did, or when it isn't a records request any more. */
-export async function addRecords(db: Database, row: Columns, requestId: string | null, actor: string, now = new Date()): Promise<number | null> {
+/** Writes one down. For one sent on the site, null when someone else already did, when it isn't a records request any more, or, with `sharedOnly`, when only the board sees it now. */
+export async function addRecords(db: Database, row: Columns, requestId: string | null, actor: string, now = new Date(), sharedOnly = false): Promise<number | null> {
   const at = stamp(now);
   const [made] = await db.batch<{ id: number }>([
-    db.prepare(`INSERT INTO records_requests (request_id, ${COLUMNS.join(', ')}, created_at, created_by, updated_at, updated_by) SELECT ?, ${COLUMNS.map(() => '?').join(', ')}, ?, ?, ?, ? WHERE ? IS NULL OR ${STILL_RECORDS} ?) ON CONFLICT DO NOTHING RETURNING id`)
+    db.prepare(`INSERT INTO records_requests (request_id, ${COLUMNS.join(', ')}, created_at, created_by, updated_at, updated_by) SELECT ?, ${COLUMNS.map(() => '?').join(', ')}, ?, ?, ?, ? WHERE ? IS NULL OR ${stillRecords(sharedOnly)} ?) ON CONFLICT DO NOTHING RETURNING id`)
       .bind(requestId, ...COLUMNS.map((c) => row[c]), at, actor, at, actor, requestId, requestId),
     // The newest row is the one just added, and it has no history yet. When nothing was added, the newest one does.
     db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what)
@@ -176,29 +176,30 @@ export async function addRecords(db: Database, row: Columns, requestId: string |
   return made.results[0]?.id ?? null;
 }
 
-/** Saves over `was`, and records each changed field. False when someone else saved it since, and then nothing is. */
-export async function updateRecords(db: Database, pack: Pack, was: RecordsRow, row: Columns, actor: string, now = new Date()): Promise<boolean> {
+/** Saves over `was`, and records each changed field. False when someone else saved it since, or this person can't see it any more, and then nothing is. */
+export async function updateRecords(db: Database, pack: Pack, was: RecordsRow, row: Columns, actor: string, now = new Date(), sharedOnly = false): Promise<boolean> {
   const [old, next] = [recordsValues(was), recordsValues({ ...was, ...row })];
   const changed = RECORDS_FIELDS.map(([key]) => key).filter((key) => old[key] !== next[key]);
   if (!changed.length) return true;
   const at = stamp(now);
+  const same = `WHERE id = ? AND revision = ?${sharedOnly ? LOG_NOT_KEPT : ''}`;
   const done = await db.batch<{ id: number }>([
     // The history goes first, while the old revision still matches.
     ...changed.map((key) =>
       db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what, field, old, new)
-          SELECT 'records', id, ?, ?, 'changed', ?, ?, ? FROM records_requests WHERE id = ? AND revision = ?`)
+          SELECT 'records', id, ?, ?, 'changed', ?, ?, ? FROM records_requests ${same}`)
         .bind(at, actor, key, shownRecords(pack, key, old[key]) || null, shownRecords(pack, key, next[key]) || null, was.id, was.revision)),
-    db.prepare(`UPDATE records_requests SET ${COLUMNS.map((c) => `${c} = ?`).join(', ')}, revision = revision + 1, updated_at = ?, updated_by = ? WHERE id = ? AND revision = ? RETURNING id`)
+    db.prepare(`UPDATE records_requests SET ${COLUMNS.map((c) => `${c} = ?`).join(', ')}, revision = revision + 1, updated_at = ?, updated_by = ? ${same} RETURNING id`)
       .bind(...COLUMNS.map((c) => row[c]), at, actor, was.id, was.revision),
   ]);
   return done[done.length - 1].results.length > 0;
 }
 
 /** Takes one that was added by mistake off the log, so it isn't counted, or puts it back. Nothing is deleted. One goes back only while its request is still a records request. */
-export async function archiveRecords(db: Database, id: number, archived: boolean, actor: string, now = new Date()): Promise<void> {
+export async function archiveRecords(db: Database, id: number, archived: boolean, actor: string, now = new Date(), sharedOnly = false): Promise<void> {
   const at = stamp(now);
   const [to, from] = archived ? [1, 0] : [0, 1];
-  const may = archived ? '' : ` AND (request_id IS NULL OR ${STILL_RECORDS} request_id))`;
+  const may = (archived ? '' : ` AND (request_id IS NULL OR ${stillRecords(sharedOnly)} request_id))`) + (sharedOnly ? LOG_NOT_KEPT : '');
   await db.batch([
     db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what) SELECT 'records', id, ?, ?, ? FROM records_requests WHERE id = ? AND archived = ?${may}`).bind(at, actor, archived ? 'archived' : 'restored', id, from),
     db.prepare(`UPDATE records_requests SET archived = ?, revision = revision + 1, updated_at = ?, updated_by = ? WHERE id = ? AND archived = ?${may}`).bind(to, at, actor, id, from),
@@ -237,8 +238,13 @@ const SITE = `SELECT r.id, r.title, r.status, r.created_at, r.contact_name, r.wh
     (SELECT due_on FROM clocks WHERE request_id = r.id AND rule_id = 'records-request' ORDER BY id DESC LIMIT 1) AS due_on
   FROM requests r WHERE r.kind = 'records'`;
 
-export async function siteRequest(db: Database, id: string): Promise<SiteRequest | null> {
-  return db.prepare(`${SITE} AND r.id = ?`).bind(id).first<SiteRequest>();
+/** What someone who can't open requests sent to only the board doesn't get. */
+const NOT_KEPT = ' AND r.board_only IS NULL';
+/** The same for what was written down about one of those requests. */
+const LOG_NOT_KEPT = ' AND NOT EXISTS (SELECT 1 FROM requests r WHERE r.id = records_requests.request_id AND r.board_only IS NOT NULL)';
+
+export async function siteRequest(db: Database, id: string, sharedOnly = false): Promise<SiteRequest | null> {
+  return db.prepare(`${SITE}${sharedOnly ? NOT_KEPT : ''} AND r.id = ?`).bind(id).first<SiteRequest>();
 }
 
 /** What the desk already knows about one sent on the site. Its deadline counts from that day, so the form doesn't ask for it. */
@@ -256,9 +262,9 @@ function viewOf(pack: Pack, day: string, row: RecordsRow | null, request: SiteRe
 }
 
 /** Every request on the log, the newest first. */
-export async function recordsViews(db: Database, pack: Pack, day: string): Promise<RecordsView[]> {
-  const rows = (await db.prepare('SELECT * FROM records_requests').all<RecordsRow>()).results;
-  const sent = (await db.prepare(SITE).all<SiteRequest>()).results;
+export async function recordsViews(db: Database, pack: Pack, day: string, sharedOnly = false): Promise<RecordsView[]> {
+  const rows = (await db.prepare(`SELECT * FROM records_requests WHERE 1${sharedOnly ? LOG_NOT_KEPT : ''}`).all<RecordsRow>()).results;
+  const sent = (await db.prepare(`${SITE}${sharedOnly ? NOT_KEPT : ''}`).all<SiteRequest>()).results;
   const logged = rows.filter((r) => !r.archived).map((r) => viewOf(pack, day, r, sent.find((s) => s.id === r.request_id) || null));
   // One that was taken off the log stays off, wherever it came from.
   const waiting = sent.filter((s) => !rows.some((r) => r.request_id === s.id)).map((s) => viewOf(pack, day, null, s));
@@ -269,8 +275,8 @@ export async function recordsView(db: Database, pack: Pack, day: string, row: Re
   return viewOf(pack, day, row, row.request_id ? await siteRequest(db, row.request_id) : null);
 }
 
-export async function archivedRecords(db: Database): Promise<RecordsRow[]> {
-  return (await db.prepare('SELECT * FROM records_requests WHERE archived = 1 ORDER BY asked_on DESC, id DESC').all<RecordsRow>()).results;
+export async function archivedRecords(db: Database, sharedOnly = false): Promise<RecordsRow[]> {
+  return (await db.prepare(`SELECT * FROM records_requests WHERE archived = 1${sharedOnly ? LOG_NOT_KEPT : ''} ORDER BY asked_on DESC, id DESC`).all<RecordsRow>()).results;
 }
 
 /** The day an owner who asked by certified mail, and paid any fee, can start to claim money for not getting an answer. Null when that can't happen. */
@@ -347,10 +353,10 @@ const CARD_AHEAD = 14;
 const CARDS = 3;
 
 /** A card for each request written down here that needs an answer soon. While one sent on the site has a clock running on the desk, that gets the card. */
-export async function recordsNeeds(db: Database, pack: Pack, day: string): Promise<Need[]> {
+export async function recordsNeeds(db: Database, pack: Pack, day: string, sharedOnly = false): Promise<Need[]> {
   if (!pack.board?.records) return [];
   const rows = (await db
-    .prepare(`SELECT * FROM records_requests WHERE archived = 0 AND outcome = 'open' AND due_on <= ?
+    .prepare(`SELECT * FROM records_requests WHERE archived = 0 AND outcome = 'open' AND due_on <= ?${sharedOnly ? LOG_NOT_KEPT : ''}
         AND NOT EXISTS (SELECT 1 FROM clocks c JOIN requests q ON q.id = c.request_id WHERE c.request_id = records_requests.request_id AND c.stopped_on IS NULL AND q.status <> 'closed')
       ORDER BY due_on, id`)
     .bind(dueDate(day, CARD_AHEAD, 'calendar'))
