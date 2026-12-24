@@ -500,7 +500,7 @@ export function porch(pack: Pack, news = '', newsStyle = ''): string {
     const art = chips.length ? `<span class="swatches" aria-hidden="true">${chips.map((p) => `<i style="background:${p.hex}"></i>`).join('')}</span>` : 'brush';
     tiles.push(['/paint', 'Paint colors', 'The approved colors for each building.', art]);
   }
-  if (pack.map?.manifest.audience === 'everyone') tiles.push(['/map', 'Neighborhood map', 'A 3D map of the homes, trees, walks and more.', 'map']);
+  if (pack.map?.manifest.audience === 'everyone') tiles.push(['/map', 'Neighborhood map', pack.map.manifest.layers.some((l) => l.places && l.audience === 'everyone') ? 'Find a home or a place, get directions, and see what is going on.' : 'A 3D map of the homes, trees, walks and more.', 'map']);
   for (const p of c.pages || []) tiles.push([`/p/${p.slug}`, p.title, p.intro || 'More about the neighborhood.', 'book']);
   const portal = c.contacts.portal;
   if (portal?.url) tiles.push([portal.url, portal.name || 'Owner portal', portal.note || 'Dues, statements and official notices.', 'key']);

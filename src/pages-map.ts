@@ -6,7 +6,9 @@
 import { escapeHtml as e } from './markdown.ts';
 import { icon } from './icons.ts';
 import { divider, layout } from './render.ts';
-import { layersFor, plannedFor, type BuiltMap, type MapAudience, type MapItem, type MapLayer } from './map.ts';
+import { directions } from '../viewer/places.js';
+import { insideFor, layersFor, plannedFor, trustFor, type BuiltMap, type MapAudience, type MapItem, type MapLayer } from './map.ts';
+import type { NewsSpot } from './news-map.ts';
 import { isPlaced, nearWords, PIN_KINDS, type MapNotes } from './map-notes.ts';
 import { STATUSES, timeZoneOf } from './requests.ts';
 import type { Pack } from './types.ts';
@@ -26,7 +28,9 @@ export interface StaffMap {
 export function mapPage(pack: Pack, map: BuiltMap, level: MapAudience, base: MapBase, staff?: StaffMap): string {
   const m = map.manifest;
   const planned = plannedFor(map, level);
-  const places = m.areas.some((a) => a.places?.length);
+  const trust = trustFor(map, level);
+  const listed = layersFor(map, level).some((l) => l.places);
+  const places = listed || m.areas.some((a) => a.places?.length);
   const tool = (name: string, label: string, inner: string, only = '') => `<button type="button" data-do="${name}"${only && ` class="${only}"`} aria-label="${label}" title="${label}">${inner}</button>`;
   const body = `<link rel="stylesheet" href="/map/viewer/${e(map.viewer.css)}">
 <main id="content" class="mapmain">
@@ -88,25 +92,25 @@ ${tool('leave', 'Back to the map from above', 'Back to the map', 'foot')}
 ${staff ? `${staff.canAct ? '<button type="button" class="btn" id="add-pin">Add a pin</button>' : ''}<p class="meta" id="added-note" role="status"></p>` : ''}
 <h2 class="label">Layers</h2>
 <div id="layers"></div>
-<details class="group"><summary>Your own layer</summary>
+${staff ? `<details class="group"><summary>Your own layer</summary>
 <label for="file">Open a layer file</label>
 <input id="file" type="file" accept=".geojson,.json">
 <p class="meta" id="file-note" role="status">Opens a GeoJSON file, the format most mapping tools export. It stays in this window and is sent nowhere.</p>
-</details>
+</details>` : ''}
 </div>
 </section>
 <div class="wrap">
 <p class="mapcap">${m.lead ? `${e(m.lead)} ` : ''}${m.credits ? e(m.credits) : ''}</p>
-${m.trust?.length || planned.length ? `${divider(pack)}
+${trust.length || planned.length ? `${divider(pack)}
 <div class="below">
-${m.trust?.length ? `<section class="callout" aria-labelledby="h-trust"><h2 id="h-trust">How accurate is it?</h2><details><summary>How each part was made</summary><ul>${m.trust.map((t) => `<li>${e(t)}</li>`).join('')}</ul></details></section>` : ''}
+${trust.length ? `<section class="callout" aria-labelledby="h-trust"><h2 id="h-trust">How accurate is it?</h2><details><summary>How each part was made</summary><ul>${trust.map((t) => `<li>${e(t)}</li>`).join('')}</ul></details></section>` : ''}
 ${planned.length ? `<section class="contact" aria-labelledby="h-later"><h2 id="h-later">Layers we could add</h2><details><summary>What each one needs</summary><ul>${planned.map((p) => `<li><strong>${e(p.name)}.</strong> ${e(p.needs)}</li>`).join('')}</ul></details></section>` : ''}
 </div>` : ''}
 </div></main>
 <script type="module" src="/map/viewer/${e(map.viewer.js)}"></script>`;
   return layout(pack, m.title, base, body, {
     title: m.title,
-    intro: `Move around, pick layers, and tap anything to see what it is. Walk shows it from the ground, and Measure gives distances and areas. The same information is also <a href="${base}/list">in a plain list</a>.`,
+    intro: `${listed && !staff ? 'Find a home or a place, see what is going on there, and get directions. Walk shows it from the ground.' : 'Move around, pick layers, and tap anything to see what it is. Walk shows it from the ground, and Measure gives distances and areas.'} The same information is also <a href="${base}/list">in a plain list</a>.`,
     up: above(base),
   });
 }
@@ -117,28 +121,33 @@ const audienceNote = (map: BuiltMap, l: MapLayer): string =>
 
 const day = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
-export function mapList(pack: Pack, map: BuiltMap, level: MapAudience, base: MapBase, staff?: StaffMap): string {
+export function mapList(pack: Pack, map: BuiltMap, level: MapAudience, base: MapBase, staff?: StaffMap, news: NewsSpot[] = []): string {
   const m = map.manifest;
+  const trust = trustFor(map, level);
   const layers = layersFor(map, level);
   const planned = plannedFor(map, level);
   const areas = m.areas
     .map((a) => {
       const streets = layers.some((l) => l.kind === 'streets') ? [...new Set((a.streets || []).map((s) => s.name))] : [];
+      const inside = insideFor(map, a.id, level);
       return `<section class="card" aria-labelledby="area-${e(a.id)}"><h3 id="area-${e(a.id)}">${e(a.name)}</h3>
 <p>${a.addresses.length} ${a.addresses.length === 1 ? 'address' : 'addresses'}: ${e(a.addresses.map((h) => h.name).join(', '))}.</p>
 ${streets.length ? `<p>Streets: ${e(streets.join(', '))}.</p>` : ''}
-${fold('Homes', map.inside[a.id].homes)}${fold('Small structures', map.inside[a.id].things)}${fold('Trees', map.inside[a.id].trees)}</section>`;
+${fold(map, base, 'Homes', inside.homes)}${fold(map, base, 'Small structures', inside.things)}${fold(map, base, 'Trees', inside.trees)}</section>`;
     })
     .join('');
   const kinds = Object.entries(m.buildingNotes || {});
   const groups = [...new Set(layers.map((l) => l.group))];
+  const group = (g: string) => `<h2>${e(g)}</h2>${layers.filter((l) => l.group === g).map((l) => layerCard(map, base, l)).join('')}`;
+  // what people come for goes first: what is going on, then the places to find
+  const first = groups.filter((g) => layers.some((l) => l.group === g && l.places));
   const body = `<main id="content"><div class="wrap">
-${staff?.notes ? addedList(pack, map, staff.notes) : ''}<h2>Areas</h2>${areas}
+${staff?.notes ? addedList(pack, map, staff.notes) : ''}${newsList(base, news)}${first.map(group).join('\n')}<h2>Areas</h2>${areas}
 ${kinds.length ? `<h3>How the homes are drawn</h3><ul style="max-width:780px">${kinds.map(([kind, note]) => `<li><strong>${e(kind)}:</strong> ${e(note)}</li>`).join('')}</ul>` : ''}
 ${m.trees?.source ? `<p style="max-width:780px">Trees: ${e(m.trees.source)}</p>` : ''}
-${groups.map((g) => `<h2>${e(g)}</h2>${layers.filter((l) => l.group === g).map((l) => layerCard(map, l)).join('')}`).join('\n')}
+${groups.filter((g) => !first.includes(g)).map(group).join('\n')}
 ${planned.length ? `<h2>Layers we could add</h2><ul>${planned.map((p) => `<li><strong>${e(p.name)}.</strong> ${e(p.needs)}</li>`).join('')}</ul>` : ''}
-${m.trust?.length ? `<h2>How accurate is it?</h2><ul style="max-width:780px">${m.trust.map((t) => `<li>${e(t)}</li>`).join('')}</ul>` : ''}
+${trust.length ? `<h2>How accurate is it?</h2><ul style="max-width:780px">${trust.map((t) => `<li>${e(t)}</li>`).join('')}</ul>` : ''}
 ${m.credits ? `<p><small>${e(m.credits)}</small></p>` : ''}
 </div></main>`;
   return layout(pack, `${m.title}, as a list`, base, body, {
@@ -146,6 +155,13 @@ ${m.credits ? `<p><small>${e(m.credits)}</small></p>` : ''}
     intro: `Everything <a href="${base}">on the map</a>, in words.${m.lead ? ` ${e(m.lead)}` : ''}`,
     up: [...above(base), [base, m.title]],
   });
+}
+
+/** What is going on where, each place with a link that opens the map there. */
+function newsList(base: MapBase, news: NewsSpot[]): string {
+  if (!news.length) return '';
+  const items = news.map((s) => `<li><a href="${base}?at=${encodeURIComponent(s.key)}"><strong>${e(s.title)}</strong></a><ul>${s.news.map((n) => `<li><a href="${e(n.href)}">${e(n.title)}</a> · ${e(n.when)}</li>`).join('')}</ul></li>`);
+  return `<h2>Happening now</h2><section class="card" aria-label="Events and notices"><ul>${items.join('')}</ul></section>`;
 }
 
 /** What staff have added to the map, newest first, each with a link that opens it there. */
@@ -174,15 +190,18 @@ ${waiting.length ? block('waiting', 'Open requests not on the map yet', '', wait
 `;
 }
 
-const line = (i: MapItem) => {
+const line = (map: BuiltMap, base: MapBase) => (i: MapItem) => {
   const near = i.near && !i.title.includes(i.near) ? `near ${i.near}` : '';
   const facts = [...i.facts, near].filter(Boolean).join('; ');
-  return `<li><strong>${e(i.title)}</strong>${i.count > 1 ? ` (${i.count})` : ''}${facts ? `: ${e(facts)}` : ''}</li>`;
+  const spot = i.key ? map.spots?.[i.key] : undefined;
+  const name = spot ? `<a href="${base}?at=${e(i.key!)}"><strong>${e(i.title)}</strong></a>` : `<strong>${e(i.title)}</strong>`;
+  const ways = spot ? ` Directions: ${directions(spot.arrive || spot.at).map(([app, href]) => `<a href="${e(href)}">${app}<span class="sr"> to ${e(i.title)}</span></a>`).join(', ')}.` : '';
+  return `<li>${name}${i.count > 1 ? ` (${i.count})` : ''}${facts ? `: ${e(facts)}` : ''}${ways && facts && !/[.!?]$/.test(facts) ? '.' : ''}${ways}</li>`;
 };
 
-const fold = (name: string, items: MapItem[]) => (items.length ? `<details><summary>${e(name)} (${items.length})</summary><ul>${items.map(line).join('')}</ul></details>` : '');
+const fold = (map: BuiltMap, base: MapBase, name: string, items: MapItem[]) => (items.length ? `<details><summary>${e(name)} (${items.length})</summary><ul>${items.map(line(map, base)).join('')}</ul></details>` : '');
 
-function layerCard(map: BuiltMap, l: MapLayer): string {
+function layerCard(map: BuiltMap, base: MapBase, l: MapLayer): string {
   const items = map.items[l.id] || [];
   const when = l.when || (l.asOf ? day(l.asOf) : '');
   const source = [l.source ? `Source: ${l.source}${when ? `, ${when}` : ''}.` : '', audienceNote(map, l)].filter(Boolean).join(' ');
@@ -190,7 +209,7 @@ function layerCard(map: BuiltMap, l: MapLayer): string {
     .map((a) => ({ name: a.name, items: items.filter((i) => i.area === a.id) }))
     .concat({ name: 'Not placed', items: items.filter((i) => !i.area) })
     .filter((g) => g.items.length)
-    .map((g) => `${map.manifest.areas.length > 1 ? `<h4>${e(g.name)}</h4>` : ''}<ul>${g.items.map(line).join('')}</ul>`)
+    .map((g) => `${map.manifest.areas.length > 1 ? `<h4>${e(g.name)}</h4>` : ''}<ul>${g.items.map(line(map, base)).join('')}</ul>`)
     .join('');
   const count = items.length;
   return `<section class="card" aria-labelledby="layer-${e(l.id)}"><h3 id="layer-${e(l.id)}">${e(l.name)}</h3>

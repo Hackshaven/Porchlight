@@ -99,8 +99,8 @@ function placeMarks() {
     taken.push([x, y, a, b]);
     return true;
   };
-  // the chosen home and what is being measured first, then house numbers, then names
-  const rank = (m) => (m.matches('.here, .long') ? 2 : m.classList.contains('num') ? 1 : 0);
+  // pins with news first, so no name covers them; then the chosen home and what is being measured, then house numbers, then names
+  const rank = (m) => (m.classList.contains('hot') ? 3 : m.matches('.here, .long') ? 2 : m.classList.contains('num') ? 1 : 0);
   for (const m of [...marks.children].sort((p, q) => rank(q) - rank(p))) {
     v.copy(m.at);
     if (sees && !sees(m, v)) {
@@ -116,8 +116,9 @@ function placeMarks() {
     if (tag && x > 0 && x < edge + size(m)[0]) x = Math.min(edge - size(m)[0], Math.max(size(m)[0], x));
     const off = (tag && x > edge) || v.z > 1 || v.x < -1.05 || v.x > 1.05 || v.y < -1.05 || v.y > 1.1;
     m.style.visibility = off || (tag && !fits(m, x, y)) ? 'hidden' : 'visible';
+    if (!off && m.classList.contains('hot')) taken.push([x, y, 20, 20], [x, y + 28, (m.wide ??= m.lastChild.offsetWidth / 2), 10]); // the pin, and its name under it
     m.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)${tag ? ' translate(-50%,-50%)' : ''}`;
-    m.style.zIndex = Math.round((1 - v.z) * 1e5) + (m.classList.contains('sel') ? 1e5 : 0);
+    m.style.zIndex = Math.round((1 - v.z) * 1e5) + (m.classList.contains('sel') ? 2e5 : m.classList.contains('hot') ? 1e5 : 0); // what is picked, then news, then the closest
   }
 }
 

@@ -58,6 +58,9 @@ async function ready(l) {
   if (l.near?.[id]) (l.distances ??= {})[id] ??= await file(l.near[id]);
 }
 
+/** Loads what the finder and links need before an area is open: the places. */
+export const loadPlaces = () => Promise.all(layers.filter((l) => l.places).map(async (l) => (l.geo = await (loaded[l.data] ??= features(l.data)))));
+
 /** Loads what the switched-on layers need, then redraws everything they touch. */
 export async function refresh() {
   await Promise.all(layers.filter((l) => l.on).map(ready));

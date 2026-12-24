@@ -51,7 +51,16 @@ export interface MapArea {
   grid: [number, number];
   /** The community's edge. Everything outside it is cut away. */
   outline: Spot[];
-  files: { terrain: string; ground: string; roofs: string; buildings: string; trees: string; things?: string };
+  files: {
+    terrain: string;
+    ground: string;
+    roofs: string;
+    buildings: string;
+    trees: string;
+    things?: string;
+    /** Written by the build: what only the board may read about the small structures. */
+    more?: string;
+  };
   addresses: MapAddress[];
   /** One label per building for when the map is far away. */
   ranges?: MapAddress[];
@@ -91,6 +100,8 @@ export interface MapLayer {
   opacity?: number;
   /** For "shapes": outlines each one. */
   edge?: boolean;
+  /** For "points" and "shapes": each one is a place people look for. It is in the finder, has directions and a link, and news can be put on it. */
+  places?: boolean;
   /** For "shapes" with polygons, such as flood zones: says on each home's card and in the plain list which of them its building stands on. */
   homes?: boolean;
   ramp?: Array<[number, string]>;
@@ -119,6 +130,10 @@ export interface TreeList {
   none: { label: string; color: string };
   /** What a tree's card says when only another list names it. */
   missing?: string;
+  /** Who may see what this list calls each tree. Left out, that is everyone who can open the map. */
+  audience?: MapAudience;
+  /** Written by the build for a list with a stricter audience: its names in a file of their own per area, in the trees' order. */
+  files?: Record<string, string>;
 }
 
 /** A plain photo of an area from straight above, north up, on which people can mark a spot. */
@@ -148,7 +163,8 @@ export interface MapManifest {
   /** Sentences for a home's card, by the key in the building's `note`. */
   buildingNotes?: Record<string, string>;
   planned?: Array<{ name: string; needs: string; audience: MapAudience }>;
-  trust?: string[];
+  /** How each part was made. One about a stricter layer needs its audience. */
+  trust?: Array<string | { text: string; audience: MapAudience }>;
   credits?: string;
   /** Photos for a form's "spot" question, by area id (docs/map.md). Everyone who can open the form sees them. */
   flat?: { areas: Record<string, FlatPhoto>; credit?: string };
@@ -163,13 +179,27 @@ export interface MapItem {
   near?: string;
   /** How many identical items this line stands for. */
   count: number;
+  /** For a place: its key in the map's spots. */
+  key?: string;
 }
 
-/** What stands in an area, in words: the homes and small structures, and every tree. Everyone who can open the map gets these. */
+/** What stands in an area, in words: the homes and small structures, and every tree. */
 export interface AreaItems {
   homes: MapItem[];
   things: MapItem[];
   trees: MapItem[];
+}
+
+/** A place or a home on the map, by its key: what a link (/map?at=dog-park) or a piece of news points to. */
+export interface MapSpot {
+  title: string;
+  area: string;
+  /** Longitude and latitude of its pin, and of where to drive to when that is somewhere else. */
+  at: [number, number];
+  arrive?: [number, number];
+  audience: MapAudience;
+  /** The layer it is from. Homes have none. */
+  layer?: string;
 }
 
 /** One section of a layer staff can flag, such as a stretch of fence. */
@@ -184,8 +214,12 @@ export interface BuiltMap {
   files: Record<string, MapAudience>;
   /** The plain list's lines, by layer id. */
   items: Record<string, MapItem[]>;
-  /** The plain list's lines for what is in each area, by area id. */
+  /** The plain list's lines for what is in each area, by area id, as everyone who can open the map gets them. */
   inside: Record<string, AreaItems>;
+  /** The same for people who get more, where that makes a difference. */
+  insideFor?: Partial<Record<MapAudience, Record<string, AreaItems>>>;
+  /** Places and homes by key. */
+  spots?: Record<string, MapSpot>;
   /** For each layer staff can flag: its sections by id, so the Worker knows what a flag is about. */
   sections?: Record<string, Record<string, MapSection>>;
   /** `spot` is the script for marking a spot on a flat photo, when there are any. */
@@ -199,6 +233,19 @@ export const layersFor = (map: BuiltMap, level: MapAudience): MapLayer[] => map.
 
 export const plannedFor = (map: BuiltMap, level: MapAudience) => (map.manifest.planned || []).filter((p) => rank(p.audience) <= rank(level));
 
+/** What this person may read about how each part was made. */
+export const trustFor = (map: BuiltMap, level: MapAudience): string[] =>
+  (map.manifest.trust || []).flatMap((t) => (typeof t === 'string' ? [t] : rank(t.audience) <= rank(level) ? [t.text] : []));
+
+/** What stands in an area, in as much detail as this person may have. */
+export function insideFor(map: BuiltMap, area: string, level: MapAudience): AreaItems {
+  const levels = MAP_AUDIENCES.slice(0, rank(level) + 1).reverse();
+  return levels.map((l) => map.insideFor?.[l]?.[area]).find(Boolean) || map.inside[area];
+}
+
+/** Places and homes this person may be sent to, as [key, spot]. */
+export const spotsFor = (map: BuiltMap, level: MapAudience): Array<[string, MapSpot]> => Object.entries(map.spots || {}).filter(([, s]) => rank(s.audience) <= rank(level));
+
 /** Whether a person may fetch a map file. Names the build didn't make are refused too. */
 export const mayFetch = (map: BuiltMap, name: string, level: MapAudience): boolean => Object.hasOwn(map.files, name) && rank(map.files[name]) <= rank(level);
 
@@ -208,11 +255,16 @@ export const nearestHome = (a: MapArea, [x, y]: number[]): string | undefined =>
 
 /** Whether every visitor sees the same map, so its pages may be cached. */
 export const sameForAll = ({ manifest }: BuiltMap): boolean =>
-  manifest.audience === 'everyone' && ![...manifest.layers, ...(manifest.planned || [])].some((x) => x.audience === 'residents');
+  manifest.audience === 'everyone' && ![...manifest.layers, ...(manifest.planned || []), ...(manifest.trees?.lists || []), ...(manifest.trust || [])].some((x) => typeof x !== 'string' && x.audience === 'residents');
 
-/** The manifest the viewer gets: only this person's layers, with the paint groups for the homes' cards. */
+/** The manifest the viewer gets: only this person's layers and tree lists, with the paint groups for the homes' cards. */
 export function manifestFor(pack: Pack, map: BuiltMap, level: MapAudience): Partial<MapManifest> & { paint: Array<Pick<PaintGroup, 'id' | 'label' | 'parts'>> } {
-  const { version, title, areas, trees, buildingNotes } = map.manifest;
+  const { version, title, buildingNotes } = map.manifest;
+  const areas = map.manifest.areas.map(({ files: { more, ...files }, ...a }) => ({ ...a, files: more && mayFetch(map, more, level) ? { ...files, more } : files }));
+  const lists = map.manifest.trees?.lists?.filter((l) => rank(l.audience || map.manifest.audience) <= rank(level));
+  // Families and conifers only sort the names on the lists, so they go with them.
+  const { families, conifers, ...measured } = map.manifest.trees || {};
+  const trees = map.manifest.trees && { ...measured, lists, ...(lists?.length ? { families, conifers } : {}) };
   const paint = (pack.paint?.groups || []).map(({ id, label, parts }) => ({ id, label, parts }));
   return { version, title, areas, layers: layersFor(map, level), trees, buildingNotes, paint };
 }

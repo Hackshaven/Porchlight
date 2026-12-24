@@ -5,13 +5,14 @@ import { asking, busy, connectAdded, fetchAdded, linked, take, tapped, useMiddle
 import { $, el, get } from './dom.js';
 import { closer, home, place, shut, spotAt, tap, tapTwice, treeAt, unitOf } from './details.js';
 import { points } from './labels.js';
-import { refresh } from './layers.js';
+import { loadPlaces, refresh } from './layers.js';
 import { addMiddle, connectMeasure, measured, measuring, stop, undo } from './measure.js';
 import { build, discard } from './model.js';
-import { askedFor, openFile, panel } from './panel.js';
+import { askedFor, openFile, panel, visitSpot } from './panel.js';
 import { startsIn } from './geo.js';
 import { holdable, listen } from './moves.js';
 import { aim, cam, canvas, ctl, draw, fly, frame, glide, height, hold, marks, reshadow, scene, slide, spin, subject, sun, tip, zoom } from './scene.js';
+import { allPlaces, fetchNews, homeWith, newsWith, placeWith, takeNews } from './spots.js';
 import { area, layerOf, layers, map, now, setArea, setMap, setNow } from './state.js';
 import { look, rise, standBy, stride, strides, walk, walking } from './walk.js';
 
@@ -252,21 +253,32 @@ function connect() {
     shut();
     canvas.focus({ preventScroll: true });
   };
-  $('#file').onchange = async (e) => {
-    if (e.target.files[0]) await openFile(e.target.files[0]);
-    e.target.value = '';
-  };
+  const own = $('#file');
+  if (own) {
+    own.onchange = async () => {
+      if (own.files[0]) await openFile(own.files[0]);
+      own.value = '';
+    };
+  }
   $('#find').onchange = (e) => find(e.target.value);
 }
 
-/** The address and place picker. Each choice is "area:list:number". */
+/** The picker for places and homes. Each choice is "at:" and a place's key, or "area:list:number". */
 function fillFinder() {
-  const options = (list) => map.areas.flatMap((a, i) => (a[list] || []).map((p, j) => el('option', { value: `${i}:${list}:${j}`, textContent: p.name })));
-  $('#find').append(...options('addresses'), ...options('places'));
+  const options = (a, list, skip = []) => (a[list] || []).map((p, j) => [p.name, `${map.areas.indexOf(a)}:${list}:${j}`]).filter(([name]) => !skip.includes(name));
+  const titles = allPlaces().map(([, f]) => [f.properties.title, `at:${f.properties.id}`]);
+  const group = (label, list) => (list.length ? [el('optgroup', { label }, ...list.map(([textContent, value]) => el('option', { value, textContent })))] : []);
+  const places = map.areas.flatMap((a) => options(a, 'places', titles.map(([name]) => name)));
+  $('#find').append(
+    ...group('Places', titles),
+    ...group(titles.length ? 'More to see' : 'Places', places),
+    ...map.areas.flatMap((a) => group(map.areas.length > 1 ? `Homes: ${a.name}` : 'Homes', options(a, 'addresses'))),
+  );
 }
 
 async function find(value) {
   if (!value) return;
+  if (value.startsWith('at:')) return visitSpot(...(newsWith(value.slice(3)) || placeWith(value.slice(3))), busy() || measuring());
   const [i, list, j] = value.split(':');
   const a = map.areas[i];
   const spot = a[list][j];
@@ -294,10 +306,28 @@ async function find(value) {
   closer(about);
 }
 
+/** What a link names (?at=dog-park): a place, the news there, or a home. */
+function askedAt(key) {
+  if (!key) return null;
+  const spot = newsWith(key, true) || placeWith(key);
+  if (spot) return { f: spot[1], go: () => visitSpot(...spot) };
+  const home = homeWith(key);
+  return home ? { a: map.areas[parseInt(home, 10)], go: () => find(home) } : { go: () => gone('The place that link points to is not on the map now.') };
+}
+
+/** Says something over the picture for a moment. */
+function gone(text) {
+  status.textContent = text;
+  status.hidden = false;
+  setTimeout(() => status.textContent === text && (status.hidden = true), 5000);
+}
+
 export async function start() {
-  const adding = fetchAdded();
+  const [adding, telling] = [fetchAdded(), fetchNews()];
   setMap(await get('map.json'));
   take(await adding);
+  takeNews(await telling);
+  await loadPlaces();
   connect();
   connectAdded();
   connectMeasure();
@@ -312,9 +342,11 @@ export async function start() {
   }
   // street names are drawn as pictures, so their font has to be here first
   await document.fonts?.load(`700 72px ${getComputedStyle(document.body).fontFamily}`).catch(() => {});
-  askedFor(new URLSearchParams(location.search).get('layer'));
-  const link = linked();
-  await open((link?.f && map.areas.find((a) => startsIn(a, link.f))) || map.areas[0]);
+  const asked = new URLSearchParams(location.search);
+  askedFor(asked.get('layer'));
+  const link = linked() || askedAt(asked.get('at'));
+  await open(link?.a || (link?.f && map.areas.find((a) => startsIn(a, link.f))) || map.areas[0]);
+  if (asked.get('at')) box.scrollIntoView({ block: 'nearest' });
   await link?.go();
 }
 

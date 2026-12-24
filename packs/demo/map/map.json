@@ -356,6 +356,35 @@
   ],
   "layers": [
     {
+      "id": "places",
+      "group": "Around the neighborhood",
+      "name": "Places",
+      "kind": "points",
+      "audience": "everyone",
+      "on": true,
+      "places": true,
+      "data": "places.json",
+      "color": "#33691E",
+      "pinHeight": 6,
+      "source": "Made up for the demo",
+      "asOf": "2026-12-01"
+    },
+    {
+      "id": "parking",
+      "group": "Around the neighborhood",
+      "name": "Guest parking",
+      "kind": "shapes",
+      "audience": "everyone",
+      "on": true,
+      "places": true,
+      "data": "parking.json",
+      "color": "#2B62C9",
+      "opacity": 0.5,
+      "pinHeight": 6,
+      "source": "Made up for the demo",
+      "asOf": "2026-12-01"
+    },
+    {
       "id": "walks",
       "group": "Streets, walks and homes",
       "name": "Walks and paths",
@@ -723,7 +752,11 @@
     }
   ],
   "trust": [
-    "Nothing here is real. The land, homes, trees and records were made up to show how the map works."
+    "Nothing here is real. The land, homes, trees and records were made up to show how the map works.",
+    {
+      "text": "The replacement years on the mail kiosk’s card are made up too.",
+      "audience": "board"
+    }
   ],
   "credits": "Drawn by scripts/demo-map.ts. Viewer: three.js.",
   "flat": {

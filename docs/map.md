@@ -35,13 +35,21 @@ Lengths and areas are flat, the way a site plan shows them. The viewer corrects 
 
 The gestures are in `viewer/moves.js`, the walk is in `viewer/walk.js`, measuring is in `viewer/measure.js` with its sums in `viewer/sizes.js`, and the camera itself is in `viewer/scene.js`.
 
+## Places, directions and news
+
+A map everyone can open is most useful for finding things: the mailboxes, the guest parking, the dog park. A layer with `"places": true` holds them ([below](#places)). Each place is in the finder, first in the plain list, and has a card with **Directions**: a link for Google Maps and one for Apple Maps. Homes have the same links. Nothing is sent to either until someone taps one, and then only the spot.
+
+`/map?at=dog-park` opens the map at a place, by its `id`, with its card open. A home's is its address: `/map?at=home-12-cider-lane`. Put these links in an answer, an announcement or an email.
+
+Staff can also put news on the map: an event at the dog park, paving in front of four homes, parking that has been plowed. They tick the places on the announcement or the date, and a pin is there for as long as it shows ([news.md](news.md#on-the-map)).
+
 ## Who sees what
 
 The map as a whole has an `audience`, and so does every layer:
 
 | Audience | Who | Where |
 | --- | --- | --- |
-| `everyone` | Anyone who can open the site | `/map` |
+| `everyone` | Anyone who can open the site. If there's no sign-in in front of it, that is anyone on the internet | `/map` |
 | `residents` | People signed in and linked to a home (needs `community.signIn`) | `/map` |
 | `board` | Staff whose [role](accounts.md) opens the board's map | `/desk/map` |
 
@@ -52,7 +60,15 @@ Each level sees what the levels before it see. The rules are enforced by the Wor
 - The home page, the header and "Your home" link to the map only when the person could open it.
 - The build refuses a layer whose private values sit in a file that a more open layer also uses. Put those values in a `facts` file instead (below). Shapes can be shared; `facts`, `mask` and `near` files, and `grid` pictures, can't.
 
-**House numbers, street names and tree names are part of the area**, so everyone who can open the map can read them. The build refuses an `addresses`, `streets` or tree list layer that is stricter than the map, and a stricter `compare` layer unless each list it compares is also a layer everyone with the map can see. To keep names from people, leave them out of the area.
+**House numbers and street names are part of the area**, so everyone who can open the map can read them. The build refuses an `addresses` or `streets` layer that is stricter than the map. To keep names from people, leave them out of the area.
+
+Three things inside the shared files can still be kept to fewer people, and the build moves them to files of their own:
+
+- **A tree list**, with an `audience` on the list in `trees.lists`: what it calls each tree, and any notes. A layer that shows the list can't be more open than the list. Without an `audience` a list is as open as the map, and then the build refuses a stricter layer for it.
+- **What the board wants on a small structure's card**, such as its cost or the year it should be replaced: put it in the thing's `board`, as `{ "rows": [...], "detail": "..." }`.
+- **A line in `trust`**, written as `{ "text": "...", "audience": "board" }` instead of plain text.
+
+`credits`, `lead`, `buildingNotes` and each area's names go to everyone who can open the map, so read them once more before opening one that was the board's.
 
 Don't put records about people in map files. Names, balances, requests and votes belong in the database.
 
@@ -108,7 +124,7 @@ The map page's Content Security Policy allows the site's own script and requests
 | `trees` | Where the trees come from, and tree lists to color them by |
 | `buildingNotes` | Sentences for a home's card, by the `note` in the buildings file |
 | `planned` | Layers there is room for later, what each needs, and who may see that line |
-| `trust` | What the map gets wrong or can't show. Be plain about it |
+| `trust` | What the map gets wrong or can't show. Be plain about it. A line can have an `audience` |
 | `credits` | Credit for the data and photos. Many public sources require it |
 | `flat` | Photos for marking a spot on a form (below) |
 
@@ -129,7 +145,7 @@ Each area names these `files`:
 | `roofs` | One picture holding every roof, which the buildings' `uv` numbers point into |
 | `buildings` | A list of buildings (below) |
 | `trees` | A list of trees: `x`, `y`, height `h`, crown radius `r`, lowest branches `lo`, shape `pt` (under 0.3 is drawn as a conifer when no list names the tree), color `c`, and `names` by tree list. A tree people know by name can have a `title`, and one that isn't green a `leaf` color, drawn as given (other crowns are kept to greens) |
-| `things` | Optional small structures, such as a mail shelter, made of bars (`beams`) and flat `sheets` in centimeters |
+| `things` | Optional small structures, such as a mail shelter, made of bars (`beams`) and flat `sheets` in centimeters. `rows` and `detail` fill the card, and `board` holds what only the board reads there |
 
 A building has its `addresses`, `paint` group, `height`, `body` and `trim` colors, and a `mesh` of triangles in centimeters: corners `v`, picture positions `uv` in 8192nds, a direction `n` per triangle in hundredths, and a `kind` per triangle (0 roof, 1 wall, 2 trim, 4 metal roof). It can also have drawn walls: `walls` are strips along the ground with a surface (metal, siding, stone), `parts` are doors, windows and rails placed on them, `boxes` are light boxes on the roof, and `tones` are the ten colors they use, numbered 0 to 9. A building with `walls` needs all ten. `scripts/demo-map.ts` builds simple gable houses with all of these in about a hundred lines, and says what each number is.
 
@@ -169,11 +185,24 @@ Every layer has an `id`, `group`, `name`, `kind` and `audience`. `on` turns it o
 
 `facts` keeps the private part of a layer in its own file: `{ "F5": { "state": "Needs repair", "note": "..." } }`, joined to the items in `data` by their `id`. That way everyone can see a fence, and only the board sees its condition.
 
+#### Places
+
+`"places": true` on a `points` or `shapes` layer makes each feature somewhere people can look for. It needs a `Point`, or a `Polygon` for something with a size, such as a parking lot; its pin goes on the spot deepest inside. The properties:
+
+| Property | What it is |
+| --- | --- |
+| `id` | Its name in links: small letters, numbers and hyphens, not starting with `home-`. **Keep it the same** when you redraw the map, because announcements and links use it |
+| `title`, `detail` | What the card says |
+| `icon` | The picture on the pin: `place`, `parking`, `mail`, `dog`, `garden`, `park`, `pool`, `gate` or `trash` |
+| `arrive` | Optional `[longitude, latitude]` that directions lead to, such as the curb by a mail shelter. Without it they lead to the pin |
+
+Map apps know streets better than paths inside a community, so try the directions of each place once on a phone, and set `arrive` where they end in the wrong spot.
+
 `homes` is for shapes that matter to the homes on them, such as flood zones. With `"homes": true`, a home's card says which of the layer's shapes its building stands on while the layer is on, and the plain list says which homes each shape has. It is worked out from the building's outline on the map, so say in the layer's `note` that it isn't a survey.
 
 `/map?layer=flood` (or `/desk/map?layer=flood`) opens the map with that layer on, by its `id`. Name several with commas between them. The board's climate notes can link to it.
 
-Anyone can also open a GeoJSON file of their own from the map page. It stays in their browser.
+On the desk's map, staff can also open a GeoJSON file of their own, such as a contractor's plan. It stays in their browser.
 
 ## Flood zones
 

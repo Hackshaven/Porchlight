@@ -7,27 +7,42 @@ import { linesOf } from './fence.js';
 import { inkOn, local, singles } from './geo.js';
 import { colorOf, here, valueOf } from './layers.js';
 import { section, show } from './details.js';
+import { PIN_ICONS, heart, homeKey } from './places.js';
+import { newsWith } from './spots.js';
 import { drawMeasure } from './measure.js';
 import { aim, cam, ctl, distance, height, marks } from './scene.js';
 import { area, isOn, layers, now } from './state.js';
 
 // ---------- pins
 
-/** A numbered pin, with a thin line from it down to the ground at (x, y). */
-export function pin(at, x, y, { color = '#555555', text, label, f, open }) {
+const SVG = 'http://www.w3.org/2000/svg';
+/** One of the pictures in places.js, in the color of the text around it. */
+export function icon(name) {
+  const svg = document.createElementNS(SVG, 'svg');
+  const path = document.createElementNS(SVG, 'path');
+  for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', 'aria-hidden': 'true' })) svg.setAttribute(k, v);
+  for (const [k, v] of Object.entries({ d: PIN_ICONS[name] || PIN_ICONS.place, fill: 'none', stroke: 'currentColor', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) path.setAttribute(k, v);
+  svg.append(path);
+  return svg;
+}
+
+/** A pin with a number, or with a picture and a name under it, and a thin line from it down to the ground at (x, y). */
+export function pin(at, x, y, { color = '#555555', text, picture, label, f, r = 6, open }) {
   // A map file can hold a number where a name goes.
   const words = String(label);
   const dot = el('i');
   dot.style.background = color;
-  const sign = el('span', { textContent: text });
+  const sign = el('span', picture ? {} : { textContent: text });
+  if (picture) sign.append(icon(picture));
   sign.style.color = inkOn(color);
   const m = el('button', { className: 'dot', type: 'button' }, dot, sign);
+  if (picture) m.append(el('b', { className: 'tag', textContent: words }));
   // The number on the pin is part of its name, so someone can say what they see.
-  m.setAttribute('aria-label', words.startsWith(`${text}.`) ? words : `${text}. ${words}`);
+  else m.setAttribute('aria-label', words.startsWith(`${text}.`) ? words : `${text}. ${words}`);
   m.at = at;
   m.f = f;
   m.onclick = () => {
-    aim(at, { x, y, r: 6, h: 0 });
+    aim(at, { x, y, r, h: 0 });
     open(m);
   };
   marks.append(m);
@@ -43,6 +58,17 @@ function pointPin(l, f, i) {
   const at = new T.Vector3(x, y, height(now, x, y) + (l.pinHeight ?? 14));
   const m = pin(at, x, y, { color: colorOf(l, f), text: String(p.n ?? i + 1).slice(0, 3), label: p.title || p.name || `Point ${i + 1}`, f, open: () => show(l, f, m) });
   m.classList.toggle('square', l.added === 'requests');
+}
+
+/** A place, or the news there, which takes the place's pin. */
+function spotPin(l, f) {
+  const p = f.properties;
+  if (l.places && newsWith(p.id)) return;
+  const { x, y, r } = heart(area, f);
+  const home = l.news && area.addresses.find((a) => homeKey(a.name) === p.id); // above its number, which is on the roof
+  const at = new T.Vector3(x, y, height(now, x, y) + (home ? home.h + 6 : (l.pinHeight ?? 8)));
+  const m = pin(at, x, y, { color: colorOf(l, f), picture: p.icon || 'place', label: p.title, f, r, open: () => show(l, f, m) });
+  m.classList.toggle('hot', Boolean(l.news));
 }
 
 /** A route through the air, such as a drone's: a tube at its height, with a pin at the start. */
@@ -95,7 +121,8 @@ export function points() {
   now.said = '';
   names();
   for (const l of layers.filter((q) => q.on)) {
-    if (l.kind === 'path') singles(l.geo).filter(here).forEach((f) => route(l, f));
+    if (l.places || l.news) l.geo.features.filter(here).forEach((f) => spotPin(l, f));
+    else if (l.kind === 'path') singles(l.geo).filter(here).forEach((f) => route(l, f));
     else if (l.flags) flagged(l).filter(here).forEach((f) => flag(l, f));
     else if (l.kind === 'points' || l.kind === 'shapes') singles(l.geo).filter((f) => f.geometry.type === 'Point' && here(f)).forEach((f, i) => pointPin(l, f, i));
   }
@@ -110,6 +137,7 @@ const MANY = 10;
 
 function names() {
   const away = distance();
+  marks.classList.toggle('named', away < 210);
   const far = away > 330;
   const ranges = area.addresses.length > MANY && area.ranges && away > 260;
   const size = away > 150 ? 4.4 : 2.6;

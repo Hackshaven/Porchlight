@@ -34,6 +34,7 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'our-story', title: 'Our story', path: '/p/our-story' },
   { name: 'map', title: 'Map', path: '/map' },
   { name: 'map-flood', title: 'Map with the flood zones on', path: '/map?layer=flood' },
+  { name: 'map-place', title: 'A place with an event on the map', path: '/map?at=the-green' },
   { name: 'map-home', title: 'A home on the map', path: '/map' },
   { name: 'map-walk', title: 'Walking on the map', path: '/map' },
   { name: 'map-measure', title: 'Measuring on the map', path: '/map' },
@@ -73,6 +74,7 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'desk-news', title: 'News and dates on the desk', path: '/desk/news' },
   { name: 'desk-announcement', title: 'An announcement', path: '/desk/news/1' },
   { name: 'desk-announcement-new', title: 'Writing an announcement', path: '/desk/news/new' },
+  { name: 'desk-announcement-map', title: 'Putting a notice on the map', path: '/desk/news/new?title=Guest+parking+is+plowed&spot=guest-parking&pin=snow' },
   { name: 'desk-public-date', title: "A date on the residents' calendar", path: '/desk/news/dates/1' },
   { name: 'desk-people', title: 'People on the desk', path: '/desk/people' },
   { name: 'desk-map', title: 'The board\'s map', path: '/desk/map' },
@@ -271,9 +273,10 @@ async function photograph(browser: Browser, url: string, check = false): Promise
       // The 3D map draws after the page loads. Its message goes away when it is ready.
       if (await page.$('canvas#view')) await page.waitForSelector('#load', { state: 'hidden', timeout: 60_000 });
       if (p.name === 'map-home' && (await page.$('#find'))) {
-        await page.selectOption('#find', { index: 1 });
+        await page.selectOption('#find', { label: '2 Orchard Lane' });
         await page.waitForSelector('#card', { state: 'visible' });
       }
+      if (p.name === 'map-place' && (await page.$('#find optgroup'))) await page.waitForSelector('#card', { state: 'visible' });
       if (p.name === 'map-walk' && (await page.$('[data-do=walk]'))) {
         await page.click('[data-do=walk]');
         await page.click('#stand-here');

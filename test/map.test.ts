@@ -4,7 +4,9 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
 import { linkHome } from '../src/homes.ts';
 import { buildMap } from '../src/map-build.ts';
-import { inkOn, keepInside, onPolygon, shapeProblem, standsOn } from '../viewer/geo.js';
+import { inkOn, inside, keepInside, onPolygon, shapeProblem, standsOn } from '../viewer/geo.js';
+import { heart, homeKey } from '../viewer/places.js';
+import { isCone } from '../viewer/treelists.js';
 import { along, crosses, sayArea, sayFill, sayLength, sayRise, trueGround, within } from '../viewer/sizes.js';
 import { mayFetch, sameForAll, type BuiltMap, type MapAudience, type MapManifest } from '../src/map.ts';
 import type { OutgoingEmail } from '../src/signin.ts';
@@ -219,8 +221,8 @@ const of = (m: MapManifest, id: string) => m.layers.find((l) => l.id === id)!;
 test('the demo map passes, and every file in its folder is used', () => {
   assert.equal(problems(() => {}), '');
   const { output } = buildMap(source, { community: { signIn: {} } as Pack['community'] }, read);
-  // The flat photo goes with the pack's art, because a public form shows it.
-  assert.equal(output.size, readdirSync(folder).filter((f) => f !== 'map.json' && f !== 'flat.png').length);
+  // The flat photo goes with the pack's art, because a public form shows it. What only the board reads about the kiosk gets a file of its own.
+  assert.equal(output.size, readdirSync(folder).filter((f) => f !== 'map.json' && f !== 'flat.png').length + 1);
   assert.match(pack.art!['map/flat.png'].src, /^\/art\/flat-[0-9a-f]{10}\.png$/);
 });
 
@@ -263,6 +265,72 @@ test('the build explains bad paths, files and settings', () => {
   assert.match(problems((m) => (m.areas = [])), /at least one area/);
 });
 
+test('what a tree list for the board calls each tree is in no file others get', async () => {
+  const m = structuredClone(source);
+  m.trees!.lists!.find((l) => l.id === 'visit-2026')!.audience = 'board';
+  of(m, 'visit').audience = 'board';
+  const { map: built, output, errors } = buildMap(m, { community: { signIn: {} } as Pack['community'] }, read);
+  assert.deepEqual(errors, []);
+  const said = (level: MapAudience) => Object.entries(built!.files).filter(([, a]) => a === level).map(([name]) => new TextDecoder().decode(output.get(name))).join('\n');
+  // "Pear" is only on that list, and so is where it puts a tree
+  assert.doesNotMatch(said('everyone') + said('residents'), /Pear|visit-2026|"where"/);
+  assert.match(said('board'), /Pear/);
+  assert.match(said('everyone'), /inventory-2019/, 'the other list stays');
+
+  const p = { ...pack, map: { ...built!, viewer: map.viewer } };
+  const sent = await (await get('/map/map.json', { ASSETS }, p)).text();
+  assert.doesNotMatch(sent, /visit-2026|Pear/);
+  assert.deepEqual(((await (await get('/desk/map/map.json', staff, p)).json()) as MapManifest).trees!.lists!.map((l) => l.id), ['visit-2026', 'inventory-2019']);
+  assert.doesNotMatch(await (await get('/map/list', { ASSETS }, p)).text(), /Pear|Arborist/);
+  assert.match(await (await get('/desk/map/list', staff, p)).text(), /Pear/);
+
+  // a tree's shape doesn't change with who is looking
+  const trees = JSON.parse(new TextDecoder().decode(read('trees.json'))) as object[];
+  const open = JSON.parse(new TextDecoder().decode(output.get(built!.manifest.areas[0].files.trees))) as object[];
+  assert.deepEqual(open.map((t) => isCone({}, t)), trees.map((t) => isCone(source.trees, t)));
+
+  m.trees!.lists!.find((l) => l.id === 'visit-2026')!.audience = 'board';
+  of(m, 'visit').audience = 'everyone';
+  assert.match(buildMap(m, { community: { signIn: {} } as Pack['community'] }, read).errors.join(), /"visit" shows the tree list "visit-2026" to more people/);
+});
+
+test('what only the board may read about a small structure stays with the board', async () => {
+  const { more, things } = map.manifest.areas[0].files;
+  assert.deepEqual([map.files[things!], map.files[more!]], ['everyone', 'board']);
+  assert.doesNotMatch(await (await get(`/map/files/${things}`)).text(), /Replace/);
+  assert.equal((await get(`/map/files/${more}`)).status, 404);
+  assert.match(await (await get(`/desk/map/files/${more}`, staff)).text(), /Replace/);
+  const manifest = (await (await get('/map/map.json')).json()) as MapManifest;
+  assert.equal(manifest.areas[0].files.more, undefined, 'not even the name of the file');
+  for (const path of ['/map', '/map/list']) assert.doesNotMatch(await (await get(path)).text(), /Replace: about|replacement years/, path);
+  const list = await (await get('/desk/map/list', staff)).text();
+  assert.match(list, /Replace: about 2034/);
+  assert.match(list, /replacement years on the mail kiosk/);
+});
+
+test('places and homes have keys that links and the plain list use', async () => {
+  assert.equal(map.spots!['mail-kiosk'].title, 'Mail kiosk');
+  assert.equal(map.spots!['home-2-orchard-lane'].title, '2 Orchard Lane');
+  assert.equal(homeKey('2 Orchard Lane'), 'home-2-orchard-lane');
+  const list = await (await get('/map/list')).text();
+  assert.match(list, /<a href="\/map\?at=mail-kiosk"><strong>Mail kiosk<\/strong><\/a>/);
+  assert.ok(list.indexOf('Mail kiosk') < list.indexOf('<h2>Areas</h2>'), 'places come first');
+  // directions go to the curb where the pack names one, latitude first
+  const [lon, lat] = map.spots!['mail-kiosk'].arrive!;
+  assert.ok(list.includes(`https://www.google.com/maps/dir/?api=1&amp;destination=${lat}%2C${lon}`));
+  assert.ok(list.includes(`https://maps.apple.com/directions?destination=${lat},${lon}`));
+  assert.doesNotMatch(await (await get('/map')).text(), /Your own layer/, 'opening a file is for staff');
+  assert.match(await (await get('/desk/map', staff)).text(), /Your own layer/);
+});
+
+test('the pin of a bent shape is on the shape', () => {
+  const a = { origin: [0, 0], toLocal: [[1, 0, 0], [0, 1, 0]] };
+  const bent = { geometry: { type: 'Polygon', coordinates: [[[0, 0], [40, 0], [40, 6], [6, 6], [6, 40], [0, 40], [0, 0]]] } };
+  const { x, y, r } = heart(a, bent);
+  assert.ok(inside(bent.geometry.coordinates[0], x, y), `${x}, ${y}`);
+  assert.ok(r > 20);
+});
+
 /** The demo map with one of its JSON files changed. */
 test('the build checks what a flat photo covers', () => {
   const flat = (change: (f: { file: string; from: number[]; to: number[] }) => void) => problems((m) => change(m.flat!.areas.commons));
@@ -283,6 +351,19 @@ const changed = (file: string, change: (data: any) => void) =>
     change(data);
     return new TextEncoder().encode(JSON.stringify(data));
   });
+
+test('the build refuses places that could not be found or linked to', () => {
+  const first = (change: (f: any) => void) => changed('places.json', (geo) => change(geo.features[0]));
+  assert.match(first((f) => (f.properties.id = 'The Green')), /The green needs an id/);
+  assert.match(first((f) => (f.properties.id = 'home-1')), /doesn't start with "home-"/);
+  assert.match(first((f) => (f.properties.id = 'guest-parking')), /"guest-parking" is used twice/);
+  assert.match(first((f) => (f.properties.icon = 'castle')), /icon "castle"; use one of place,/);
+  assert.match(first((f) => (f.properties.arrive = [200, 1])), /a longitude and a latitude/);
+  assert.match(first((f) => (f.geometry.coordinates = [5, 5])), /not in any of the areas/);
+  assert.match(first((f) => (f.geometry = null)), /needs a Point or a Polygon/);
+  assert.match(problems((m) => (of(m, 'numbers').places = true)), /"numbers" has places, so it needs to be of kind/);
+  assert.match(problems((m) => (m.trust = [{ text: 'x', audience: 'nobody' as never }])), /a line in trust needs an audience/);
+});
 
 test('the build refuses what the viewer could not draw', () => {
   assert.match(changed('buildings.json', (b) => b[0].tones.pop()), /building 1 has walls, so it needs parts, boxes and ten tones/);

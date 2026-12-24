@@ -15,6 +15,9 @@ export interface Announcement {
   body: string;
   show_from: string;
   show_until: string;
+  /** Where it is on the map, as a JSON list of keys, and its kind of pin (src/news-map.ts). */
+  spots: string;
+  pin: string;
   draft: number;
   rev: number;
   updated_at: string;
@@ -28,21 +31,24 @@ export interface PublicDate {
   time: string;
   place: string;
   note: string;
+  /** Where it is on the map, as a JSON list of keys, and its kind of pin (src/news-map.ts). */
+  spots: string;
+  pin: string;
   board_date: string | null;
   rev: number;
   updated_at: string;
   updated_by: string;
 }
 
-export type AnnouncementText = Pick<Announcement, 'title' | 'body' | 'show_from' | 'show_until'>;
-export type DateText = Pick<PublicDate, 'title' | 'on_date' | 'time' | 'place' | 'note'>;
+export type AnnouncementText = Pick<Announcement, 'title' | 'body' | 'show_from' | 'show_until' | 'spots' | 'pin'>;
+export type DateText = Pick<PublicDate, 'title' | 'on_date' | 'time' | 'place' | 'note' | 'spots' | 'pin'>;
 
 export const NEWS_MAX = { title: 120, body: 2000, place: 120, note: 300 } as const;
 /** How long an announcement shows when nobody says. */
 export const SHOW_DAYS = 30;
 
-const A_FIELDS = 'id, title, body, show_from, show_until, draft, rev, updated_at, updated_by';
-const D_FIELDS = 'id, title, on_date, time, place, note, board_date, rev, updated_at, updated_by';
+const A_FIELDS = 'id, title, body, show_from, show_until, spots, pin, draft, rev, updated_at, updated_by';
+const D_FIELDS = 'id, title, on_date, time, place, note, spots, pin, board_date, rev, updated_at, updated_by';
 
 /** Where an announcement stands on `day`. */
 export function standing(a: Announcement, day: string): 'draft' | 'later' | 'showing' | 'over' {
@@ -103,22 +109,25 @@ export function detailProblems(d: Pick<DateText, 'time' | 'place' | 'note'>): st
   return out;
 }
 
+/** News from code that puts nothing on the map can leave the places out. */
+type Placeless<T extends { spots: string; pin: string }> = Omit<T, 'spots' | 'pin'> & Partial<Pick<T, 'spots' | 'pin'>>;
+
 interface By {
   actor: string;
   at: string;
 }
 
 /** Adds an announcement and returns its number. */
-export async function addAnnouncement(db: Database, a: AnnouncementText, publish: boolean, { actor, at }: By): Promise<number> {
-  const row = await db.prepare('INSERT INTO announcements (title, body, show_from, show_until, draft, created_at, created_by, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id')
-    .bind(a.title, a.body, a.show_from, a.show_until, publish ? 0 : 1, at, actor, at, actor).first<{ id: number }>();
+export async function addAnnouncement(db: Database, a: Placeless<AnnouncementText>, publish: boolean, { actor, at }: By): Promise<number> {
+  const row = await db.prepare('INSERT INTO announcements (title, body, show_from, show_until, spots, pin, draft, created_at, created_by, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id')
+    .bind(a.title, a.body, a.show_from, a.show_until, a.spots ?? '[]', a.pin ?? '', publish ? 0 : 1, at, actor, at, actor).first<{ id: number }>();
   return row!.id;
 }
 
 /** Saves an announcement someone opened at version `seen`. False when it changed since. */
 export async function saveAnnouncement(db: Database, id: number, seen: number, a: AnnouncementText, publish: boolean, { actor, at }: By): Promise<boolean> {
-  const row = await db.prepare('UPDATE announcements SET title = ?, body = ?, show_from = ?, show_until = ?, draft = ?, rev = rev + 1, updated_at = ?, updated_by = ? WHERE id = ? AND rev = ? RETURNING id')
-    .bind(a.title, a.body, a.show_from, a.show_until, publish ? 0 : 1, at, actor, id, seen).first();
+  const row = await db.prepare('UPDATE announcements SET title = ?, body = ?, show_from = ?, show_until = ?, spots = ?, pin = ?, draft = ?, rev = rev + 1, updated_at = ?, updated_by = ? WHERE id = ? AND rev = ? RETURNING id')
+    .bind(a.title, a.body, a.show_from, a.show_until, a.spots, a.pin, publish ? 0 : 1, at, actor, id, seen).first();
   return Boolean(row);
 }
 
@@ -133,16 +142,16 @@ export async function deleteDraft(db: Database, id: number, seen: number): Promi
 }
 
 // A meeting goes in once for its day, even when two people share it at the same moment.
-const INSERT_DATE = `INSERT INTO public_dates (title, on_date, time, place, note, board_date, created_at, created_by, updated_at, updated_by)
-  SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?7, ?8 WHERE NOT EXISTS (SELECT 1 FROM public_dates WHERE board_date = ?6 AND on_date = ?2)`;
+const INSERT_DATE = `INSERT INTO public_dates (title, on_date, time, place, note, board_date, created_at, created_by, updated_at, updated_by, spots, pin)
+  SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?7, ?8, ?9, ?10 WHERE NOT EXISTS (SELECT 1 FROM public_dates WHERE board_date = ?6 AND on_date = ?2)`;
 
-export async function addDates(db: Database, dates: Array<DateText & { board_date?: string }>, { actor, at }: By): Promise<void> {
-  if (dates.length) await db.batch(dates.map((d) => db.prepare(INSERT_DATE).bind(d.title, d.on_date, d.time, d.place, d.note, d.board_date ?? null, at, actor)));
+export async function addDates(db: Database, dates: Array<Placeless<DateText> & { board_date?: string }>, { actor, at }: By): Promise<void> {
+  if (dates.length) await db.batch(dates.map((d) => db.prepare(INSERT_DATE).bind(d.title, d.on_date, d.time, d.place, d.note, d.board_date ?? null, at, actor, d.spots ?? '[]', d.pin ?? '')));
 }
 
 export async function saveDate(db: Database, id: number, seen: number, d: DateText, { actor, at }: By): Promise<boolean> {
-  return Boolean(await db.prepare('UPDATE public_dates SET title = ?, on_date = ?, time = ?, place = ?, note = ?, rev = rev + 1, updated_at = ?, updated_by = ? WHERE id = ? AND rev = ? RETURNING id')
-    .bind(d.title, d.on_date, d.time, d.place, d.note, at, actor, id, seen).first());
+  return Boolean(await db.prepare('UPDATE public_dates SET title = ?, on_date = ?, time = ?, place = ?, note = ?, spots = ?, pin = ?, rev = rev + 1, updated_at = ?, updated_by = ? WHERE id = ? AND rev = ? RETURNING id')
+    .bind(d.title, d.on_date, d.time, d.place, d.note, d.spots, d.pin, at, actor, id, seen).first());
 }
 
 export async function removeDate(db: Database, id: number, seen: number): Promise<boolean> {

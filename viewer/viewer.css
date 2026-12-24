@@ -66,6 +66,12 @@
 .ways { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
 
 /* what was picked */
+.there { margin-top: 14px; }
+.there .ways { margin: 6px 0 0; }
+.notice { margin: 10px 0 14px; padding: 0 0 4px 12px; border-left: 4px solid var(--accent); }
+.notice h3 { margin: 0; font-size: 18px; }
+#card .notice .label, #card-body .notice p { margin: 0 0 4px; padding: 0; }
+.notice a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
 #card h2 { font-size: 24px; padding-right: 40px; }
 #card .label { padding-right: 40px; }
 #card-close { position: absolute; right: 8px; top: 8px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--brand); cursor: pointer; }
@@ -156,6 +162,8 @@
 .items small { display: block; color: var(--muted); font-size: 14px; }
 .items .cost { margin-left: auto; font-variant-numeric: tabular-nums; }
 .items .swatch { margin-top: 2px; }
+.map .pict { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; margin-top: -2px; }
+.pict svg { width: 16px; height: 16px; }
 
 /* under the map */
 .mapcap { font-size: 14px; color: var(--muted); margin: 12px 0 0; max-width: 900px; }
@@ -169,6 +177,11 @@
 .dot.square i { border-radius: 9px; }
 .dot span { position: relative; }
 .dot.sel i { outline: 4px solid var(--highlight); }
+.dot svg, .pict svg { display: block; width: 20px; height: 20px; }
+/* a place's name is under its pin from close by; news always has its name */
+.dot .tag { left: 50%; top: 40px; transform: translateX(-50%); font-size: 13px; }
+#marks:not(.named) .dot:not(.hot, .sel, :hover, :focus-visible) .tag { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); }
+.dot.hot i { inset: 3px; }
 .tag { position: absolute; left: 0; top: 0; white-space: nowrap; font: 700 12px/18px var(--body); padding: 1px 8px; border-radius: 999px; background: var(--raised); color: var(--brand); box-shadow: 0 1px 4px rgba(0, 0, 0, .3); }
 .tag.here { background: var(--brand); color: var(--on-brand); font-size: 15px; line-height: 22px; padding: 4px 14px; }
 .tag.place { background: none; box-shadow: none; padding: 1px 4px; font: 600 16px var(--display); color: var(--ink); text-shadow: 0 0 3px var(--tint), 0 0 3px var(--tint), 0 0 6px var(--tint), 0 0 6px var(--tint); }

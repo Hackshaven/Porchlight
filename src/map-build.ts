@@ -4,12 +4,13 @@
 
 import { createHash } from 'node:crypto';
 import { artPathProblem, imageSize } from './art.ts';
-import { LAYER_KINDS, MAP_AUDIENCES, nearestHome, rank, type AreaItems, type BuiltMap, type MapArea, type MapAudience, type MapItem, type MapLayer, type MapManifest, type MapSection } from './map.ts';
+import { LAYER_KINDS, MAP_AUDIENCES, nearestHome, rank, type AreaItems, type BuiltMap, type MapArea, type MapAudience, type MapItem, type MapLayer, type MapManifest, type MapSection, type MapSpot, type TreeList } from './map.ts';
 import type { Pack } from './types.ts';
 // The viewer's own plain functions, so the list and the picture always agree.
 import { FENCE_KINDS } from '../viewer/fence-kinds.js';
 import { local, shapeProblem, standsOn, startsIn } from '../viewer/geo.js';
-import { LISTS_DISAGREE, compareKey, listById, nameOn, treeMode } from '../viewer/treelists.js';
+import { PIN_ICONS, degrees, heart, homeKey } from '../viewer/places.js';
+import { LISTS_DISAGREE, compareKey, isCone, listById, nameOn, treeMode } from '../viewer/treelists.js';
 
 /** Cloudflare's limit for one static file is 25 MiB. Keep well under it: phones have to load these. */
 export const MAP_FILE_MAX = 10_000_000;
@@ -43,42 +44,63 @@ export function buildMap(source: MapManifest, pack: Pick<Pack, 'community' | 'pa
 
   // Who may fetch a file: the most open audience that uses it, but never more open than the map.
   const files: Record<string, MapAudience> = {};
-  const named = new Map<string, string>();
+  const loaded = new Map<string, Uint8Array>();
   const parsed = new Map<string, any>();
-  const use = (path: string, where: string, audience: MapAudience): string => {
-    const level = rank(audience) < rank(manifest.audience) ? manifest.audience : audience;
-    let name = named.get(path);
-    if (!name) {
-      const outside = pathProblem(path);
-      const bytes = outside ? undefined : read(path);
-      const problem = outside || fileProblem(path, bytes);
-      if (problem || !bytes) {
-        errors.push(`${where}: ${path} ${problem}`);
-        return path;
+  /** Reads and checks a file. What is wrong with it goes to the errors. */
+  const load = (path: string, where: string): Uint8Array | undefined => {
+    if (loaded.has(path)) return loaded.get(path);
+    const outside = pathProblem(path);
+    const bytes = outside ? undefined : read(path);
+    const problem = outside || fileProblem(path, bytes);
+    if (problem || !bytes) return void errors.push(`${where}: ${path} ${problem}`);
+    if (path.endsWith('.json')) {
+      try {
+        parsed.set(path, JSON.parse(new TextDecoder().decode(bytes)));
+      } catch {
+        return void errors.push(`${where}: ${path} is not valid JSON`);
       }
-      if (path.endsWith('.json')) {
-        try {
-          parsed.set(path, JSON.parse(new TextDecoder().decode(bytes)));
-        } catch {
-          errors.push(`${where}: ${path} is not valid JSON`);
-          return path;
-        }
-      }
-      name = `${createHash('sha256').update(bytes).digest('hex').slice(0, 32)}.${path.split('.').pop()}`;
-      named.set(path, name);
-      output.set(name, bytes);
     }
+    loaded.set(path, bytes);
+    return bytes;
+  };
+  const serve = (bytes: Uint8Array, type: string, audience: MapAudience): string => {
+    const level = rank(audience) < rank(manifest.audience) ? manifest.audience : audience;
+    const name = `${createHash('sha256').update(bytes).digest('hex').slice(0, 32)}.${type}`;
+    output.set(name, bytes);
     if (!(name in files) || rank(level) < rank(files[name])) files[name] = level;
     return name;
+  };
+  const serveJson = (value: unknown, audience: MapAudience) => serve(new TextEncoder().encode(JSON.stringify(value)), 'json', audience);
+  const use = (path: string, where: string, audience: MapAudience): string => {
+    const bytes = load(path, where);
+    return bytes ? serve(bytes, path.split('.').pop()!, audience) : path;
   };
 
   const listing: Listing = { manifest, areas: {}, layers: {} };
   for (const a of manifest.areas) {
+    const { trees, things, ...plain } = a.files;
     const buildings = a.files.buildings;
-    const { trees, things } = a.files;
-    for (const [key, path] of Object.entries(a.files)) a.files[key as 'ground'] = use(path, `map area "${a.id}"`, manifest.audience);
-    if (a.around?.models) a.around.models = use(a.around.models, `map area "${a.id}"`, manifest.audience);
+    const where = `map area "${a.id}"`;
+    for (const [key, path] of Object.entries(plain)) a.files[key as 'ground'] = use(path, where, manifest.audience);
+    if (a.around?.models) a.around.models = use(a.around.models, where, manifest.audience);
+    load(trees, where);
+    if (things) load(things, where);
     listing.areas[a.id] = { trees: parsed.get(trees) || [], buildings: parsed.get(buildings) || [], things: (things && parsed.get(things)?.items) || [] };
+    // What fewer people may read is taken out of the file everyone gets, and goes in one of its own.
+    const kept = (manifest.trees?.lists || []).filter((l) => isStricter(manifest, l));
+    if (!kept.length || !Array.isArray(parsed.get(trees))) a.files.trees = use(trees, where, manifest.audience);
+    else {
+      a.files.trees = serveJson(withoutNames(parsed.get(trees), manifest.trees!, kept), manifest.audience);
+      for (const l of kept) (l.files ??= {})[a.id] = serveJson(parsed.get(trees).map((t: any) => t.names?.[l.id] ?? 0), l.audience!);
+    }
+    if (things) {
+      const { items = [], ...shared } = parsed.get(things) || {};
+      if (manifest.audience === 'board' || !items.some((t: any) => t?.board)) a.files.things = use(things, where, manifest.audience);
+      else {
+        a.files.things = serveJson({ ...shared, items: items.map(({ board, ...t }: any) => t) }, manifest.audience);
+        a.files.more = serveJson(items.map((t: any) => t.board ?? 0), 'board');
+      }
+    }
     if (parsed.has(buildings)) errors.push(...buildingProblems(a, parsed.get(buildings), manifest));
   }
   for (const l of manifest.layers) {
@@ -113,9 +135,43 @@ export function buildMap(source: MapManifest, pack: Pick<Pack, 'community' | 'pa
     const list = itemsOf(l, listing);
     if (list.length) items[l.id] = list;
   }
-  const inside = Object.fromEntries(manifest.areas.map((a) => [a.id, areaItems(a, listing, pack)]));
+  const insideAt = (level: MapAudience) => Object.fromEntries(manifest.areas.map((a) => [a.id, areaItems(a, listing, pack, level)]));
+  const inside = insideAt(manifest.audience);
+  const insideFor: NonNullable<BuiltMap['insideFor']> = {};
+  let before = JSON.stringify(inside);
+  for (const level of MAP_AUDIENCES.slice(rank(manifest.audience) + 1)) {
+    const own = insideAt(level);
+    if (JSON.stringify(own) !== before) insideFor[level] = own;
+    before = JSON.stringify(own);
+  }
   const sections = Object.fromEntries(manifest.layers.filter((l) => l.flags).map((l) => [l.id, sectionsOf(l, listing)]));
-  return { map: { manifest, files, items, inside, sections }, output, errors };
+  return { map: { manifest, files, items, inside, ...(Object.keys(insideFor).length ? { insideFor } : {}), spots: spotsOf(listing), sections }, output, errors };
+}
+
+/** Whether a tree list is for fewer people than the map. */
+const isStricter = (m: MapManifest, l: TreeList): boolean => rank(l.audience || m.audience) > rank(m.audience);
+
+/** The trees without what some lists call them. A name can decide a tree's shape, so the shape is written down first. */
+function withoutNames(trees: any[], lists: NonNullable<MapManifest['trees']>, kept: TreeList[]): any[] {
+  const gone = new Set(kept.map((l) => l.id));
+  return trees.map(({ names, ...t }) => {
+    const left = Object.entries(names || {}).filter(([id]) => !gone.has(id));
+    return { ...t, cone: isCone(lists, { ...t, names }), ...(left.length ? { names: Object.fromEntries(left) } : {}) };
+  });
+}
+
+/** Every place and home by its key, for links and for news. */
+function spotsOf({ manifest, layers }: Listing): Record<string, MapSpot> {
+  const spots: Record<string, MapSpot> = {};
+  for (const l of manifest.layers.filter((q) => q.places)) {
+    for (const f of layers[l.id].geo?.features || []) {
+      const a = manifest.areas.find((q) => startsIn(q, f))!;
+      const { x, y } = heart(a, f as { geometry: { type: string; coordinates: any } });
+      spots[f.properties.id] = { title: f.properties.title, area: a.id, at: degrees(a, x, y) as [number, number], audience: rank(l.audience) < rank(manifest.audience) ? manifest.audience : l.audience, layer: l.id, ...(f.properties.arrive ? { arrive: f.properties.arrive } : {}) };
+    }
+  }
+  for (const a of manifest.areas) for (const h of a.addresses) spots[homeKey(h.name)] ??= { title: h.name, area: a.id, at: degrees(a, h.x, h.y) as [number, number], audience: manifest.audience };
+  return spots;
 }
 
 // ---------- checks
@@ -168,6 +224,7 @@ function checkManifest(m: MapManifest, pack: Pick<Pack, 'community'>): string[] 
   const lists = new Set((m.trees?.lists || []).map((l) => l.id));
   for (const l of m.trees?.lists || []) {
     for (const [name, value] of Object.entries(l.colors || {})) color(value, `tree list "${l.id}": ${name}`);
+    if (l.audience !== undefined) audience(l.audience, `tree list "${l.id}"`);
     for (const key of ['other', 'none'] as const) if (!isText(l[key]?.label) || !HEX.test(String(l[key]?.color))) errors.push(`tree list "${l.id}" needs ${key} with a label and a color`);
   }
   for (const l of m.layers) {
@@ -192,6 +249,7 @@ function checkManifest(m: MapManifest, pack: Pick<Pack, 'community'>): string[] 
     if (l.kind === 'grid' && (typeof l.data !== 'object' || !l.ramp || l.ramp.length < 2 || !(Number(l.scale) > 0))) errors.push(`${where} needs data for each area, a ramp of two or more colors and a scale`);
     if (l.flags && (!isText(l.quiet) || !l.colors?.[l.quiet])) errors.push(`${where} has flags, so quiet must be one of its colors`);
     if (l.homes && (l.kind !== 'shapes' || typeof l.data !== 'string')) errors.push(`${where} has homes, so it needs to be of kind "shapes" with data`);
+    if (l.places && !(['points', 'shapes'].includes(l.kind) && typeof l.data === 'string')) errors.push(`${where} has places, so it needs to be of kind "points" or "shapes" with data`);
     if (l.facts && typeof l.data !== 'string') errors.push(`${where} has facts but no data for them to join`);
     if (l.kind === 'trees') {
       if (!['list', 'compare', 'close'].includes(String(l.mode))) errors.push(`${where} needs mode: list, compare or close`);
@@ -205,7 +263,12 @@ function checkManifest(m: MapManifest, pack: Pick<Pack, 'community'>): string[] 
     if (m.layers.filter((l) => l.kind === kind).length > 1) errors.push(`map.json: only one layer can be of kind "${kind}"`);
   }
   for (const p of m.planned || []) audience(p.audience, `planned layer "${p.name}"`);
-  const signIn = m.audience === 'residents' || m.layers.some((l) => l.audience === 'residents');
+  for (const t of m.trust || []) {
+    if (typeof t === 'string') continue;
+    if (!isText(t?.text)) errors.push('map.json: each line in trust is a sentence, or a text with an audience');
+    audience(t?.audience, 'a line in trust');
+  }
+  const signIn = m.audience === 'residents' || [...m.layers, ...(m.trees?.lists || [])].some((l) => l.audience === 'residents');
   if (signIn && !pack.community?.signIn) errors.push('map.json has parts for residents, so community.signIn is needed for them to sign in');
   return errors;
 }
@@ -266,6 +329,7 @@ function layerDataProblems(l: MapLayer, listing: Listing, files: Record<string, 
     const ids = new Set(features.map((f) => f.properties?.id));
     for (const id of Object.keys(facts)) if (!ids.has(id)) errors.push(`${where}: ${id} in its facts file is not in ${file}`);
   }
+  if (l.places) errors.push(...placeProblems(l, features, listing));
   features.forEach((f, i) => {
     const name = f?.properties?.title || `item ${i + 1}`;
     if (!f?.properties) return errors.push(`${where}: ${name} is not a GeoJSON feature`);
@@ -279,6 +343,25 @@ function layerDataProblems(l: MapLayer, listing: Listing, files: Record<string, 
   return errors;
 }
 
+/** What keeps a place from being found, linked to or driven to. */
+function placeProblems(l: MapLayer, features: Feature[], { manifest, layers }: Listing): string[] {
+  const where = `map layer "${l.id}"`;
+  const others = manifest.layers.filter((q) => q.places).flatMap((q) => layers[q.id].geo?.features || []).map((f: Feature) => f?.properties?.id);
+  return features.flatMap((f, i) => {
+    const p = f?.properties || {};
+    const name = p.title || `item ${i + 1}`;
+    const out: string[] = [];
+    if (!isText(p.title)) out.push(`${where}: ${name} needs a title`);
+    if (!SLUG.test(String(p.id)) || String(p.id).startsWith('home-')) out.push(`${where}: ${name} needs an id of lower case letters, digits and dashes that doesn't start with "home-"`);
+    else if (others.filter((id) => id === p.id).length > 1) out.push(`${where}: the place id "${p.id}" is used twice`);
+    if (p.icon !== undefined && !Object.hasOwn(PIN_ICONS, p.icon)) out.push(`${where}: ${name} has icon "${p.icon}"; use one of ${Object.keys(PIN_ICONS).join(', ')}`);
+    if (p.arrive !== undefined && !(Array.isArray(p.arrive) && p.arrive.length === 2 && Math.abs(p.arrive[0]) <= 180 && Math.abs(p.arrive[1]) <= 90)) out.push(`${where}: ${name} has arrive, so it must be a longitude and a latitude`);
+    if (!f?.geometry || !['Point', 'Polygon'].includes(f.geometry.type)) out.push(`${where}: ${name} needs a Point or a Polygon`);
+    else if (!shapeProblem(f.geometry) && !manifest.areas.some((a) => startsIn(a, f))) out.push(`${where}: ${name} is not in any of the areas`);
+    return out;
+  });
+}
+
 /**
  * Whether everything a layer shows is really kept to its audience. A layer's name is only
  * in the manifest of people who may see it, but a file, or a part of map.json, that more
@@ -287,14 +370,15 @@ function layerDataProblems(l: MapLayer, listing: Listing, files: Record<string, 
 function audienceProblems(l: MapLayer, { manifest, layers }: Listing, files: Record<string, MapAudience>): string[] {
   const errors: string[] = [];
   const where = `map layer "${l.id}" is for the ${l.audience}, but`;
+  const tree = l.kind === 'trees' ? (l.mode === 'list' ? [l.list] : l.mode === 'compare' ? l.lists || [] : []).map((id) => listById(manifest.trees, id)!) : [];
+  const closed = tree.filter((q) => rank(q.audience || manifest.audience) > Math.max(rank(l.audience), rank(manifest.audience)));
+  if (closed.length) errors.push(`map layer "${l.id}" shows the tree list ${closed.map((q) => `"${q.id}"`).join(' and ')} to more people than the list's own audience`);
   if (rank(l.audience) <= rank(manifest.audience)) return errors;
-  // names in map.json and in each area's trees file go to everyone who can open the map
+  // names in map.json go to everyone who can open the map, and so do the tree lists without an audience of their own
   if (l.kind === 'addresses' || l.kind === 'streets') errors.push(`${where} everyone with the map gets the ${l.kind}; open the layer up, or leave the names out of the area`);
-  if (l.kind === 'trees' && l.mode !== 'close') {
-    const open = (list?: string) => manifest.layers.some((q) => q.mode === 'list' && q.list === list && rank(q.audience) <= rank(manifest.audience));
-    const kept = (l.mode === 'list' ? [l.list] : l.lists || []).filter((list) => !open(list));
-    if (kept.length) errors.push(`${where} its tree names (${kept.join(', ')}) are in a file everyone with the map can read; open the layer up or leave the list out`);
-  }
+  const shown = (list: TreeList) => isStricter(manifest, list) || manifest.layers.some((q) => q.mode === 'list' && q.list === list.id && rank(q.audience) <= rank(manifest.audience));
+  const kept = tree.filter((list) => !shown(list));
+  if (kept.length) errors.push(`${where} its tree names (${kept.map((q) => q.id).join(', ')}) are in a file everyone with the map can read; give the list an audience too, or open the layer up`);
   const more = (name: string) => rank(files[name]) < rank(l.audience);
   const own = [l.facts, ...[l.mask, l.near, typeof l.data === 'object' ? l.data : undefined].flatMap((group) => Object.values(group || {}))];
   if (own.some((name) => name && more(name))) errors.push(`${where} a more open layer uses one of its files too; give each its own`);
@@ -368,7 +452,7 @@ function itemsOf(l: MapLayer, listing: Listing): MapItem[] {
     ];
     const numbered = p.n !== undefined && p.title ? `${p.n}. ` : '';
     const length = Number(p.length) || Number(p.ft) / 3.28084 || 0;
-    return { area: a?.id, title: numbered + title, facts: said.filter(isText), near: a && f.geometry && !standing ? nearestHome(a, middle(a, f.geometry.coordinates)) : undefined, count: 1, length };
+    return { area: a?.id, title: numbered + title, facts: said.filter(isText), near: a && f.geometry && !standing ? nearestHome(a, middle(a, f.geometry.coordinates)) : undefined, count: 1, length, ...(l.places ? { key: p.id } : {}) };
   });
   return together(lines);
 }
@@ -400,16 +484,17 @@ function sectionsOf(l: MapLayer, listing: Listing): Record<string, MapSection> {
 }
 
 /** What stands in an area whichever layers are on: the homes, the small structures and the trees. */
-function areaItems(a: MapArea, { manifest, areas }: Listing, { paint }: Pick<Pack, 'paint'>): AreaItems {
+function areaItems(a: MapArea, { manifest, areas }: Listing, { paint }: Pick<Pack, 'paint'>, level: MapAudience): AreaItems {
   const { buildings, things, trees } = areas[a.id];
-  const lists = manifest.trees?.lists || [];
+  const lists = listsFor(manifest, level);
+  const own = (t: any) => (level === 'board' && t.board) || {};
   return {
     homes: buildings.map((b) => {
       const group = paint?.groups.find((g) => g.id === String(b.paint));
       const facts = [`${feet(b.height)} ft tall`, group && `paint group: ${group.label || group.id}`, ...spoken(Object.entries(group?.parts || {})), b.note && `drawn as: ${b.note}`];
       return { title: b.addresses.join(', '), facts: facts.filter(isText), count: 1 };
     }),
-    things: things.map((t) => ({ title: t.title, facts: [...spoken(t.rows), t.detail].filter(isText), near: nearestHome(a, t.at), count: 1 })),
+    things: things.map((t) => ({ title: t.title, facts: [...spoken(t.rows), t.detail, ...spoken(own(t).rows), own(t).detail].filter(isText), near: nearestHome(a, t.at), count: 1 })),
     trees: together(
       trees.map((t) => {
         const named = lists.filter((l) => nameOn(t, l.id));
@@ -425,11 +510,14 @@ function areaItems(a: MapArea, { manifest, areas }: Listing, { paint }: Pick<Pac
   };
 }
 
+/** The tree lists people at a level may read. */
+const listsFor = (m: MapManifest, level: MapAudience): TreeList[] => (m.trees?.lists || []).filter((l) => rank(l.audience || m.audience) <= Math.max(rank(level), rank(m.audience)));
+
 /** Joins lines that would read the same, adding up their lengths. */
 function together(lines: Array<MapItem & { length: number }>): MapItem[] {
   const found = new Map<string, MapItem & { length: number }>();
   for (const line of lines) {
-    const key = JSON.stringify([line.area, line.title, line.facts]);
+    const key = JSON.stringify([line.area, line.title, line.facts, line.key]);
     const same = found.get(key);
     if (!same) found.set(key, { ...line });
     else {
@@ -453,7 +541,7 @@ function treeItems(l: MapLayer, { manifest, areas, layers }: Listing): MapItem[]
     if (l.mode === 'close') {
       const near = layers[l.id].near?.[a.id] || [];
       const close = Object.keys(mode!.colors)[0];
-      const names = (t: any) => [...new Set((manifest.trees?.lists || []).map((q) => nameOn(t, q.id)).filter(Boolean))].join(' or ') || 'Tree';
+      const names = (t: any) => [...new Set(listsFor(manifest, l.audience).map((q) => nameOn(t, q.id)).filter(Boolean))].join(' or ') || 'Tree';
       trees.forEach((t, i) => mode!.keyOf(t, i) === close && lines.push({ area: a.id, title: names(t), facts: [near[i] < 0.5 ? 'touching a building or over it' : `${feet(near[i])} ft from a building`], near: nearestHome(a, [t.x, t.y]), count: 1 }));
     }
     if (l.mode !== 'compare') continue;

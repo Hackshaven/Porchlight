@@ -189,7 +189,7 @@ const kiosk = () => {
   const units = [-75, 0, 75].map((x) => [x, 0, 30, x, 0, 160, 66, 48, BOX]);
   const legs = [-75, 0, 75].map((x) => [x, 0, -10, x, 0, 30, 16, 16, DARK]);
   const roof = [-1, 1].map((s) => [[-200, s * 140, 232], [200, s * 140, 232], [200, 0, 316], [-200, 0, 316], ROOF]);
-  return { title: 'Mail kiosk', at: KIOSK, beams: [...posts, ...beams, ...units, ...legs], sheets: roof, rows: [['Height', '10.4 ft'], ['Boxes', '3 cluster units, 13 homes'], ['Looked after by', 'the association']], detail: 'Made up for the demo.' };
+  return { title: 'Mail kiosk', at: KIOSK, beams: [...posts, ...beams, ...units, ...legs], sheets: roof, rows: [['Height', '10.4 ft'], ['Boxes', '3 cluster units, 13 homes'], ['Looked after by', 'the association']], detail: 'Made up for the demo.', board: { rows: [['Replace', 'about 2034, per the reserve study (made up)']] } };
 };
 save('things.json', { tones: ['#6F5B45', '#56707A', '#9AA3A6', '#4A4F52'], items: [kiosk()] });
 
@@ -436,6 +436,13 @@ save('tree-bid.json', collection([
   { type: 'Point', coordinates: lonLat([40, 70.8]), properties: { n: 3, title: 'Shape the crabapple row', cost: 640, status: 'Waiting for the board' } },
   { type: null, properties: { n: 4, title: 'Deep water the new trees', cost: 300, status: 'Waiting for the board', detail: 'The bid does not say which trees.' } },
 ]));
+// What people look for, each with a key that links and news can point to.
+save('places.json', collection([
+  { type: 'Point', coordinates: lonLat([OLD_MAPLE.x + 5, OLD_MAPLE.y - 3]), properties: { id: 'the-green', title: 'The green', icon: 'park', detail: 'Picnics, the potluck and the best shade in the neighborhood.' } },
+  { type: 'Point', coordinates: lonLat(KIOSK), properties: { id: 'mail-kiosk', title: 'Mail kiosk', icon: 'mail', detail: 'Mail and packages for all 13 homes.', arrive: lonLat([88, 69]) } },
+  { type: 'Point', coordinates: lonLat([82, 44]), properties: { id: 'community-garden', title: 'Community garden', icon: 'garden', detail: 'Eight shared beds. The tap is on from April to October.' } },
+]));
+save('parking.json', collection(PARKING.map((r) => ({ type: 'Polygon', coordinates: ring(r), properties: { id: 'guest-parking', title: 'Guest parking', icon: 'parking', detail: 'Six spots, first come, first served.' } }))));
 save('water-shutoffs.json', collection([
   { type: 'Point', coordinates: lonLat([18, 76]), properties: { title: 'Water shutoff, Building A', detail: 'Green lid by the west corner. Turns with a curb key.' } },
   { type: 'Point', coordinates: lonLat([18, 45]), properties: { title: 'Water shutoff, Building B', detail: 'Green lid by the west corner. Turns with a curb key.' } },
@@ -507,6 +514,8 @@ const manifest: MapManifest = {
     },
   ],
   layers: [
+    { id: 'places', group: 'Around the neighborhood', name: 'Places', kind: 'points', audience: 'everyone', on: true, places: true, data: 'places.json', color: '#33691E', pinHeight: 6, ...made },
+    { id: 'parking', group: 'Around the neighborhood', name: 'Guest parking', kind: 'shapes', audience: 'everyone', on: true, places: true, data: 'parking.json', color: '#2B62C9', opacity: 0.5, pinHeight: 6, ...made },
     { id: 'walks', group: 'Streets, walks and homes', name: 'Walks and paths', kind: 'shapes', audience: 'everyone', on: true, data: 'walks.json', by: 'what', colors: { 'Shared walk': '#F1E6CB', 'Garden path': '#C98F6A' }, opacity: 0.95, edge: true, ...made },
     { id: 'numbers', group: 'Streets, walks and homes', name: 'House numbers', kind: 'addresses', audience: 'everyone', on: true, note: 'From far away each building shows its name. Zoom in to see every home.' },
     { id: 'streets', group: 'Streets, walks and homes', name: 'Street names', kind: 'streets', audience: 'everyone', on: true },
@@ -544,7 +553,7 @@ const manifest: MapManifest = {
     { name: 'Sprinkler lines and valves', needs: 'The irrigation drawing, or a walk with the landscaper.', audience: 'board' },
     { name: 'New plantings', needs: 'Bed outlines and plant lists.', audience: 'everyone' },
   ],
-  trust: ['Nothing here is real. The land, homes, trees and records were made up to show how the map works.'],
+  trust: ['Nothing here is real. The land, homes, trees and records were made up to show how the map works.', { text: 'The replacement years on the mail kiosk’s card are made up too.', audience: 'board' }],
   credits: 'Drawn by scripts/demo-map.ts. Viewer: three.js.',
   flat: { areas: { [area]: { file: 'flat.png', from: [0, 0], to: [WIDE, HIGH] } }, credit: 'The picture is drawn by a script for the demo.' },
 };

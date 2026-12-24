@@ -25,6 +25,7 @@ const canvasTexture = (canvas, anisotropy) => {
 
 export async function build(a) {
   const [terrain, ground, homes, trees, roofs] = await Promise.all([file(a.files.terrain), picture(a.files.ground), file(a.files.buildings), file(a.files.trees), picture(a.files.roofs)]);
+  await addNames(a, trees);
   const rim = a.around?.plate || a.outline;
   const b = {
     a,
@@ -45,7 +46,7 @@ export async function build(a) {
   };
   addTerrain(b);
   addHomes(b, roofs);
-  if (a.files.things) addThings(b, await file(a.files.things));
+  if (a.files.things) addThings(b, ...(await Promise.all([file(a.files.things), a.files.more ? file(a.files.more) : []])));
   if (a.around?.models) addNeighbors(b, await file(a.around.models));
   addTrees(b);
   b.group.add(b.stems, b.words);
@@ -55,6 +56,13 @@ export async function build(a) {
   b.mid = [(x0 + x1) / 2, (y0 + y1) / 2];
   b.span = Math.max(x1 - x0, y1 - y0);
   return b;
+}
+
+/** What some tree lists call each tree comes in a file of its own, for the people who may read it. */
+async function addNames(a, trees) {
+  const own = (map.trees?.lists || []).filter((l) => l.files?.[a.id]);
+  const names = await Promise.all(own.map((l) => file(l.files[a.id])));
+  own.forEach((l, k) => trees.forEach((t, i) => names[k][i] && ((t.names ??= {})[l.id] = names[k][i])));
 }
 
 /** Frees an area's memory. The pictures are large, so only one area is kept at a time. */
@@ -175,9 +183,10 @@ function shell(h, keep) {
 }
 
 /** Small structures such as mail shelters, made of bars and flat sheets. */
-function addThings(b, { tones, items }) {
+function addThings(b, { tones, items }, more) {
   const m = (v) => v / 100;
-  for (const t of items) {
+  for (const [i, t] of items.entries()) {
+    if (more[i]) t.board = more[i];
     const beams = t.beams.map((bar) => bar.map((v, i) => (i === 8 ? v : m(v)))); // the 9th number is a color, not a length
     const sheets = t.sheets.map(([p, q, r, s, tone]) => [[p, q, r, s].map((c) => c.map(m)), tone]);
     const o = solidOf(beams, sheets, tones);

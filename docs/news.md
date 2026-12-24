@@ -16,7 +16,7 @@ Anyone who can open the site can read all of it. Leave out names, addresses and 
 
 Write a title and a few sentences, choose the first and last day, and press **Publish**. It shows on those days and leaves by itself. Without a choice it shows for 30 days. **Save as a draft** keeps it with staff, and **Take it off the home page** turns one that's out back into a draft.
 
-A link can fill in the form, for a tool that suggests announcements: `/desk/news/new?title=…&body=…&show_from=2027-02-01&show_until=2027-02-08`. Nothing is saved until a person presses a button.
+A link can fill in the form, for a tool that suggests announcements: `/desk/news/new?title=…&body=…&show_from=2027-02-01&show_until=2027-02-08`. Add `&spot=dog-park&pin=event` for a place on the map. Nothing is saved until a person presses a button.
 
 ## The residents' calendar
 
@@ -36,6 +36,18 @@ A link can fill in this form too, with the meetings already picked: `/desk/news?
 
 Calendar apps can't sign in, so they get the sign-in page instead of the calendar. In Cloudflare Zero Trust, edit the Access application in front of the site, go to **Destinations**, **Manage public paths**, and add `/calendar.ics`. Anyone who has that address can then read the residents' dates, and nothing else opens. The page shows `SITE_URL` from the settings as the start of the address, or the address the visitor used when that isn't set.
 
+## On the map
+
+With a [3D map](map.md) that isn't only the board's, an announcement or a date can say where it is. Open **Show it on the map** on its form, tick the places or choose a home, and choose the kind of pin: event, maintenance, snow and parking, or news. Use it for a potluck on the green, water that is off at one building, or guest parking that has been plowed.
+
+- An announcement has its pins on the days it shows. A date has them from 60 days ahead until its day is over. Nobody has to take a pin down.
+- The pin's card says what is going on and links to the announcement or the calendar, and those link back to the map. The map's plain list starts with the same news, under "Happening now".
+- A date with no "Where" gets the names of its places.
+- The choices are the places in the pack's map, and the homes. A place only the board can see isn't offered. If a place leaves the map, its pins go too and the news stays.
+- A meeting picked from the board's calendar has no pin until someone opens that date and adds one.
+
+A pin by a home says that something is happening there. Use it for work outside, never for something about the people who live in it.
+
 ## Weather alerts
 
 Add `"alerts": true` to the pack's `weather.json` ([climate.md](climate.md)). The home page then shows the watches, warnings and advisories that are on at the pack's `at` point, worst first, with a link to the National Weather Service's own page. They cover the United States only.
@@ -44,4 +56,4 @@ The site asks `api.weather.gov` at most every five minutes, only sends it the co
 
 ## Where it is kept
 
-Migration 0026 adds the tables `announcements` and `public_dates`. `src/news.ts` reads and writes them, `src/alerts.ts` asks for the alerts, and `src/news-routes.ts` has the addresses.
+Migration 0026 adds the tables `announcements` and `public_dates`, and 0029 adds the places each is at. `src/news-map.ts` turns those into pins. `src/news.ts` reads and writes them, `src/alerts.ts` asks for the alerts, and `src/news-routes.ts` has the addresses.
