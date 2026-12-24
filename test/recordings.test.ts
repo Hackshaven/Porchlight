@@ -266,12 +266,12 @@ test('each note on a draft plays from its own time, and approval deletes the rec
 
   await send(env, add, mp3());
   const listen = await read(env, draft);
-  assert.match(listen, /<summary>Listen from 10:14<\/summary><div><audio controls preload="none" src="\/desk\/board\/recordings\/r_[\w-]{16}#t=612" aria-label="The recording from 10:14"><\/audio>/);
+  assert.match(listen, /<strong>Listen from 10:14<\/strong><\/p><div><audio controls preload="none" src="\/desk\/board\/recordings\/r_[\w-]{16}#t=612" aria-label="The recording from 10:14"><\/audio>/);
   assert.equal(listen.match(/<audio /g)?.length, 1, 'a note with no time has nowhere to start');
   await fileTranscript(db, item, 'recording', SAMPLE_TRANSCRIPT, staff);
   const both = await read(env, draft);
-  assert.match(both, /read the words and play the recording from there/);
-  assert.match(both, /<summary>What was said, 10:14 to 10:31<\/summary><div><audio [^>]*#t=612"[^>]*><\/audio><p><span class="at">10:14/);
+  assert.match(both, /press play when the words don't settle it/);
+  assert.match(both, /<strong>What was said, 10:14 to 10:31<\/strong><\/p><div><audio [^>]*#t=612"[^>]*><\/audio><p><span class="at">10:14/);
   assert.doesNotMatch(await read(env, `${draft}.html`), /<audio|recordings/);
   assert.equal(startOf('A vote. [3:15 to 6:18] [check: the vote, at about 4:20]'), 240, "the note's time, a little early");
 

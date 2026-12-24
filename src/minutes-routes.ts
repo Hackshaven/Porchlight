@@ -14,6 +14,7 @@ import {
   addMinutes, approveMinutes, cleanParts, DETAIL_KEYS, draftMinutes, followUps, getMinutes, listMinutes, meetingFor, minutesOutline, minutesTopics, MINUTES_MAX, namesIn, nameSpeakers, removeMinutes, reopenMinutes, saveMinutes, unnamedSpeakers, withoutPlaces,
   type FollowUp, type MinutesDetails, type MinutesRow,
 } from './minutes.ts';
+import { CHECK_STEPS, clearCheck, openChecks, type CheckStep } from './minutes-checks.ts';
 import { CHECK, PACKET_MAX } from './packets.ts';
 import type { BoardContext } from './pages-board.ts';
 import {
@@ -168,7 +169,7 @@ async function oneMinutes(form: FormData | null, url: URL, id: number, db: Datab
   const problem = (text: string, status: number, typed?: MinutesView['typed']) => show({ problems: [text], typed }, status);
   if (!form) {
     const has = (k: string) => url.searchParams.has(k);
-    return show({ fresh: has('checked') || has('approved'), notice: has('saved') ? 'Saved as a draft.' : has('open') ? 'Open for a correction.' : has('usual') ? USUAL_WROTE : '' });
+    return show({ fresh: has('checked') || has('approved'), done: CHECK_STEPS.find((s) => s === url.searchParams.get('done')), notice: has('saved') ? 'Saved as a draft.' : has('open') ? 'Open for a correction.' : has('usual') ? USUAL_WROTE : '' });
   }
   const seen = Number(field(form, 'seen'));
   const action = field(form, 'form-action');
@@ -189,11 +190,27 @@ async function oneMinutes(form: FormData | null, url: URL, id: number, db: Datab
     if (http.files) await removeRecording(db, http.files, m.meeting_id, ctx.staff, now).catch(() => {});
     return http.redirect(`${minutesHref(id)}?approved=1`);
   }
+  if (CHECK_STEPS.includes(action as CheckStep)) {
+    const step = action as CheckStep;
+    if (m.status !== 'draft') return problem('Someone already marked these minutes checked, so nothing was changed.', 409);
+    const typed = { words: field(form, 'words').slice(0, 4000), who: field(form, 'who'), kind: field(form, 'kind') };
+    const raw = field(form, 'was');
+    const next = clearCheck(m.text, Number(field(form, 'at')), raw, step, typed);
+    if ('problem' in next) return show({ problems: [next.problem], typedCheck: next.gone ? undefined : { ...typed, raw, step } }, next.gone ? 409 : 422);
+    if (!hasLines(next.text)) return problem('That would leave the minutes with no lines. Delete them instead, or add a line first.', 422);
+    // Against the text as it is now, so a change to another line since the page was opened isn't lost.
+    if (next.text !== m.text && !(await saveMinutes(db, id, { details: m.details, text: next.text }, false, m.revision, ctx.staff, now))) return problem(`${stale} Try again.`, 409);
+    return http.redirect(`${minutesHref(id)}?done=${step}#h-checks`);
+  }
   if (action !== 'save' && action !== 'check') return http.refused(400, 'That form could not be read.');
-  const typed = { details: readDetails(form), text: field(form, 'text').trim().slice(0, MINUTES_MAX) };
+  // The last step sends no text: it's about the minutes as they are.
+  const typed = form.has('text') ? { details: readDetails(form), text: field(form, 'text').trim().slice(0, MINUTES_MAX) } : { details: m.details, text: m.text };
   if (!hasLines(typed.text)) return problem('Write at least one line.', 422, typed);
   const notes = typed.text.match(CHECK)?.length || 0;
-  if (action === 'check' && notes) return problem(`${notes} [check: …] note${notes === 1 ? ' is' : 's are'} still in the text. Check ${notes === 1 ? 'that part' : 'those parts'} in the transcript or the recording, fix the line if it's wrong, and take the note out.`, 422, typed);
+  if (action === 'check' && notes) {
+    const lines = openChecks(typed.text).length;
+    return problem(`${lines} line${lines === 1 ? ' still has' : 's still have'} something to check. Go through ${lines === 1 ? 'it' : 'them'} first.`, 422, form.has('text') ? typed : undefined);
+  }
   if (!(await saveMinutes(db, id, typed, action === 'check', seen, ctx.staff, now))) return problem(`${stale} Your wording is still in the box below: compare it with theirs above, then save again.`, 409, typed);
   return http.redirect(`${minutesHref(id)}?${action === 'check' ? 'checked' : 'saved'}=1`);
 }

@@ -634,7 +634,7 @@ test('a transcript becomes a draft, checked by a person, then approved', async (
 
   let shown = await page(env, '/desk/board/minutes/1');
   assert.match(shown, /An AI wrote this draft, and it can be wrong/);
-  assert.match(shown, /<mark>check: the motion and the vote<\/mark>/);
+  assert.match(shown, /<mark><a href="#check-\d">check: the motion and the vote<\/a><\/mark>/);
   assert.doesNotMatch(shown, /Put it in the decision log/, 'nothing moves on from a draft');
   assert.match(await page(env, '/desk/board'), /href="\/desk\/board\/minutes\/1"/);
   assert.match(await page(env, `/desk/board/meeting/${date}/${meeting}`), /<a class="btn outline" href="\/desk\/board\/minutes\/new\?meeting=[^"]+">Draft them again<\/a>/, 'a draft can be tried again');
@@ -647,7 +647,7 @@ test('a transcript becomes a draft, checked by a person, then approved', async (
   const m = (await getMinutes(db, 1))!;
   const early = await post(env, '/desk/board/minutes/1', { ...(await editing(env, 1, m.text)), 'form-action': 'check' });
   assert.equal(early.status, 422);
-  assert.match(await early.text(), /\[check: …\] notes? (?:is|are) still in the text/);
+  assert.match(await early.text(), /lines? still (?:has|have) something to check/);
   assert.equal((await post(env, '/desk/board/minutes/1', { seen: '1', on: now, 'form-action': 'approve' })).status, 409, 'a draft can\'t be approved');
 
   const right = m.text.replace(CHECK, '');
@@ -725,8 +725,9 @@ test('a draft keeps the words the AI read with the meeting, and shows them besid
   assert.equal(m.filed_id, filed.id);
   await post(env, '/desk/board/minutes/1', { ...(await editing(env, 1, '# Trees\n! Motion to approve the tree proposal, by Casey. [8:00 to 8:12] [check: the vote, at about 8:09]\n- Nothing to check here. [0:03 to 4:10]\n> Riley: call them. [8:00 to 8:12] [check: who has this task]')), 'form-action': 'save' });
   const draft = await page(env, '/desk/board/minutes/1');
-  assert.equal(draft.match(/<details class="said noprint">/g)?.length, 2, 'one for each line with a note');
-  assert.match(draft, /<summary>What was said, 8:00 to 8:09<\/summary>[\s\S]*<strong>Riley:<\/strong> Second\. All in favor\? Three to nothing\./);
+  assert.equal(draft.match(/<div class="said">/g)?.length, 2, 'one for each line with a note');
+  assert.equal((await page(env, '/desk/board/minutes/1', viewer)).match(/<details class="said noprint">/g)?.length, 2, 'folded under the line for someone who can only read');
+  assert.match(draft, /<strong>What was said, 8:00 to 8:09<\/strong>[\s\S]*<strong>Riley:<\/strong> Second\. All in favor\? Three to nothing\./);
   assert.match(draft, new RegExp(`<a class="at" href="/desk/board/filed/${filed.id}#t-480">8:00 to 8:12</a>`));
   assert.match(await page(env, `/desk/board/filed/${filed.id}`), /<span id="t-480">\[8:00\] Casey: I move/);
   assert.doesNotMatch(await page(env, '/desk/board/minutes/1.html'), /What was said|filed/);
@@ -750,7 +751,7 @@ test('a draft keeps the words the AI read with the meeting, and shows them besid
   assert.match(await page(env, `/desk/board/meeting/${date}/${meeting}`), /Board meeting: transcript/);
   await removeFiled(db, filed.id, staff);
   assert.doesNotMatch(await page(env, '/desk/board/minutes/1'), /still filed/);
-  assert.match(await page(env, '/desk/board/minutes/2'), /Check it against the recording[\s\S]*add the recording's transcript to your inbox/);
+  assert.match(await page(env, '/desk/board/minutes/2'), /To read what was said here too, <a href="\/desk\/board\/inbox">add the recording's transcript to your inbox/);
 });
 
 test('a closed session stays private until someone says it is over, whatever is said in it', async () => {
@@ -777,14 +778,14 @@ test('a transcript cut down to one line is still one, and a correction to a file
   assert.equal(filed.kind, 'recording');
   const line = '! Motion to approve the bid. [4:10 to 4:10] [check: the amount]';
   await post(env, '/desk/board/minutes/1', { ...(await editing(env, 1, line)), 'form-action': 'save' });
-  assert.match(await page(env, '/desk/board/minutes/1'), /What was said, 4:10<\/summary>[\s\S]*forty two hundred/);
+  assert.match(await page(env, '/desk/board/minutes/1'), /What was said, 4:10<\/strong>[\s\S]*forty two hundred/);
 
   const html = await (await post(env, add, { ...look, from: String(filed.id) })).text();
   assert.match(html, /What you change here is changed in the copy filed with the meeting too\./);
   const fields = choices(html);
   await post(env, add, { ...fields, 'text-0': fields['text-0'].replace('forty two hundred', 'forty four hundred') });
   assert.match(calls[1].messages[1].content, /forty four hundred/);
-  assert.match(await page(env, '/desk/board/minutes/1'), /What was said, 4:10<\/summary>[\s\S]*forty four hundred/, 'the page shows what the AI read');
+  assert.match(await page(env, '/desk/board/minutes/1'), /What was said, 4:10<\/strong>[\s\S]*forty four hundred/, 'the page shows what the AI read');
   assert.equal((await filedFor(db, 'date', meeting)).length, 1);
 });
 
