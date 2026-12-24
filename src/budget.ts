@@ -47,7 +47,7 @@ export interface BudgetYear {
   /** The year is over, so its figures are results and not estimates. */
   over: boolean;
   income: BudgetGroup[];
-  /** Money moved out of operating, mostly into reserves. The report lists it with income, as a minus. */
+  /** Money moved in or out of operating, mostly out to reserves. The report lists it with income, and what goes out as a minus. */
   transfers: BudgetRow[];
   spending: BudgetGroup[];
 }
@@ -85,7 +85,9 @@ export function budgetYear(year: FinancialData[], contracts: VendorContract[]): 
   const over = latest.period.endsWith('-12');
   const row = (line: BudgetLine): BudgetRow => {
     const once = !over && paidOnce(year, line);
-    const rest = over || once ? 0 : Math.max(0, line.annual - line.year[1]);
+    const left = line.annual - line.year[1];
+    // Money that moves out is budgeted as a minus, and so is what's left of it.
+    const rest = over || once ? 0 : line.annual < 0 ? Math.min(0, left) : Math.max(0, left);
     return { line, spent: line.year[0], byNow: line.year[1], annual: line.annual, ends: line.year[0] + rest, once, contracts: contractsFor(line, contracts, latest.period.slice(0, 4)) };
   };
   const groups = (lines: BudgetLine[]): BudgetGroup[] =>

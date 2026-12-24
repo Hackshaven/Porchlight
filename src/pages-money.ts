@@ -210,7 +210,7 @@ export function budgetPage(pack: Pack, ctx: BoardContext, b: BudgetYear | null, 
     ? `<nav aria-label="Year" style="margin:0 0 16px"><ul class="seg">${parts.years.map((y) => `<li><a href="${MONEY}?year=${y}"${y === year ? ' aria-current="page"' : ''}>${y}</a></li>`).join('')}</ul></nav>`
     : '';
   const moved = b.transfers.length
-    ? `<h3>Moved out of operating</h3><p>The report lists these with income, as a minus. They aren't counted above.</p><ul>${b.transfers.map((r) => `<li>${e(r.line.name)}: ${e(dollars(Math.abs(r.spent)))}</li>`).join('')}</ul>`
+    ? `<h3>Moved in or out of operating</h3><p>The report lists these with income. They aren't counted above.</p><ul>${b.transfers.map((r) => `<li>${e(r.line.name)}: ${e(dollars(Math.abs(r.spent)))}${r.spent ? (r.spent < 0 ? ' out' : ' in') : ''}</li>`).join('')}</ul>`
     : '';
   const inner = `<div class="titlebar"><h1>${year} budget</h1><div class="actions"><a class="btn outline" href="${MONEY}/budget.csv?year=${year}">Download as a spreadsheet</a></div></div>
 ${pick}${fromReport(parts.report, parts.late)}
@@ -248,6 +248,7 @@ export function accountViews(balance: BalanceLine[], known: Account[]): AccountV
 
 interface BankSum {
   bank: string | null;
+  /** What's deposited there. */
   cents: number;
   /** What the bank doesn't spread to others, or nobody knows whether it does. */
   here: number;
@@ -261,9 +262,11 @@ export function bankSums(views: AccountView[]): BankSum[] {
     const bank = v.known?.bank || null;
     const key = (bank || '').toLowerCase();
     const sum = banks.get(key) || { bank, cents: 0, here: 0, asked: [] };
-    sum.cents += v.line.cents;
-    if (v.known?.spread !== 'yes') sum.here += v.line.cents;
-    if (!v.known?.spread) sum.asked.push(v.line.name);
+    // An overdrawn account doesn't make the others any safer.
+    const deposit = Math.max(0, v.line.cents);
+    sum.cents += deposit;
+    if (v.known?.spread !== 'yes') sum.here += deposit;
+    if (deposit && !v.known?.spread) sum.asked.push(v.line.name);
     banks.set(key, sum);
   }
   return [...banks.values()].sort((a, b) => Number(a.bank === null) - Number(b.bank === null) || b.cents - a.cents);

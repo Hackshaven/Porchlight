@@ -177,7 +177,7 @@ test('money moved into reserves is kept apart from income', () => {
     line({ code: '8100', name: 'Reserve Savings', group: 'Transfers', part: 'income', spent: -100_00 }),
     line({ spent: 1_00 }))], []);
   assert.deepEqual(b.income.map((g) => g.sum.spent), [9_300_00], 'a fee for the transfer of a home is income');
-  assert.deepEqual(b.transfers.map((r) => r.line.name), ['Transfer to Reserves', 'Reserve Savings']);
+  assert.deepEqual(b.transfers.map((r) => [r.line.name, r.ends]), [['Transfer to Reserves', -6_000_00], ['Reserve Savings', -100_00]], 'the rest of what moves out is still to come');
 });
 
 test('a line shows the contracts that name it and run that year', async () => {
@@ -381,8 +381,8 @@ test("a policy shows its own year's budget once, and what was written down befor
 });
 
 test('accounts at one bank share its insurance limit, and a bank nobody wrote down stays unknown', () => {
-  const views = (known: Array<Record<string, string>>) => accountViews(
-    [['1', 200_000_00], ['2', 100_000_00], ['3', 5_00]].map(([code, cents]) => ({ code: String(code), name: `Account ${code}`, group: 'Cash - Operating', side: 'assets' as const, cents: Number(cents) })),
+  const views = (known: Array<Record<string, string>>, last = 5_00) => accountViews(
+    [['1', 200_000_00], ['2', 100_000_00], ['3', last]].map(([code, cents]) => ({ code: String(code), name: `Account ${code}`, group: 'Cash - Operating', side: 'assets' as const, cents: Number(cents) })),
     known.map(({ code, ...fields }) => ({ id: 1, ...SAVED, code, ...row('account', fields) }) as never),
   );
   const [first, unknownBank] = bankSums(views([{ code: '1', bank: 'First Meadow', spread: 'no' }, { code: '2', bank: 'first meadow' }]));
@@ -390,6 +390,8 @@ test('accounts at one bank share its insurance limit, and a bank nobody wrote do
   assert.deepEqual([unknownBank.bank, unknownBank.cents], [null, 5_00]);
   const [spread] = bankSums(views([{ code: '1', bank: 'First Meadow', spread: 'yes' }, { code: '2', bank: 'First Meadow', spread: 'no' }]));
   assert.deepEqual([spread.cents, spread.here], [300_000_00, 100_000_00], 'what the bank spreads is insured elsewhere');
+  const [overdrawn] = bankSums(views([{ code: '1', bank: 'First Meadow' }, { code: '2', bank: 'First Meadow' }, { code: '3', bank: 'First Meadow' }], -90_000_00));
+  assert.deepEqual([overdrawn.here, overdrawn.asked], [300_000_00, ['Account 1', 'Account 2']], 'an overdraft leaves no more of the rest insured');
 });
 
 test('what is known about an account is written down once, on the page of an account the report has', async () => {
