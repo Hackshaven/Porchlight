@@ -23,25 +23,35 @@ const toward = ([x, y], [u, v]) => Math.atan2(u - x, v - y);
 
 // ---------- where someone can stand
 
-/** Half-meter squares that a home stands on, worked out the first time someone walks in an area. */
+/** Half-meter squares and the number of the home that stands on each (0 is none), worked out the first time someone walks in an area. */
 function walls() {
   if (now.walls) return now.walls;
   const [w, h] = now.a.size.map((m) => m * 2 + 1);
-  const taken = new Uint8Array(w * h);
-  for (const home of now.homes) for (const [x, y] of footprint(home)) if (x >= 0 && y >= 0 && x * 2 < w && y * 2 < h) taken[y * 2 * w + x * 2] = 1;
+  const taken = new Uint16Array(w * h);
+  now.homes.forEach((home, i) => {
+    for (const [x, y] of footprint(home)) if (x >= 0 && y >= 0 && x * 2 < w && y * 2 < h) taken[y * 2 * w + x * 2] = i + 1;
+  });
   return (now.walls = { w, h, taken });
 }
+/** The number of the home that stands on a spot, or 0. */
 const solid = (x, y) => {
   const { w, h, taken } = walls();
   const [i, j] = [Math.round(x * 2), Math.round(y * 2)];
-  return i >= 0 && j >= 0 && i < w && j < h && taken[j * w + i] === 1;
+  return i >= 0 && j >= 0 && i < w && j < h ? taken[j * w + i] : 0;
 };
 const open = (x, y) => inside(now.rim, x, y) && !solid(x, y);
 
-/** Whether nothing stands between two spots. The last `slack` meters don't count, because that is the thing itself. */
-function clear([x, y], [u, v], slack) {
+/**
+ * Whether nothing stands between two spots. The last `slack` meters don't count, because that is the
+ * thing itself. A number belongs to the middle of its home, so that home's own walls count only from `deep` meters.
+ */
+function clear([x, y], [u, v], slack, deep = slack) {
   const d = Math.hypot(u - x, v - y);
-  for (let s = 1; s < d - slack; s++) if (solid(x + ((u - x) * s) / d, y + ((v - y) * s) / d)) return false;
+  const own = solid(u, v);
+  for (let s = 1; s < d - slack; s++) {
+    const wall = solid(x + ((u - x) * s) / d, y + ((v - y) * s) / d);
+    if (wall && (wall !== own || s < d - deep)) return false;
+  }
   return true;
 }
 
@@ -94,7 +104,7 @@ function lens() {
 const readable = (m, v) => {
   if (!['num', 'dot', 'here', 'cross'].some((c) => m.classList.contains(c))) return false;
   const d = Math.hypot(v.x - me.x, v.y - me.y);
-  if (d > FAR || !clear([me.x, me.y], [v.x, v.y], 9)) return false;
+  if (d > FAR || !clear([me.x, me.y], [v.x, v.y], 9, 16)) return false;
   v.z = Math.min(v.z, height(now, v.x, v.y) + 3.4);
   return true;
 };
