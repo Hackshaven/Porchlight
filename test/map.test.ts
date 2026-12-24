@@ -57,7 +57,7 @@ test('visitors get the map page, with a script policy of its own', async () => {
   assert.match(body, /<nav class="crumbs" aria-label="Breadcrumb"><a href="\/">Home<\/a> <span aria-hidden="true">\/<\/span> <span aria-current="page">/);
   assert.match(body, /<footer class="site">/);
   assert.match(body, /<a href="\/map\/list">in a plain list<\/a>/);
-  assert.match(body, /<label for="find">/);
+  assert.match(body, /<label [^>]*for="find">/);
   assert.match(body, /<noscript> It needs JavaScript\. <a href="\/map\/list">The plain list<\/a>/);
   assert.ok(existsSync(new URL(`${files}/map/viewer/${map.viewer.js}`)));
 });

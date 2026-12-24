@@ -12,6 +12,8 @@ const PATHS = {
   chat: 'M4 5h16v11H9l-5 4zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01',
   plus: 'M12 5v14M5 12h14',
   minus: 'M5 12h14',
+  up: 'M12 20V4M5 11l7-7 7 7',
+  down: 'M12 4v16M5 13l7 7 7-7',
   turnLeft: 'M4 4v5h5M4.6 9A8.2 8.2 0 1 1 4 14',
   turnRight: 'M20 4v5h-5M19.4 9A8.2 8.2 0 1 0 20 14',
   expand: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',

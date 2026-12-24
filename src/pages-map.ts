@@ -27,17 +27,26 @@ export function mapPage(pack: Pack, map: BuiltMap, level: MapAudience, base: Map
   const m = map.manifest;
   const planned = plannedFor(map, level);
   const places = m.areas.some((a) => a.places?.length);
-  const tool = (name: string, label: string, inner: string) => `<button type="button" data-do="${name}" aria-label="${label}" title="${label}">${inner}</button>`;
+  const tool = (name: string, label: string, inner: string, only = '') => `<button type="button" data-do="${name}"${only && ` class="${only}"`} aria-label="${label}" title="${label}">${inner}</button>`;
   const body = `<link rel="stylesheet" href="/map/viewer/${e(map.viewer.css)}">
 <main id="content" class="mapmain">
 <section class="map" id="map" data-base="${base}"${staff ? ` data-added="${staff.canAct ? 'edit' : 'view'}"` : ''} aria-label="3D map">
 <div id="areas" class="seg" role="group" aria-label="Choose an area"></div>
 <div class="mapview">
 <div id="stage">
-<canvas id="view" tabindex="0" role="application" aria-label="3D model of the neighborhood. Arrow keys turn it and zoom, plus and minus zoom. The plain list has the same information in words."></canvas>
+<canvas id="view" tabindex="0" role="application" aria-label="3D model of the neighborhood. Arrow keys move it, Shift with left or right turns it, plus and minus zoom. The plain list has the same information in words."></canvas>
 <div id="marks"></div>
 <p id="load" role="status">Loading the map…<noscript> It needs JavaScript. <a href="${base}/list">The plain list</a> has the same information.</noscript></p>
 <p id="hint" aria-hidden="true" hidden>Click the map first, then scroll to zoom</p>
+<p id="where" role="status"></p>
+<p id="tip"><span class="touch">Drag to move, pinch to zoom, twist to turn. Two fingers up or down tilt it. Double-tap a spot to go there.</span><span class="mouse">Drag to move, scroll to zoom, right-drag to turn and tilt. Double-click to go to a spot.</span></p>
+</div>
+<div id="finder"><label class="sr" for="find">Find a home${places ? ' or place' : ''}</label>
+<select id="find"><option value="">Find a home${places ? ' or place' : ''}</option></select></div>
+<div id="stand" class="panel" role="group" aria-labelledby="stand-what" hidden>
+<p id="stand-what" role="status">Tap or click the spot where you want to stand.</p>
+<button type="button" class="btn" id="stand-here">Start in the middle</button>
+<button type="button" class="btn outline" id="stand-stop">Cancel</button>
 </div>
 ${staff?.canAct ? `<div id="placing" class="panel" role="group" aria-labelledby="placing-what" hidden>
 <p id="placing-what" role="status"></p>
@@ -46,12 +55,16 @@ ${staff?.canAct ? `<div id="placing" class="panel" role="group" aria-labelledby=
 <p class="sr">With the map selected, the arrow keys move it under the mark in the middle and Enter picks that spot.</p>
 </div>` : ''}
 <div id="tools" role="group" aria-label="Move the map">
-${tool('in', 'Zoom in', icon('plus', 22))}
-${tool('out', 'Zoom out', icon('minus', 22))}
+${tool('in', 'Zoom in', icon('plus', 22), 'over')}
+${tool('out', 'Zoom out', icon('minus', 22), 'over')}
+${tool('ahead', 'Walk ahead', icon('up', 22), 'foot')}
+${tool('back', 'Walk back', icon('down', 22), 'foot')}
 ${tool('left', 'Turn left', icon('turnLeft', 22))}
 ${tool('right', 'Turn right', icon('turnRight', 22))}
-${tool('top', 'Look from above', 'Above')}
-${tool('home', 'Show the whole area again', 'Reset')}
+${tool('top', 'Look from above', 'Above', 'over')}
+${tool('home', 'Show the whole area again', 'Reset', 'over')}
+${tool('walk', 'Walk around at ground level', 'Walk', 'over')}
+${tool('leave', 'Back to the map from above', 'Back to the map', 'foot')}
 <button type="button" id="full" aria-pressed="false" title="Fill the screen">${icon('expand', 22)}<span>Full screen</span></button>
 </div>
 <section id="card" class="panel detail" aria-live="polite" aria-labelledby="card-title" hidden>
@@ -62,8 +75,6 @@ ${tool('home', 'Show the whole area again', 'Reset')}
 </section>
 </div>
 <div class="side panel">
-<label for="find">Find a home${places ? ' or place' : ''}</label>
-<select id="find"><option value="">Choose an address</option></select>
 ${staff ? `${staff.canAct ? '<button type="button" class="btn" id="add-pin">Add a pin</button>' : ''}<p class="meta" id="added-note" role="status"></p>` : ''}
 <h2 class="label">Layers</h2>
 <div id="layers"></div>

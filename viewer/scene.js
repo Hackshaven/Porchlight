@@ -1,9 +1,8 @@
 // The 3D scene, camera and light, and the drawing of each frame. Frames are drawn only
 // when something changes, so an open map doesn't run down a phone's battery.
 import * as T from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { $, cssVar } from './dom.js';
-import { groundAt } from './geo.js';
+import { groundAt, keepInside } from './geo.js';
 import { now } from './state.js';
 
 export const canvas = $('#view');
@@ -20,8 +19,29 @@ gl.shadowMap.autoUpdate = false;
 export const scene = new T.Scene();
 export const cam = new T.PerspectiveCamera(32, 1, 2, 2500);
 cam.up.set(0, 0, 1); // height is z
-export const ctl = new OrbitControls(cam, canvas);
-Object.assign(ctl, { enableDamping: false, maxPolarAngle: 1.45, minDistance: 14, maxDistance: 900, zoomToCursor: true });
+/** How low and how high the camera may stand over what it looks at, in radians: never level with the ground, and never quite straight above, so there is always a way up. */
+const LOWEST = 0.12;
+const HIGHEST = 1.569;
+/** What the camera looks at. `free` is for walking, where walk.js places the camera by itself. */
+export const ctl = Object.assign(new T.EventDispatcher(), {
+  target: new T.Vector3(),
+  minDistance: 10,
+  maxDistance: 900,
+  free: false,
+  /** Points the camera at the target, within the limits, and says that the view has changed. */
+  update() {
+    if (!this.free) {
+      const o = cam.position.clone().sub(this.target);
+      const far = Math.min(this.maxDistance, Math.max(this.minDistance, o.length()));
+      const high = Math.min(HIGHEST, Math.max(LOWEST, Math.asin(o.z / (o.length() || 1))));
+      const way = Math.atan2(o.y, o.x);
+      cam.position.set(Math.cos(way) * Math.cos(high), Math.sin(way) * Math.cos(high), Math.sin(high)).multiplyScalar(far).add(this.target);
+    }
+    cam.lookAt(this.target);
+    cam.updateMatrixWorld();
+    this.dispatchEvent({ type: 'change' });
+  },
+});
 
 // Tuned so a flat surface in the sun shows its picture's own color.
 scene.add(new T.HemisphereLight(0xf6f9ff, 0xcfc6b4, 1.62));
@@ -51,6 +71,10 @@ export const drawTwice = () => {
   draw();
 };
 
+/** While walking: says whether a mark can be seen from where the visitor stands, and moves it down to eye level. */
+let sees = null;
+export const lookThrough = (test) => (sees = test);
+
 export function paint() {
   queued = false;
   gl.render(scene, cam);
@@ -77,7 +101,12 @@ function placeMarks() {
   // the chosen home first, then house numbers, then names
   const rank = (m) => (m.classList.contains('here') ? 2 : m.classList.contains('num') ? 1 : 0);
   for (const m of [...marks.children].sort((p, q) => rank(q) - rank(p))) {
-    v.copy(m.at).project(cam);
+    v.copy(m.at);
+    if (sees && !sees(m, v)) {
+      m.style.visibility = 'hidden';
+      continue;
+    }
+    v.project(cam);
     let x = ((v.x + 1) * w) / 2;
     const y = ((1 - v.y) * h) / 2;
     const tag = m.classList.contains('tag');
@@ -95,14 +124,13 @@ ctl.addEventListener('change', draw);
 
 // ---------- keeping the middle of the view in the middle of what can be seen
 
-const stage = $('#stage');
+export const stage = $('#stage');
 /** How many pixels of the picture's right side are behind the layer list. None on a phone, where the list is below. */
 let covered = 0;
 /** How far the picture is moved up, in pixels. */
 let lift = 0;
 /** Set while the whole area is in view and nobody has moved the camera, so a new size can fit it again. */
 let framed = null;
-ctl.addEventListener('start', () => (framed = null));
 
 function setLift(value) {
   lift = value;
@@ -122,7 +150,8 @@ new ResizeObserver(() => {
   const narrow = Math.min(1, cam.aspect);
   cancelAnimationFrame(sliding);
   setLift(usual());
-  if (now && framed) frame(framed.top);
+  if (ctl.free) ctl.dispatchEvent({ type: 'resize' });
+  else if (now && framed) frame(framed.top);
   else if (now) zoom(narrow / Math.min(1, cam.aspect)); // a taller, narrower picture shows the same width of ground
   setLift(clearance());
 }).observe(stage);
@@ -131,8 +160,18 @@ new ResizeObserver(() => {
 let picked = null;
 /** A spot that was just tapped, until the card for it opens. */
 let aimed = null;
-/** The next card is about this spot, so keep it in view. Without this the card is about the middle of the view. */
-export const aim = (spot) => (aimed = spot);
+/**
+ * The next card is about this spot, so keep it in view. Without this the card is about the middle of the view.
+ * `about` is the thing itself: its middle (x, y), how far it reaches from there (r) and its height (h), in meters.
+ */
+export const aim = (spot, about) => {
+  aimed = spot;
+  aimedAt = about || null;
+};
+let aimedAt = null;
+/** The thing the open card is about, if it was tapped or looked up. Turning the map goes around it. */
+export let subject = null;
+export const nextSubject = () => aimedAt;
 
 /** How many pixels of the picture's bottom are behind the open card. None on a wide screen, where the card is at the side. */
 function hidden() {
@@ -141,10 +180,17 @@ function hidden() {
   return card.width > width / 2 ? Math.max(0, bottom - card.top) : 0;
 }
 
+/** How many pixels of the picture's top are behind the finder. None on a wide screen, where there is room beside it. */
+function roofed() {
+  const { width, top } = stage.getBoundingClientRect();
+  const finder = $('#finder').getBoundingClientRect();
+  return finder.width > width / 2 ? finder.bottom - top : 0;
+}
+
 /** How far to stand back so that something this many meters from its middle to its edge fits in the part of the picture that shows. */
 export function distanceFor(radius) {
   const { clientWidth: w, clientHeight: h } = stage;
-  const seen = Math.max(0.2, Math.min(h - hidden(), w - covered) / h);
+  const seen = Math.max(0.2, Math.min(h - hidden() - roofed(), w - covered) / h);
   const slope = Math.tan((cam.fov * Math.PI) / 360) * seen;
   return (radius * Math.hypot(1, slope)) / slope;
 }
@@ -154,7 +200,7 @@ function clearance() {
   const h = stage.clientHeight;
   const under = hidden();
   if (!under) return usual();
-  if (!picked) return under / 2;
+  if (!picked) return (under - roofed()) / 2;
   cam.updateMatrixWorld();
   const y = ((1 - picked.clone().project(cam).y) * h) / 2;
   return Math.min(h, lift + Math.max(0, y - Math.max(40, h - under - 50)));
@@ -168,7 +214,18 @@ let sliding = 0;
 /** On a phone the card covers the bottom of the picture. Moves the picture up so what was picked still shows, and back when the card closes. */
 export function makeRoom() {
   picked = aimed;
-  aimed = null;
+  subject = aimedAt;
+  aimed = aimedAt = null;
+  slideRoom();
+}
+
+/** The camera is on its way to what the card is about, so keep the middle of the view clear of the card instead of the spot that was tapped. */
+export function centered() {
+  picked = null;
+  slideRoom();
+}
+
+function slideRoom() {
   cancelAnimationFrame(sliding);
   const from = lift;
   const to = clearance();
@@ -186,8 +243,29 @@ scene.background = new T.Color(cssVar('--tint'));
 
 // ---------- moving around
 
+let moving = 0;
+/** Stops whatever the camera is doing by itself. */
+export const hold = () => cancelAnimationFrame(moving);
+
+/** Runs `go(0 to 1)` over some milliseconds, easing to a stop. Anything else that moves the camera ends it. Resolves when it gets there. */
+export function glide(ms, go) {
+  hold();
+  if (calm.matches) return Promise.resolve(go(1));
+  const start = performance.now();
+  return new Promise((done) => {
+    const step = (t) => {
+      const k = Math.min(1, Math.max(0, (t - start) / ms));
+      go(1 - (1 - k) ** 3);
+      if (k < 1) moving = requestAnimationFrame(step);
+      else done();
+    };
+    moving = requestAnimationFrame(step);
+  });
+}
+
 /** Glides to look at a spot from `dist` meters. `from` is the side to look from, as an [x, y, z] direction. `up` is how far above the ground to look. */
 export function fly(x, y, dist = 90, from, up = from ? 0.3 : 4) {
+  if (ctl.free) ctl.dispatchEvent({ type: 'leave' });
   framed = null;
   const to = new T.Vector3(x, y, height(now, x, y) + up);
   const dir = from ? new T.Vector3(...from).normalize() : cam.position.clone().sub(ctl.target).normalize();
@@ -198,24 +276,17 @@ export function fly(x, y, dist = 90, from, up = from ? 0.3 : 4) {
   const cam0 = cam.position.clone();
   const target0 = ctl.target.clone();
   const cam1 = to.clone().addScaledVector(dir, dist);
-  const go = (k) => {
+  return glide(600, (k) => {
     cam.position.lerpVectors(cam0, cam1, k);
     ctl.target.lerpVectors(target0, to, k);
     ctl.update();
-    draw();
-  };
-  if (calm.matches) return go(1);
-  const start = performance.now();
-  const step = (t) => {
-    const k = Math.min(1, Math.max(0, (t - start) / 600));
-    go(1 - (1 - k) ** 3);
-    if (k < 1) requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
+  });
 }
 
 /** Shows the whole area, from the south or from straight above. */
 export function frame(top) {
+  hold();
+  if (ctl.free) ctl.dispatchEvent({ type: 'leave' });
   framed = { top };
   const [x, y] = now.mid;
   const z = height(now, x, y);
@@ -225,28 +296,93 @@ export function frame(top) {
   ctl.target.set(x, y, z);
   cam.position.set(x + (top ? 0 : d * 0.12), y - (top ? 0.01 : d * 0.66), z + (top ? d : d * 0.74));
   ctl.update();
-  draw();
 }
 
-const moveCamera = (change) => {
+const ray = new T.Raycaster();
+const UP = new T.Vector3(0, 0, 1);
+
+/** Where a line of sight meets the ground, or null if it points at the sky. */
+function meets({ origin, direction }) {
+  if (direction.z > -0.03) return null;
+  const p = ctl.target.clone();
+  for (let i = 0; i < 6; i++) {
+    const z = height(now, p.x, p.y);
+    p.copy(origin).addScaledVector(direction, (z - origin.z) / direction.z);
+  }
+  return p;
+}
+
+/** A line of sight through a spot on the screen. */
+export function sight(x, y) {
+  const r = canvas.getBoundingClientRect();
+  ray.setFromCamera(new T.Vector2(((x - r.left) / r.width) * 2 - 1, 1 - ((y - r.top) / r.height) * 2), cam);
+  return ray;
+}
+
+/** The ground under a spot on the screen, or what is in the middle of the view if that spot is sky. */
+export function groundUnder(x, y) {
+  const p = meets(sight(x, y).ray);
+  return p && p.distanceTo(cam.position) < distance() * 5 ? p : ctl.target.clone();
+}
+
+/** Ends a move: what the camera looks at is always on the ground, and always over the community, so the map can't be lost off the edge of the screen. */
+function settle() {
   framed = null;
-  const offset = cam.position.clone().sub(ctl.target);
-  change(offset);
-  cam.position.copy(ctl.target).add(offset);
+  const p = meets({ origin: cam.position, direction: ctl.target.clone().sub(cam.position).normalize() });
+  if (p && p.distanceTo(cam.position) < Math.max(ctl.minDistance, distance()) * 3) ctl.target.copy(p);
+  const back = new T.Vector3(...keepInside(now.rim, ctl.target.x, ctl.target.y), ctl.target.z).sub(ctl.target);
+  ctl.target.add(back);
+  cam.position.add(back);
   ctl.update();
-  draw();
-};
+}
+
+/** Drags the ground: the spot `held` ends up under this place on the screen. */
+export function drag(held, x, y) {
+  const { origin, direction } = sight(x, y).ray;
+  const t = direction.z < -0.03 ? (held.z - origin.z) / direction.z : Infinity;
+  if (t < 0 || t > distance() * 5) return;
+  const by = held.clone().sub(origin).addScaledVector(direction, -t);
+  shift(by.x, by.y);
+}
+
+/** Moves the camera over the ground, in meters. */
+export function shift(dx, dy) {
+  for (const p of [cam.position, ctl.target]) p.set(p.x + dx, p.y + dy, p.z);
+  settle();
+}
+
+/** Comes closer to a spot, or backs away from it. It stays where it is on the screen. */
+export function zoomAt(spot, k) {
+  const by = Math.min(ctl.maxDistance, Math.max(ctl.minDistance, distance() * k)) / distance();
+  for (const p of [cam.position, ctl.target]) p.sub(spot).multiplyScalar(by).add(spot);
+  settle();
+}
+
+/** Turns the map around a spot, and tips it: `tip` above 0 looks from higher up. The spot stays where it is on the screen. */
+export function turnAt(spot, turn, tip = 0) {
+  const o = cam.position.clone().sub(ctl.target);
+  const high = Math.asin(o.z / o.length());
+  const by = Math.min(1.5, Math.max(LOWEST, high + tip)) - high;
+  const across = new T.Vector3().setFromMatrixColumn(cam.matrixWorld, 0).applyAxisAngle(UP, turn);
+  for (const p of [cam.position, ctl.target]) p.sub(spot).applyAxisAngle(UP, turn).applyAxisAngle(across, tip ? -by : 0).add(spot);
+  settle();
+}
+
+/** What turning goes around: the thing the open card is about while it is in view, or else `other`. */
+export function pivot(other = ctl.target) {
+  if (!subject) return other.clone();
+  const at = new T.Vector3(subject.x, subject.y, height(now, subject.x, subject.y));
+  const v = at.clone().project(cam);
+  return Math.abs(v.x) < 1 && Math.abs(v.y) < 1 && v.z < 1 ? at : other.clone();
+}
+
 /** Moves over the ground, `right` and `up` as seen on the screen, in shorter steps from closer by. */
 export function slide(right, up) {
-  framed = null;
   const step = distance() * 0.04;
-  const across = new T.Vector3().setFromMatrixColumn(cam.matrix, 0); // always level
-  const ahead = new T.Vector3(0, 0, 1).cross(across);
+  const across = new T.Vector3().setFromMatrixColumn(cam.matrixWorld, 0); // always level
+  const ahead = UP.clone().cross(across);
   const by = across.multiplyScalar(right * step).addScaledVector(ahead, up * step);
-  cam.position.add(by);
-  ctl.target.add(by);
-  ctl.update();
-  draw();
+  shift(by.x, by.y);
 }
-export const spin = (angle) => moveCamera((o) => o.applyAxisAngle(new T.Vector3(0, 0, 1), angle));
-export const zoom = (k) => moveCamera((o) => o.setLength(Math.min(ctl.maxDistance, Math.max(ctl.minDistance, o.length() * k))));
+export const spin = (angle) => turnAt(pivot(), angle);
+export const zoom = (k) => zoomAt(ctl.target.clone(), k);

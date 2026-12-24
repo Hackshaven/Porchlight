@@ -3,14 +3,16 @@
 import * as T from 'three';
 import { asking, busy, connectAdded, fetchAdded, linked, take, tapped, useMiddle } from './added.js';
 import { $, el, get } from './dom.js';
-import { home, place, shut, tap, treeAt } from './details.js';
+import { closer, home, place, shut, spotAt, tap, tapTwice, treeAt, unitOf } from './details.js';
 import { points } from './labels.js';
 import { refresh } from './layers.js';
 import { build, discard } from './model.js';
 import { askedFor, openFile, panel } from './panel.js';
 import { startsIn } from './geo.js';
-import { cam, canvas, ctl, draw, fly, frame, height, marks, reshadow, scene, slide, spin, sun, zoom } from './scene.js';
+import { holdable, listen } from './moves.js';
+import { aim, cam, canvas, ctl, draw, fly, frame, glide, height, hold, marks, reshadow, scene, slide, spin, subject, sun, zoom } from './scene.js';
 import { area, layerOf, layers, map, now, setArea, setMap, setNow } from './state.js';
+import { look, rise, standBy, stride, strides, walk, walking } from './walk.js';
 
 const status = $('#load');
 /** The area asked for last. Loading takes a moment, so someone may ask for another before it is done. */
@@ -32,6 +34,7 @@ async function show(a) {
     discard(next);
     return a === wanted;
   }
+  if (walking()) ctl.dispatchEvent({ type: 'leave' });
   setArea(a);
   if (now) {
     scene.remove(now.group);
@@ -76,10 +79,68 @@ const standBack = (top) => {
   if (!busy()) shut();
   frame(top);
 };
-const actions = { in: () => zoom(0.75), out: () => zoom(1.33), left: () => spin(0.35), right: () => spin(-0.35), top: () => standBack(true), home: () => standBack(false) };
+/** One step of a button: a short glide, so it is clear where the map went. */
+const ease = (total, move) => {
+  let done = 0;
+  glide(220, (k) => {
+    move(total * (k - done));
+    done = k;
+  });
+};
+const zoomBy = (k) => ease(Math.log(k), (by) => zoom(Math.exp(by)));
+/** Buttons and keys that move the map: one step, and what they do each moment while held (`s` is in seconds). */
+const moves = {
+  in: [() => zoomBy(0.65), (s) => zoom(Math.exp(-1.1 * s))],
+  out: [() => zoomBy(1.5), (s) => zoom(Math.exp(1.1 * s))],
+  left: [() => (walking() ? strides.left() : ease(0.45, spin)), (s) => (walking() ? strides.left(s) : spin(0.9 * s))],
+  right: [() => (walking() ? strides.right() : ease(-0.45, spin)), (s) => (walking() ? strides.right(s) : spin(-0.9 * s))],
+  ahead: [() => strides.ahead(), strides.ahead],
+  back: [() => strides.back(), strides.back],
+};
+
+/** Starts a walk: in front of what is picked, or wherever is tapped next. */
+let choosingStand = false;
+function askStand(on) {
+  choosingStand = on;
+  $('#stand').hidden = !on;
+}
+function startWalk() {
+  if (busy()) return;
+  if (!subject) return askStand(true);
+  const about = subject;
+  shut();
+  standBy(about);
+}
+
+const actions = {
+  top: () => standBack(true),
+  home: () => standBack(false),
+  walk: startWalk,
+  leave: () => {
+    shut();
+    rise();
+  },
+};
 /** While a spot is being chosen, the arrow keys move the map under the mark and Enter picks what it is on. */
 const choosing = { ArrowLeft: () => slide(-1, 0), ArrowRight: () => slide(1, 0), ArrowUp: () => slide(0, 1), ArrowDown: () => slide(0, -1), Enter: useMiddle };
-const keys = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'in', ArrowDown: 'out', '+': 'in', '=': 'in', '-': 'out' };
+const keys = { '+': 'in', '=': 'in', '-': 'out' };
+const slides = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
+const steps = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'ahead', ArrowDown: 'back', a: 'left', d: 'right', w: 'ahead', s: 'back' };
+
+/** Keys that are down while walking. Walking goes on until they are let go, without waiting for the keyboard to repeat. */
+const pressed = new Set();
+function stroll() {
+  let before = performance.now();
+  const go = (t) => {
+    if (!walking()) pressed.clear();
+    if (!pressed.size) return;
+    const s = Math.min(0.05, Math.max(0, t - before) / 1000);
+    before = t;
+    for (const name of pressed) strides[name](s || 0.001);
+    requestAnimationFrame(go);
+  };
+  requestAnimationFrame(go);
+}
 
 const box = $('#map');
 
@@ -91,6 +152,21 @@ function fill(on) {
   for (let node = box; node !== document.body; node = node.parentElement) for (const other of node.parentElement.children) if (other !== node) other.inert = on;
 }
 const full = () => box.classList.contains('full');
+/** On a phone the picture is small, so a walk gets the whole screen, and gives it back at the end. */
+let filled = false;
+let scrolled = 0;
+ctl.addEventListener('walk', () => {
+  if (full() || !matchMedia('(max-width: 820px)').matches) return;
+  filled = true;
+  scrolled = scrollY;
+  fill(true);
+});
+ctl.addEventListener('leave', () => {
+  if (!filled) return;
+  filled = false;
+  fill(false);
+  scrollTo(0, scrolled);
+});
 
 /** Scrolling moves the page until someone starts using the map; from then on it zooms, until the pointer leaves. */
 function shareWheel() {
@@ -109,25 +185,60 @@ function shareWheel() {
 
 function connect() {
   shareWheel();
-  $('#tools').onclick = (e) => actions[e.target.closest('button')?.dataset.do]?.();
+  for (const b of $('#tools').querySelectorAll('[data-do]')) {
+    const name = b.dataset.do;
+    if (moves[name]) holdable(b, ...moves[name]);
+    else b.onclick = actions[name];
+  }
+  $('#stand-here').onclick = () => {
+    askStand(false);
+    walk(ctl.target.x, ctl.target.y);
+    canvas.focus({ preventScroll: true });
+  };
+  $('#stand-stop').onclick = () => askStand(false);
   $('#full').onclick = () => fill(!full());
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    if ($('#card').hidden && !busy()) fill(false);
-    else shut();
+    if (choosingStand) askStand(false);
+    else if (!$('#card').hidden || busy()) shut();
+    else if (walking()) rise();
+    else fill(false);
   });
   canvas.addEventListener('keydown', (e) => {
-    const act = (asking() && choosing[e.key]) || actions[keys[e.key]];
-    if (!act || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const step = walking() && steps[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+    if (step) {
+      e.preventDefault();
+      hold();
+      const was = pressed.size;
+      pressed.add(step);
+      if (!was) stroll();
+      return;
+    }
+    const way = slides[e.key];
+    const act = (asking() && choosing[e.key]) || (keys[e.key] && moves[keys[e.key]][0]) || (way && (e.shiftKey && way[0] ? () => ease(way[0] * -0.45, spin) : () => slide(way[0] * 2, way[1] * 2)));
+    if (!act || walking()) return;
     e.preventDefault();
     act();
   });
-  let down = null;
-  canvas.addEventListener('pointerdown', (e) => (down = [e.clientX, e.clientY]));
-  canvas.addEventListener('pointerup', (e) => {
-    if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 6 && !tapped(e)) tap(e); // a tap, not a drag
-    down = null;
+  canvas.addEventListener('keyup', (e) => pressed.delete(steps[e.key.length === 1 ? e.key.toLowerCase() : e.key]));
+  canvas.addEventListener('blur', () => pressed.clear());
+  listen({
+    get walker() {
+      return walking() && { look, stride };
+    },
+    tap(e) {
+      $('#tip').hidden = true;
+      if (choosingStand) {
+        const spot = spotAt(e);
+        if (!spot) return;
+        askStand(false);
+        walk(...spot);
+      } else if (!tapped(e)) tap(e);
+    },
+    double: () => busy() || tapTwice(),
   });
+  canvas.addEventListener('pointerdown', () => ($('#tip').hidden = true), { once: true });
   $('#card-close').onclick = () => {
     shut();
     canvas.focus({ preventScroll: true });
@@ -161,14 +272,17 @@ async function find(value) {
     }
     return place(spot);
   }
-  const m = el('div', { className: 'tag here', textContent: spot.name });
-  m.at = new T.Vector3(spot.x, spot.y, height(now, spot.x, spot.y) + 13);
-  marks.append(m);
-  fly(spot.x, spot.y, 125);
   // a building can hold several addresses; match on the whole address, then on the number
   const number = (s) => s.split(' ')[0];
   const building = now.homes.find((h) => h.addresses.includes(spot.name)) || now.homes.find((h) => h.addresses.some((s) => number(s) === number(spot.name)));
-  if (building && !busy()) home(building, spot.name);
+  const m = el('div', { className: 'tag here', textContent: spot.name });
+  m.at = new T.Vector3(spot.x, spot.y, height(now, spot.x, spot.y) + (building?.height ?? 9) + 2);
+  marks.append(m);
+  if (!building || busy()) return fly(spot.x, spot.y, 90);
+  const about = unitOf(building, spot.name);
+  aim(null, about);
+  home(building, spot.name);
+  closer(about);
 }
 
 export async function start() {
