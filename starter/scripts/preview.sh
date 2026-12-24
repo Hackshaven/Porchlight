@@ -34,4 +34,5 @@ if [ -f "$PACK_DIR/library.json" ]; then
 fi
 # On localhost only, the desk opens as this made-up person.
 [ -f "$here/.dev.vars" ] || printf 'DEV_STAFF_EMAIL=you@example.org\nSTAFF_EMAILS=you@example.org\n' > "$here/.dev.vars"
-"${wrangler[@]}" dev "${config[@]}" --local-upstream localhost:8787
+# --local keeps everything here. The AI helper runs only at Cloudflare, so it shows passages and no answer.
+"${wrangler[@]}" dev "${config[@]}" --local --local-upstream localhost:8787
