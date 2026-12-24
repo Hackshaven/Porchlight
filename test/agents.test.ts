@@ -81,13 +81,13 @@ async function filled(): Promise<TestEnv> {
   await addItem(db, 'date', { date: day(12), title: 'Insurance renewal', category: 'Insurance' }, staff);
   await addItem(db, 'project', { id: 'G-1', title: 'Fountain pump', status: 'In progress', owner: 'Riley', due: day(10), next: 'FIRSTWORDS about the pump.', links: 'Bids: https://files.example.org/d/555-0142-abc' }, staff);
   await updateItem(db, 'project', 'G-1', { next: 'Compare the two bids.' }, staff);
-  await addItem(db, 'project', { id: 'L-1', title: 'Rules review', status: 'In progress', owner: 'Casey', due: day(-3), next: 'The attorney thinks SECRETADVICE.' }, staff);
+  await addItem(db, 'project', { id: 'L-1', title: 'Rules review', status: 'In progress', owner: 'Casey, pat@example.org', due: day(-3), next: 'The attorney thinks SECRETADVICE.' }, staff);
   await addItem(db, 'project', { id: 'X-1', title: 'ARCHIVEDPROJECT', status: 'In progress' }, staff);
   await setArchived(db, 'project', 'X-1', true, staff);
   await addItem(db, 'project', { id: 'P-1', title: 'Mailboxes', status: 'Done' }, staff);
   await addDecision(db, { decided_on: day(-80), text: 'Asked for a third bid.', result: 'Passed', vote: '3 to 0', project_id: 'G-1', source: null }, staff);
 
-  const details = { time: '6 PM', place: 'Online', present: 'Riley Stone, President', absent: '', ended: '7 PM', next: '' };
+  const details = { time: '6 PM', place: 'Online, or 555-0142 by phone', present: 'Riley Stone, President', absent: '', ended: '7 PM', next: '' };
   const add = (text: string) => addMinutes(db, { meetingId: last, details, text, by: 'person' }, staff);
   await add('## Business\nDRAFTMINUTES');
   const checked = await add('## Business\nCHECKEDMINUTES');
@@ -349,7 +349,7 @@ test('nothing private comes back from any tool', async () => {
   ];
   assert.deepEqual([...new Set(calls.map(([name]) => name))].sort(), AGENT_TOOLS.map((t) => t.name).sort(), 'a new tool needs a line here');
   const all = (await Promise.all(calls.map(([name, args]) => call(env, name, args)))).map((r) => r.text).join('\n');
-  for (const word of ['INBOX', 'FILED', 'TRANSCRIPT', 'FEEDBACK', 'QUESTIONTEXT', 'REQUEST', 'DRAFTMINUTES', 'DRAFTSUMMARY', 'ARCHIVED', 'FIRSTWORDS', 'SECRETADVICE', 'pat@', 'bids@', ' 555-0142 ', staff]) {
+  for (const word of ['INBOX', 'FILED', 'TRANSCRIPT', 'FEEDBACK', 'QUESTIONTEXT', 'REQUEST', 'DRAFTMINUTES', 'DRAFTSUMMARY', 'ARCHIVED', 'FIRSTWORDS', 'SECRETADVICE', 'pat@', 'bids@', ' 555-0142 ', '555-0142 by phone', staff]) {
     assert.ok(!all.includes(word), `${word} came back`);
   }
   assert.ok(all.includes(LEFT_OUT));

@@ -27,8 +27,8 @@ export interface AgentContext {
 export const LEFT_OUT = '[left out: this may be about a legal or collections matter. A director can read it in the board room.]';
 
 /** The board's own words, as an agent may read them. */
-function shown(text: string): string {
-  return soundsPrivate(text) ? LEFT_OUT : withoutContacts(text);
+function shown<T extends string | null>(text: T): T | string {
+  return text && (soundsPrivate(text) ? LEFT_OUT : withoutContacts(text));
 }
 
 const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
@@ -61,17 +61,17 @@ function columnsOf(c: AgentContext, kind: ItemKind, item: BoardItem): Out {
 const projectLine = (c: AgentContext, p: BoardItem): Out => ({
   id: p.id,
   title: shown(p.title),
-  status: p.status,
+  status: shown(p.status),
   standing: statusGroup(c.pack, p.status),
-  lead: p.owner,
-  due: p.due_text,
+  lead: shown(p.owner),
+  due: shown(p.due_text),
   due_on: p.on_date,
   next_step: p.fields.next ? clip(shown(p.fields.next), 500) : null,
   updated: valueOf(p, 'updated', timeZoneOf(c.pack)),
   ...link(c, projectPath(p.id)),
 });
 
-const decisionLine = (d: DecisionRow): Out => ({ id: d.id, decided_on: d.decided_on, text: shown(d.text), result: d.result, vote: d.vote && shown(d.vote), project: d.project_id, recorded_in: d.source && shown(d.source) });
+const decisionLine = (d: DecisionRow): Out => ({ id: d.id, decided_on: d.decided_on, text: shown(d.text), result: shown(d.result), vote: shown(d.vote), project: d.project_id, recorded_in: shown(d.source) });
 
 const dateLine = (c: AgentContext, d: BoardItem): Out => ({
   id: d.id,
@@ -258,7 +258,7 @@ export const AGENT_TOOLS: Tool<AgentContext>[] = [
       const m = (await listMinutes(c.db)).find((x) => x.id === args.id);
       if (!m) throw new ToolProblem('There are no minutes with that number. list_minutes has them all.');
       if (!mayRead(m)) throw new ToolProblem('Those minutes are still a draft someone is checking, so agents can\'t read them yet.');
-      return { ...minutesLine(c, m, await allDates(c.db)), details: Object.fromEntries(Object.entries(m.details).filter(([, v]) => v)), text: withoutContacts(m.text) };
+      return { ...minutesLine(c, m, await allDates(c.db)), details: Object.fromEntries(Object.entries(m.details).filter(([, v]) => v).map(([k, v]) => [k, withoutContacts(v)])), text: withoutContacts(m.text) };
     },
   },
   {
