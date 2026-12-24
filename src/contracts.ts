@@ -244,8 +244,10 @@ function comesAfter(c: VendorContract, all: VendorContract[]): VendorContract | 
     if (o.id === c.id || !same(o.service, c.service)) return false;
     // With no end known, only the same vendor's newer one replaces it. Two vendors may both be at work.
     if (!c.ends_on) return Boolean(same(o.vendor, c.vendor) && o.starts_on && c.starts_on && o.starts_on > c.starts_on);
+    // One that is over by the time this one ends is a short job beside it, not what follows.
+    if (o.ends_on && o.ends_on <= c.ends_on) return false;
     if (o.starts_on) return o.starts_on >= dueDate(c.ends_on, -OVERLAP, 'calendar') && o.starts_on > (c.starts_on || '');
-    return Boolean(o.ends_on && o.ends_on > c.ends_on);
+    return Boolean(o.ends_on);
   });
   return later.sort((a, b) => (a.starts_on || a.ends_on!).localeCompare(b.starts_on || b.ends_on!))[0] || null;
 }
@@ -264,20 +266,21 @@ function lookAt(v: Omit<ContractView, 'look'>, day: string): Look | null {
   }
   if (!c.ends_on) return null;
   const ends = dayLabel(c.ends_on);
-  // With the next year's contract from the same vendor here, there's nothing to stop.
-  if (noticeBy && noticeBy >= day && daysBetween(day, noticeBy) <= NOTICE_AHEAD && !(next && same(next.vendor, c.vendor))) {
+  const unsigned = next && next.paper !== 'signed' ? `The next one, with ${next.vendor}, has no signed copy on file yet.` : '';
+  // With the same vendor's next contract signed, there's nothing to stop. A proposal settles nothing.
+  if (noticeBy && noticeBy >= day && daysBetween(day, noticeBy) <= NOTICE_AHEAD && !(next && !unsigned && same(next.vendor, c.vendor))) {
+    const stop = c.at_end === 'renews' ? `Without ${c.notice_days} days' notice, it renews by itself after ${ends}.` : `That is ${c.notice_days} days before it ends on ${ends}. Whether it renews by itself isn't known.`;
     return {
       tone: 'soon',
       label: `Give notice by ${dayLabel(noticeBy)}`,
-      text: c.at_end === 'renews' ? `Without ${c.notice_days} days' notice, it renews by itself after ${ends}.` : `That is ${c.notice_days} days before it ends on ${ends}. Whether it renews by itself isn't known.`,
+      text: unsigned ? `${stop} ${unsigned}` : stop,
       when: noticeBy,
     };
   }
   if (daysBetween(day, c.ends_on) > END_AHEAD) return null;
   let text = '';
-  if (next) {
-    if (next.paper !== 'signed') text = `The next one, with ${next.vendor}, has no signed copy on file yet.`;
-  } else if (c.at_end === 'renews') {
+  if (next) text = unsigned;
+  else if (c.at_end === 'renews') {
     if (!noticeBy) text = "It renews by itself, and how much notice it takes to stop that isn't known.";
   } else text = c.at_end === 'ends' ? 'It ends unless both sides agree to a new one, and nothing is lined up after it.' : "Nothing is lined up after it, and what happens then isn't known.";
   return text ? { tone: 'soon', label: `Ends ${ends}`, text, when: c.ends_on } : null;

@@ -273,7 +273,10 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
       const read = formValues(pack, kind, field, lists(pack, kind, await listItems(db, 'project'), await listItems(db, 'date')), item);
       values = read.values;
       const seen = field('form-seen');
-      problems = read.problems.length ? read.problems : await updateItem(db, kind, id, values, staff, now, seen === null ? undefined : String(seen));
+      // A form opened before someone else's save is said first: the page that comes back carries the
+      // latest version's time, so the next save would go over their changes without a word.
+      const stale = seen !== null && String(seen) !== item.updated_at;
+      problems = stale ? [STALE_EDIT, ...read.problems] : read.problems.length ? read.problems : await updateItem(db, kind, id, values, staff, now, seen === null ? undefined : String(seen));
       if (!problems.length) return http.redirect(`${here}?saved=1`);
     }
     const fresh = await getItem(db, kind, id);
