@@ -87,6 +87,7 @@ main{padding:40px 0 64px}
 .tile span{color:var(--muted);font-size:15px}
 .cols{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:32px;margin-top:40px}
 @media (max-width:820px){.cols{grid-template-columns:1fr}}
+@media (max-width:1180px){.desk .cols,.desk .edit{grid-template-columns:minmax(0,1fr)}}
 .card{background:var(--raised);border:1px solid var(--line);border-radius:6px;padding:20px;margin-bottom:16px}
 .callout{background:var(--warm);border-radius:6px;padding:20px;margin-bottom:16px}
 .callout .label,.label{font-size:12px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:var(--muted);margin:0 0 6px}

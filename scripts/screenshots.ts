@@ -155,15 +155,17 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'review-earlier', title: 'Add an earlier decision', path: '/desk/reviews/decisions/new' },
 ];
 
+/** `widths` are where to look for a page wider than its window. At 1000 the staff menu leaves a page the least room. */
 const SIZES = [
-  { name: 'desktop', title: 'Desktop', width: 1280, height: 900 },
-  { name: 'phone', title: 'Phone', width: 390, height: 844 },
+  { name: 'desktop', title: 'Desktop', width: 1280, height: 900, widths: [1280, 1000] },
+  { name: 'phone', title: 'Phone', width: 390, height: 844, widths: [390] },
 ];
 
 interface Shot {
   status: number;
   png: Buffer;
-  tooWide: boolean;
+  /** The widths at which the page is wider than the window. */
+  tooWide: number[];
   /** What axe found that breaks WCAG 2.2 at level A or AA. */
   barriers: string[];
 }
@@ -291,12 +293,18 @@ async function photograph(browser: Browser, url: string, check = false): Promise
           for (let i = 0; i < times; i++) await page.keyboard.press(key);
         }
       }
-      shots.set(`${p.name}-${size.name}`, {
+      const shot: Shot = {
         status: response?.status() ?? 0,
         png: await page.screenshot({ fullPage: true, animations: 'disabled' }),
-        tooWide: await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth),
+        tooWide: [],
         barriers: check ? await barriers(page) : [],
-      });
+      };
+      for (const width of size.widths) {
+        await page.setViewportSize({ width, height: size.height });
+        if (await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) shot.tooWide.push(width);
+      }
+      await page.setViewportSize({ width: size.width, height: size.height });
+      shots.set(`${p.name}-${size.name}`, shot);
     }
     await context.close();
   }));
@@ -386,7 +394,7 @@ try {
       const [was, is] = [b?.status === expected, a.status === expected];
       const result: Result = { key, title: `${p.title}, ${size.title.toLowerCase()}`, state: was ? (is ? 'same' : 'gone') : 'new', share: 0, problems: [] };
       if (!is) result.problems.push(`The page answered ${a.status} instead of ${expected}`);
-      if (a.tooWide && !(was && b!.tooWide)) result.problems.push('The page is wider than the screen');
+      for (const width of a.tooWide) if (!(was && b!.tooWide.includes(width))) result.problems.push(`The page is wider than a window of ${width} pixels`);
       result.problems.push(...a.barriers);
       writeFileSync(join(out, `${key}.after.png`), a.png);
       if (was) {
