@@ -133,15 +133,22 @@ test('the front of the desk goes to the one part someone opens, or lists them', 
 
 /** The staff menu on a page: the names in it, with a star at the one it marks. It's there twice, for wide and narrow windows. */
 function menuOn(html: string): string[] {
-  const nav = /<nav class="main staff"[\s\S]*?<\/nav>/.exec(html)?.[0] || '';
-  const rows = [/<div class="row">([\s\S]*?)<\/div>/, /<\/summary><div>([\s\S]*?)<\/div>/].map((r) => [...(r.exec(nav)?.[1] || '').matchAll(/<a([^>]*)>([^<]*)<\/a>/g)].map((m) => m[2] + (m[1].includes('aria-current') ? '*' : '')));
-  assert.deepEqual(rows[0], rows[1]);
-  return rows[0];
+  const names = [/<nav class="side"[\s\S]*?<\/nav>/, /<nav class="main" aria-label="Staff desk"[\s\S]*?<\/nav>/]
+    .map((r) => [...(r.exec(html)?.[0] || '').matchAll(/<li><a([^>]*)>([^<]*?) ?</g)].map((m) => m[2] + (m[1].includes('aria-current') ? '*' : '')));
+  assert.deepEqual(names[0], names[1]);
+  return names[0];
 }
 
 test('every page of the desk has the staff menu, with only what the role opens', async () => {
   const s = await site({}, true);
-  const all = ['Requests', 'Reviews', 'Board room', 'News', 'Questions', 'Forms', 'People', 'Map', 'Accounts', 'Main site'];
+  const all = [
+    'Requests', 'Reviews', 'People',
+    'Needs the board', 'Projects', 'Calendar', 'Decisions', 'Minutes', 'Records', 'Your inbox',
+    'Budget and reserves', 'Reports', 'Contracts',
+    'News', 'Questions', 'Forms',
+    'Map', 'Climate',
+    'Accounts', 'AI agents', 'Feedback',
+  ];
   const board = s.as(BOARD);
   for (const path of PAGES) {
     const res = await board.get(path);
@@ -149,23 +156,50 @@ test('every page of the desk has the staff menu, with only what the role opens',
     const html = await res.text();
     assert.deepEqual(menuOn(html).map((n) => n.replace('*', '')), all, path);
     assert.equal(menuOn(html).filter((n) => n.endsWith('*')).length, 1, `${path} marks where it is`);
+    assert.equal(html.match(/<nav class="(main|side|board-nav)"/g)!.length, 2, `${path} has another menu`);
     assert.doesNotMatch(html, /aria-label="Main"/, `${path} has the residents' menu too`);
     assert.doesNotMatch(html, /class="door"/, path);
+    assert.match(html, /Signed in as <span>board@example\.org<\/span><\/p><a href="\/desk\/sign-out">Sign out<\/a><a class="away" href="\/">Main site<\/a>/, path);
   }
   const marked = async (path: string) => menuOn(await board.text(path)).find((n) => n.endsWith('*'));
   assert.equal(await marked('/desk/r/C-0002'), 'Requests*');
-  assert.equal(await marked('/desk/board/money'), 'Board room*', 'money is inside the board room');
+  assert.equal(await marked('/desk/board/money/reserves'), 'Budget and reserves*');
+  assert.equal(await marked('/desk/board/packets/1'), 'Calendar*', "a meeting's packet is under the calendar");
+  assert.equal(await marked('/desk/board/filed/1'), 'Calendar*', 'and so is what was filed with one');
   assert.match(await board.text('/desk/news'), /<a href="\/desk\/news" aria-current="page">News<\/a>/);
   assert.match(await board.text('/desk/news/new'), /<a href="\/desk\/news" aria-current="true">News<\/a>/);
-  assert.match(await board.text('/desk/news/new'), /<summary>Staff menu: News<\/summary>/);
 
   assert.deepEqual(menuOn(await s.as(PRIYA).text('/desk')), ['Requests*', ...all.slice(1).filter((n) => n !== 'Accounts')]);
-  assert.deepEqual(menuOn(await s.as(ELLIS).text('/desk/reviews')), ['Reviews*', 'Main site']);
+  assert.deepEqual(menuOn(await s.as(ELLIS).text('/desk/reviews')), ['Reviews*']);
   const manager = await withAccess(s, { requests: 'change' });
-  assert.deepEqual(menuOn(await manager.text('/desk')), ['Requests*', 'Main site']);
+  assert.deepEqual(menuOn(await manager.text('/desk')), ['Requests*']);
   // Someone at a page that's closed to them still gets a way on.
-  assert.deepEqual(menuOn(await manager.text('/desk/board')), ['Requests', 'Main site']);
-  assert.deepEqual(menuOn(await (await handle(new Request(`${origin}/desk`), { ...s.env, STAFF_EMAILS: '', REQUEST_STAFF_EMAILS: MANAGER, DEV_STAFF_EMAIL: MANAGER }, pack)).text()), ['Requests*', 'Main site']);
+  assert.deepEqual(menuOn(await manager.text('/desk/board')), ['Requests']);
+  assert.deepEqual(menuOn(await (await handle(new Request(`${origin}/desk`), { ...s.env, STAFF_EMAILS: '', REQUEST_STAFF_EMAILS: MANAGER, DEV_STAFF_EMAIL: MANAGER }, pack)).text()), ['Requests*']);
+});
+
+test('the staff menu says what waits, on every page, to someone who opens it', async () => {
+  const s = await site({}, true);
+  const at = new Date().toISOString();
+  await s.db.prepare("INSERT INTO feedback (page, text, actor, created_at) VALUES ('/desk/board', 'A made-up note', ?, ?)").bind(PRIYA, at).run();
+  const waiting = async (who: string, path: string) => [...(await s.as(who).text(path)).matchAll(/([A-Z][a-z ]+) <span class="count" aria-label="(\d+ [a-z ]+)">/g)].map((m) => `${m[1]}: ${m[2]}`);
+  const mine = (await s.db.prepare('SELECT COUNT(*) AS n FROM intake_items WHERE owner = ?').bind(BOARD).first<{ n: number }>())!.n;
+  const notes = (await s.db.prepare('SELECT COUNT(*) AS n FROM feedback WHERE done_at IS NULL').first<{ n: number }>())!.n;
+  const all = [...(mine ? [`Your inbox: ${mine} waiting`] : []), `Feedback: ${notes} not done`];
+  for (const path of ['/desk', '/desk/news', '/desk/board/projects']) assert.deepEqual(await waiting(BOARD, path), [...all, ...all], path);
+  assert.deepEqual(await waiting(ELLIS, '/desk/reviews'), [], 'someone without the board room learns nothing about it');
+});
+
+test("the residents' menu is the same behind the button as in the row", async () => {
+  const s = await site({}, true);
+  const html = await s.as('nobody@example.org').text('/faq');
+  const nav = /<nav class="main" aria-label="Main">([\s\S]*?)<\/header>/.exec(html)![1];
+  const [row, folded] = nav.split('<details>');
+  const hrefs = (part: string) => [...part.matchAll(/<a[^>]*href="([^"]+)"/g)].map((m) => m[1]);
+  // The portal and "Your home" sit beside the name in a wide window.
+  const wide = [...hrefs(row), ...hrefs(folded.split('</details>')[1])].sort();
+  assert.deepEqual(hrefs(folded.split('</details>')[0]).sort(), [...wide, '/desk'].sort());
+  assert.equal(html.match(/<a href="\/faq" aria-current="page">Questions<\/a>/g)!.length, 2);
 });
 
 test('the way in to the desk is at the foot of every public page, the same for everyone', async () => {
@@ -174,14 +208,14 @@ test('the way in to the desk is at the foot of every public page, the same for e
     const html = await s.as(BOARD).text(path);
     assert.match(html, /<footer[\s\S]*<a class="door" href="\/desk">Board and manager sign-in<\/a>[\s\S]*<\/footer>/, path);
     assert.equal(html, await s.as('nobody@example.org').text(path), `${path} doesn't change with who is looking`);
-    assert.doesNotMatch(html, /Staff menu/, path);
+    assert.doesNotMatch(html, /aria-label="Staff desk"/, path);
   }
   const alone = structuredClone(pack);
   delete alone.community.contacts.manager;
   assert.match(await (await handle(new Request(origin), s.env, alone)).text(), /<a class="door" href="\/desk">Board sign-in<\/a>/);
   // Someone the desk doesn't know learns nothing about it.
   const closed = await s.as('nobody@example.org').text('/desk');
-  assert.doesNotMatch(closed, /Staff menu|\/desk\/(?!sign-out)/);
+  assert.doesNotMatch(closed, /aria-label="Staff desk"|\/desk\/(?!sign-out)/);
 });
 
 test("a request sent to only the board shows nowhere to a role that leaves those out", async () => {
@@ -216,7 +250,7 @@ test('money stays out of the board room for a role without it', async () => {
 test("the manager opens the packets, the reports and the money, and nothing of the board's own on those pages", async () => {
   const s = await site({}, true);
   const [me, board] = [s.as('jamie.cole@example.org'), s.as(BOARD)];
-  assert.deepEqual(menuOn(await me.text('/desk')), ['Requests*', 'Meetings', 'Reports', 'Money', 'Main site']);
+  assert.deepEqual(menuOn(await me.text('/desk')), ['Requests*', 'Meetings', 'Budget and reserves', 'Reports']);
   assert.match(await me.text('/desk/board'), /It opens Requests, Meetings and packets, The manager(&#39;|')s reports and Money\./);
   for (const path of ['/desk/board', '/desk/board/calendar', '/desk/board/projects', '/desk/board/minutes', '/desk/board/contracts', '/desk/board/contracts.csv', '/desk/board/reports/questions', '/desk/board/reports/questions/1/f/x']) {
     assert.equal((await me.get(path)).status, 403, path);

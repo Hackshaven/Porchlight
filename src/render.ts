@@ -13,6 +13,9 @@ export const WHO_LABEL: Record<Who, string> = {
   ask: 'Ask the manager',
 };
 
+/** The header of a window too narrow for the whole menu: the name and one button. */
+const narrow = (when: string, on: string): string => `@media (${when}){${on}header.site .wrap{flex-wrap:nowrap;gap:12px;padding-top:10px;padding-bottom:10px}${on}.brandname{font-size:18px}${on}nav.main{flex:none;order:2;margin:0;padding:0;border:0}${on}nav.main .row,${on}header.site a.pill{display:none}${on}nav.main details{display:block}}`;
+
 function css(pack: Pack): string {
   const c = pack.theme.colors;
   const f = pack.theme.fonts;
@@ -27,19 +30,43 @@ h1{font-size:clamp(32px,5vw,48px)}h2{font-size:28px}h3{font-size:21px}
 .wrap{max-width:1160px;margin:0 auto;padding:0 24px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .skip{position:absolute;left:-999px}.skip:focus{left:8px;top:8px;background:#fff;padding:8px;z-index:9}
-header.site{background:var(--header);color:var(--on-brand);border-bottom:1px solid rgba(255,255,255,.14)}
+header.site{position:relative;z-index:5;background:var(--header);color:var(--on-brand);border-bottom:1px solid rgba(255,255,255,.14)}
 header.site .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:0 24px;padding-top:12px}
 header.site a{color:var(--on-brand);text-decoration:none;font-weight:700}
 header.site a:hover,header.site a[aria-current]{text-decoration:underline;text-underline-offset:6px}
-.brandname{display:flex;align-items:center;gap:12px;font-family:var(--display);font-size:20px;margin-right:auto}
-.brandname img{width:40px;height:40px;border-radius:8px}
-nav.main{order:3;flex-basis:100%;display:flex;flex-wrap:wrap;gap:0 28px;margin-top:12px;padding:2px 0;border-top:1px solid rgba(255,255,255,.14);font-size:15px}
+.brandname{display:flex;align-items:center;gap:12px;font-family:var(--display);font-size:20px;line-height:1.2;margin-right:auto}
+.brandname img{width:40px;height:40px;border-radius:8px;flex:none}
+nav.main{order:3;flex-basis:100%;margin-top:12px;padding:2px 0;border-top:1px solid rgba(255,255,255,.14);font-size:15px}
+nav.main .row{display:flex;flex-wrap:wrap;gap:0 28px}
 nav.main a{display:inline-flex;align-items:center;min-height:44px}
+nav.main details{display:none}
+nav.main summary{color:var(--on-brand);gap:8px;padding:0 16px 0 12px;border:1px solid var(--tint);border-radius:999px;font-size:16px}
+nav.main summary::before,nav.main details:not([open]) summary .icon+.icon,nav.main details[open] summary .icon:first-child{display:none}
+.sheet{position:absolute;left:0;right:0;top:100%;padding:12px 24px 16px;background:var(--header);border-bottom:1px solid rgba(255,255,255,.14);box-shadow:0 12px 24px rgba(0,0,0,.3)}
+.groups{columns:2;column-gap:20px}
+.pages{break-inside:avoid;padding-bottom:12px}
+.pages p,.pages ul{margin:0;padding:0;list-style:none}
+.pages p{font-size:12px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;padding:8px 0 2px}
+.pages a{justify-content:space-between;gap:8px;width:100%}
+.count{background:var(--warm);color:var(--ink);border-radius:999px;padding:0 8px;font-size:13px}
+.sheet p{color:var(--tint)}
+.sheet .foot{display:flex;flex-wrap:wrap;gap:0 24px;padding-top:8px;border-top:1px solid rgba(255,255,255,.14)}
+.foot p{flex-basis:100%;margin:0;font-size:14px;overflow-wrap:anywhere}
+nav.side{display:none}
+@media (min-width:1000px){
+.desk header.site .wrap,.desk footer.site .wrap{max-width:1440px}.desk header.site .wrap{padding-bottom:12px}.desk nav.main{display:none}
+.desk .frame{display:grid;grid-template-columns:232px minmax(0,1fr);max-width:1440px;margin:0 auto}
+.desk .page .wrap{padding:0 32px}
+nav.side{display:block;align-self:start;position:sticky;top:0;max-height:100vh;overflow-y:auto;padding:24px 12px 20px;font-size:15px}
+nav.side .pages{padding-bottom:8px}nav.side .pages p{padding:6px 12px 4px;color:var(--muted)}
+nav.side a{display:flex;align-items:center;min-height:32px;padding:0 12px;border-radius:6px;color:var(--ink);text-decoration:none;font-weight:700}
+nav.side a:hover{background:var(--tint)}nav.side a[aria-current]{background:var(--brand);color:var(--on-brand)}
+nav.side .foot{margin-top:4px;padding-top:10px;border-top:1px solid var(--line)}nav.side .foot p{padding:4px 12px;color:var(--muted)}nav.side .foot span{display:block}nav.side .away{display:none}}
+@media (min-width:1000px) and (any-pointer:coarse){nav.side a{min-height:44px}}
+@media print{.desk .frame{display:block}nav.side{display:none}}
 header.site a.pill{order:2}
-nav.staff .row{display:contents}nav.staff .away{margin-left:auto}nav.staff details{display:none}
-@media (max-width:820px){header.site .wrap{gap:8px 16px}nav.main{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;gap:0 18px;margin-top:4px}nav.staff .row{display:none}nav.staff details{display:block;width:100%}nav.staff summary{color:inherit;font-size:16px}
-nav.staff details div{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;padding-bottom:8px}nav.staff .away{margin:0}}
 header.site a.pill,.hero a.pill{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--tint);border-radius:999px;font-weight:400;font-size:15px}
+${narrow('max-width:820px', '')}${narrow('max-width:999px', '.desk ')}
 .hero{position:relative;overflow:hidden;background:var(--header);color:var(--on-brand);padding:48px 0 150px}
 .hero.plain{padding-bottom:64px}
 .hero h1{color:var(--on-brand)}.hero p{color:var(--tint);max-width:640px}
@@ -282,20 +309,47 @@ function scrollableTables(body: string): string {
   });
 }
 
-const MENU = /<nav class="main"[\s\S]*?<\/nav>/;
+/** One page in a menu. `here` marks the page someone is at, or the one theirs is under. */
+export interface MenuPage {
+  href: string;
+  label: string;
+  here?: 'page' | 'true';
+  /** How many things wait there, and the word for them: "2 waiting". */
+  count?: number;
+  waiting?: string;
+}
 
-/** An address, its name in the menu, and whether the page is there or somewhere under it. */
-export type MenuItem = [href: string, name: string, here: 'page' | 'true' | ''];
+export interface MenuGroup {
+  name: string;
+  pages: MenuPage[];
+}
+
+/** A menu's groups. `id` keeps the names apart when a page has the menu twice, for wide and narrow windows. */
+function menuGroups(groups: MenuGroup[], id: string): string {
+  return groups
+    .map((g, i) => `<div class="pages"><p id="${id}${i}">${e(g.name)}</p><ul aria-labelledby="${id}${i}">${g.pages
+      .map((p) => `<li><a href="${e(p.href)}"${p.here ? ` aria-current="${p.here}"` : ''}>${e(p.label)}${p.count ? ` <span class="count" aria-label="${p.count} ${e(p.waiting || '')}">${p.count}</span>` : ''}</a></li>`)
+      .join('')}</ul></div>`)
+    .join('');
+}
+
+/** A menu behind one button, for a narrow window. It opens over the page. */
+const foldedMenu = (groups: MenuGroup[], foot: string): string =>
+  `<details><summary>${icon('menu', 22)}${icon('close', 22)}Menu</summary><div class="sheet"><div class="groups">${menuGroups(groups, 'm')}</div>${foot}</div></details>`;
+
+const TOP = /<nav class="main"[\s\S]*?<\/header>/;
 
 /**
  * Gives a page of the staff desk the staff menu in place of the residents' one. The two share names such
- * as "Forms" that lead to different pages, so only one shows at a time. A phone gets it folded, in one
- * line that says where they are, because a row of this many would run off its side.
+ * as "Forms" that lead to different pages, so only one shows at a time. A wide window has it down the
+ * side, and a narrow one behind the same button as the residents' menu.
  */
-export function withStaffMenu(html: string, items: MenuItem[]): string {
-  const links = [...items.map(([href, name, here]) => `<a href="${e(href)}"${here ? ` aria-current="${here}"` : ''}>${e(name)}</a>`), '<a class="away" href="/">Main site</a>'].join('');
-  const now = items.find(([, , here]) => here)?.[1];
-  return html.replace(MENU, () => `<nav class="main staff" aria-label="Staff desk"><div class="row">${links}</div><details><summary>Staff menu${now ? `: ${e(now)}` : ''}</summary><div>${links}</div></details></nav>`);
+export function withStaffMenu(html: string, groups: MenuGroup[], who: string): string {
+  const foot = `<div class="foot"><p>Signed in as <span>${e(who)}</span></p><a href="/desk/sign-out">Sign out</a><a class="away" href="/">Main site</a></div>`;
+  return html
+    .replace('<body>', '<body class="desk">')
+    .replace(TOP, () => `<nav class="main" aria-label="Staff desk">${foldedMenu(groups, foot)}</nav><a class="pill" href="/">Main site</a></div></header>`)
+    .replace('<div class="frame">', () => `<div class="frame"><nav class="side" aria-label="Staff desk">${menuGroups(groups, 's')}${foot}</nav>`);
 }
 
 /** What the way in to the staff desk is called, for a community with or without a manager. */
@@ -303,23 +357,33 @@ export const staffDoor = (pack: Pack): string => (pack.community.contacts.manage
 
 export function layout(pack: Pack, title: string, path: string, body: string, head?: PageHead, style = ''): string {
   const c = pack.community;
-  const nav: Array<[string, string]> = [['/', 'Home'], ['/request', 'Send a request']];
-  if (hasForms(pack)) nav.push(['/forms', 'Forms']);
-  if (hasFixes(pack)) nav.push(['/explorer', 'Who fixes this?']);
-  nav.push(['/faq', 'Questions']);
-  if (pack.library && c.assistant) nav.push(['/ask', `Ask ${c.assistant.name}`]);
-  if (pack.library) nav.push(['/library', 'Documents']);
-  if (c.calendar) nav.push(['/calendar', 'Calendar']);
-  if (pack.paint) nav.push(['/paint', 'Paint colors']);
-  if (pack.map?.manifest.audience === 'everyone') nav.push(['/map', 'Map']);
-  for (const p of c.pages || []) nav.push([`/p/${p.slug}`, p.title]);
-  const navHtml = nav
-    .map(([href, label]) => `<a href="${href}"${href === path ? ' aria-current="page"' : ''}>${e(label)}</a>`)
-    .join('');
-  const fonts = pack.theme.fonts.googleFontsCss ? `<link rel="stylesheet" href="${e(pack.theme.fonts.googleFontsCss)}">` : '';
   const portalUrl = c.contacts.portal?.url;
+  const portalName = c.contacts.portal?.name || 'Owner portal';
+  const map = pack.map?.manifest.audience === 'everyone';
+  // The name at the top is the way home, so the menu doesn't spend a line on it. A narrow window has it
+  // all behind one button. A wide one has the pages in a row, with the portal and "Your home" beside the name.
+  const menu: Array<[string, Array<[href: string, label: string, on?: unknown, beside?: boolean]>]> = [
+    ['Ask for something', [['/request', 'Send a request', true], ['/forms', 'Forms', hasForms(pack)], ['/me', 'Your home', c.signIn, true]]],
+    ['Find an answer', [
+      ['/faq', 'Questions', true],
+      ['/ask', `Ask ${c.assistant?.name}`, pack.library && c.assistant],
+      ['/explorer', 'Who fixes this?', hasFixes(pack)],
+      ['/library', 'Documents', pack.library],
+      ['/paint', 'Paint colors', pack.paint],
+    ]],
+    ['Neighborhood', [['/calendar', 'Calendar', c.calendar], ['/map', 'Map', map], ...(c.pages || []).map((p): [string, string, boolean] => [`/p/${p.slug}`, p.title, true]), [portalUrl || '', portalName, portalUrl, true]]],
+  ];
+  const groups: MenuGroup[] = menu
+    .map(([name, pages]) => ({ name, pages: pages.filter(([, , on]) => on).map(([href, label]) => ({ href, label, here: href === path ? ('page' as const) : undefined })) }))
+    .filter((g) => g.pages.length);
+  const row = menu
+    .flatMap(([, pages]) => pages.filter(([, , on, beside]) => on && !beside))
+    .map(([href, label]) => `<a href="${e(href)}"${href === path ? ' aria-current="page"' : ''}>${e(label)}</a>`)
+    .join('');
+  const door = `<a class="door" href="/desk">${staffDoor(pack)} sign-in</a>`;
+  const fonts = pack.theme.fonts.googleFontsCss ? `<link rel="stylesheet" href="${e(pack.theme.fonts.googleFontsCss)}">` : '';
   const portal = portalUrl ? ` Official notices and payments: <a href="${e(portalUrl)}">${e(c.contacts.portal?.name || portalUrl)}</a>.` : '';
-  const portalPill = portalUrl ? `<a class="pill" href="${e(portalUrl)}">${e(c.contacts.portal?.name || 'Owner portal')}</a>` : '';
+  const portalPill = portalUrl ? `<a class="pill" href="${e(portalUrl)}">${e(portalName)}</a>` : '';
   // A plain link, the same for everyone, so public pages can still be cached.
   const homePill = c.signIn ? `<a class="pill" href="/me"${path === '/me' ? ' aria-current="page"' : ''}>Your home</a>` : '';
   const m = c.contacts.manager;
@@ -342,9 +406,9 @@ ${icons}${fonts}
 </head>
 <body>
 <a class="skip" href="#content">Skip to content</a>
-<header class="site"><div class="wrap"><a class="brandname" href="/">${logo}<span>${e(c.name)}</span></a><nav class="main" aria-label="Main">${navHtml}</nav>${portalPill}${homePill}</div></header>
-${head ? pageHead(pack, head) : ''}${scrollableTables(body)}
-${pack.theme.art?.footer ? picture(pack, pack.theme.art.footer.file, '', 'class="footer-sky" loading="lazy"') : ''}<footer class="site"><div class="wrap"><p>${e(c.disclaimer)}${portal}</p>${contact}<p>Runs on <a href="${SOURCE_URL}">Porchlight</a>${path.startsWith('/desk') && pack.version ? ` ${e(pack.version)}` : ''}, open-source software for neighborhood associations.</p>${path.startsWith('/desk') ? '' : `<p><a class="door" href="/desk">${staffDoor(pack)} sign-in</a></p>`}</div></footer>
+<header class="site"><div class="wrap"><a class="brandname" href="/">${logo}<span>${e(c.name)}</span></a><nav class="main" aria-label="Main"><div class="row">${row}</div>${foldedMenu(groups, `<div class="foot">${door}</div>`)}</nav>${portalPill}${homePill}</div></header>
+<div class="frame"><div class="page">${head ? pageHead(pack, head) : ''}${scrollableTables(body)}</div></div>
+${pack.theme.art?.footer ? picture(pack, pack.theme.art.footer.file, '', 'class="footer-sky" loading="lazy"') : ''}<footer class="site"><div class="wrap"><p>${e(c.disclaimer)}${portal}</p>${contact}<p>Runs on <a href="${SOURCE_URL}">Porchlight</a>${path.startsWith('/desk') && pack.version ? ` ${e(pack.version)}` : ''}, open-source software for neighborhood associations.</p>${path.startsWith('/desk') ? '' : `<p>${door}</p>`}</div></footer>
 </body>
 </html>`;
 }

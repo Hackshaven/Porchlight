@@ -4,13 +4,13 @@ import type { Pack } from './types.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { layout } from './render.ts';
 import { KINDS, type DeskRow } from './requests.ts';
-import { atDesk, stampText, statusBadge } from './pages-requests.ts';
+import { stampText, statusBadge } from './pages-requests.ts';
 import { HOME_ROLES, paintStreets, type HomeRow, type PersonRow } from './homes.ts';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
 
 /** `withRequests` is off for someone who can't open requests, so the page doesn't count them. */
-export function peopleList(pack: Pack, staff: string, rows: PersonRow[], q: string, withRequests = true): string {
+export function peopleList(pack: Pack, rows: PersonRow[], q: string, withRequests = true): string {
   const table = rows.length
     ? `<div class="table-wrap"><table><thead><tr><th scope="col">Email</th><th scope="col">Name</th><th scope="col">Homes</th>${withRequests ? '<th scope="col">Requests</th>' : ''}<th scope="col">First signed in</th></tr></thead><tbody>${rows
         .map(
@@ -19,8 +19,7 @@ export function peopleList(pack: Pack, staff: string, rows: PersonRow[], q: stri
         )
         .join('')}</tbody></table></div>`
     : `<p>${q ? 'Nobody matches that search.' : 'Nobody has signed in yet.'}</p>`;
-  const body = main(`<p class="label"><a href="/desk">Staff desk</a> · ${atDesk(staff)}</p>
-<h1>People</h1>
+  const body = main(`<h1>People</h1>
 <p style="max-width:780px">Everyone who has signed in with their email. Link a person to a home once you've checked the owner list or the lease on file. Until then they see only their own requests.</p>
 <form method="get" action="/desk/people" class="inline-form" role="search" style="margin:16px 0"><label for="pq" class="sr">Find by email or name</label><input id="pq" name="q" type="text" maxlength="100" value="${e(q)}" style="max-width:24em" placeholder="Email or name"><button class="btn outline" type="submit">Find</button></form>
 ${table}`);
@@ -92,7 +91,7 @@ ${paintOptions}
   const reqList = requests?.length
     ? `<ul>${requests.map((r) => `<li><a href="/desk/r/${e(r.id)}">${e(r.id)}</a> ${e(r.title)} <small>${e(KINDS[r.kind].label)}</small> ${statusBadge(r.status)}</li>`).join('')}</ul>`
     : '<p>No requests on their page.</p>';
-  const body = main(`<p class="label"><a href="/desk">Staff desk</a> · <a href="/desk/people">People</a> · ${atDesk(staff)}</p>
+  const body = main(`<p class="label"><a href="/desk/people">People</a></p>
 <h1 style="overflow-wrap:anywhere">${e(person.email)}</h1>
 ${noticeHtml}
 <div class="cols" style="margin-top:16px"><div>

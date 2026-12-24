@@ -49,7 +49,7 @@ function areasOn(pack: Pack): Area[] {
 }
 
 const page = (ctx: AccountsContext, title: string, inner: string, up: Array<[string, string]> = UP) =>
-  layout(ctx.pack, `${title} · Staff desk`, '/desk', `<main id="content"><div class="wrap"><div class="accounts">${deskHead(ctx.user.who, title, up)}
+  layout(ctx.pack, `${title} · Staff desk`, '/desk', `<main id="content"><div class="wrap"><div class="accounts">${deskHead(title, up)}
 ${ctx.notice ? `<p role="status" class="callout">${e(ctx.notice)}</p>` : ''}${inner}</div></div></main>`, undefined, STYLE);
 
 const button = (href: string, action: string, label: string, look = 'outline', more = '') =>

@@ -165,7 +165,7 @@ export async function deskAnswerRoutes(request: Request, url: URL, path: string,
       const ids = searchAnswers(shown, q, shown.length).hits.map((h) => h.answer.id);
       shown = ids.map((i) => shown.find((a) => a.id === i)!);
     }
-    return http.page(deskAnswersPage(pack, staff, all, shown, { q, topic, show }, { moved, inPack: file.answers.length, notes: await openNotes(db), canAct: user.canAct, today: day, notice }));
+    return http.page(deskAnswersPage(pack, all, shown, { q, topic, show }, { moved, inPack: file.answers.length, notes: await openNotes(db), canAct: user.canAct, today: day, notice }));
   }
 
   // The first answer saved here would hide every one in the pack's file, so those come in first.
@@ -175,7 +175,7 @@ export async function deskAnswerRoutes(request: Request, url: URL, path: string,
     let have = await deskAnswers(db);
     const packHasMore = have.length ? file.answers.filter((a) => !have.some((h) => h.id === a.id)).length : 0;
     const text = action === 'from-pack' ? pack.faq || '' : String(form?.get('text') || '');
-    const page = (problems: string[], rest: Partial<Parameters<typeof importAnswersPage>[2]> = {}) => http.page(importAnswersPage(pack, staff, { text, problems, packHasMore, ...rest }), problems.length ? 422 : 200);
+    const page = (problems: string[], rest: Partial<Parameters<typeof importAnswersPage>[1]> = {}) => http.page(importAnswersPage(pack, { text, problems, packHasMore, ...rest }), problems.length ? 422 : 200);
     if (!isPost) return page([]);
     if (text.length > ANSWER_MAX.file) return page([`That's too long. Bring in up to ${ANSWER_MAX.file.toLocaleString('en-US')} characters at a time.`]);
     const read = readAnswerFile(text, pack.community.homeTypes);
@@ -213,7 +213,7 @@ export async function deskAnswerRoutes(request: Request, url: URL, path: string,
   const editor = async (problems: string[], extra: Partial<EditorParts> = {}, status = problems.length ? 422 : 200) => {
     const past = answer && !isPost && word(url, 'version') ? await versionOf(db, answer.id, Number(word(url, 'version'))) : null;
     return http.page(editorPage(pack, {
-      staff, typed, problems, notice, helper, note, tags, past,
+      typed, problems, notice, helper, note, tags, past,
       topics: [...new Set(others.map((a) => a.topic))], canAct: user.canAct, aiOn: Boolean(ai && pack.library), today: day,
       answer: answer ?? undefined, log: answer ? await logOf(db, answer.id) : [],
       liveText: answer?.live && answer.draft ? await versionOf(db, answer.id, answer.live) : null, ...extra,

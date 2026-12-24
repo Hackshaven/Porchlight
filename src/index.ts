@@ -41,7 +41,8 @@ import {
   type Urgency,
 } from './requests.ts';
 import { clearSuggestion, forReplyBox, mayRead, saveSuggestion, suggest, suggestionFor } from './request-ai.ts';
-import { closedPage, desk, deskMenu, deskParts, deskRequest, notSetUp, reviewedElsewhere, requestForm, staffMenu, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
+import { menuFacts, staffMenu } from './desk-menu.ts';
+import { closedPage, desk, deskMenu, deskParts, deskRequest, notSetUp, reviewedElsewhere, requestForm, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
 import { getDocument, lastChecked, listDocuments, readPage, searchLibrary } from './library.ts';
 import { documentPage, libraryEmpty, libraryHome, pageView } from './pages-library.ts';
 import { askLibrary, QUESTION_MAX, type AiBinding } from './ask.ts';
@@ -831,9 +832,11 @@ async function mapAdded(request: Request, db: Database | undefined, map: BuiltMa
  * (src/roles.ts), and from here on `user.canAct` says what they may do in the area at hand.
  */
 /** A desk page as this person gets it: with the staff menu, and without links to what they can't open. Files and downloads go as they are. */
-async function asStaff(res: Response, pack: Pack, user: DeskUser, path: string): Promise<Response> {
+async function asStaff(res: Response, pack: Pack, user: DeskUser, path: string, env: Env): Promise<Response> {
   if (res.headers.has('content-disposition') || !res.headers.get('content-type')?.startsWith('text/html')) return res;
-  const html = withStaffMenu(await res.text(), staffMenu(pack, user, path));
+  const page = await res.text();
+  const under = /<main id="content" data-under="([^"]*)"/.exec(page)?.[1];
+  const html = withStaffMenu(page, staffMenu(pack, user, path, under, await menuFacts(env.DB, pack, user, Boolean(agentAddress(env, pack)))), user.who);
   return new Response(seesAll(user) ? html : openLinks(html, user), res);
 }
 
@@ -870,11 +873,11 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
       return parts.length === 1 ? redirect(parts[0][0]) : privateHtml(deskMenu(pack, user));
     }
     const show = url.searchParams.get('show') === 'closed' ? 'closed' : 'open';
-    return privateHtml(desk(pack, user, await listForDesk(env.DB, show, shared), show));
+    return privateHtml(desk(pack, await listForDesk(env.DB, show, shared), show));
   }
   if (pack.community.signIn && path === '/desk/people' && !isPost) {
     const q = (url.searchParams.get('q') || '').trim().slice(0, 100);
-    return privateHtml(peopleList(pack, staff, await listPeople(env.DB, q, shared), q, opens(user, 'requests')));
+    return privateHtml(peopleList(pack, await listPeople(env.DB, q, shared), q, opens(user, 'requests')));
   }
   const who = pack.community.signIn ? /^\/desk\/people\/(p_[A-Za-z0-9_-]{6,40})$/.exec(path) : null;
   if (who) {
@@ -1156,7 +1159,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
   if (path === '/desk' || path.startsWith('/desk/')) {
     const user = demoStaff ?? await deskUser(request, accessSettings(env, pack));
     if (!user) return privateHtml(staffOnly(pack), 403);
-    return asStaff(await deskRoutes(request, url, path, env, pack, user, notices, later), pack, user, path);
+    return asStaff(await deskRoutes(request, url, path, env, pack, user, notices, later), pack, user, path, env);
   }
 
   // The knowledge base: questions and answers from the records database, or the pack until staff bring them in.

@@ -168,7 +168,7 @@ export interface NewsDesk {
 const STANDING = { draft: 'Draft', later: 'Not showing yet', showing: 'On the home page', over: 'Finished' } as const;
 
 /** /desk/news: what residents see now, what waits, and the board meetings that aren't on their calendar. */
-export function newsDesk(pack: Pack, staff: string, n: NewsDesk): string {
+export function newsDesk(pack: Pack, n: NewsDesk): string {
   const span = (a: Announcement) => `${shortDay(a.show_from)} to ${shortDay(a.show_until)}`;
   const item = (a: Announcement) => {
     const at = standing(a, n.day);
@@ -196,7 +196,7 @@ ${dates ? `<ul class="items">${dates}</ul>` : '<p>No dates ahead.</p>'}${meeting
   const weather = pack.weather?.alerts
     ? `<p class="meta">Weather alerts from the National Weather Service go on the home page by themselves. ${n.alerts.length ? `Showing now: ${e(n.alerts.map((a) => a.event).join(', '))}.` : 'There are none right now.'}</p>`
     : '';
-  const body = main(`<div class="newsdesk">${deskHead(staff, 'News and dates')}
+  const body = main(`<div class="newsdesk">${deskHead('News and dates')}
 ${n.notice ? `<p role="status" class="callout">${e(n.notice)}</p>` : ''}${problemsBox(n.problems)}
 <section aria-labelledby="h-ann" style="margin-top:24px"><div class="titlebar"><h2 id="h-ann">Announcements</h2>${n.canAct ? `<p><a class="btn" href="${NEWS}/new">Write an announcement</a></p>` : ''}</div>
 <p>They show at the top of <a href="/">the home page</a>, on the days you choose. Everyone can read them.</p>
@@ -210,7 +210,7 @@ ${calendar}</div>`);
 const ACT_ONLY = '<p>This sign-in can look but not change anything.</p>';
 
 /** Writing an announcement, or changing one. */
-export function announcementPage(pack: Pack, staff: string, a: Announcement | null, typed: AnnouncementText, problems: string[], canAct: boolean, day: string, notice = ''): string {
+export function announcementPage(pack: Pack, a: Announcement | null, typed: AnnouncementText, problems: string[], canAct: boolean, day: string, notice = ''): string {
   const at = a ? standing(a, day) : 'draft';
   const action = `${NEWS}/${a ? a.id : 'new'}`;
   const form = `<form class="stack" method="post" action="${action}">${a ? `<input type="hidden" name="seen" value="${a.rev}">` : ''}
@@ -221,7 +221,7 @@ export function announcementPage(pack: Pack, staff: string, a: Announcement | nu
 <div class="press"><button class="btn" type="submit" name="action" value="publish">${at === 'draft' ? 'Publish' : 'Save'}</button>${at === 'draft' ? '<button class="btn outline" type="submit" name="action" value="draft">Save as a draft</button>' : ''}</div></form>`;
   const button = (value: string, label: string) => `<form method="post" action="${action}" style="margin-top:24px"><input type="hidden" name="seen" value="${a!.rev}"><button class="btn outline" type="submit" name="action" value="${value}">${label}</button></form>`;
   const where = { draft: 'This is a draft. Only staff can see it.', later: `It goes on the home page ${a ? longDay(a.show_from) : ''}.`, showing: `It's on the home page through ${a ? longDay(a.show_until) : ''}.`, over: "Its last day has passed, so it's off the home page." }[at];
-  const body = main(`${deskHead(staff, a ? a.title : 'Write an announcement', [[NEWS, 'News and dates']])}
+  const body = main(`${deskHead(a ? a.title : 'Write an announcement', [[NEWS, 'News and dates']])}
 ${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}${a ? `<p>${e(where)}</p>` : `<p>It shows at the top of the home page for ${SHOW_DAYS} days unless you choose other days.</p>`}${problemsBox(problems)}
 ${a ? `<section aria-labelledby="h-look" style="max-width:720px;margin-bottom:28px"><h2 id="h-look">How it looks</h2><div class="newslist">${announcementCard(a)}</div></section>` : ''}
 ${canAct ? `${a ? '<h2>Change it</h2>' : ''}${form}${!a ? '' : at === 'draft' ? button('delete', 'Delete this draft') : at === 'over' ? '' : button('down', 'Take it off the home page')}` : ACT_ONLY}`);
@@ -229,7 +229,7 @@ ${canAct ? `${a ? '<h2>Change it</h2>' : ''}${form}${!a ? '' : at === 'draft' ? 
 }
 
 /** Adding a date to the residents' calendar, or changing one. */
-export function datePageForAll(pack: Pack, staff: string, d: PublicDate | null, typed: DateText, problems: string[], canAct: boolean, off = '', boardLink = ''): string {
+export function datePageForAll(pack: Pack, d: PublicDate | null, typed: DateText, problems: string[], canAct: boolean, off = '', boardLink = ''): string {
   const action = `${NEWS}/dates/${d ? d.id : 'new'}`;
   const form = `<form class="stack" method="post" action="${action}">${d ? `<input type="hidden" name="seen" value="${d.rev}">` : ''}
 <div><label for="title">What it is</label><input id="title" name="title" type="text" maxlength="${NEWS_MAX.title}" required value="${e(typed.title)}"></div>
@@ -239,7 +239,7 @@ export function datePageForAll(pack: Pack, staff: string, d: PublicDate | null, 
 <div><label for="note">Note <span class="hint">Optional. One or two sentences.</span></label><input id="note" name="note" type="text" maxlength="${NEWS_MAX.note}" value="${e(typed.note)}"></div>
 <div class="press"><button class="btn" type="submit" name="action" value="save">${d ? 'Save' : "Put it on the residents' calendar"}</button></div></form>
 ${d ? `<form method="post" action="${action}" style="margin-top:24px"><input type="hidden" name="seen" value="${d.rev}"><button class="btn outline" type="submit" name="action" value="remove">Take it off the residents' calendar</button></form>` : ''}`;
-  const body = main(`${deskHead(staff, d ? d.title : 'Add a date', [[NEWS, 'News and dates']])}
+  const body = main(`${deskHead(d ? d.title : 'Add a date', [[NEWS, 'News and dates']])}
 <p>Everyone ${d ? 'can see this' : 'will see it'} on <a href="/calendar">the calendar page</a>${boardLink ? `. It came from <a href="${e(boardLink)}">the board calendar</a>` : ''}.</p>
 ${off ? `<p class="callout"><strong>${e(off)}</strong> Residents still see the day and time below. Change them here if the board calendar is right.</p>` : ''}${problemsBox(problems)}
 ${canAct ? form : ACT_ONLY}`);

@@ -12,7 +12,7 @@ import {
   type About, type AnswerRow, type LiveForm, type Total, type Typed,
 } from './forms.ts';
 import type { HomeRow } from './homes.ts';
-import { AI_HELPS, answerList, atDesk, emergencyNote, fileField, problemsBox, stampText } from './pages-requests.ts';
+import { AI_HELPS, answerList, emergencyNote, fileField, problemsBox, stampText } from './pages-requests.ts';
 import { SPOT_STYLE, spotField, spotScript } from './pages-spot.ts';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
@@ -281,9 +281,10 @@ export interface DeskForm extends LiveForm {
   last: string | null;
 }
 
-export function deskHead(staff: string, title: string, up: Array<[string, string]> = []): string {
-  const trail = [['/desk', 'Staff desk'], ...up].map(([href, name]) => `<a href="${e(href)}">${e(name)}</a>`).join(' · ');
-  return `<p class="label">${trail} · ${atDesk(staff)}</p><h1>${e(title)}</h1>`;
+/** The title of a page on the desk, with the way back to the pages it's under. */
+export function deskHead(title: string, up: Array<[string, string]> = []): string {
+  const trail = up.map(([href, name]) => `<a href="${e(href)}">${e(name)}</a>`).join(' · ');
+  return `${trail ? `<p class="label">${trail}</p>` : ''}<h1>${e(title)}</h1>`;
 }
 
 function openBadge(f: LiveForm): string {
@@ -292,7 +293,7 @@ function openBadge(f: LiveForm): string {
 }
 
 /** /desk/forms: what's open, the records staff keep, and the templates to start from. */
-export function deskForms(pack: Pack, staff: string, forms: DeskForm[], canAct: boolean, moreClosed = false): string {
+export function deskForms(pack: Pack, forms: DeskForm[], canAct: boolean, moreClosed = false): string {
   const templates = (pack.forms || []).filter((f) => f.template);
   const started = forms.filter((f) => f.started);
   const requests = forms.filter((f) => !f.started && f.def.becomes === 'request');
@@ -301,7 +302,7 @@ export function deskForms(pack: Pack, staff: string, forms: DeskForm[], canAct: 
   const table = (head: string[], rows: string[]) => `<div class="table-wrap"><table><thead><tr>${head.map((h) => `<th scope="col">${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
   const row = (f: DeskForm, middle: string) =>
     `<tr><th scope="row"><a href="/desk/forms/${e(f.key)}">${e(f.title)}</a><br><small>${e(WHO_WORDS[whoFor(f.def)])}</small></th><td>${middle}</td><td>${f.answers}</td><td>${f.last ? e(stampText(pack, f.last)) : '<small>None yet</small>'}</td></tr>`;
-  const body = main(`${deskHead(staff, 'Forms')}
+  const body = main(`${deskHead('Forms')}
 <section aria-labelledby="h-started" style="margin-top:24px"><h2 id="h-started">Started by staff</h2>
 ${started.length ? table(['Form', 'Status', 'Answers', 'Last answer'], started.map((f) => row(f, openBadge(f)))) : '<p>None yet. Start one from a template below.</p>'}${moreClosed ? '<p><a href="/desk/forms?closed=all">Show every closed form</a></p>' : ''}</section>
 ${templates.length ? `<section aria-labelledby="h-tpl"><h2 id="h-tpl">Templates</h2><ul class="doclist">${templates
@@ -323,11 +324,11 @@ function setupFields(typed: Typed, closesHint: string): string {
 }
 
 /** Starting a form from a template. */
-export function startPage(pack: Pack, staff: string, def: FormDef, typed: Typed, problems: string[]): string {
+export function startPage(pack: Pack, def: FormDef, typed: Typed, problems: string[]): string {
   const own = editable(def);
   const asked = def.sections.flatMap((s) => s.fields).filter((f) => !f.edit);
   const about = ABOUT_KEYS.filter((k) => def.about?.[k]).map((k) => ABOUT_FIELDS[k].label);
-  const body = main(`${deskHead(staff, `Start: ${def.title}`, [['/desk/forms', 'Forms']])}
+  const body = main(`${deskHead(`Start: ${def.title}`, [['/desk/forms', 'Forms']])}
 <p style="max-width:720px">${e(def.summary)} ${e(WHO_WORDS[whoFor(def)])}.</p>
 ${problemsBox(problems)}
 <form class="stack" method="post" action="/desk/forms/new"><input type="hidden" name="from" value="${e(def.id)}">
@@ -370,7 +371,7 @@ export interface DeskFormView {
 }
 
 /** One form on the desk: its totals, every answer, and (when staff started it) its settings. */
-export function deskForm(pack: Pack, staff: string, form: LiveForm, view: DeskFormView): string {
+export function deskForm(pack: Pack, form: LiveForm, view: DeskFormView): string {
   const { rows, canAct } = view;
   const forStaff = whoFor(form.def) === 'staff';
   const here = `/desk/forms/${form.key}`;
@@ -395,7 +396,7 @@ ${form.open ? act('close', '<button class="btn outline" type="submit">Close it n
     ? ''
     : `<section class="card" aria-labelledby="h-share"><h2 id="h-share" style="font-size:21px">Share it</h2><p>${e(WHO_WORDS[whoFor(form.def)])}. This link is safe to email or post.</p><p class="linkbox"><a href="${e(view.link)}">${e(view.link)}</a></p></section>`;
   const add = canAct && (form.open || !perHome(form.def)) ? `<a class="btn${forStaff ? '' : ' outline'}" href="${e(here)}?view=add">${forStaff ? 'Add one' : 'Add an answer from paper or phone'}</a>` : '';
-  const body = main(`${deskHead(staff, form.title, [['/desk/forms', 'Forms']])}
+  const body = main(`${deskHead(form.title, [['/desk/forms', 'Forms']])}
 <p style="max-width:780px">${e(form.def.summary)}</p>
 ${view.notice ? `<p role="status" class="callout">${e(view.notice)}</p>` : ''}
 ${problemsBox(view.problems)}
@@ -410,7 +411,7 @@ ${list}</section>
 }
 
 /** Staff type in an answer that came on paper or by phone, or a record only staff keep. */
-export function addPage(pack: Pack, staff: string, form: LiveForm, typed: Typed, problems: string[], homes: string[]): string {
+export function addPage(pack: Pack, form: LiveForm, typed: Typed, problems: string[], homes: string[]): string {
   const { def } = form;
   const forStaff = whoFor(def) === 'staff';
   const { html, style, unchecked } = questions(pack, def, typed, false);
@@ -418,7 +419,7 @@ export function addPage(pack: Pack, staff: string, form: LiveForm, typed: Typed,
     ? `<div><label for="place">Which home is it for? <span class="hint">The address. Each home has one answer.</span></label><input id="place" name="place" type="text" list="homes" maxlength="${ABOUT_MAX.place}" required value="${e(typed.place?.[0] || '')}"><datalist id="homes">${homes.map((h) => `<option value="${e(h)}"></option>`).join('')}</datalist></div>`
     : '';
   const about = aboutFields(def, typed, true);
-  const body = main(`${deskHead(staff, forStaff ? form.title : `Add an answer: ${form.title}`, [['/desk/forms', 'Forms'], [`/desk/forms/${form.key}`, form.title]])}
+  const body = main(`${deskHead(forStaff ? form.title : `Add an answer: ${form.title}`, [['/desk/forms', 'Forms'], [`/desk/forms/${form.key}`, form.title]])}
 ${def.note ? `<div class="callout" style="max-width:720px"><p style="margin:0">${inline(def.note)}</p></div>` : ''}
 ${forStaff ? '' : '<p style="max-width:720px">For an answer that came on paper, by phone or in person. Your name is kept with it.</p>'}
 ${problemsBox(problems)}

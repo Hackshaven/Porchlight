@@ -8,7 +8,7 @@ import { modelName } from './drafting.ts';
 import type { FileRow } from './files.ts';
 import { paintGroupFor } from './homes.ts';
 import { escapeHtml as e, inline, messageHtml } from './markdown.ts';
-import { answerList, atDesk, boardOnlyBadge, dueText, fileGroups, problemsBox, stampText, statusBadge } from './pages-requests.ts';
+import { answerList, boardOnlyBadge, dueText, fileGroups, problemsBox, stampText, statusBadge } from './pages-requests.ts';
 import { layout } from './render.ts';
 import { DECISION_CLOCK, STATUSES, timeZoneOf, type ClockRow, type EventRow, type RequestRow } from './requests.ts';
 import { NOT_FOR_AI } from './review-ai.ts';
@@ -66,7 +66,7 @@ const STARTS = 'The clock starts when everything is in.';
 // ---------------------------------------------------------------------------
 // The list
 
-export function reviewsPage(pack: Pack, staff: string, rows: QueueRow[]): string {
+export function reviewsPage(pack: Pack, rows: QueueRow[]): string {
   const { note } = pack.reviews!;
   const staged = rows.map((r) => ({ r, stage: stageOf(r) }));
   const due = (r: QueueRow, stage: Stage) => {
@@ -86,7 +86,7 @@ export function reviewsPage(pack: Pack, staff: string, rows: QueueRow[]): string
         .join('')}</tbody></table></div>`
     : '<p>Nothing is waiting for a review.</p>';
   const list = (items: typeof staged, text: (r: QueueRow) => string) => `<ul class="past">${items.map(({ r }) => `<li><p><a href="${reviewHref(r.id)}"><strong>${e(r.id)}: ${e(r.title)}</strong></a>${r.where_text ? `, ${e(r.where_text)}` : ''}</p><p>${outcomeBadge(r.outcome!)} ${text(r)}</p></li>`).join('')}</ul>`;
-  return page(pack, 'Architectural reviews', `<p class="label"><a href="/desk">Staff desk</a> · ${atDesk(staff)}</p><h1>Architectural reviews</h1>
+  return page(pack, 'Architectural reviews', `<h1>Architectural reviews</h1>
 ${tabs('review')}
 ${note ? `<p class="callout">${inline(note)}</p>` : ''}
 ${table}
@@ -401,7 +401,7 @@ ${replaced.length ? `<h3>Replaced</h3><ul class="past">${replaced.map((d) => `<l
   const first = stage === 'check' && !missing.length ? earliestDue(pack, req.created_at) : null;
   const dueLine = clock ? `Decide by ${dueText(pack, clock.due_on)}` : first ? `The clock hasn't started. If the application was complete the day it came in, the decision is due ${dueText(pack, first)}.` : days && (stage === 'check' || stage === 'owner') ? STARTS : '';
 
-  return page(pack, `Review of ${req.id}`, `<p class="label"><a href="${REVIEWS}">Architectural reviews</a> · ${e(req.id)} · ${atDesk(v.staff)}</p>
+  return page(pack, `Review of ${req.id}`, `<p class="label"><a href="${REVIEWS}">Architectural reviews</a> · ${e(req.id)}</p>
 <h1>${e(req.title)}</h1>
 <p>${statusBadge(req.status)}${req.board_only ? ` ${boardOnlyBadge}` : ''}${req.where_text ? ` · ${e(req.where_text)}` : ''} · Sent ${e(stampText(pack, req.created_at))}</p>
 <p><strong>${e(STAGES[stage])}</strong>${dueLine ? ` · ${dueLine}` : ''}</p>
@@ -447,10 +447,10 @@ export function letterPage(pack: Pack, req: RequestRow, d: DecisionRow): string 
 // ---------------------------------------------------------------------------
 // Past decisions
 
-export function decisionsPage(pack: Pack, staff: string, canAct: boolean, all: DecisionRow[], found: DecisionRow[], q: string, change: string, notice = ''): string {
+export function decisionsPage(pack: Pack, canAct: boolean, all: DecisionRow[], found: DecisionRow[], q: string, change: string, notice = ''): string {
   const kinds = [...new Set([...changeOptions(pack), ...all.flatMap((d) => listOf(d.changes))])].filter((c) => all.some((d) => listOf(d.changes).includes(c)));
   const finder = `<form class="finder" method="get" action="${DECISIONS}"><div><label for="q">Search</label><input type="search" id="q" name="q" maxlength="100" value="${e(q)}"></div><div><label for="change">Kind of change</label><select id="change" name="change"><option value="">All</option>${kinds.map((c) => `<option${c === change ? ' selected' : ''}>${e(c)}</option>`).join('')}</select></div><button class="btn" type="submit">Find</button></form>`;
-  return page(pack, 'Past decisions', `<p class="label"><a href="/desk">Staff desk</a> · ${atDesk(staff)}</p><div class="titlebar"><h1>Architectural reviews</h1><p>${canAct ? `<a href="${DECISIONS}/new">Add an earlier decision</a> · ` : ''}<a href="${DECISIONS}.csv">Download as a spreadsheet</a></p></div>
+  return page(pack, 'Past decisions', `<div class="titlebar"><h1>Architectural reviews</h1><p>${canAct ? `<a href="${DECISIONS}/new">Add an earlier decision</a> · ` : ''}<a href="${DECISIONS}.csv">Download as a spreadsheet</a></p></div>
 ${tabs('past')}${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}
 <h2>Past decisions</h2><p>What was decided before, so like requests get like answers. Decisions sent from this site are here by themselves. Older ones can be added from the letters and minutes.</p>
 ${all.length ? finder : ''}
@@ -458,7 +458,7 @@ ${found.length ? `<p class="meta">${found.length} of ${all.length}</p><ul class=
 }
 
 /** Adding an earlier decision, or changing one. */
-export function earlierPage(pack: Pack, staff: string, canAct: boolean, d: DecisionRow | null, values: DecisionValues | null, problems: string[] = [], notice = '', seen = d?.revision ?? 0): string {
+export function earlierPage(pack: Pack, canAct: boolean, d: DecisionRow | null, values: DecisionValues | null, problems: string[] = [], notice = '', seen = d?.revision ?? 0): string {
   const day = today(timeZoneOf(pack));
   const shown = values ?? (d ? valuesOf(d) : { outcome: '', about: '', place: '', decided_on: '', how: '', vote: '', conditions: '', reasons: '', variance: '', finish_by: '', source: '', changes: [] });
   const form = `<form method="post" action="${d ? `${DECISIONS}/${d.id}` : `${DECISIONS}/new`}" class="stack"><input type="hidden" name="seen" value="${seen}">${checkboxes(changeOptions(pack), shown.changes, 'Kind of change')}${decisionFields(shown, day, true)}<div><button class="btn" type="submit">${d ? 'Save' : 'Add it'}</button></div></form>`;
@@ -467,6 +467,6 @@ export function earlierPage(pack: Pack, staff: string, canAct: boolean, d: Decis
         canAct ? `<details${values ? ' open' : ''}><summary>Change it</summary>${form}</details><details><summary>Take it off the list</summary><form method="post" action="${DECISIONS}/${d.id}"><input type="hidden" name="action" value="remove"><button class="btn outline" type="submit">Take it off</button></form></details>` : ''
       }`
     : canAct ? form : readOnly;
-  return page(pack, d ? 'An earlier decision' : 'Add an earlier decision', `<p class="label"><a href="${DECISIONS}">Past decisions</a> · ${atDesk(staff)}</p><h1>${d ? e(d.about) : 'Add an earlier decision'}</h1>${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}${problemsBox(problems)}
+  return page(pack, d ? 'An earlier decision' : 'Add an earlier decision', `<p class="label"><a href="${DECISIONS}">Past decisions</a></p><h1>${d ? e(d.about) : 'Add an earlier decision'}</h1>${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}${problemsBox(problems)}
 ${d ? '' : '<p>From a letter, the minutes or an old file. Leave out owners\' names: the address is enough.</p>'}${body}`);
 }
