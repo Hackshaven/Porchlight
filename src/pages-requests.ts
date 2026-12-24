@@ -3,7 +3,7 @@
 // staff can have bold, links and lists (docs/editor.md).
 
 import type { Pack } from './types.ts';
-import { escapeHtml as e, inline, messageHtml } from './markdown.ts';
+import { escapeHtml as e, inline, messageHtml, phoneLinks } from './markdown.ts';
 import { layout } from './render.ts';
 import { dayOf, daysBetween, showDate, today } from './clocks.ts';
 import {
@@ -38,7 +38,7 @@ export function problemsBox(problems: string[]): string {
 
 /** Above any form that someone might reach for in an emergency. */
 export function emergencyNote(pack: Pack): string {
-  return `<div class="callout"><p class="label">Emergency</p><p style="margin:0"><strong>Fire, gas or injury? Call 911 first.</strong> ${e(pack.community.contacts.emergency)} This form is not watched around the clock.</p></div>`;
+  return `<div class="callout"><p class="label">Emergency</p><p style="margin:0"><strong>Fire, gas or injury? Call 911 first.</strong> ${phoneLinks(pack.community.contacts.emergency)} This form is not watched around the clock.</p></div>`;
 }
 
 /** On every form that sends a request, when the site has an AI that staff can ask about one. */
@@ -50,13 +50,15 @@ export function notSetUp(pack: Pack): string {
   return layout(pack, 'Requests', '/request', main(`<h1>Requests</h1><p>Requests aren't turned on for this site yet.${contact}</p>`));
 }
 
-/** The file field on the request form, the "add details" form and the pack's request forms. */
-/** Where someone picks files to send. `hint` may hold Markdown links, so it must come from code or the pack. */
-export function fileField(label = 'Photos or PDFs', hint = 'Optional.'): string {
-  return `<div><label for="files">${e(label)} <span class="hint">${inline(hint)} <span class="noprint">Up to ${FILE_LIMITS.perSend} files, ${FILE_LIMITS.eachBytes / 1_000_000} MB each: photos (JPEG, PNG or WebP) or PDFs. Before a photo is saved, the hidden details phones add to it, such as the camera and where it was taken, are removed. If a photo has a location, the board and manager can see it, to help find the spot.</span></span></label><input class="noprint" id="files" name="files" type="file" multiple accept="${FILE_ACCEPT}"></div>`;
+/**
+ * Where someone picks files to send: on the request form, the "add details" form and the pack's request forms.
+ * `hint` may hold Markdown links, so it must come from code or the pack. `off` says why the box is switched off, if it is.
+ */
+export function fileField(label = 'Photos or PDFs', hint = 'Optional.', off = ''): string {
+  return `<div><label for="files">${e(label)} <span class="hint">${inline(hint)} <span class="noprint">Up to ${FILE_LIMITS.perSend} files, ${FILE_LIMITS.eachBytes / 1_000_000} MB each: photos (JPEG, PNG or WebP) or PDFs. Before a photo is saved, the hidden details phones add to it, such as the camera and where it was taken, are removed. If a photo has a location, the board and manager can see it, to help find the spot.</span></span></label><input class="noprint" id="files" name="files" type="file" multiple accept="${FILE_ACCEPT}"${off ? ' disabled aria-describedby="files-off"' : ''}>${off ? `<p class="noprint" id="files-off" style="margin:6px 0 0"><strong>${e(off)}</strong></p>` : ''}</div>`;
 }
 
-export function requestForm(pack: Pack, values: Record<string, string>, problems: string[] = [], signedInAs = '', emailsSender = false, check = '', uploads = false, offerBoardOnly = false, aiHelps = false): string {
+export function requestForm(pack: Pack, values: Record<string, string>, problems: string[] = [], signedInAs = '', emailsSender = false, check = '', uploads = false, offerBoardOnly = false, aiHelps = false, filesOff = ''): string {
   const v = (k: string) => e(values[k] || '');
   const kindChoice = (values.kind || '') as Kind | '';
   // A kind with a form of its own is asked about there. A link that filled this page in may still pick it.
@@ -74,7 +76,7 @@ export function requestForm(pack: Pack, values: Record<string, string>, problems
     : '';
   const spot = spotField(pack, { name: 'spot', value: v('spot'), cls: '', legend: 'Mark the spot on a photo <span class="hint">Optional. Helps when the place has no address.</span>', note: '' });
   const urg = (Object.keys(URGENCIES) as Array<keyof typeof URGENCIES>)
-    .map((u) => `<label class="radio"><input type="radio" name="urgency" value="${u}"${(values.urgency || 'routine') === u ? ' checked' : ''}> ${e(URGENCIES[u])}</label>`)
+    .map((u) => `<label class="radio"><input type="radio" name="urgency" value="${u}"${(Object.hasOwn(URGENCIES, values.urgency || '') ? values.urgency : 'routine') === u ? ' checked' : ''}> ${e(URGENCIES[u])}</label>`)
     .join('');
   const to = values.to === 'board' ? 'board' : 'all';
   const who = offerBoardOnly
@@ -103,7 +105,7 @@ ${archNote}
 <div><label for="where">Address or place <span class="hint">Your address, or where in the neighborhood.</span></label><input id="where" name="where" type="text" maxlength="200" value="${v('where')}" autocomplete="street-address"></div>
 ${spot}
 ${partOptions}
-${uploads ? fileField() : ''}
+${uploads || filesOff ? fileField(undefined, undefined, filesOff) : ''}
 <fieldset><legend>How soon?</legend>${urg}</fieldset>
 <div><label for="name">Your name <span class="hint">Optional, but ${offerBoardOnly ? 'we' : 'the manager'} may need it to help.</span></label><input id="name" name="name" type="text" maxlength="120" value="${v('name')}" autocomplete="name"></div>
 <div><label for="email">Email <span class="hint">${emailsSender ? `Optional. We'll email you the private link and any updates. ${seen}` : `Optional. ${seen}`}</span></label><input id="email" name="email" type="email" maxlength="200" value="${v('email')}" autocomplete="email"></div>
@@ -213,6 +215,8 @@ export interface Attachments {
   files: FileRow[];
   base: string;
   uploads: boolean;
+  /** Without uploads, shows the box for files switched off, with this note. */
+  filesOff?: string;
   problems?: string[];
 }
 
@@ -258,7 +262,7 @@ ${running.length ? `<section aria-labelledby="h-dl"><h2 id="h-dl" style="font-si
 <section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(pack, events, false, files.forEvent, req.board_only === 'sender')}</section>
 ${req.status === 'closed' ? '<p>This request is closed. To follow up, send a new request.</p>' : `<section aria-labelledby="h-add"><h2 id="h-add" style="font-size:21px">Add details</h2>
 ${problemsBox(attach.problems || [])}
-<form class="stack" method="post" action="${e(action)}"${up ? ' enctype="multipart/form-data"' : ''}><div><label for="msg">Message to the board${req.board_only ? '' : ' and manager'}${up ? ' <span class="hint">Optional when you add files.</span>' : ''}</label><textarea id="msg" name="message" maxlength="5000"${up ? '' : ' required'}></textarea></div>${up ? fileField() : ''}<div><button class="btn" type="submit">Add to my request</button></div></form></section>`}
+<form class="stack" method="post" action="${e(action)}"${up ? ' enctype="multipart/form-data"' : ''}><div><label for="msg">Message to the board${req.board_only ? '' : ' and manager'}${up ? ' <span class="hint">Optional when you add files.</span>' : ''}</label><textarea id="msg" name="message" maxlength="5000"${up ? '' : ' required'}></textarea></div>${up || attach.filesOff ? fileField(undefined, undefined, attach.filesOff) : ''}<div><button class="btn" type="submit">Add to my request</button></div></form></section>`}
 <p style="margin-top:32px"><small>${action.startsWith('/me/') ? 'Only you can see this page while signed in. Anyone with the request\'s private link can see it too.' : 'This page is private to whoever has its link.'}</small></p>`);
   return layout(pack, `Request ${req.id}`, '', body);
 }
@@ -289,7 +293,7 @@ export function desk(pack: Pack, staff: string, rows: DeskRow[], show: 'open' | 
         )
         .join('')}</tbody></table></div>`
     : `<p>No ${show} requests.</p>`;
-  const links = [pack.board ? '<a href="/desk/board">Board room</a>' : '', pack.reviews ? '<a href="/desk/reviews">Architectural reviews</a>' : '', withPeople ? '<a href="/desk/people">People and homes</a>' : '', pack.forms ? '<a href="/desk/forms">Forms</a>' : '', '<a href="/desk/answers">Questions and answers</a>', pack.map ? '<a href="/desk/map">Map</a>' : ''].filter(Boolean);
+  const links = [pack.board ? '<a href="/desk/board">Board room</a>' : '', pack.reviews ? '<a href="/desk/reviews">Architectural reviews</a>' : '', withPeople ? '<a href="/desk/people">People and homes</a>' : '', pack.forms ? '<a href="/desk/forms">Forms</a>' : '', '<a href="/desk/answers">Questions and answers</a>', '<a href="/desk/news">News and dates</a>', pack.map ? '<a href="/desk/map">Map</a>' : ''].filter(Boolean);
   const more = links.length && !requestsOnly ? `<p>${links.join(' · ')}</p>` : '';
   const body = main(`<p class="label">Staff desk · ${atDesk(staff)}</p><div class="titlebar"><h1>Requests</h1>${more}</div>${tabs}${table}`);
   return layout(pack, 'Staff desk', '/desk', body);

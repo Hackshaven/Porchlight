@@ -4,6 +4,7 @@ import { readAnswerFile } from './answers.ts';
 import { pagePictures } from './art.ts';
 import { isDay } from './clocks.ts';
 import { KINDS } from './requests.ts';
+import { skillProblems } from './skill.ts';
 
 const WHO: Who[] = ['association', 'owner', 'shared', 'ask'];
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -54,10 +55,19 @@ export function validatePack(pack: Pack): string[] {
   if (c.assistant !== undefined) {
     if (!str(c.assistant.name) || c.assistant.name.length > 30) errors.push('community.assistant.name is required and must be 30 characters or fewer');
     if (c.assistant.intro !== undefined && (!str(c.assistant.intro) || c.assistant.intro.length > 400)) errors.push('community.assistant.intro must be 400 characters or fewer');
+    if (c.assistant.skill !== undefined) errors.push(...(pack.skill ? skillProblems(pack.skill) : ['community.assistant.skill must be an object with a version, such as { "version": "2027-01-15" }']));
   }
   if (c.signIn !== undefined) {
     if (typeof c.signIn !== 'object' || c.signIn === null) errors.push('community.signIn must be an object, such as {}');
     else if (c.signIn.intro !== undefined && (!str(c.signIn.intro) || c.signIn.intro.length > 400)) errors.push('community.signIn.intro must be 400 characters or fewer');
+  }
+
+  if (c.calendar !== undefined) {
+    if (typeof c.calendar !== 'object' || c.calendar === null) errors.push('community.calendar must be an object, such as {}');
+    else if (c.calendar.intro !== undefined) {
+      if (!str(c.calendar.intro) || c.calendar.intro.length > 400) errors.push('community.calendar.intro must be 400 characters or fewer');
+      else for (const [, href] of c.calendar.intro.matchAll(LINKS)) if (!linkOk(href) && !/^(mailto|tel):/.test(href)) errors.push(`community.calendar.intro links to "${href}"; use an address on this site such as /library, or https`);
+    }
   }
 
   const homeTypeIds = new Set((c.homeTypes || []).map((h) => h.id));
@@ -82,7 +92,7 @@ export function validatePack(pack: Pack): string[] {
     const rise = t.art?.homeBanner?.rise;
     if (rise !== undefined && !(typeof rise === 'number' && rise >= 1 && rise <= 40)) errors.push('theme.art.homeBanner.rise must be a number from 1 to 40');
     for (const [key, banner] of Object.entries(t.art || {})) {
-      if (!['logoLarge', 'homeBanner', 'pageBanner', 'footer'].includes(key)) errors.push(`theme.art.${key} isn't a known picture; use logoLarge, homeBanner, pageBanner or footer`);
+      if (!['logoLarge', 'homeBanner', 'pageBanner', 'footer', 'icon'].includes(key)) errors.push(`theme.art.${key} isn't a known picture; use logoLarge, homeBanner, pageBanner, footer or icon`);
       if (!banner || !str(banner.file)) errors.push(`theme.art.${key} needs a file`);
       const focus = (banner as { focus?: unknown })?.focus;
       if (focus !== undefined && !FOCUS.test(String(focus))) errors.push(`theme.art.${key}.focus must look like "25% 40%" or "center"`);
@@ -90,6 +100,10 @@ export function validatePack(pack: Pack): string[] {
       if (alt !== undefined && (typeof alt !== 'string' || alt.length > 200)) errors.push(`theme.art.${key}.alt must be text of 200 characters or fewer`);
     }
   }
+
+  const icon = t?.art?.icon?.file;
+  const drawn = icon ? pack.art?.[icon] : undefined;
+  if (icon && (!/\.png$/i.test(icon) || (drawn && (drawn.width !== drawn.height || drawn.width < 180)))) errors.push('theme.art.icon must be a square PNG of 180 px or more');
 
   if (pack.faq !== undefined && Array.isArray(c.homeTypes)) errors.push(...readAnswerFile(pack.faq, c.homeTypes).problems.map((p) => `faq.md: ${p}`));
 
@@ -375,6 +389,7 @@ export function weatherProblems(weather: WeatherPack): string[] {
   const at = weather.at;
   if (!Array.isArray(at) || at.length !== 2 || !at.every((n) => typeof n === 'number' && Number.isFinite(n)) || Math.abs(at[0]) > 90 || Math.abs(at[1]) > 180) errors.push('weather.at must be the latitude and longitude of the community, such as [39.0, -104.5]');
   if (weather.near !== undefined && !(typeof weather.near === 'number' && weather.near > 0 && weather.near <= 30)) errors.push('weather.near must be a number of miles, up to 30');
+  if (weather.alerts !== undefined && typeof weather.alerts !== 'boolean') errors.push('weather.alerts must be true or false');
   if (weather.skip !== undefined && (!Array.isArray(weather.skip) || !weather.skip.every(str))) errors.push('weather.skip must be a list of NOAA IDs');
   if (weather.agreements !== undefined && !Array.isArray(weather.agreements)) errors.push('weather.agreements must be a list');
   for (const a of Array.isArray(weather.agreements) ? weather.agreements : []) {

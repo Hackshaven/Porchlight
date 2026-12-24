@@ -618,7 +618,7 @@ ${exportCard(ctx)}
   return shell(pack, ctx, '/desk/board/calendar', 'Calendar', inner);
 }
 
-export function datePage(pack: Pack, ctx: BoardContext, item: BoardItem, changes: ChangeRow[], lists: Record<string, string[]>, problems: string[] = [], values: Record<string, string> = {}, saved = false, wholeHistory = false): string {
+export function datePage(pack: Pack, ctx: BoardContext, item: BoardItem, changes: ChangeRow[], lists: Record<string, string[]>, problems: string[] = [], values: Record<string, string> = {}, saved = false, wholeHistory = false, residents = ''): string {
   const archive = ctx.canAct
     ? `<form method="post" action="${dateHref(item.id)}"><input type="hidden" name="form-action" value="${item.archived ? 'restore' : 'archive'}"><button class="btn outline" type="submit">${item.archived ? 'Bring back to the calendar' : 'Take off the calendar'}</button></form>`
     : '';
@@ -631,7 +631,7 @@ export function datePage(pack: Pack, ctx: BoardContext, item: BoardItem, changes
   const inner = `<p class="label"><a href="/desk/board/calendar">Calendar</a></p>
 <h1>${e(item.title)}</h1>
 ${item.archived ? '<p class="callout">This date is off the calendar.</p>' : ''}${saved ? '<p role="status" class="callout">Saved.</p>' : ''}
-${top}<section class="card">${factList(pack, 'date', item)}</section>
+${residents}${top}<section class="card">${factList(pack, 'date', item)}</section>
 ${edit}<div class="actions">${archive}</div>
 <section aria-labelledby="h-hist"><h2 id="h-hist">History</h2>${historyList(pack, changes, wholeHistory ? null : `${dateHref(item.id)}?history=all#h-hist`, (f) => columnLabel(pack, 'date', f))}</section>`;
   return shell(pack, ctx, '/desk/board/calendar', item.title, inner);

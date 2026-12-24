@@ -16,6 +16,7 @@ The code is the same for every community. Everything that makes a site about one
 - [Questions and answers](docs/answers.md) that staff edit on the site, and a [document library](docs/library.md) whose search quotes each passage with its document, page and section.
 - [Ask](docs/ask.md): an AI helper that answers from those answers and documents, and shows where each answer comes from.
 - [Requests](docs/requests.md) with a private tracking link, photos and emails, and [forms](docs/forms.md) for repairs, exterior changes, RSVPs and straw polls.
+- [News and dates](docs/news.md): announcements and weather alerts on the home page, and a calendar people can follow in Apple Calendar, Google Calendar or Outlook.
 - [Sign-in by emailed code](docs/signin.md), with a page about their own home.
 
 **For the board and the manager**
@@ -67,6 +68,7 @@ npm run dev       # serves the demo at http://localhost:8787 (staff desk at /des
 | `viewer/` | The 3D map's browser script, built on three.js |
 | `reader/` | The script that reads PDF reports in the browser, built on pdf.js |
 | `editor/` | The editor with buttons for staff boxes that take formatted text, built on ProseMirror ([docs/editor.md](docs/editor.md)) |
+| `skill/` | How the AI helper works in people's own AI apps, filled in from each community's pack ([docs/ask.md](docs/ask.md#the-helper-in-peoples-own-ai-apps)) |
 | `starter/` | The private settings folder a new community starts from |
 | `packs/demo/` | Maple Commons, a made-up community used for development and tests |
 | `packs/law/` | Clocks and notes from public law, shared by every community in a state (CC BY 4.0) |

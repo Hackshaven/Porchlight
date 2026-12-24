@@ -22,7 +22,8 @@
     "logoLarge": { "file": "art/logo-with-name.svg", "alt": "Maple Commons, stubborn since 1888" },
     "homeBanner": { "file": "art/home-banner.svg", "focus": "84% 50%", "rise": 15 },
     "pageBanner": { "file": "art/page-banner.svg", "focus": "72% 100%" },
-    "footer": { "file": "art/footer.svg" }
+    "footer": { "file": "art/footer.svg" },
+    "icon": { "file": "art/icon.png" }
   },
   "divider": "row"
 }

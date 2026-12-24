@@ -13,7 +13,9 @@ import { buildSync } from 'esbuild';
 import type { FormsPack, LawLimit, LibraryManifest, Pack } from '../src/types.ts';
 import { MAP_HEADERS, type MapManifest } from '../src/map.ts';
 import { buildMap } from '../src/map-build.ts';
+import { buildSkill } from '../src/skill-build.ts';
 import { svgProblems, validateLibrary, validatePack } from '../src/validate.ts';
+import { markdownIn } from './helper.ts';
 import { ART_HEADERS, ART_MAX_BYTES, artPathProblem, artReferences, extension, flatReferences, imageSize } from '../src/art.ts';
 
 const scriptHeaders = (folder: string) => `
@@ -115,6 +117,15 @@ const pack: Pack = {
   library: library && Array.isArray(library.documents) ? { documents: library.documents.length } : undefined,
   assets: logo || hero ? { logo, hero } : undefined,
 };
+
+// The AI helper for people's own AI apps: this repo's skill/, filled in from the pack, with the
+// community's own notes from the pack's skill/ (docs/ask.md).
+const skillErrors: string[] = [];
+if (community.assistant?.skill) {
+  const { skill, problems } = buildSkill(pack, markdownIn(join(root, 'skill')), markdownIn(join(packDir, 'skill')));
+  pack.skill = skill;
+  skillErrors.push(...problems);
+}
 
 const mapSource = readJson<MapManifest>('map/map.json');
 
@@ -221,7 +232,7 @@ function bundleViewer(spot: boolean): { js: string; css: string; spot?: string }
   return { js: bundle('main.js', 'js'), css: bundle('viewer.css', 'css'), ...(spot ? { spot: bundle('spot.js', 'js', 'spot') } : {}) };
 }
 
-const errors = [...lawErrors, ...artErrors, ...mapErrors, ...validatePack(pack), ...formErrors, ...recordsErrors, ...libraryErrors];
+const errors = [...lawErrors, ...artErrors, ...mapErrors, ...validatePack(pack), ...skillErrors, ...formErrors, ...recordsErrors, ...libraryErrors];
 if (errors.length) {
   console.error(`The pack in ${packDir} has ${errors.length} problem(s):`);
   for (const e of errors) console.error(`  - ${e}`);

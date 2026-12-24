@@ -8,7 +8,7 @@
 - **Search** looks at each question, its search words, tags, topic and text, in that order of weight. It forgives endings ("fencing" finds "fence"), a word still being typed, and one slip ("fense"), and says when it searched for a different word. Passages from the documents follow the answers.
 - **`/faq/<address>`** is one answer with its sources, when it was last checked, related questions, and a way to say it's wrong or unclear.
 - **`/faq?view=all`** is everything on one page, for reading through or printing.
-- **`/faq.md`** is the published answers as one Markdown file, for other tools and for a copy to keep. Search engines are told not to list it. If the site is behind a sign-in, open this one address to let a tool outside the sign-in read the same answers.
+- **`/faq.md`** is the published answers as one Markdown file, for other tools and for a copy to keep. Search engines are told not to list it. If the site is behind a sign-in, open this one address to let a tool outside the sign-in read the same answers. When the AI helper [can be downloaded](ask.md#the-helper-in-peoples-own-ai-apps), its current version is in this file too.
 
 These pages run no script. An edit shows as soon as it's published.
 

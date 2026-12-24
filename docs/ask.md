@@ -23,6 +23,39 @@ The instructions are in `answerPrompt()` in `src/ask.ts`. They tell the model to
 - The model sees the question, published answers, "Who fixes this?" rules and public library passages, nothing else: no drafts, records, names or accounts.
 - The helper drafts; people decide. The page says it can be wrong, that the documents control, and links to a request for anything that needs a decision.
 
+## The helper in people's own AI apps
+
+People who already use Claude, ChatGPT or Gemini can add the helper there. The Ask page then offers a download, the steps for each app, and how to replace an older copy. To turn it on, add this to `assistant` in `community.json`:
+
+```json
+"skill": { "version": "2027-01-15" }
+```
+
+The download is an [Agent Skill](https://agentskills.io): a zip with a `SKILL.md` and short guides, which all three apps take. `/ask/helper.zip` is the skill, and `/ask/helper.txt` is the same in one text file, for apps that don't take skills.
+
+**Porchlight has the guides.** [`skill/`](../skill) in this repo says how a helper behaves (answer only from the sources, never promise an approval, protect people's privacy, reply in their language) and how it helps with a request, an exterior change, who fixes what, meetings, selling and renting, and getting started. An update to Porchlight brings better guides to every community.
+
+**Your pack fills them in.** The build puts in what the pack already says: the helper's name, the community's name and place, the manager and the portal, the emergency line, the days the board has to decide, the kinds of homes, the chart in `maintenance.json`, the colors in `paint.json`, and your own form for exterior changes. A part with nothing behind it, such as paint colors with no `paint.json`, is left out. The published answers go in at the moment someone downloads the skill, so an edit on the desk is in the next download.
+
+**Your notes add the rest.** For something only your community has, such as a fee at closing or a second association, put a Markdown file in the pack's `skill/` folder, named for the guide it belongs to:
+
+| File in the pack | Goes into |
+| --- | --- |
+| `skill/general.md` | `SKILL.md`, so the helper knows it whatever the question |
+| `skill/send-a-request.md`, `exterior-changes.md`, `who-fixes-what.md`, `meetings.md`, `selling-buying-renting.md` or `getting-started.md` | the guide with that name |
+
+Each lands at the end of its guide under "In Maple Commons", and wins where it differs from the rest. Keep notes short, and leave anything that belongs in a published answer there, where staff can change it. Notes can use the same words as the guides: `{{site}}`, `{{helper}}`, `{{community}}`, `{{manager}}`, `{{managerEmail}}`, `{{managerPhone}}` and `{{portalUrl}}`. The full list is in `src/skill-build.ts`.
+
+To read what your helper will say, run `PACK_DIR=../my-settings/pack npm run helper -- --out /tmp/helper`.
+
+**Newer versions announce themselves.** `version` is the day the helper last changed. The site puts it near the top of [`/faq.md`](answers.md#what-people-see), as "Current Acorn version: 2026-12-24". A copy in someone's AI app that can open web pages reads that file for its answers anyway, compares the line with its own version, and says when there is a newer one. **Change the version when a change is worth a new copy**, or nobody hears about it: new notes, a new manager, a changed chart, or a Porchlight update whose notes say the guides changed. A changed answer doesn't need a new version.
+
+`name` beside `version` is optional. It's the skill's name in an AI app, and defaults to the community's `id` with `-helper` at the end. Keep it the same from then on.
+
+If the site is behind a sign-in, an AI app can read `/faq.md` only if you open that one address, and only people who can sign in can download the helper. Everything in the skill is meant for residents to read, so keep anything private out of your notes.
+
+The steps for each app are in `src/pages-ask.ts`, with the help pages they came from. These apps move their menus often, so look them over now and then.
+
 ## Settings
 
 | Setting | What it does |

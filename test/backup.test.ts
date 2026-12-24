@@ -45,6 +45,17 @@ test('a backup of the demo goes back into an empty database unchanged', async ()
   assert.deepEqual((await empty.prepare('PRAGMA foreign_key_check').all()).results, []);
 });
 
+test('a number given out before a backup is never given out again after it goes back', async () => {
+  const [db, empty] = [testDatabase(), testDatabase()];
+  const add = async (to: Db, title: string) => (await to.prepare("INSERT INTO public_dates (title, on_date, created_at, created_by, updated_at, updated_by) VALUES (?, '2027-02-01', '', '', '', '') RETURNING id").bind(title).first<{ id: number }>())!.id;
+  assert.deepEqual([await add(db, 'Picnic'), await add(db, 'Called off')], [1, 2]);
+  // One table with a row left and one with none.
+  db.exec("DELETE FROM public_dates WHERE id = 2; INSERT INTO announcements (title, body, show_from, show_until, created_at, created_by, updated_at, updated_by) VALUES ('', '', '', '', '', '', '', ''); DELETE FROM announcements");
+  empty.exec(`BEGIN;${(await backup(ask(db))).sql}COMMIT;`);
+  assert.equal(await add(empty, 'New'), 3, 'a calendar app would take date 2 for the one called off');
+  assert.equal((await empty.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'announcements'").first<{ seq: number }>())!.seq, 1);
+});
+
 test('a backup keeps every table, except what fills itself again', async () => {
   const db = testDatabase();
   const seen: string[] = [];

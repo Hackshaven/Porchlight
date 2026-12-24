@@ -4,6 +4,20 @@ What each version of Porchlight changes, newest first, and whether there is anyt
 
 **How versions are numbered.** The last number goes up for fixes. The middle one goes up for new features, which may add tables to the database: an update adds them by itself, and older code still runs with them there. The first goes up only when a community has something to do by hand, such as changing its pack or a setting. That version's notes start with **To do**.
 
+## Unreleased
+
+- **The AI helper in people's own AI apps**: the Ask page can offer the helper as a download for Claude, ChatGPT and Gemini, with the steps for each. Porchlight has the guides, your pack fills them in, and a few notes of your own add the rest. The download always has today's published answers, and an older copy says when there is a newer one ([docs/ask.md](docs/ask.md#the-helper-in-peoples-own-ai-apps)).
+- **News and dates**: staff write announcements that show on the home page on the days they choose. A residents' calendar lists meetings and other dates, and people can follow it in Apple Calendar, Google Calendar or Outlook. The board's own calendar stays private: a meeting shows only when someone picks it. The home page can also show weather alerts from the National Weather Service ([docs/news.md](docs/news.md)).
+- **An icon for browser tabs and phone home screens**, from the pack's logo and, if there is one, `theme.art.icon`.
+- The manager's name, email and phone are at the foot of every page, and phone numbers in the emergency text can be tapped to call.
+- **The demo shows where photos and PDFs go**: forms in the public demo have the box for files, switched off with a note. Sites are unchanged.
+- A link to the request form can also fill in the place and how soon ([docs/requests.md](docs/requests.md#how-it-works)). The helper uses it.
+- Headings that fold open have an arrow again, and links that look like buttons keep their text color under the pointer.
+
+Migration 0026 adds two tables, for the announcements and the residents' dates.
+
+**To do:** nothing. To offer the helper, add `assistant.skill` to `community.json`. To turn on the residents' calendar, add `calendar` to `community.json`, and if the site is behind a sign-in, let `/calendar.ics` through so calendar apps can read it. For weather alerts, add `"alerts": true` to `weather.json`.
+
 ## [1.0.0]
 
 The first release. Everything the [README](README.md#what-it-does) lists is in it.

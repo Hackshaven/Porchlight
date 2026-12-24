@@ -13,6 +13,7 @@ export interface CalendarEvent {
   /** Shown as busy time, such as a meeting at a set time. Otherwise free: a deadline isn't an appointment. */
   busy?: boolean;
   title: string;
+  location?: string;
   description?: string;
   url?: string;
   categories?: string[];
@@ -84,6 +85,7 @@ export function calendarFile(name: string, events: CalendarEvent[], now = new Da
         ? [`DTSTART:${stampOf(ev.start.toISOString())}`, `DTEND:${stampOf(ev.end.toISOString())}`]
         : [`DTSTART;VALUE=DATE:${dayOf(ev.date)}`, `DTEND;VALUE=DATE:${dayOf(nextDay(ev.date))}`]),
       `SUMMARY:${text(ev.title)}`,
+      ...(ev.location ? [`LOCATION:${text(ev.location)}`] : []),
       ...(ev.description ? [`DESCRIPTION:${text(ev.description)}`] : []),
       ...(ev.categories?.length ? [`CATEGORIES:${ev.categories.map(text).join(',')}`] : []),
       ...(ev.url ? [`URL:${ev.url}`] : []),

@@ -104,7 +104,7 @@ export interface TimeOfDay {
 }
 
 /** How long something with a start time and no end lasts. */
-const DEFAULT_MINUTES = 60;
+export const DEFAULT_MINUTES = 60;
 
 const CLOCK = String.raw`(\d{1,2})(?::([0-5]\d))?\s*(a\.?m\.?|p\.?m\.?)?`;
 const TIME_RANGE = new RegExp(String.raw`(?<![\d:.])${CLOCK}\s*(?:-|–|—|to|until)\s*${CLOCK}(?![a-z\d])`, 'gi');
@@ -154,7 +154,7 @@ function isoDate(y: number, m: number, d: number): string | null {
 }
 
 /** "18:30" as people here write it: "6:30 PM", or "6 PM" on the hour. */
-const clockWords = (minutes: number) => {
+export const clockWords = (minutes: number) => {
   const [h, m] = [Math.floor(minutes / 60) % 24, minutes % 60];
   return `${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'AM' : 'PM'}`;
 };
@@ -829,6 +829,15 @@ export function dateTime(item: BoardItem): { time: TimeOfDay; typed: boolean } |
   return time ? { time, typed: !!typed } : null;
 }
 
+/** The moments a time of day on `date` starts and ends, or null without one. */
+export function eventTimes(date: string, time: TimeOfDay | null, zone: string): { start: Date; end: Date } | null {
+  if (!time) return null;
+  const start = wallTime(date, time.start, zone);
+  const end = time.end === null ? null : wallTime(date, time.end, zone);
+  // With no end, or one that summer time turns around, it lasts an hour of real time.
+  return { start, end: end && end > start ? end : new Date(start.getTime() + DEFAULT_MINUTES * 60_000) };
+}
+
 /** The entries as events for a calendar file, each linking back to its page here. */
 export function calendarEvents(pack: Pack, entries: CalendarEntry[], origin: string): CalendarEvent[] {
   const host = new URL(origin).host;
@@ -848,14 +857,11 @@ export function calendarEvents(pack: Pack, entries: CalendarEntry[], origin: str
     }
     const due = x.projects ? [`${x.projects} project${x.projects === 1 ? ' comes' : 's come'} to this meeting.`] : [];
     const when = dateTime(i);
-    const start = when ? wallTime(x.date, when.time.start, zone) : null;
-    let end = when?.time.end != null ? wallTime(x.date, when.time.end, zone) : null;
-    // With no end, or one that summer time turns around, it lasts an hour of real time.
-    if (start && (!end || end <= start)) end = new Date(start.getTime() + DEFAULT_MINUTES * 60_000);
+    const times = eventTimes(x.date, when?.time ?? null, zone);
     return {
       uid: `board-date-${i.id}@${host}`,
       date: x.date,
-      ...(start && end ? { start, end, busy: x.meeting } : {}),
+      ...(times ? { ...times, busy: x.meeting } : {}),
       title: i.title,
       description: [...due, ...eventNotes(pack, 'date', i, when?.typed ? ['time'] : [])].join('\n\n'),
       url: `${origin}${x.meeting ? meetingHref(i) : `/desk/board/calendar/${encodeURIComponent(i.id)}`}`,

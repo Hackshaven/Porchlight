@@ -40,9 +40,14 @@ import { getDocument, lastChecked, listDocuments, readPage, searchLibrary } from
 import { documentPage, libraryEmpty, libraryHome, pageView } from './pages-library.ts';
 import { askLibrary, QUESTION_MAX, type AiBinding } from './ask.ts';
 import { boardAi } from './drafting.ts';
+import { skillText, skillZip } from './skill.ts';
 import { askPage } from './pages-ask.ts';
 import { publishedAnswers } from './answers.ts';
-import { answerRoutes, deskAnswerRoutes, FAQ_PATH, type AnswerHttp } from './answer-routes.ts';
+import { today } from './clocks.ts';
+import { answerRoutes, answersAsFile, deskAnswerRoutes, FAQ_PATH, type AnswerHttp } from './answer-routes.ts';
+import { weatherAlerts, type Fetcher } from './alerts.ts';
+import { CALENDAR_PATH, calendarRoutes, deskNewsRoutes, newsNow, type NewsHttp } from './news-routes.ts';
+import { homeNews, NEWS_STYLE, type HomeNews } from './pages-news.ts';
 import {
   CODE_MINUTES,
   SESSION_COOKIE,
@@ -167,6 +172,11 @@ export interface Env {
   TURNSTILE_SECRET?: string;
   /** A private R2 bucket for photos and PDFs sent with requests. Without it the forms take no files. */
   FILES?: FileStore;
+  /**
+   * Without FILES, shows the box for files on those forms anyway, switched off, with this note under it.
+   * The public demo sets it. Leave it out on a real site: a box nobody can use only gets in the way.
+   */
+  FILES_OFF_NOTE?: string;
   /** Most files the site takes in a day. Defaults to DEFAULT_DAILY_FILES in files.ts. */
   UPLOAD_DAILY_LIMIT?: string;
   /**
@@ -180,6 +190,8 @@ export interface Env {
   AGENT_LIMIT?: RateLimiter;
   /** The site's own address, such as https://hoa.example.org, so what agents read can link to its page. */
   SITE_URL?: string;
+  /** Answers in place of api.weather.gov: the demo's made-up alert, or a test's. No setting turns it on. */
+  WEATHER_ALERTS?: Fetcher;
 }
 
 const SECURITY_HEADERS: Record<string, string> = {
@@ -365,6 +377,11 @@ async function readUploadForm(request: Request): Promise<{ form: FormData | null
   } catch {
     return { form: null, tooBig: false };
   }
+}
+
+/** The note beside a box for files that is switched off, or '' where the box works or isn't shown. */
+function filesOff(env: Env): string {
+  return env.FILES ? '' : env.FILES_OFF_NOTE || '';
 }
 
 function dailyFiles(env: Env): number {
@@ -603,7 +620,7 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
     : url.searchParams.has('slow')
       ? "You've sent several messages in the last minute. Please wait a minute, then send yours again."
       : '';
-  const attach = { files: await filesFor(db, req.id), base: `${action}/f/`, uploads: Boolean(env.FILES), problems };
+  const attach = { files: await filesFor(db, req.id), base: `${action}/f/`, uploads: Boolean(env.FILES), filesOff: filesOff(env), problems };
   const page = trackingPage(pack, action, req, await eventsFor(db, req.id, true), await clocksFor(db, req.id), notice, '<p><a href="/me">Back to your home page</a></p>', attach);
   return privateHtml(page, problems.length ? 422 : 200);
 }
@@ -620,6 +637,7 @@ async function sending(request: Request, env: Env, db: Database, pack: Pack, sig
     person,
     check,
     uploads,
+    filesOff: filesOff(env),
     emailsSender: Boolean(notices?.requester),
     aiHelps: Boolean(env.AI),
     tooBigProblems: [TOO_BIG_PROBLEM, 'Please fill in the form again.'],
@@ -682,6 +700,27 @@ function answerHttp(pack: Pack): AnswerHttp {
     readForm,
     notFound: () => html(notFound(pack), 404),
   };
+}
+
+function newsHttp(pack: Pack): NewsHttp {
+  return {
+    ...answerHttp(pack),
+    calendar: (body, filename) => new Response(body, { headers: { 'content-type': ICS_TYPE, 'content-disposition': `inline; filename="${filename}"`, 'cache-control': 'public, no-cache', 'x-robots-tag': 'noindex', ...SECURITY_HEADERS } }),
+  };
+}
+
+/** The home page, with what is new. It still opens when the news can't be read. */
+async function home(env: Env, pack: Pack): Promise<Response> {
+  const now = new Date();
+  const alerts = await weatherAlerts(pack, now, env.WEATHER_ALERTS, log);
+  let news: HomeNews = { alerts, announcements: [], dates: [], now };
+  try {
+    if (env.DB) news = await newsNow(env.DB, pack, alerts, now);
+  } catch (err) {
+    log({ event: 'news', step: 'failed', reason: errorCode(err) });
+  }
+  // Asked for again each time, so an announcement shows as soon as it's published.
+  return html(porch(pack, homeNews(pack, news), NEWS_STYLE), 200, { 'cache-control': 'public, no-cache' });
 }
 
 /** Who is asking for the public map: a signed-in person with a home here is a resident. */
@@ -799,17 +838,17 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     const s = await sending(request, env, env.DB, pack, signinOn, notices, later);
     const offerBoardOnly = canKeepToBoard(accessSettings(env), pack.community.contacts.manager?.email);
     const formPage = (values: Record<string, string>, problems: string[], status = 200) =>
-      privateHtml(requestForm(pack, values, problems, s.person?.email, s.emailsSender, s.check, s.uploads, offerBoardOnly, s.aiHelps), status, { check: Boolean(s.check), spot: hasPhotos(pack.map) });
+      privateHtml(requestForm(pack, values, problems, s.person?.email, s.emailsSender, s.check, s.uploads, offerBoardOnly, s.aiHelps, s.filesOff), status, { check: Boolean(s.check), spot: hasPhotos(pack.map) });
     if (!isPost) {
       // A kind of request with a form of its own is asked for there, unless the link brings words to fill in here.
       const own = formForKind(pack, url.searchParams.get('kind') || '');
       const part = url.searchParams.get('part') || '';
-      if (own && (!part || fieldOf(own, 'part')) && !['title', 'body'].some((k) => url.searchParams.get(k))) {
+      if (own && (!part || fieldOf(own, 'part')) && !['title', 'body', 'where', 'urgency'].some((k) => url.searchParams.get(k))) {
         return redirect(`/forms/${own.id}${part ? `?part=${encodeURIComponent(part.slice(0, 64))}` : ''}`);
       }
-      // Links can fill in the form, such as the Ask page's "send your question".
+      // Links can fill in the form, such as the Ask page's "send your question" (docs/requests.md).
       const values: Record<string, string> = {};
-      for (const [k, max] of [['kind', 40], ['to', 8], ['part', 64], ['title', 140], ['body', 2000]] as const) {
+      for (const [k, max] of [['kind', 40], ['to', 8], ['part', 64], ['title', 140], ['body', 2000], ['where', 200], ['urgency', 10]] as const) {
         const v = url.searchParams.get(k);
         if (v) values[k] = v.slice(0, max);
       }
@@ -886,7 +925,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
             ? ''
             : `<form class="card" method="post" action="/r/${token}"><input type="hidden" name="action" value="claim"><p style="margin-top:0">You're signed in. Add this request to your home page to find it there without this link.</p><button class="btn outline" type="submit">Add to my home page</button></form>`
         : '<p><small><a href="/signin">Sign in</a> to keep your requests together on one page.</small></p>';
-    const attach = { files: await filesFor(env.DB, req.id), base: `/r/${token}/f/`, uploads: Boolean(env.FILES), problems };
+    const attach = { files: await filesFor(env.DB, req.id), base: `/r/${token}/f/`, uploads: Boolean(env.FILES), filesOff: filesOff(env), problems };
     const page = trackingPage(pack, `/r/${token}`, req, await eventsFor(env.DB, req.id, true), await clocksFor(env.DB, req.id), notice, extra, attach);
     return privateHtml(page, problems.length ? 422 : 200);
   }
@@ -928,6 +967,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     }
     if (pack.forms && (path === '/desk/forms' || path.startsWith('/desk/forms/'))) return deskFormRoutes(request, url, path, env.DB, pack, user, formHttp(pack, env));
     if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return deskAnswerRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), { ai: env.AI, model: env.AI_MODEL, log });
+    if (path === '/desk/news' || path.startsWith('/desk/news/')) return deskNewsRoutes(request, url, path, env.DB, pack, user, newsHttp(pack), () => weatherAlerts(pack, new Date(), env.WEATHER_ALERTS, log));
     if (pack.reviews && isReviewPath(path)) return reviewRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), { ai: env.AI, model: env.AI_MODEL, notices, later, log });
     if (path === '/desk' && !isPost) {
       const show = url.searchParams.get('show') === 'closed' ? 'closed' : 'open';
@@ -1069,6 +1109,30 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     return answerRoutes(request, url, path, env.DB, pack, { check: siteKey ? turnstileField(siteKey) : '', problems }, answerHttp(pack));
   }
 
+  // The residents' calendar. Calendar apps follow /calendar.ics, so it answers without a sign-in of its own.
+  if (pack.community.calendar && CALENDAR_PATH.test(path)) {
+    if (isPost) return refused(405, 'Nothing to send here.');
+    return calendarRoutes(path, env.DB, pack, (env.SITE_URL || url.origin).replace(/\/+$/, ''), newsHttp(pack));
+  }
+
+  // The helper as a download for people's own AI apps, put together now so its answers are today's.
+  const download = pack.skill && !isPost ? /^\/ask\/helper\.(zip|txt)$/.exec(path)?.[1] : undefined;
+  if (pack.skill && download) {
+    const site = (env.SITE_URL || url.origin).replace(/\/+$/, '');
+    const answers = answersAsFile(pack, await publishedAnswers(env.DB, pack));
+    const day = today(timeZoneOf(pack));
+    const body = download === 'zip' ? skillZip(pack.skill, site, answers, day) : skillText(pack.skill, pack.community.assistant!.name, site, answers, day);
+    return new Response(body, {
+      headers: {
+        'content-type': download === 'zip' ? 'application/zip' : 'text/plain; charset=utf-8',
+        'content-disposition': `attachment; filename="${pack.skill.name}.${download}"`,
+        'cache-control': 'public, no-cache',
+        'x-robots-tag': 'noindex',
+        ...SECURITY_HEADERS,
+      },
+    });
+  }
+
   // Ask: the AI helper answers from the published answers and the document library. Questions are sent by POST, so
   // links and crawlers can't spend the AI allowance, and they're never stored or cached.
   if (path === '/ask') {
@@ -1126,7 +1190,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
 
   switch (path) {
     case '/':
-      return html(porch(pack));
+      return home(env, pack);
     case '/explorer': {
       const page = explorer(pack, url);
       return page ? html(page) : html(notFound(pack), 404);
