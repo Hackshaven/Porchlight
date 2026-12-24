@@ -93,7 +93,7 @@ test('records that never hold still are not saved as a copy', async () => {
 });
 
 test('no statement in a backup is longer than D1 takes', () => {
-  const statements = rowSql('t', { rowid: 7, id: 7, a: "'".repeat(150_000), b: '🏡'.repeat(60_000), c: null, d: 1.5 });
+  const statements = rowSql('t', { rowid: 7, id: 7, a: "'".repeat(150_000), b: `${'🏡'.repeat(60_000)}${'漢'.repeat(60_000)}\0${'漢'.repeat(60_000)}`, c: null, d: 1.5 });
   for (const s of statements) assert.ok(Buffer.byteLength(s) < 100_000, String(Buffer.byteLength(s)));
   assert.match(statements[0], /^INSERT INTO "t" \(rowid, "id", "a", "b", "c", "d"\) VALUES \(7, 7, '', '', NULL, 1\.5\);$/);
   assert.deepEqual(rowSql('t', { rowid: 1, a: 'x\0y' }), ["INSERT INTO \"t\" (rowid, \"a\") VALUES (1, CAST(X'780079' AS TEXT));"]);

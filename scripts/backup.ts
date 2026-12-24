@@ -25,9 +25,10 @@ export type Query = (statements: string[]) => Promise<Row[][]>;
 /** Tables that fill themselves again: the documents, the weather, and sign-ins that would have run out. */
 const SKIP = /^(sqlite_|_cf_|d1_migrations$|library_|weather_days$|weather_facts$|sessions$|signin_attempts$)/;
 
-// D1 takes statements of up to 100,000 bytes, so a longer row is written in pieces.
+// D1 takes statements of up to 100,000 bytes, so a longer row is written in pieces. A character takes
+// up to 3 bytes for each unit of its length, and twice that in a piece written as hex (see literal).
 const STATEMENT = 90_000;
-const PIECE = 20_000;
+const PIECE = 14_000;
 const PAGE = 250;
 
 const name = (s: string) => `"${s.replace(/"/g, '""')}"`;

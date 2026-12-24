@@ -1,5 +1,5 @@
 // Gaps in a draft: something only staff can fill in, or a mark where a name or address was taken out
-// before an AI read it. A reply can't be saved while one is left in it, wherever it was written.
+// before an AI read it. A reply or a decision letter can't go out while one is left in it, wherever it was written.
 
 import { ADDRESS_REMOVED, CONTACT_REMOVED, NAME_REMOVED } from './private-text.ts';
 
