@@ -4,6 +4,13 @@ What each version of Porchlight changes, newest first, and whether there is anyt
 
 **How versions are numbered.** The last number goes up for fixes. The middle one goes up for new features, which may add tables to the database: an update adds them by itself, and older code still runs with them there. The first goes up only when a community has something to do by hand, such as changing its pack or a setting. That version's notes start with **To do**.
 
+## Unreleased
+
+- **The AI helper in people's own AI apps**: with a `skill/` folder in the pack, the Ask page offers the helper as a download for Claude, ChatGPT and Gemini, with the steps for each. The download always has today's published answers, and an older copy says when there is a newer one ([docs/ask.md](docs/ask.md#the-helper-in-peoples-own-ai-apps)).
+- Headings that fold open have an arrow again, and links that look like buttons keep their text color under the pointer.
+
+**To do:** nothing. To offer it, add `skill/` and `assistant.skill` to your pack.
+
 ## [1.0.0]
 
 The first release. Everything the [README](README.md#what-it-does) lists is in it.

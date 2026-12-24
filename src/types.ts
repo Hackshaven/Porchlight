@@ -3,6 +3,7 @@
 // docs/pack-format.md explains each field.
 
 import type { BuiltMap } from './map.ts';
+import type { Skill } from './skill.ts';
 
 export type Who = 'association' | 'owner' | 'shared' | 'ask';
 
@@ -61,6 +62,11 @@ export interface Community {
     intro?: string;
     /** A picture of the helper (a file in the pack's art folder), shown on its home page card and the Ask page. */
     avatar?: string;
+    /** Offers the helper as a download for people's own AI apps, from the pack's skill/ folder (docs/ask.md). */
+    skill?: {
+      /** The day its files last changed, such as "2027-01-15", with a letter for a second version that day. Copies compare it with the site's. */
+      version: string;
+    };
   };
   /**
    * Resident sign-in by emailed code. Leave it out and there is no sign-in or "Your home" page.
@@ -661,6 +667,8 @@ export interface Pack {
   editor?: { js: string };
   /** The 3D map, when the pack has a map/map.json (docs/map.md). */
   map?: BuiltMap;
+  /** The AI helper's files for people's own AI apps, when community.assistant.skill is set (skill.ts). */
+  skill?: Skill;
 }
 
 export interface ArtFile {

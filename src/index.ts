@@ -40,9 +40,11 @@ import { getDocument, lastChecked, listDocuments, readPage, searchLibrary } from
 import { documentPage, libraryEmpty, libraryHome, pageView } from './pages-library.ts';
 import { askLibrary, QUESTION_MAX, type AiBinding } from './ask.ts';
 import { boardAi } from './drafting.ts';
+import { skillText, skillZip } from './skill.ts';
 import { askPage } from './pages-ask.ts';
 import { publishedAnswers } from './answers.ts';
-import { answerRoutes, deskAnswerRoutes, FAQ_PATH, type AnswerHttp } from './answer-routes.ts';
+import { today } from './clocks.ts';
+import { answerRoutes, answersAsFile, deskAnswerRoutes, FAQ_PATH, type AnswerHttp } from './answer-routes.ts';
 import {
   CODE_MINUTES,
   SESSION_COOKIE,
@@ -1067,6 +1069,24 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       return (await passesTurnstile(env, request, form)) ? [] : [TURNSTILE_PROBLEM];
     };
     return answerRoutes(request, url, path, env.DB, pack, { check: siteKey ? turnstileField(siteKey) : '', problems }, answerHttp(pack));
+  }
+
+  // The helper as a download for people's own AI apps, put together now so its answers are today's.
+  const download = pack.skill && !isPost ? /^\/ask\/helper\.(zip|txt)$/.exec(path)?.[1] : undefined;
+  if (pack.skill && download) {
+    const site = (env.SITE_URL || url.origin).replace(/\/+$/, '');
+    const answers = answersAsFile(pack, await publishedAnswers(env.DB, pack));
+    const day = today(timeZoneOf(pack));
+    const body = download === 'zip' ? skillZip(pack.skill, site, answers, day) : skillText(pack.skill, pack.community.assistant!.name, site, answers, day);
+    return new Response(body, {
+      headers: {
+        'content-type': download === 'zip' ? 'application/zip' : 'text/plain; charset=utf-8',
+        'content-disposition': `attachment; filename="${pack.skill.name}.${download}"`,
+        'cache-control': 'public, no-cache',
+        'x-robots-tag': 'noindex',
+        ...SECURITY_HEADERS,
+      },
+    });
   }
 
   // Ask: the AI helper answers from the published answers and the document library. Questions are sent by POST, so

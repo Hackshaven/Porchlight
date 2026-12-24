@@ -11,9 +11,10 @@ import { searchLibrary } from './library.ts';
 import { slugify } from './markdown.ts';
 import { timeZoneOf } from './requests.ts';
 import { stamp } from './signin.ts';
+import { versionLine } from './skill.ts';
 import {
   actOn, addAnswer, addNote, ANSWER_ID, ANSWER_MAX, answerProblems, answersMoved, changedFields, cleanBody, deskAnswer, deskAnswers, findNote, isDate, LAST_CHECKED, listFrom, logOf, nextCheck, noteDone, openNotes,
-  packAnswers, planImport, publishedAnswers, readAnswerFile, saveVersions, searchAnswers, tagCounts, versionOf, writeAnswerFile, type AnswerText, type NoteRow, type Save,
+  packAnswers, planImport, publishedAnswers, readAnswerFile, saveVersions, searchAnswers, tagCounts, versionOf, writeAnswerFile, type Answer, type AnswerText, type NoteRow, type Save,
 } from './answers.ts';
 import { answerPage, deskAnswersPage, editorPage, faqAll, faqHome, importAnswersPage, inShow, SHOWS, suggestPage, suggestThanks, typedFor, type EditorParts, type Show, type Typed } from './pages-answers.ts';
 
@@ -41,6 +42,12 @@ export interface Guards {
 
 const word = (url: URL, k: string, max = 64) => (url.searchParams.get(k) || '').trim().slice(0, max);
 
+/** What /faq.md says: the published answers, and the version of the AI helper's download if there is one. */
+export function answersAsFile(pack: Pack, all: Answer[]): string {
+  const file = packAnswers(pack);
+  return writeAnswerFile(file.title || `${pack.community.name}: questions and answers`, [file.intro, versionLine(pack)].filter(Boolean).join('\n\n'), all, pack.community.homeTypes);
+}
+
 /** /faq, one answer, /faq/suggest and /faq.md. */
 export async function answerRoutes(request: Request, url: URL, path: string, db: Database | undefined, pack: Pack, guards: Guards, http: AnswerHttp, now = new Date()): Promise<Response> {
   const isPost = request.method === 'POST';
@@ -50,8 +57,7 @@ export async function answerRoutes(request: Request, url: URL, path: string, db:
   const day = today(timeZoneOf(pack), now);
 
   if (path === '/faq.md') {
-    const file = packAnswers(pack);
-    return http.text(writeAnswerFile(file.title || `${pack.community.name}: questions and answers`, file.intro, all, pack.community.homeTypes));
+    return http.text(answersAsFile(pack, all));
   }
 
   if (id === 'suggest') {

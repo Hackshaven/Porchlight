@@ -4,6 +4,7 @@ import { readAnswerFile } from './answers.ts';
 import { pagePictures } from './art.ts';
 import { isDay } from './clocks.ts';
 import { KINDS } from './requests.ts';
+import { skillProblems } from './skill.ts';
 
 const WHO: Who[] = ['association', 'owner', 'shared', 'ask'];
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -54,6 +55,7 @@ export function validatePack(pack: Pack): string[] {
   if (c.assistant !== undefined) {
     if (!str(c.assistant.name) || c.assistant.name.length > 30) errors.push('community.assistant.name is required and must be 30 characters or fewer');
     if (c.assistant.intro !== undefined && (!str(c.assistant.intro) || c.assistant.intro.length > 400)) errors.push('community.assistant.intro must be 400 characters or fewer');
+    if (c.assistant.skill !== undefined) errors.push(...(pack.skill ? skillProblems(pack.skill) : ['community.assistant.skill must be an object with a version, such as { "version": "2027-01-15" }']));
   }
   if (c.signIn !== undefined) {
     if (typeof c.signIn !== 'object' || c.signIn === null) errors.push('community.signIn must be an object, such as {}');

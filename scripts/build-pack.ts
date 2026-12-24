@@ -7,12 +7,13 @@
 
 import { createHash } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename, dirname, extname, join, resolve } from 'node:path';
+import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildSync } from 'esbuild';
 import type { FormsPack, LawLimit, LibraryManifest, Pack } from '../src/types.ts';
 import { MAP_HEADERS, type MapManifest } from '../src/map.ts';
 import { buildMap } from '../src/map-build.ts';
+import { skillName } from '../src/skill.ts';
 import { svgProblems, validateLibrary, validatePack } from '../src/validate.ts';
 import { ART_HEADERS, ART_MAX_BYTES, artPathProblem, artReferences, extension, flatReferences, imageSize } from '../src/art.ts';
 
@@ -115,6 +116,15 @@ const pack: Pack = {
   library: library && Array.isArray(library.documents) ? { documents: library.documents.length } : undefined,
   assets: logo || hero ? { logo, hero } : undefined,
 };
+
+// skill/: the AI helper's files for people's own AI apps (docs/ask.md).
+const skillVersion = community.assistant?.skill?.version;
+if (skillVersion !== undefined) {
+  const dir = join(packDir, 'skill');
+  const names = existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && f.name.endsWith('.md')).map((f) => relative(dir, join(f.parentPath, f.name)).replaceAll('\\', '/')) : [];
+  const files = names.sort((a, b) => Number(b === 'SKILL.md') - Number(a === 'SKILL.md') || a.localeCompare(b)).map((path) => ({ path, text: readFileSync(join(dir, path), 'utf8').replace(/\r\n?/g, '\n') }));
+  pack.skill = { name: skillName(files), version: String(skillVersion), files };
+}
 
 const mapSource = readJson<MapManifest>('map/map.json');
 

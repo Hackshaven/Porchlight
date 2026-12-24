@@ -23,6 +23,21 @@ The instructions are in `answerPrompt()` in `src/ask.ts`. They tell the model to
 - The model sees the question, published answers, "Who fixes this?" rules and public library passages, nothing else: no drafts, records, names or accounts.
 - The helper drafts; people decide. The page says it can be wrong, that the documents control, and links to a request for anything that needs a decision.
 
+## The helper in people's own AI apps
+
+People who already use Claude, ChatGPT or Gemini can add the helper there. With a `skill/` folder in the pack, the Ask page offers a download, the steps for each app, and how to replace an older copy. The download is an [Agent Skill](https://agentskills.io): a zip with a `SKILL.md` and short guides, which all three apps take. `/ask/helper.zip` is the skill, and `/ask/helper.txt` is the same in one text file, for apps that don't take skills.
+
+**The pack holds how the helper behaves**, in `skill/SKILL.md` and any guides in `skill/references/`. The demo's is a working example. In these files:
+
+- `{{site}}` becomes the site's address, and `{{version}}` the version.
+- `references/faq.md` is where the published answers go. The site adds that file at the moment someone downloads the skill, so don't make one. No other step is needed: a deploy publishes the newest instructions, and an edit on the desk is in the next download.
+
+**Newer versions announce themselves.** `community.assistant.skill.version` in `community.json` is the day the files last changed. The site puts it near the top of [`/faq.md`](answers.md#what-people-see), as "Current Acorn version: 2026-12-24". A copy in someone's AI app that can open web pages reads that file for its answers anyway, compares the line with its own version, and says when there is a newer one. That part is up to `SKILL.md`, so keep the demo's "Your version" section. **Change the version whenever a file in `skill/` changes**, or nobody hears about it. A changed answer doesn't need a new version.
+
+If the site is behind a sign-in, an AI app can read `/faq.md` only if you open that one address, and only people who can sign in can download the helper. Everything in the skill is meant for residents to read, so keep anything private out of it.
+
+The steps for each app are in `src/pages-ask.ts`, with the help pages they came from. These apps move their menus often, so look them over now and then.
+
 ## Settings
 
 | Setting | What it does |
