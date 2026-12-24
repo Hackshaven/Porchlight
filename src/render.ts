@@ -13,7 +13,7 @@ export const WHO_LABEL: Record<Who, string> = {
   ask: 'Ask the manager',
 };
 
-/** The header of a window too narrow for the whole menu: the name and one button. */
+/** The header of a window too narrow for the whole menu: the name and one button. The desk's ends at 999.98px, since zooming can make a window 999.5px wide. */
 const narrow = (when: string, on: string): string => `@media (${when}){${on}header.site .wrap{flex-wrap:nowrap;gap:12px;padding-top:10px;padding-bottom:10px}${on}.brandname{font-size:18px}${on}nav.main{flex:none;order:2;margin:0;padding:0;border:0}${on}nav.main .row,${on}header.site a.pill{display:none}${on}nav.main details{display:block}}`;
 
 function css(pack: Pack): string {
@@ -66,7 +66,7 @@ nav.side .foot{margin-top:4px;padding-top:10px;border-top:1px solid var(--line)}
 @media print{.desk .frame{display:block}nav.side{display:none}}
 header.site a.pill{order:2}
 header.site a.pill,.hero a.pill{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--tint);border-radius:999px;font-weight:400;font-size:15px}
-${narrow('max-width:820px', '')}${narrow('max-width:999px', '.desk ')}
+${narrow('max-width:820px', '')}${narrow('max-width:999.98px', '.desk ')}
 .hero{position:relative;overflow:hidden;background:var(--header);color:var(--on-brand);padding:48px 0 150px}
 .hero.plain{padding-bottom:64px}
 .hero h1{color:var(--on-brand)}.hero p{color:var(--tint);max-width:640px}
