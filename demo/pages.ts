@@ -119,6 +119,7 @@ ${pack.map?.manifest.flat ? '<li>Open <a href="/forms/repair">the repair form</a
 <li>Open <a href="${pack.reviews ? '/desk/reviews/A-0002' : '/desk/r/A-0002'}">a solar panel application</a> and mark it complete. That starts the board's ${pack.community.clocks.architecturalDecisionDays ?? 45}-day clock.</li>
 ${pack.reviews ? '<li>Work through <a href="/desk/reviews/A-0001">a fence request</a>: read the rules and what was decided before, record the decision, then send the letter and see <a href="/r/sample-link-for-request-A-0001">what the owner sees</a>.</li>' : ''}
 ${pack.forms ? '<li>Fill in <a href="/forms/exterior-change">an exterior change request</a>: pick a fence or solar panels and the form asks about them. Then <a href="/desk/forms">start an RSVP or a straw poll</a> from a template and watch the totals.</li>' : ''}
+<li>Someone sent <a href="/desk/r/Q-0002">a repair as a question</a>. See how the AI would sort it and the reply it drafted, then fix the draft and post it yourself.</li>
 <li>See <a href="/me">an owner's page</a> as Jordan Lee, with their paint colors and requests.</li>
 <li>Open <a href="/demo/desk?as=requests">the desk with requests only</a>, for a manager who shouldn't read the board's own work.</li>
 <li>Send <a href="/request?kind=concern&amp;to=board">a concern only the board sees</a>. It shows on the whole desk, and not on <a href="/demo/desk?as=requests">the manager's</a>.</li>

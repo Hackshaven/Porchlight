@@ -49,6 +49,8 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'desk', title: 'Staff desk', path: '/desk' },
   { name: 'desk-request', title: 'A request on the desk', path: '/desk/r/A-0001' },
   { name: 'desk-request-board', title: 'A request only the board sees', path: '/desk/r/C-0002' },
+  { name: 'desk-request-suggested', title: 'What the AI suggests for a request', path: '/desk/r/Q-0002' },
+  { name: 'desk-request-drafted', title: "The AI's draft in the reply box", path: '/desk/r/Q-0002?draft=1' },
   { name: 'desk-request-placed', title: 'A request that is on the map', path: '/desk/r/M-0002' },
   { name: 'desk-forms', title: 'Forms on the desk', path: '/desk/forms' },
   { name: 'desk-form', title: "A form's answers", path: '/desk/forms/rsvp/potluck-on-the-green' },

@@ -28,11 +28,14 @@ import {
   createRequest,
   openedEventId,
   timeZoneOf,
+  type Kind,
   type RequestRow,
   type StaffAction,
   type Status,
+  type Urgency,
 } from './requests.ts';
-import { desk, deskRequest, notSetUp, requestForm, requestsOnlyPage, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
+import { clearSuggestion, forReplyBox, gapIn, mayRead, saveSuggestion, suggest, suggestionFor } from './request-ai.ts';
+import { desk, deskRequest, notSetUp, reviewedElsewhere, requestForm, requestsOnlyPage, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
 import { getDocument, lastChecked, listDocuments, readPage, searchLibrary } from './library.ts';
 import { documentPage, libraryEmpty, libraryHome, pageView } from './pages-library.ts';
 import { askLibrary, QUESTION_MAX, type AiBinding } from './ask.ts';
@@ -616,6 +619,7 @@ async function sending(request: Request, env: Env, db: Database, pack: Pack, sig
     check,
     uploads,
     emailsSender: Boolean(notices?.requester),
+    aiHelps: Boolean(env.AI),
     tooBigProblems: [TOO_BIG_PROBLEM, 'Please fill in the form again.'],
     chooseAgain: (form) => (chosen(form).length ? [CHOOSE_AGAIN] : []),
     async read() {
@@ -720,6 +724,23 @@ async function mapRoutes(request: Request, path: string, base: MapBase, level: M
   return new Response(file.body, { headers });
 }
 
+/** Asks the AI how to sort a request and for a draft of a reply, and keeps both for staff to use or not. Returns a problem to show and its status, or null. */
+async function askForSuggestion(env: Env, db: Database, pack: Pack, id: string, user: DeskUser): Promise<[problem: string, status: number] | null> {
+  if (!env.AI) return ["The AI isn't turned on for this site.", 503];
+  const req = await findById(db, id, user.requestsOnly);
+  if (!req || !mayRead(req)) return ["The AI doesn't read a request that is closed or that only the board sees.", 422];
+  if (reviewedElsewhere(pack, req, user)) return ['Open the review for this request. It has an AI first read of its own.', 422];
+  const events = await eventsFor(db, id, true);
+  const answers = await publishedAnswers(db, pack);
+  const homeType = req.home_id ? (await db.prepare('SELECT home_type FROM homes WHERE id = ?').bind(req.home_id).first<{ home_type: string }>())?.home_type : undefined;
+  const { sorting, ...rest } = await suggest({ db, ai: env.AI, model: env.AI_MODEL, pack, answers, homeType, uploads: Boolean(env.FILES) }, req, events);
+  // Counts only: never the request or what came back.
+  log({ event: 'request-suggest', status: !sorting ? 'unavailable' : rest.reply ? 'done' : 'no-reply', sources: rest.sources.length, neurons: Math.round(rest.neurons * 10) / 10 });
+  if (!sorting) return ["The AI didn't answer. Try again in a minute, or go on without it.", 503];
+  const saved = await saveSuggestion(db, id, { sorting, ...rest }, Math.max(0, ...events.map((ev) => ev.id)), user.who);
+  return saved ? null : ['The request was closed or kept to the board while the AI was reading, so nothing was kept.', 422];
+}
+
 /**
  * What staff added to the map, for the staff map's own script. A POST saves one change first.
  * Either way the answer holds everything as it now is, so the map shows what others added too.
@@ -774,7 +795,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     const s = await sending(request, env, env.DB, pack, signinOn, notices, later);
     const offerBoardOnly = canKeepToBoard(accessSettings(env), pack.community.contacts.manager?.email);
     const formPage = (values: Record<string, string>, problems: string[], status = 200) =>
-      privateHtml(requestForm(pack, values, problems, s.person?.email, s.emailsSender, s.check, s.uploads, offerBoardOnly), status, { check: Boolean(s.check), spot: hasPhotos(pack.map) });
+      privateHtml(requestForm(pack, values, problems, s.person?.email, s.emailsSender, s.check, s.uploads, offerBoardOnly, s.aiHelps), status, { check: Boolean(s.check), spot: hasPhotos(pack.map) });
     if (!isPost) {
       // A kind of request with a form of its own is asked for there, unless the link brings words to fill in here.
       const own = formForKind(pack, url.searchParams.get('kind') || '');
@@ -955,6 +976,8 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       // Putting a request on the board's map takes the whole desk. A requests-only sign-in reads where it is.
       const onMap = user.requestsOnly ? null : map;
       let problem = '';
+      let typed = '';
+      let status = 422;
       if (isPost) {
         const form = await readForm(request);
         if (!form) return refused(400, 'That form could not be read.');
@@ -979,12 +1002,26 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
           if ('saved' in done) return redirect(`/desk/r/${id}#h-map`);
           problem = done.problem;
         }
+        if (action === 'clear-suggestion') {
+          await clearSuggestion(env.DB, id);
+          return redirect(`/desk/r/${id}`);
+        }
+        if (action === 'suggest') {
+          const done = await askForSuggestion(env, env.DB, pack, id, user);
+          if (!done) return redirect(`/desk/r/${id}#h-ai`);
+          [problem, status] = done;
+        }
         let a: StaffAction | null = null;
         if (action === 'reply' || action === 'note') a = { action, text: String(form.get('text') || '') };
         else if (action === 'status') a = { action, status: String(form.get('status') || '') as Status };
+        else if (action === 'sort') a = { action, kind: String(form.get('kind') || '') as Kind, urgency: String(form.get('urgency') || '') as Urgency, partId: String(form.get('part') || '') };
         else if (action === 'start-clock') a = { action };
         else if ((action === 'board-only' || action === 'share') && !user.requestsOnly) a = { action };
         else if (action === 'stop-clock') a = { action, clockId: Number(form.get('clock')) };
+        // What someone wrote comes back with the page when it can't be saved.
+        if (a?.action === 'reply' || a?.action === 'note') typed = a.text;
+        const gap = a?.action === 'reply' ? gapIn(a.text) : null;
+        if (gap) problem = `The reply still has ${gap} in it. Fill that in or take it out, then post it.`;
         const before = a?.action === 'status' ? (await findById(env.DB, id, user.requestsOnly))?.status : undefined;
         // The clock runs from a complete application, so what reviewers marked missing holds it here too.
         const starting = !problem && a?.action === 'start-clock' ? await findById(env.DB, id, user.requestsOnly) : null;
@@ -1008,11 +1045,14 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       const emails = await emailsFor(env.DB, id);
       const files = await filesFor(env.DB, id);
       const place = map && { map, place: await placeOf(env.DB, id) };
+      const suggestion = await suggestionFor(env.DB, id);
       // Read last: if the board has kept the request to itself by now, a requests-only sign-in gets none of the above.
       const req = await findById(env.DB, id, user.requestsOnly);
       if (!req) return privateHtml(notFound(pack), 404);
       const requester = req.opened_by ? await requesterSummary(env.DB, req.opened_by) : null;
-      return staffHtml(pack, deskRequest(pack, staff, req, events, clocks, problem, user.canAct, requester, emails, files, place, { requestsOnly: user.requestsOnly, sharedNotes: Boolean(env.REQUEST_STAFF_EMAILS?.trim()), told: await letterSent(env.DB, id) }), problem ? 422 : 200);
+      const drafted = !isPost && url.searchParams.has('draft') && Boolean(suggestion?.reply) && mayRead(req);
+      const help = { ai: Boolean(env.AI), suggestion, text: drafted ? forReplyBox(suggestion!.reply!) : typed, drafted };
+      return staffHtml(pack, deskRequest(pack, staff, req, events, clocks, problem, user.canAct, requester, emails, files, place, { requestsOnly: user.requestsOnly, sharedNotes: Boolean(env.REQUEST_STAFF_EMAILS?.trim()), told: await letterSent(env.DB, id) }, help), problem ? status : 200);
     }
     return privateHtml(notFound(pack), 404);
   }
