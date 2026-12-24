@@ -5,7 +5,7 @@ import { handle, type Env } from '../src/index.ts';
 import { linkHome } from '../src/homes.ts';
 import { buildMap } from '../src/map-build.ts';
 import { inkOn, keepInside, onPolygon, shapeProblem, standsOn } from '../viewer/geo.js';
-import { along, crosses, sayArea, sayFill, sayLength, sayRise, trueScale, within } from '../viewer/sizes.js';
+import { along, crosses, sayArea, sayFill, sayLength, sayRise, trueGround, within } from '../viewer/sizes.js';
 import { mayFetch, sameForAll, type BuiltMap, type MapAudience, type MapManifest } from '../src/map.ts';
 import type { OutgoingEmail } from '../src/signin.ts';
 import type { Pack } from '../src/types.ts';
@@ -356,6 +356,10 @@ test('measuring adds up lengths and areas', () => {
   assert.equal(crosses(spots([0, 0], [4, 0], [0, 3])), false, 'a triangle has no sides that could cross');
   assert.equal(crosses(spots([0, 0], [10, 10], [10, 0], [0, 10])), true);
   assert.equal(crosses(spots([0, 0], [10, 0], [10, 10], [5, -2])), true, 'the side that closes the shape counts too');
+  assert.equal(crosses(spots([0, 0], [10, 0], [10, 10], [0, 10], [10, 0], [10, 10], [0, 10])), true, 'sides on top of each other count the ground twice');
+  assert.equal(crosses(spots([0, 0], [10, 0], [10, 10], [5, 0], [0, 10])), true, 'a corner on another side');
+  assert.equal(crosses(spots([0, 0], [10, 0], [10, 10], [5, 0.01], [0, 10])), false, 'but close to it is fine');
+  assert.equal(crosses(spots([0, 0], [5, 0], [10, 0], [10, 10], [0, 10])), false, 'and so is a corner in the middle of a straight side');
 });
 
 test('measuring undoes the stretch of a map projection', () => {
@@ -368,13 +372,20 @@ test('measuring undoes the stretch of a map projection', () => {
     return { origin: [-100, lat], toLocal: [[east * stretch, 0, 0], [0, north * stretch, 0]] };
   };
   const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-6, `${a} is not ${b}`);
-  near(trueScale(flat(40, 1)), 1);
-  near(trueScale(flat(40, 0.9996)), 1 / 0.9996);
-  near(trueScale(flat(0, 1.3)), 1 / 1.3);
-  // turning the area on the page changes nothing
+  // 30 m east and 40 m north on the ground, put through an area's own numbers and back
+  const back = (area: { origin: number[]; toLocal: number[][] }) => {
+    const { toLocal: [[ex, nx], [ey, ny]] } = area;
+    const { toLocal: [[e1], [, n1]] } = flat(area.origin[1], 1);
+    const [lon, lat] = [30 / e1, 40 / n1];
+    const p = trueGround(area)({ x: ex * lon + nx * lat, y: ey * lon + ny * lat });
+    near(p.x, 30);
+    near(p.y, 40);
+  };
+  for (const [lat, stretch] of [[40, 1], [40, 0.9996], [0, 1.3]]) back(flat(lat, stretch));
   const { origin, toLocal: [[a], [, d]] } = flat(40, 0.9996);
   const [c, s] = [Math.cos(0.4), Math.sin(0.4)];
-  near(trueScale({ origin, toLocal: [[a * c, -d * s, 7], [a * s, d * c, 9]] }), 1 / 0.9996);
+  back({ origin, toLocal: [[a * c, -d * s, 7], [a * s, d * c, 9]] }); // an area turned on the page
+  back({ origin, toLocal: [[a * 2, 0, 0], [0, d / 2, 0]] }); // one stretched more one way than the other
 });
 
 test('measuring says sizes the way people do', () => {
@@ -385,6 +396,7 @@ test('measuring says sizes the way people do', () => {
   assert.equal(sayArea(32.4 * FOOT ** 2), '32 sq ft');
   assert.equal(sayArea(1287 * FOOT ** 2), '1,290 sq ft');
   assert.equal(sayArea(21780 * FOOT ** 2), '21,800 sq ft (0.5 acres)');
+  assert.equal(sayArea(43700 * FOOT ** 2), '43,700 sq ft (1 acre)');
   assert.equal(sayFill(324 * FOOT ** 2, 1), '1 cubic yard');
   assert.equal(sayFill(1000 * FOOT ** 2, 3), '9.3 cubic yards');
   assert.equal(sayFill(36900 * FOOT ** 2, 3), '342 cubic yards');

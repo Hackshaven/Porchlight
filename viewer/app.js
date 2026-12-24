@@ -245,7 +245,7 @@ function connect() {
         walk(...spot);
       } else if (!measured(e) && !tapped(e)) tap(e);
     },
-    double: (e) => measuring() || tapped(e) || tapTwice(), // the first tap has measured already
+    double: (e) => measured(e, true) || tapped(e) || tapTwice(),
   });
   $('#stage').addEventListener('pointerdown', () => ($('#tip').hidden = true), { once: true });
   $('#card-close').onclick = () => {

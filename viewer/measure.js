@@ -10,7 +10,7 @@ import { $, cssVar, el } from './dom.js';
 import { points } from './labels.js';
 import { centered, ctl, distance, draw, height, marks } from './scene.js';
 import { area, now } from './state.js';
-import { along, crosses, sayArea, sayFill, sayLength, sayRise, trueScale, within } from './sizes.js';
+import { along, crosses, sayArea, sayFill, sayLength, sayRise, trueGround, within } from './sizes.js';
 
 const panel = $('#measuring');
 /** What has been tapped, as { x, y, z, ground }. It stays when the panel closes, until "Start over" or another area. */
@@ -48,20 +48,21 @@ function toggle(on) {
   centered();
 }
 
-function add(spot) {
+/** `quick` is the second of two quick taps. It is a spot of its own unless it landed on the first one. */
+function add(spot, quick) {
   const from = spots.at(-1);
   const near = (p, meters) => p && Math.hypot(p.x - spot.x, p.y - spot.y, p.z - spot.z) < meters;
   // the same spot again, or the first corner tapped to close the shape, which it does by itself
-  if (near(from, 0.05) || (closed() && near(spots[0], distance() * 0.015))) return;
+  if (near(from, quick ? distance() * 0.012 : 0.05) || (closed() && near(spots[0], distance() * 0.015))) return;
   spots.push(spot);
   redraw();
 }
 
 /** Uses a tap while measuring. */
-export function measured(e) {
+export function measured(e, quick) {
   if (!measuring()) return false;
   const spot = landed(e);
-  if (spot) add(spot);
+  if (spot) add(spot, quick);
   return true;
 }
 
@@ -84,22 +85,23 @@ function say() {
     of = area;
     spots = [];
   }
-  const k = trueScale(area);
+  const flat = trueGround(area);
+  const inside = closed() ? within(spots.map(flat)) : 0;
   const [a, b] = [spots[0], spots.at(-1)];
   let size = '';
   let more = NEXT[kind][spots.length];
-  if (closed() && crosses(spots)) more = 'Two sides cross, so this shape has no area. Undo the last corner or start over.';
+  if (closed() && crosses(spots)) more = 'Two sides cross or touch, so this shape has no area. Undo the last corner or start over.';
   else if (closed()) {
-    size = sayArea(within(spots) * k * k);
-    more = `${sayLength(along(round()) * k)} around the edge`;
+    size = sayArea(inside);
+    more = `${sayLength(along(round().map(flat)))} around the edge`;
   } else if (kind === 'line' && spots.length > 1) {
-    const run = along(spots) * k;
+    const run = along(spots.map(flat));
     size = sayLength(run);
     more = sayRise(b.z - a.z, a.ground && b.ground ? run : 0);
   }
   $('#measured').replaceChildren(...(size ? [el('strong', { textContent: size })] : []), el('span', { textContent: more }));
   $('#fill').hidden = kind !== 'area';
-  $('#yards').textContent = closed() && size ? sayFill(within(spots) * k * k, Number($('#deep').value)) : '';
+  $('#yards').textContent = closed() && size ? sayFill(inside, Number($('#deep').value)) : '';
   for (const b of panel.querySelectorAll('[data-measure]')) b.setAttribute('aria-pressed', b.dataset.measure === kind);
   for (const id of ['#measure-undo', '#measure-clear']) $(id).disabled = !spots.length;
 }
@@ -125,11 +127,11 @@ export function drawMeasure() {
   for (const p of spots) marks.append(Object.assign(el('i', { className: 'knot' }), { at: at(p) }));
   const ring = round();
   if (ring.length < 2) return;
-  const k = trueScale(area);
+  const flat = trueGround(area);
   const path = ring.flatMap((p, i) => {
     if (!i) return [];
     const q = ring[i - 1];
-    marks.append(Object.assign(el('div', { className: 'tag long', textContent: sayLength(along([q, p]) * k) }), { at: at(q).lerp(at(p), 0.5) }));
+    marks.append(Object.assign(el('div', { className: 'tag long', textContent: sayLength(along([q, p].map(flat))) }), { at: at(q).lerp(at(p), 0.5) }));
     return stretch(q, p);
   });
   if (closed() && !crosses(spots)) {
