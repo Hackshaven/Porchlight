@@ -34,7 +34,7 @@ Only the name of the service and the vendor are required. **Leave out what no do
 
 - **Contracts with the same name follow each other.** Call this year's and next year's "Landscaping" and they share a row, and the page knows that something is lined up. "Add the one that comes next" on a contract's page starts a new one with the same vendor and terms. One that starts more than 45 days before the other ends runs beside it instead.
 - **The last day to give notice** is the end date less the days of notice. For a contract that ends by itself there is nothing to stop, so none shows. A contract can still count days another way, such as from the day a letter arrives, so read it before you rely on the date.
-- **A year's cost** is worked out from a monthly, quarterly or yearly price, or a price for a contract of a year or less. A price for a whole job that has only a year counts toward that year's total and no later one.
+- **A year's cost** is worked out from a monthly, quarterly or yearly price, or a price for a contract of a year or less.
 - **Budget lines** are the numbers or names in the manager's financial report ([reports.md](reports.md)), so a contract can be set beside what was budgeted and spent.
 
 Staff add, change and archive contracts there, with the same history and the same stop when two people save at once as projects have. Contract dates don't go on the board calendar by themselves.
@@ -45,7 +45,7 @@ Add the contracts from earlier years under the same names as today's, and the Pr
 
 - **Prices are compared by the year.** A monthly price counts twelve times, and a price for a season counts once. Work billed by the hour has no yearly price, so put the rates in "About the price", in the same order every year, and they read down the page.
 - **A price nobody has found shows as unknown.** The next one is then compared with the last price known, and the page says which.
-- **Year of the price** is for a contract whose dates nobody knows but whose year is, such as a tree care program for 2025 or the returns for one tax year. It keeps the price in order without a made-up start or end. A later one for the same thing takes over from it when its own year or start arrives. A price with neither a date nor a year goes last, and nothing is compared with it.
+- **Year of the price** is for a contract whose dates nobody knows but whose year is, such as a tree care program for 2025 or the returns for one tax year. It keeps the price in order without a made-up start or end. A later one for the same thing takes over from it when its own year or start arrives. The Contracts page counts a price for a whole job toward its own year's total and no later one. A price with neither a date nor a year goes last, and nothing is compared with it.
 - **A higher price can be for more work.** The page can't tell, so say in "About the price" what was included.
 
 An earlier contract that a newer one took over from asks for nothing. One with nothing newer under the same name does, because the page can't know that the work is over: archive it instead.
