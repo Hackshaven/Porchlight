@@ -239,6 +239,11 @@ test('the request form can be filled in from a link', async () => {
   assert.match(more, /id="where" name="where"[^>]*value="By the &quot;kiosk&quot;"/);
   assert.match(more, /value="soon" checked/);
   for (const urgency of ['nope', 'toString']) assert.match(await open(`&urgency=${urgency}`), /value="routine" checked/, urgency);
+
+  // A kind with a form of its own is asked for there, unless the link brings something that form wouldn't get.
+  const where = async (query: string) => (await handle(new Request(`${origin}/request?kind=maintenance${query}`), { DB: demoLibrary() }, pack)).headers.get('location');
+  assert.equal(await where(''), '/forms/repair');
+  for (const query of ['&where=Mailbox', '&urgency=urgent']) assert.equal(await where(query), null, query);
 });
 
 test('a helper needs a short name', () => {

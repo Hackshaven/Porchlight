@@ -54,7 +54,7 @@ export async function demo(request: Request, env: WorkerEnv, now = new Date()): 
 
   if (SHARED.test(path)) return shared();
   // The helper reads the answers this visitor may have changed. Asking alone never starts a copy.
-  if (path === '/ask') return (await own()) ?? shared();
+  if (path === '/ask' || path.startsWith('/ask/')) return (await own()) ?? shared();
   if (path === DESK_PATH && reading) {
     const only = url.searchParams.get('as') === 'requests';
     return new Response(null, { status: 303, headers: { location: '/desk', 'cache-control': 'no-store', 'set-cookie': only ? cookie(DESK_COOKIE, REQUESTS_ONLY, COPY_HOURS * 3600) : cookie(DESK_COOKIE, '', 0) } });

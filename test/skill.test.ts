@@ -133,6 +133,9 @@ test('the guides are filled in from the pack', () => {
   assert.match(textOf(built, 'references/exterior-changes.md'), /a rowhome or a detached house[\s\S]*at least 45 days[\s\S]*\{\{site\}\}\/forms\/exterior-change/);
   assert.match(textOf(built, 'references/who-fixes-what.md'), /### Roof\n\n- Rowhome: shared\. The association replaces shingles\..* Source: Demo Declaration 2\.1\.\n- Detached house: the owner\./);
   assert.match(textOf(built, 'references/paint-colors.md'), /\*\*Building A\*\* \(2, 4, 6, 8 Orchard Lane\): Body: River Stone \(DEMO-101\);/);
+  assert.match(main, /never send the person to Sam Rivera with it\. The link \{\{site\}\}\/request\?to=board/);
+  assert.match(main, /If you can't open these files.*For a concern about Sam Rivera or the management company, give \{\{site\}\}\/request\?to=board instead/);
+  assert.match(textOf(built, 'references/send-a-request.md'), /If the link doesn't work.*When it's about Sam Rivera or the management company, give \{\{site\}\}\/request\?to=board/);
   const limits = /up to (\d+) files of (\d+) MB each/.exec(textOf(built, 'references/send-a-request.md'))!;
   assert.deepEqual([Number(limits[1]), Number(limits[2]) * 1_000_000], [FILE_LIMITS.perSend, FILE_LIMITS.eachBytes]);
   for (const f of built.files) {
@@ -154,7 +157,8 @@ test('a community with almost nothing in its pack still gets a whole helper', ()
   assert.match(all, /send the person to the board\./);
   assert.match(all, /\{\{site\}\}\/request\?kind=architectural/);
   assert.match(all, /the board can say how long it usually takes\./);
-  assert.match(all, /^description: "Unofficial helper .*Example City: East Side.*"$/m, 'a colon would end a plain line');
+  const quoted = /^description: (".*")$/m.exec(all)?.[1];
+  assert.match(JSON.parse(quoted!), /^Unofficial helper .*Example City: East Side/, 'a colon would end a plain line, so this one is quoted');
 });
 
 test("a community's notes go into the guide of the same name, and win", () => {

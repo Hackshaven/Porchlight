@@ -271,6 +271,8 @@ test("a visitor's edited answer shows on their site and in the AI's reading, and
   assert.match((await v.go('/faq?q=reindeer')).body, /1 answer matches/);
   await v.go('/ask', { q: 'Who shovels the snow?' });
   assert.match(read.at(-1)!, /reindeer/);
+  assert.match((await v.go('/ask/helper.txt')).body, /reindeer/, 'and in the helper they download');
+  assert.doesNotMatch((await other.go('/ask/helper.txt')).body, /reindeer/);
   assert.match((await v.go('/desk/answers')).body, /A new question/);
 });
 
