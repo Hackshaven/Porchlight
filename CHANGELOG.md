@@ -10,6 +10,7 @@ What each version of Porchlight changes, newest first, and whether there is anyt
 - **News and dates**: staff write announcements that show on the home page on the days they choose. A residents' calendar lists meetings and other dates, and people can follow it in Apple Calendar, Google Calendar or Outlook. The board's own calendar stays private: a meeting shows only when someone picks it. The home page can also show weather alerts from the National Weather Service ([docs/news.md](docs/news.md)).
 - **An icon for browser tabs and phone home screens**, from the pack's logo and, if there is one, `theme.art.icon`.
 - The manager's name, email and phone are at the foot of every page, and phone numbers in the emergency text can be tapped to call.
+- **The demo shows where photos and PDFs go**: forms in the public demo have the box for files, switched off with a note. Sites are unchanged.
 - A link to the request form can also fill in the place and how soon ([docs/requests.md](docs/requests.md#how-it-works)). The helper uses it.
 - Headings that fold open have an arrow again, and links that look like buttons keep their text color under the pointer.
 

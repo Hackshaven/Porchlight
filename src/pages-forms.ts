@@ -125,14 +125,14 @@ function fieldHtml(pack: Pack, f: FormField, typed: Typed, conditions: Condition
 }
 
 /** A form's own questions, and the CSS that shows the right ones. */
-function questions(pack: Pack, def: FormDef, typed: Typed, uploads: boolean): { html: string; style: string; unchecked: string } {
+function questions(pack: Pack, def: FormDef, typed: Typed, uploads: boolean, filesOff: string): { html: string; style: string; unchecked: string } {
   const conditions = new Conditions(def);
   const html = def.sections
     .map((s, i) => {
       const { cls, note } = conditions.use(s.only);
       const fields = s.fields.map((f) => {
         if (f.type !== 'files') return fieldHtml(pack, f, typed, conditions, !s.only);
-        return uploads ? fileField(plainWords(f.label), f.hint || 'Optional.') : `<p class="card"><strong>${e(plainWords(f.label))}.</strong> ${inline(f.hint || '')} <span class="noprint">The manager will tell you where to send these.</span></p>`;
+        return uploads || filesOff ? fileField(plainWords(f.label), f.hint || 'Optional.', filesOff) : `<p class="card"><strong>${e(plainWords(f.label))}.</strong> ${inline(f.hint || '')} <span class="noprint">The manager will tell you where to send these.</span></p>`;
       });
       return `<section class="form-part${cls}"${s.title ? ` aria-labelledby="part-${i}"` : ''}>${s.title ? `<h2 id="part-${i}">${e(s.title)}</h2>` : ''}${note}${s.text ? `<p>${inline(s.text)}</p>` : ''}${fields.join('')}</section>`;
     })
@@ -183,6 +183,8 @@ export interface FillIn {
   /** Safe HTML: the check that the sender is a person. */
   check: string;
   uploads: boolean;
+  /** Without uploads, shows the box for files switched off, with this note. */
+  filesOff?: string;
   emailsSender: boolean;
   aiHelps?: boolean;
 }
@@ -201,7 +203,7 @@ function earlierNote(pack: Pack, form: LiveForm, fill: FillIn): string {
 export function fillPage(pack: Pack, form: LiveForm, fill: FillIn): string {
   const { def } = form;
   const isRequest = def.becomes === 'request';
-  const { html, style, unchecked } = questions(pack, def, fill.typed, fill.uploads);
+  const { html, style, unchecked } = questions(pack, def, fill.typed, fill.uploads, fill.filesOff || '');
   const picked = fill.typed.home?.[0];
   const home = !perHome(def)
     ? ''
