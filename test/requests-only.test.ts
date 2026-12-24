@@ -254,7 +254,7 @@ test('every staff action looks again, as it saves, whether a requests-only sign-
 
   // The board's click lands between the manager's check and the save.
   const between = (after: () => Promise<unknown>) => ({ prepare: db.prepare.bind(db), batch: async (s: Parameters<typeof db.batch>[0]) => (await after(), db.batch(s)) }) as typeof db;
-  const actions: StaffAction[] = [{ action: 'reply', text: 'Hello' }, { action: 'note', text: 'Hello' }, { action: 'status', status: 'closed' }, { action: 'stop-clock', clockId: clock }];
+  const actions: StaffAction[] = [{ action: 'reply', text: 'Hello' }, { action: 'note', text: 'Hello' }, { action: 'status', status: 'closed' }, { action: 'stop-clock', clockId: clock }, { action: 'sort', kind: 'architectural', urgency: 'soon', partId: '' }];
   for (const a of actions) {
     await db.prepare('UPDATE requests SET board_only = NULL').run();
     let kept = '';

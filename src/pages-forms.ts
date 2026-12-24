@@ -12,7 +12,7 @@ import {
   type About, type AnswerRow, type LiveForm, type Total, type Typed,
 } from './forms.ts';
 import type { HomeRow } from './homes.ts';
-import { answerList, atDesk, emergencyNote, fileField, problemsBox, stampText } from './pages-requests.ts';
+import { AI_HELPS, answerList, atDesk, emergencyNote, fileField, problemsBox, stampText } from './pages-requests.ts';
 import { SPOT_STYLE, spotField, spotScript } from './pages-spot.ts';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
@@ -184,6 +184,7 @@ export interface FillIn {
   check: string;
   uploads: boolean;
   emailsSender: boolean;
+  aiHelps?: boolean;
 }
 
 function earlierNote(pack: Pack, form: LiveForm, fill: FillIn): string {
@@ -210,7 +211,7 @@ export function fillPage(pack: Pack, form: LiveForm, fill: FillIn): string {
   const about = aboutFields(def, fill.typed, false, isRequest && fill.emailsSender ? "We'll email you the private link and any updates." : '');
   const days = def.kind === 'architectural' ? pack.community.clocks?.architecturalDecisionDays : undefined;
   const after = isRequest
-    ? `Your request goes to the board and the manager. You'll get a private link to follow it and add details.${days ? ` The board has ${days} days to decide once the application is complete.` : ''}`
+    ? `Your request goes to the board and the manager. You'll get a private link to follow it and add details.${days ? ` The board has ${days} days to decide once the application is complete.` : ''}${fill.aiHelps ? ` ${AI_HELPS}` : ''}`
     : 'Only the board and the manager see who sent each answer.';
   const upload = isRequest && fill.uploads && def.sections.some((s) => s.fields.some((f) => f.type === 'files'));
   const paper = isRequest || !perHome(def);

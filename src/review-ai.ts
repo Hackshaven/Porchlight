@@ -53,8 +53,8 @@ function withoutSender(text: string, name: string, place: string): string {
   return out;
 }
 
-/** The request as the AI reads it: what it says about the change, then what its sender wrote `later`, without names, addresses or contact details. */
-export function requestWords(pack: Pack, req: Pick<RequestRow, 'body' | 'form_id' | 'contact_name' | 'where_text'>, answers: Answer[], later: string[] = []): string {
+/** The request as the AI reads it: what it says about the change, then what its sender wrote `later` under `heading`, without names, addresses or contact details. */
+export function requestWords(pack: Pack, req: Pick<RequestRow, 'body' | 'form_id' | 'contact_name' | 'where_text'>, answers: Answer[], later: string[] = [], heading = 'What the owner added later, newest last:'): string {
   const lines = [
     ownWords(req, answers) ?? '',
     ...answers.filter((a) => a.type !== 'agree' && a.type !== 'spot' && !PERSONAL.test(a.label)).map((a) => `${plainWords(a.label)} ${answerText(a)}`),
@@ -63,7 +63,7 @@ export function requestWords(pack: Pack, req: Pick<RequestRow, 'body' | 'form_id
   const known = [pack.community.name, pack.community.shortName, ...(pack.paint?.colors || []).map((c) => c.name), ...(pack.community.homeTypes || []).map((t) => t.label)];
   const [first, after] = cleanTexts([lines.join('\n'), later.join('\n\n')].map(withoutContacts), { known }).map(({ text }) => withoutSender(text, req.contact_name || '', req.where_text || ''));
   // A long exchange keeps its newest part, which corrects what came before.
-  return first.slice(0, REQUEST_LENGTH) + (after.trim() ? `\n\nWhat the owner added later, newest last:\n${after.slice(-LATER_LENGTH)}` : '');
+  return first.slice(0, REQUEST_LENGTH) + (after.trim() ? `\n\n${heading}\n${after.slice(-LATER_LENGTH)}` : '');
 }
 
 const DECIDED = '(?:approved|denied|rejected|granted|refused)';
