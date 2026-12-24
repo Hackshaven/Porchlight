@@ -38,7 +38,8 @@ export interface Community {
   name: string;
   shortName: string;
   place: string;
-  lawPack: string;
+  /** A folder under packs/law with the state's clocks and rules, such as us-co. Leave it out where there is none yet. */
+  lawPack?: string;
   /** IANA time zone for deadlines, such as America/Denver. Defaults to UTC. */
   timeZone?: string;
   homeTypes: HomeType[];
@@ -640,6 +641,8 @@ export interface Pack {
   faq?: string;
   pages: Record<string, string>;
   law?: LawPack;
+  /** The Porchlight version this was built with, shown at the foot of the staff pages. */
+  version?: string;
   /** Set when the pack has a library.json. The documents themselves live in the records database. */
   library?: { documents: number };
   /** Optional artwork from the pack folder: logo.svg (header) and hero.svg (bottom of the home page banner). */

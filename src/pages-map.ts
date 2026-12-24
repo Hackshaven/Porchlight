@@ -51,7 +51,7 @@ ${tool('out', 'Zoom out', icon('minus', 22))}
 ${tool('left', 'Turn left', icon('turnLeft', 22))}
 ${tool('right', 'Turn right', icon('turnRight', 22))}
 ${tool('top', 'Look from above', 'Above')}
-${tool('home', 'Show the whole area again', 'Reset')}
+${tool('home', 'Reset: show the whole area again', 'Reset')}
 <button type="button" id="full" aria-pressed="false" title="Fill the screen">${icon('expand', 22)}<span>Full screen</span></button>
 </div>
 <section id="card" class="panel detail" aria-live="polite" aria-labelledby="card-title" hidden>

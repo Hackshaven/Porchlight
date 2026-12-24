@@ -5,11 +5,14 @@
 //
 // Both checkouts need `npm ci` first. Open report.html in the output folder. A changed
 // picture is something to look at, not a failure: the script fails only when a page
-// doesn't load, or gets wider than the screen when it wasn't before.
+// doesn't load, gets wider than the screen when it wasn't before, or has a barrier for
+// people with disabilities that axe can find (WCAG 2.2, levels A and AA).
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
+import type axeCore from 'axe-core';
 import { chromium, type Browser, type Page } from 'playwright-core';
 
 /**
@@ -135,6 +138,8 @@ interface Shot {
   status: number;
   png: Buffer;
   tooWide: boolean;
+  /** What axe found that breaks WCAG 2.2 at level A or AA. */
+  barriers: string[];
 }
 
 interface Result {
@@ -149,6 +154,7 @@ interface Result {
 const args = process.argv.slice(2);
 const option = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 const root = resolve(import.meta.dirname, '..');
+const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 const before = option('--before') && resolve(option('--before')!);
 const out = resolve(option('--out') || join(root, 'dist', 'screenshots'));
 
@@ -196,10 +202,20 @@ async function serve(dir: string, port: number): Promise<{ url: string; stop: ()
   throw new Error(`The demo in ${dir} didn't start.\n${log}`);
 }
 
+/** Runs axe on the open page, for the parts of WCAG 2.2 A and AA that a program can check. */
+async function barriers(page: Page): Promise<string[]> {
+  await page.evaluate(AXE);
+  return page.evaluate(async () => {
+    const { violations } = await (window as unknown as { axe: typeof axeCore }).axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] });
+    return violations.map((v) => `${v.help} (${v.id}), ${v.nodes.length} place(s), such as ${v.nodes[0].html.slice(0, 160)}`);
+  });
+}
+
 /** Every page at every size, keyed like "home-desktop". */
-async function photograph(browser: Browser, url: string): Promise<Map<string, Shot>> {
+async function photograph(browser: Browser, url: string, check = false): Promise<Map<string, Shot>> {
   const shots = new Map<string, Shot>();
-  for (const size of SIZES) {
+  // Both sizes at once. Each has cookies of its own, and so a copy of the demo of its own.
+  await Promise.all(SIZES.map(async (size) => {
     const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, isMobile: size.name === 'phone', reducedMotion: 'reduce' });
     const page = await context.newPage();
     let signedIn = false;
@@ -232,10 +248,11 @@ async function photograph(browser: Browser, url: string): Promise<Map<string, Sh
         status: response?.status() ?? 0,
         png: await page.screenshot({ fullPage: true, animations: 'disabled' }),
         tooWide: await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth),
+        barriers: check ? await barriers(page) : [],
       });
     }
     await context.close();
-  }
+  }));
   return shots;
 }
 
@@ -309,7 +326,7 @@ try {
   const visit = async (dir: string, port: number) => {
     const server = await serve(dir, port);
     servers.push(server);
-    return photograph(browser, server.url);
+    return photograph(browser, server.url, dir === root);
   };
   const [after, older] = await Promise.all([visit(root, 8801), before ? visit(before, 8802) : new Map<string, Shot>()]);
 
@@ -323,6 +340,7 @@ try {
       const result: Result = { key, title: `${p.title}, ${size.title.toLowerCase()}`, state: was ? (is ? 'same' : 'gone') : 'new', share: 0, problems: [] };
       if (!is) result.problems.push(`The page answered ${a.status} instead of ${expected}`);
       if (a.tooWide && !(was && b!.tooWide)) result.problems.push('The page is wider than the screen');
+      result.problems.push(...a.barriers);
       writeFileSync(join(out, `${key}.after.png`), a.png);
       if (was) {
         const { share, diff } = await compare(table, b!.png, a.png);

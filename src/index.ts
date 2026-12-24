@@ -191,6 +191,8 @@ const SECURITY_HEADERS: Record<string, string> = {
     "form-action 'self'",
   ].join('; '),
   'x-content-type-options': 'nosniff',
+  // Browsers ignore this on http://localhost.
+  'strict-transport-security': 'max-age=31536000',
   'referrer-policy': 'strict-origin-when-cross-origin',
   'permissions-policy': 'camera=(), microphone=(), geolocation=()',
 };
@@ -1085,8 +1087,10 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
   switch (path) {
     case '/':
       return html(porch(pack));
-    case '/explorer':
-      return html(explorer(pack, url));
+    case '/explorer': {
+      const page = explorer(pack, url);
+      return page ? html(page) : html(notFound(pack), 404);
+    }
     case '/paint': {
       const page = paint(pack);
       return page ? html(page) : html(notFound(pack), 404);

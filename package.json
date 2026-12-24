@@ -19,12 +19,14 @@
     "library": "node scripts/build-library.ts",
     "weather": "node scripts/weather.ts",
     "flood-map": "node scripts/flood-map.ts",
+    "backup": "node scripts/backup.ts",
     "deny-check": "node scripts/check-deny-list.ts"
   },
   "dependencies": {
     "postal-mime": "^4.3.0"
   },
   "devDependencies": {
+    "axe-core": "^4.14.1",
     "esbuild": "0.28.2",
     "pdfjs-dist": "6.5.438",
     "playwright-core": "^1.63.0",

@@ -19,8 +19,9 @@ const STYLE = `<style>
 .demobar .side .btn{min-height:44px}
 .demobar form{margin:4px 0}
 .pkg td:first-child,.pkg th[scope=row]{white-space:nowrap}
+.pkg td a,.pkg th a{display:flex;align-items:center;min-height:28px}
 @media (max-width:820px){.demobar{font-size:14px}.demobar p{margin:4px 0;line-height:1.4}.demobar .wrap{padding-top:4px;padding-bottom:0}.demobar .side .wrap{padding-bottom:4px}}
-@media (max-width:820px){.pkg td:first-child,.pkg th[scope=row]{white-space:normal}.pkg table{min-width:680px}}
+@media (max-width:820px){.pkg td:first-child,.pkg th[scope=row]{white-space:normal}.pkg td a,.pkg th a{min-height:44px}.pkg table{min-width:680px}}
 </style>`;
 
 /** Puts the demo bar at the top of a page. `side` is safe HTML about this page, if there is something to say. */
@@ -106,8 +107,8 @@ export function aboutPage(pack: Pack, packFiles: string[]): string {
   const rows = PACKAGE.filter((p) => packFiles.some((f) => p.match.test(f)))
     .map((p) => {
       const own = packFiles.filter((f) => p.match.test(f));
-      const links = own.map((f) => `<a href="${e(files(f))}">${e(f)}</a>`).join('<br>');
-      return `<tr><th scope="row">${links}${p.required ? '<br><span class="badge">Required</span>' : ''}</th><td>${e(p.does)}</td><td>${e(p.gather)}</td><td>${p.see.map(([label, href]) => `<a href="${e(href)}">${e(label)}</a>`).join('<br>')}</td></tr>`;
+      const links = own.map((f) => `<a href="${e(files(f))}">${e(f)}</a>`).join('');
+      return `<tr><th scope="row">${links}${p.required ? '<span class="badge">Required</span>' : ''}</th><td>${e(p.does)}</td><td>${e(p.gather)}</td><td>${p.see.map(([label, href]) => `<a href="${e(href)}">${e(label)}</a>`).join('')}</td></tr>`;
     })
     .join('');
   const others = packFiles.filter((f) => !PACKAGE.some((p) => p.match.test(f)));

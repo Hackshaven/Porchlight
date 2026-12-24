@@ -1,0 +1,175 @@
+// Copies the records database into one SQL file, and the private files into a folder.
+//
+//   npm run backup -- --remote --config ../my-settings/wrangler.jsonc --out ../backups/2027-01-31.sql
+//   npm run backup -- --remote --config ... --out ... --files ../backups/files --bucket my-private-files
+//
+// `--local` copies the database `npm run dev` uses instead. The copy holds people's names, addresses
+// and requests, so keep it somewhere private and never in git. docs/running.md says how to put one back.
+//
+// Cloudflare's own `wrangler d1 export` can't copy this database, because document search uses a
+// virtual table. What a deploy or a daily job puts back by itself is left out (see SKIP).
+
+import { execFile } from 'node:child_process';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { fileKey } from '../src/files.ts';
+import { questionFileKey } from '../src/question-files.ts';
+import { recordingKey } from '../src/recordings.ts';
+
+type Row = Record<string, string | number | null>;
+/** Runs some statements at once and gives back the rows of each. */
+export type Query = (statements: string[]) => Promise<Row[][]>;
+
+/** Tables that fill themselves again: the documents, the weather, and sign-ins that would have run out. */
+const SKIP = /^(sqlite_|_cf_|d1_migrations$|library_|weather_days$|weather_facts$|sessions$|signin_attempts$)/;
+
+// D1 takes statements of up to 100,000 bytes, so a longer row is written in pieces.
+const STATEMENT = 90_000;
+const PIECE = 20_000;
+const PAGE = 250;
+
+const name = (s: string) => `"${s.replace(/"/g, '""')}"`;
+
+function literal(v: string | number | null): string {
+  if (v === null || v === undefined) return 'NULL';
+  if (typeof v === 'number') return String(v);
+  // A NUL would end the statement early.
+  if (v.includes('\0')) return `CAST(X'${Buffer.from(v).toString('hex')}' AS TEXT)`;
+  return `'${v.replace(/'/g, "''")}'`;
+}
+
+/** Cuts a text into pieces without cutting a character in two. */
+function pieces(text: string): string[] {
+  const out: string[] = [];
+  for (let at = 0; at < text.length; ) {
+    let end = Math.min(at + PIECE, text.length);
+    if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1])) end--;
+    out.push(text.slice(at, end));
+    at = end;
+  }
+  return out;
+}
+
+/** The statements that put one row back. */
+export function rowSql(table: string, { rowid, ...row }: Row): string[] {
+  const columns = Object.keys(row);
+  const insert = (values: Row) => `INSERT INTO ${name(table)} (rowid, ${columns.map(name).join(', ')}) VALUES (${[rowid, ...columns.map((c) => values[c])].map(literal).join(', ')});`;
+  const whole = insert(row);
+  if (Buffer.byteLength(whole) <= STATEMENT) return [whole];
+  const long = columns.filter((c) => typeof row[c] === 'string' && (row[c] as string).length > 2_000);
+  return [
+    insert({ ...row, ...Object.fromEntries(long.map((c) => [c, ''])) }),
+    ...long.flatMap((c) => pieces(row[c] as string).map((p) => `UPDATE ${name(table)} SET ${name(c)} = ${name(c)} || ${literal(p)} WHERE rowid = ${rowid};`)),
+  ];
+}
+
+export interface Backup {
+  sql: string;
+  /** How many rows came from each table that has any. */
+  rows: Record<string, number>;
+  /** Where the private files are in the bucket. */
+  files: string[];
+}
+
+/** Reads every record. `now` goes in the first line of the file. */
+export async function backup(query: Query, now = new Date()): Promise<Backup> {
+  const [tables, applied] = await query([
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND sql NOT LIKE 'CREATE VIRTUAL%' ORDER BY rowid",
+    "SELECT name FROM sqlite_master WHERE name = 'd1_migrations'",
+  ]);
+  const last = applied.length ? (await query(['SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1']))[0][0]?.name : undefined;
+  const names = tables.map((t) => String(t.name)).filter((t) => !SKIP.test(t));
+
+  // Counted all at once, so a request that comes in halfway is left out whole.
+  const sizes = await query(names.map((t) => `SELECT COUNT(*) AS n, MAX(rowid) AS top FROM ${name(t)}`));
+  const page = (t: string, after: number, top: number) => `SELECT rowid AS rowid, * FROM ${name(t)} WHERE rowid > ${after} AND rowid <= ${top} ORDER BY rowid LIMIT ${PAGE}`;
+  const found = new Map<string, Row[]>(names.map((t) => [t, []]));
+  let left = names.map((t, i) => ({ t, after: -1, top: Number(sizes[i][0].top ?? -1) })).filter((x) => x.top >= 0);
+  while (left.length) {
+    // A few tables in each go, so no answer gets too big.
+    const few = left.slice(0, 8);
+    const answers = await query(few.map((x) => page(x.t, x.after, x.top)));
+    const more = few.filter((x, i) => {
+      found.get(x.t)!.push(...answers[i]);
+      if (answers[i].length < PAGE) return false;
+      x.after = Number(answers[i].at(-1)!.rowid);
+      return true;
+    });
+    left = [...more, ...left.slice(8)];
+  }
+
+  const rows = Object.fromEntries([...found].filter(([, r]) => r.length).map(([t, r]) => [t, r.length]));
+  const of = (t: string) => (found.get(t) || []).filter((r) => !r.removed_at);
+  return {
+    sql: [
+      `-- Porchlight records, copied ${now.toISOString().slice(0, 19)}Z${last ? `, after migration ${last}` : ''}. Private: this names people.`,
+      '-- To put them back, see "Backups" in docs/running.md.',
+      'PRAGMA defer_foreign_keys = true;',
+      ...[...found].flatMap(([t, r]) => r.flatMap((row) => rowSql(t, row))),
+      '',
+    ].join('\n'),
+    rows,
+    files: [
+      ...of('request_files').map((f) => fileKey(String(f.request_id), String(f.id))),
+      ...of('board_question_files').map((f) => questionFileKey(Number(f.question_id), String(f.id))),
+      ...of('board_recordings').map((f) => recordingKey(String(f.id))),
+    ],
+  };
+}
+
+const USAGE = 'Usage: npm run backup -- --remote|--local --config <your wrangler.jsonc> --out <file.sql> [--files <folder> --bucket <its name>]';
+
+async function main(args: string[]): Promise<void> {
+  const option = (flag: string) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
+  const where = args.includes('--remote') ? '--remote' : args.includes('--local') ? '--local' : undefined;
+  const [out, folder, bucket] = [option('--out'), option('--files'), option('--bucket')];
+  if (!where || !out || Boolean(folder) !== Boolean(bucket)) throw new Error(USAGE);
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const config = resolve(option('--config') || join(root, 'wrangler.jsonc'));
+  if (existsSync(out)) throw new Error(`${out} is already there. Name a new file, so an older copy isn't lost.`);
+
+  const run = promisify(execFile);
+  const wrangler = async (...rest: string[]) =>
+    (await run(join(root, 'node_modules', '.bin', 'wrangler'), [...rest, where, '--config', config], { maxBuffer: 512 * 1024 * 1024 }).catch((err: Error & { stdout?: string; stderr?: string }) => {
+      throw new Error(`wrangler couldn't do it:\n${[err.stderr, err.stdout].filter(Boolean).join('\n').slice(0, 2_000) || err.message}`);
+    })).stdout;
+  const query: Query = async (statements) => {
+    const answer = JSON.parse(await wrangler('d1', 'execute', 'DB', '--json', '--command', statements.join('; '))) as Array<{ results: Row[] }>;
+    if (answer.length !== statements.length) throw new Error(`Asked the database ${statements.length} things and got ${answer.length} answers.`);
+    return answer.map((a) => a.results);
+  };
+
+  const copy = await backup(query);
+  mkdirSync(dirname(resolve(out)), { recursive: true });
+  writeFileSync(out, copy.sql, { mode: 0o600, flag: 'wx' });
+  const total = Object.values(copy.rows).reduce((a, b) => a + b, 0);
+  console.log(`Wrote ${out}: ${total} rows from ${Object.keys(copy.rows).length} tables.`);
+
+  if (!folder) {
+    if (copy.files.length) console.log(`Not copied: ${copy.files.length} photo(s), PDF(s) or recording(s). Add --files <folder> --bucket <its name> for those.`);
+    return;
+  }
+  const missing: string[] = [];
+  let kept = 0;
+  for (const key of copy.files) {
+    const path = join(folder, key);
+    // Files never change once they are stored, so an earlier copy still holds.
+    if (existsSync(path)) {
+      kept++;
+      continue;
+    }
+    mkdirSync(dirname(path), { recursive: true });
+    await wrangler('r2', 'object', 'get', `${bucket}/${key}`, '--file', path).catch(() => missing.push(key));
+  }
+  console.log(`Copied ${copy.files.length - kept - missing.length} file(s) to ${folder}${kept ? `; ${kept} were there already` : ''}.`);
+  if (missing.length) throw new Error(`${missing.length} file(s) didn't copy:\n${missing.map((m) => `  - ${m}`).join('\n')}`);
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main(process.argv.slice(2)).catch((err: Error) => {
+    console.error(err.message);
+    process.exit(1);
+  });
+}

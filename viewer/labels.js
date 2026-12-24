@@ -19,7 +19,8 @@ export function pin(at, x, y, { color = '#555555', text, label, f, open }) {
   const sign = el('span', { textContent: text });
   sign.style.color = inkOn(color);
   const m = el('button', { className: 'dot', type: 'button' }, dot, sign);
-  m.setAttribute('aria-label', label);
+  // The number on the pin is part of its name, so someone can say what they see.
+  m.setAttribute('aria-label', label.startsWith(`${text}.`) ? label : `${text}. ${label}`);
   m.at = at;
   m.f = f;
   m.onclick = () => {

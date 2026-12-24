@@ -253,11 +253,33 @@ export function hasForms(pack: Pack): boolean {
   return (pack.forms || []).some((f) => f.who !== 'staff');
 }
 
+/** Whether the pack says who looks after anything, for "Who fixes this?". */
+export function hasFixes(pack: Pack): boolean {
+  return Boolean(pack.maintenance?.parts?.length);
+}
+
+// A wide table scrolls sideways on a phone. Not every browser lets the arrow keys scroll a box, so one
+// with nothing in it to land on gets a tab stop, named after its caption or the heading above it.
+const TABLE = /<div class="(table-wrap[^"]*)">([\s\S]*?)<\/table>/g;
+const CAN_FOCUS = /<(a|button|input|select|textarea|summary)\b/;
+function scrollableTables(body: string): string {
+  if (!body.includes('table-wrap')) return body;
+  return body.replace(TABLE, (all: string, cls: string, inside: string, at: number) => {
+    if (CAN_FOCUS.test(inside)) return all;
+    const caption = /<caption[^>]*>([\s\S]*?)<\/caption>/.exec(inside)?.[1];
+    const heading = caption ?? [...body.slice(0, at).matchAll(/<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/g)].pop()?.[1] ?? '';
+    // Already escaped for the page, so only its tags go.
+    const name = heading.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim() || 'Table';
+    return `<div class="${cls}" tabindex="0" role="group" aria-label="${name}">${inside}</table>`;
+  });
+}
+
 export function layout(pack: Pack, title: string, path: string, body: string, head?: PageHead, style = ''): string {
   const c = pack.community;
   const nav: Array<[string, string]> = [['/', 'Home'], ['/request', 'Send a request']];
   if (hasForms(pack)) nav.push(['/forms', 'Forms']);
-  nav.push(['/explorer', 'Who fixes this?'], ['/faq', 'Questions']);
+  if (hasFixes(pack)) nav.push(['/explorer', 'Who fixes this?']);
+  nav.push(['/faq', 'Questions']);
   if (pack.library && c.assistant) nav.push(['/ask', `Ask ${c.assistant.name}`]);
   if (pack.library) nav.push(['/library', 'Documents']);
   if (pack.paint) nav.push(['/paint', 'Paint colors']);
@@ -285,8 +307,8 @@ ${fonts}
 <body>
 <a class="skip" href="#content">Skip to content</a>
 <header class="site"><div class="wrap"><a class="brandname" href="/">${logo}<span>${e(c.name)}</span></a><nav class="main" aria-label="Main">${navHtml}</nav>${portalPill}${homePill}</div></header>
-${head ? pageHead(pack, head) : ''}${body}
-${pack.theme.art?.footer ? picture(pack, pack.theme.art.footer.file, '', 'class="footer-sky" loading="lazy"') : ''}<footer class="site"><div class="wrap"><p>${e(c.disclaimer)}${portal}</p><p>Runs on <a href="${SOURCE_URL}">Porchlight</a>, open-source software for neighborhood associations.</p></div></footer>
+${head ? pageHead(pack, head) : ''}${scrollableTables(body)}
+${pack.theme.art?.footer ? picture(pack, pack.theme.art.footer.file, '', 'class="footer-sky" loading="lazy"') : ''}<footer class="site"><div class="wrap"><p>${e(c.disclaimer)}${portal}</p><p>Runs on <a href="${SOURCE_URL}">Porchlight</a>${path.startsWith('/desk') && pack.version ? ` ${e(pack.version)}` : ''}, open-source software for neighborhood associations.</p></div></footer>
 </body>
 </html>`;
 }
@@ -349,9 +371,11 @@ export function porch(pack: Pack): string {
     `<li><a class="feature${cls}" href="${e(href)}">${media}<div class="body"><strong>${e(title)}</strong><span>${e(text)}</span><span class="go">${e(go)}</span></div></a></li>`;
   const viewPic = views[0] ? picture(pack, views[0].file, '', 'class="photo"') : '';
   const avatar = c.assistant?.avatar ? picture(pack, c.assistant.avatar, '', 'class="avatar"') : '';
+  const answers = feature('/faq', 'Questions and answers', 'Rules, requests, meetings and dues, in plain language with sources.', 'Read the answers', `<div class="media">${icon('question', 64)}</div>`);
+  const fixes = hasFixes(pack);
   const features = [
     feature('/request', 'Send a request', 'A repair, an exterior change, a records request or a question. You get a private link to follow it.', 'Start a request', `<div class="media warm">${icon('send', 64)}</div>`),
-    feature(
+    fixes && feature(
       '/explorer',
       'Who fixes this?',
       viewPic ? 'Tap a part of a real building to see who looks after it and whether a change needs approval.' : 'Pick a part of your home to see who looks after it and whether a change needs approval.',
@@ -359,12 +383,14 @@ export function porch(pack: Pack): string {
       `<div class="media">${viewPic || icon('house', 64)}</div>`,
       viewPic ? ' photo' : '',
     ),
+    // Without "Who fixes this?" the answers take its place beside Ask.
+    hasAsk && !fixes && answers,
     hasAsk
       ? feature('/ask', `Ask ${c.assistant!.name}`, 'Type a question and get a short answer from the documents, with the page each point comes from.', 'Ask a question', `<div class="media">${avatar || icon('chat', 64)}</div>`)
-      : feature('/faq', 'Questions and answers', 'Rules, requests, meetings and dues, in plain language with sources.', 'Read the answers', `<div class="media">${icon('question', 64)}</div>`),
-  ].join('');
+      : answers,
+  ].filter(Boolean).join('');
   const tiles: Array<[string, string, string, IconName | string]> = [];
-  if (hasAsk) tiles.push(['/faq', 'Questions and answers', 'Rules, meetings and dues in plain language.', 'question']);
+  if (hasAsk && fixes) tiles.push(['/faq', 'Questions and answers', 'Rules, meetings and dues in plain language.', 'question']);
   if (hasForms(pack)) tiles.push(['/forms', 'Forms', 'Fill one in online, or print it.', 'form']);
   if (pack.library) tiles.push(['/library', 'Documents', 'Search the governing documents. Every result names its page.', 'book']);
   if (pack.paint) {
@@ -523,7 +549,9 @@ ${divider(pack)}<p class="label" style="text-transform:none;letter-spacing:0">${
 </div></main>`;
 }
 
-export function explorer(pack: Pack, url: URL): string {
+/** "Who fixes this?", or null when the pack says nothing about it. */
+export function explorer(pack: Pack, url: URL): string | null {
+  if (!hasFixes(pack)) return null;
   const types = pack.community.homeTypes;
   const parts = pack.maintenance?.parts || [];
   const views = (pack.maintenance?.views || []).filter((v) => pack.art?.[v.file] && types.some((t) => t.id === v.homeType));
