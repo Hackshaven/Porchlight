@@ -30,7 +30,7 @@ The front page of the board room has a card from 60 days before the deadline unt
 
 `/desk/board/records/requests` is a log of who asked to see what, by when they had to have an answer, what they got, and what was held back and why.
 
-Requests sent [on the site](requests.md) show here by themselves, with the deadline they have on the desk. Answer the owner there, then press **Write down the answer**. **Write one down** is for a request that came by email, by letter or in person. Its deadline is worked out from the day it came.
+Requests sent [on the site](requests.md) show here by themselves, with the deadline they have on the desk. Answer the owner there, then press **Write down the answer**. The day it came and its deadline stay the desk's. **Write one down** is for a request that came by email, by letter or in person. Its deadline is worked out from the day it came.
 
 When something was held back, the form offers the law pack's reasons: what the association has to hold back, and what it may. Name the records in the notes without saying what is in them.
 
@@ -38,7 +38,7 @@ When something was held back, the form offers the law pack's reasons: what the a
 
 Finished requests stay on the log. **Take it off the log** is for one that was added by mistake, or twice: the numbers stop counting it, and the page says how many were left out that way.
 
-A request written down here gets a card on the front page two weeks before its answer is due. One from the site has a clock on the desk, which already has a card. Where the law sets a cost for leaving a certified letter unanswered, the card and the request say from which day.
+A request written down here gets a card on the front page two weeks before its answer is due. One from the site gets its card from the clock on the desk while that runs. Where the law sets a cost for leaving a certified letter unanswered, the card and the request say from which day, and that any fee has to be paid first.
 
 Business days skip weekends but not holidays, as [the desk's clocks](requests.md) do.
 

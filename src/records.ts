@@ -237,8 +237,11 @@ export async function siteRequest(db: Database, id: string): Promise<SiteRequest
   return db.prepare(`${SITE} AND r.id = ?`).bind(id).first<SiteRequest>();
 }
 
+/** What the desk already knows about one sent on the site. Its deadline counts from that day, so the form doesn't ask for it. */
+export const sentValues = (pack: Pack, s: SiteRequest) => ({ asked_on: dayOf(timeZoneOf(pack), s.created_at), came: 'site' }) as const;
+
 function viewOf(pack: Pack, day: string, row: RecordsRow | null, request: SiteRequest | null): RecordsView {
-  const asked = row?.asked_on || dayOf(timeZoneOf(pack), request!.created_at);
+  const asked = row?.asked_on || sentValues(pack, request!).asked_on;
   const due = request?.due_on || row?.due_on || null;
   const outcome = row ? row.outcome : request!.status === 'closed' ? 'closed' : 'open';
   const answered = row?.answered_on || null;
@@ -266,7 +269,7 @@ export async function archivedRecords(db: Database): Promise<RecordsRow[]> {
   return (await db.prepare('SELECT * FROM records_requests WHERE archived = 1 ORDER BY asked_on DESC, id DESC').all<RecordsRow>()).results;
 }
 
-/** The day an owner who asked by certified mail can start to claim money for not getting an answer. Null when that can't happen. */
+/** The day an owner who asked by certified mail, and paid any fee, can start to claim money for not getting an answer. Null when that can't happen. */
 export function claimFrom(pack: Pack, v: RecordsView): string | null {
   const rule = pack.law?.requests?.certified;
   return rule && v.row?.came === 'certified' && v.outcome === 'open' ? dueDate(v.asked, rule.days, 'calendar') : null;
@@ -323,7 +326,7 @@ export function yearWords(pack: Pack, y: RecordsYear): string {
 
 export function recordsCsv(pack: Pack, views: RecordsView[]): string {
   const rows = views.map((v) => {
-    const values = v.row ? recordsValues(v.row) : { ...emptyRecords(), asked_on: v.asked, who: v.request?.contact_name || '', what: v.request?.title || '', came: 'site' };
+    const values = v.row ? recordsValues(v.row) : { ...emptyRecords(), ...sentValues(pack, v.request!), who: v.request!.contact_name || '', what: v.request!.title };
     return [
       v.request?.id || v.row?.request_id || '',
       // Days stay as 2027-03-04, which spreadsheets read as dates.
@@ -339,11 +342,13 @@ export function recordsCsv(pack: Pack, views: RecordsView[]): string {
 const CARD_AHEAD = 14;
 const CARDS = 3;
 
-/** A card for each request written down here that needs an answer soon. One sent on the site has a clock of its own, which gets the card. */
+/** A card for each request written down here that needs an answer soon. While one sent on the site has a clock running on the desk, that gets the card. */
 export async function recordsNeeds(db: Database, pack: Pack, day: string): Promise<Need[]> {
   if (!pack.board?.records) return [];
   const rows = (await db
-    .prepare("SELECT * FROM records_requests WHERE archived = 0 AND outcome = 'open' AND request_id IS NULL AND due_on <= ? ORDER BY due_on, id")
+    .prepare(`SELECT * FROM records_requests WHERE archived = 0 AND outcome = 'open' AND due_on <= ?
+        AND NOT EXISTS (SELECT 1 FROM clocks c JOIN requests q ON q.id = c.request_id WHERE c.request_id = records_requests.request_id AND c.stopped_on IS NULL AND q.status <> 'closed')
+      ORDER BY due_on, id`)
     .bind(dueDate(day, CARD_AHEAD, 'calendar'))
     .all<RecordsRow>()).results;
   const cards = rows.slice(0, CARDS).map((r): Need => {
@@ -352,7 +357,7 @@ export async function recordsNeeds(db: Database, pack: Pack, day: string): Promi
       tone: r.due_on! < day ? 'late' : 'soon',
       label: `${r.due_on! < day ? 'Was due' : 'Answer by'} ${dayLabel(r.due_on!)}`,
       title: 'Answer an owner who asked to see records',
-      text: `They asked on ${dayLabel(r.asked_on)}.${from ? ` It came by certified mail, so they can claim money from ${dayLabel(from)}.` : ''}`,
+      text: `They asked on ${dayLabel(r.asked_on)}.${from ? ` It came by certified mail, so once any fee is paid they can claim money from ${dayLabel(from)}.` : ''}`,
       href: `/desk/board/records/requests/${r.id}`,
       action: 'Open request',
       when: r.due_on!,

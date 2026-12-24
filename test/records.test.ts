@@ -99,6 +99,7 @@ test('settings with mistakes are named when the pack is built', () => {
   assert.match(law({ rules: 'In writing.' }), /rules must be a list/);
   assert.match(law({ certified: { text: 'They can claim money.' } }), /certified needs days/);
   assert.match(law({ link: 'http://example.org/law' }), /must start with https/);
+  for (const items of [[null], { id: 'budget' }]) assert.match(validatePack({ ...pack, law: { ...pack.law!, disclosures: { ...pack.law!.disclosures!, items: items as never } } }).join('\n'), /law disclosures: ("undefined" needs an id|items must be a list)/, "a mistake in the law pack doesn't stop the check");
 });
 
 test('staff say where each thing stands, and the page counts it', async () => {
@@ -306,7 +307,8 @@ test('a request sent on the site shows by itself, and takes its answer here', as
   assert.equal((await boardSummary(env.DB!, pack, now)).needs.filter((n) => /asked to see records/.test(n.title)).length, 0, 'its clock already has a card');
 
   const form = await text(env, `${REQUESTS}/new?from=D-0001`);
-  assert.match(form, new RegExp(`name="asked_on" type="date" value="${now}"`));
+  assert.match(form, new RegExp(`It came in on this site on ${dayLabel(now)} as`));
+  assert.doesNotMatch(form, /name="(asked_on|came)"/, 'the desk knows these');
   assert.match(form, /value="Pat Example"/);
   assert.equal((await get(env, `${REQUESTS}/new?from=D-0009`)).status, 404);
   const answer = { asked_on: now, what: 'The 2026 budget', came: 'site', outcome: 'given', answered_on: now, fee: '4.50' };
@@ -321,6 +323,15 @@ test('a request sent on the site shows by itself, and takes its answer here', as
   const row = (await getRecords(env.DB!, 1))!;
   assert.equal(await addRecords(env.DB!, row, 'D-0001', staff), null);
   assert.equal((await changesFor(env.DB!, 'records', '1')).length, 1, 'a second try leaves no history');
+
+  assert.doesNotMatch(await text(env, `${REQUESTS}/1`), /name="(asked_on|came)"/);
+  assert.equal((await post(env, `${REQUESTS}/1`, { ...answer, 'form-seen': '1', asked_on: day(-30), came: 'letter', outcome: 'open', answered_on: '' })).status, 303);
+  const kept = (await getRecords(env.DB!, 1))!;
+  assert.deepEqual([kept.asked_on, kept.came, kept.due_on, kept.outcome], [now, 'site', views[0].due, 'open'], 'its deadline counts from the day the desk has');
+  const cards = async () => (await boardSummary(env.DB!, pack, now)).needs.filter((n) => /asked to see records/.test(n.title)).length;
+  assert.equal(await cards(), 0, 'its clock is still running');
+  await env.DB!.prepare("UPDATE requests SET status = 'closed' WHERE id = 'D-0001'").run();
+  assert.equal(await cards(), 1, 'closed on the desk, and still not answered here');
 });
 
 test('the year in numbers counts everything and names nobody', async () => {
@@ -348,10 +359,10 @@ test('the year in numbers counts everything and names nobody', async () => {
 test('a request that came by certified mail says when it starts to cost money', async () => {
   const env = envWithDb();
   await post(env, `${REQUESTS}/new`, { asked_on: day(-5), what: 'The insurance policies', came: 'certified', outcome: 'open' });
-  assert.match(await text(env, `${REQUESTS}/1`), new RegExp(`can claim money from ${dayLabel(day(25))}`));
+  assert.match(await text(env, `${REQUESTS}/1`), new RegExp(`who paid any fee for it can claim money from ${dayLabel(day(25))}`));
   const need = (await boardSummary(env.DB!, pack, now)).needs.find((n) => /asked to see records/.test(n.title))!;
   assert.deepEqual([need.tone, need.href, need.label], ['soon', `${REQUESTS}/1`, `Answer by ${dayLabel(dueDate(day(-5), 10, 'business'))}`]);
-  assert.match(need.text, /certified mail/);
+  assert.match(need.text, /certified mail, so once any fee is paid they can claim money/);
   assert.equal((await boardSummary(env.DB!, pack, day(30))).needs.find((n) => /asked to see records/.test(n.title))!.tone, 'late');
 });
 

@@ -267,7 +267,8 @@ export function recordsProblems(pack: Pack): string[] {
   if (!isGroup(own)) return ['board.records must be a group of settings, such as {}'];
   const errors: string[] = [];
   const law = pack.law?.disclosures;
-  const known = (law?.items || []).map((i) => i.id);
+  // A mistake in the law pack's own list is named where that list is checked.
+  const known = (Array.isArray(law?.items) ? law.items : []).map((i) => i?.id).filter(str);
   if (own.yearStarts !== undefined && !isDay(`2027-${own.yearStarts}`)) errors.push('board.records.yearStarts must be a month and day such as "07-01"');
   if (own.days !== undefined && !wholeDays(own.days)) errors.push('board.records.days must be a number of days');
   if (own.sources !== undefined && (!isGroup(own.sources) || !Object.entries(own.sources).every(([k, v]) => (k === 'disclosures' || k === 'requests') && str(v) && v.length <= 160))) errors.push('board.records.sources can have "disclosures" and "requests", each 160 characters or fewer');
