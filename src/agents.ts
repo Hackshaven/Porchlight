@@ -8,6 +8,7 @@
 import type { Database } from './db.ts';
 import type { Pack } from './types.ts';
 import { deskUser, type AccessSettings } from './access.ts';
+import { siteOrigin } from './address.ts';
 import { AGENT_TOOLS, type AgentContext } from './agent-tools.ts';
 import { dueDate, today } from './clocks.ts';
 import { underLimit, type RateLimiter } from './guard.ts';
@@ -39,15 +40,6 @@ export function agentAddress(env: AgentEnv, pack: Pack): string | null {
   const host = (env.AGENT_HOST || '').trim().toLowerCase();
   const aud = (env.AGENT_ACCESS_AUD || '').trim();
   return pack.board && env.DB && /^[a-z0-9.-]+$/.test(host) && aud && aud !== (env.ACCESS_AUD || '').trim() ? `https://${host}${MCP_PATH}` : null;
-}
-
-function siteOrigin(env: AgentEnv): string | null {
-  try {
-    const url = new URL(env.SITE_URL || '');
-    return url.protocol === 'https:' ? url.origin : null;
-  } catch {
-    return null;
-  }
 }
 
 const serverFor = (pack: Pack): McpServer<AgentContext> => ({

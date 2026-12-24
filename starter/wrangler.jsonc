@@ -54,6 +54,10 @@
     // "NOTICE_FROM": "requests@example.org",
     // "TURNSTILE_SITE_KEY": "",
     // "AI_MODEL": "@cf/google/gemma-4-26b-a4b-it",
+    // "SITE_URL": "https://app.example.org",
+
+    // Only after a move. "Moving to another address" in docs/running.md says how:
+    // "OLD_HOSTS": "app.example.org",
   },
 
   // More extras.
