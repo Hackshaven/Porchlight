@@ -832,7 +832,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       // A kind of request with a form of its own is asked for there, unless the link brings words to fill in here.
       const own = formForKind(pack, url.searchParams.get('kind') || '');
       const part = url.searchParams.get('part') || '';
-      if (own && (!part || fieldOf(own, 'part')) && !['title', 'body'].some((k) => url.searchParams.get(k))) {
+      if (own && (!part || fieldOf(own, 'part')) && !['title', 'body', 'where', 'urgency'].some((k) => url.searchParams.get(k))) {
         return redirect(`/forms/${own.id}${part ? `?part=${encodeURIComponent(part.slice(0, 64))}` : ''}`);
       }
       // Links can fill in the form, such as the Ask page's "send your question" (docs/requests.md).

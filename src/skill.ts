@@ -1,14 +1,14 @@
 // The AI helper as a download for people's own AI apps: an Agent Skill, which is a folder with a
 // SKILL.md and guides that Claude, ChatGPT and Gemini can all install (docs/ask.md).
 //
-// The pack holds the helper's instructions. The published answers go in when someone downloads it,
-// so a new copy is never behind the site, and nothing has to be uploaded anywhere.
+// src/skill-build.ts puts its files together when the pack is built. The published answers go in when
+// someone downloads it, so a new copy is never behind the site, and nothing has to be uploaded anywhere.
 
 import type { Pack } from './types.ts';
 import { showDate } from './clocks.ts';
 import { zipText } from './zip.ts';
 
-/** Where the published answers go in the download. The pack's own files point here. */
+/** Where the published answers go in the download. The other files point here. */
 export const SKILL_ANSWERS = 'references/faq.md';
 
 /** A date, with a letter for a later version on the same day: 2027-01-15 or 2027-01-15b. */
@@ -21,7 +21,7 @@ export interface SkillFile {
 }
 
 export interface Skill {
-  /** The folder and file name, from SKILL.md. */
+  /** The folder and file name, and the "name" in SKILL.md. */
   name: string;
   version: string;
   /** SKILL.md first. */
@@ -29,29 +29,16 @@ export interface Skill {
 }
 
 const FRONT = /^---\n([\s\S]*?)\n---\n+/;
-const field = (front: string, key: string) => new RegExp(`^${key}:[ \\t]*(.+)$`, 'm').exec(front)?.[1].trim() ?? '';
 
-export function skillName(files: SkillFile[]): string {
-  return field(FRONT.exec(files.find((f) => f.path === 'SKILL.md')?.text ?? '')?.[1] ?? '', 'name');
-}
-
-/** What would keep an AI app from taking the skill, or the skill from working once it's in. */
+/** What would keep an AI app from taking the skill, or a copy from working once it's in. */
 export function skillProblems(skill: Skill): string[] {
-  const main = skill.files.find((f) => f.path === 'SKILL.md');
-  if (!main) return ['skill/SKILL.md is missing; community.assistant.skill needs it'];
   const problems: string[] = [];
-  const front = FRONT.exec(main.text)?.[1] ?? '';
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(skill.name) || skill.name.length > 64) problems.push('skill/SKILL.md must start with a "name" of lower case letters, digits and dashes, 64 characters or fewer, between two lines of ---');
-  const description = field(front, 'description');
-  if (!description || description.length > 1024) problems.push('skill/SKILL.md needs a "description" of 1,024 characters or fewer, which is how an AI app knows when to use it');
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(skill.name) || skill.name.length > 64) problems.push('community.assistant.skill.name must be lower case letters, digits and dashes, 64 characters or fewer');
   if (!SKILL_VERSION.test(skill.version)) problems.push('community.assistant.skill.version must be a date such as 2027-01-15, with a letter after it for a second version that day');
-  if (!main.text.includes('{{version}}')) problems.push('skill/SKILL.md must say {{version}} somewhere, or a copy can\'t tell when there is a newer one');
+  const description = /^description: (.+)$/m.exec(FRONT.exec(skill.files.find((f) => f.path === 'SKILL.md')?.text ?? '')?.[1] ?? '')?.[1] ?? '';
+  if (!description || description.length > 1024) problems.push('the helper\'s description, which an AI app reads to know when to use it, must be 1,024 characters or fewer; shorten community.name or community.place');
   const have = new Set([SKILL_ANSWERS, ...skill.files.map((f) => f.path)]);
-  for (const f of skill.files) {
-    if (f.path === SKILL_ANSWERS) problems.push(`skill/${SKILL_ANSWERS} is where the site puts the published answers; give this file another name`);
-    for (const [, word] of f.text.matchAll(/\{\{([^}]*)\}\}/g)) if (word !== 'version' && word !== 'site') problems.push(`skill/${f.path}: {{${word}}} isn't one of {{version}} and {{site}}`);
-    for (const [path] of f.text.matchAll(/\breferences\/[\w.-]+\.\w+/g)) if (!have.has(path)) problems.push(`skill/${f.path} mentions ${path}, which isn't there`);
-  }
+  for (const f of skill.files) for (const [path] of f.text.matchAll(/\breferences\/[\w.-]+\.\w+/g)) if (!have.has(path)) problems.push(`the helper's ${f.path} mentions ${path}, which isn't there`);
   return [...new Set(problems)];
 }
 

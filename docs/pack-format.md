@@ -11,7 +11,7 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 | `timeline.json` | no | History entries for the timeline block |
 | `faq.md` | no | The first questions and answers, each with its topic, tags, search words and sources. Staff edit them on the desk after that (see [answers.md](answers.md)) |
 | `pages/*.md` | no | Custom pages listed in `community.json` |
-| `skill/` | no | The AI helper's instructions, for a copy in people's own AI apps ([ask.md](ask.md#the-helper-in-peoples-own-ai-apps)) |
+| `skill/` | no | Notes only this community needs, for the AI helper in people's own AI apps ([ask.md](ask.md#the-helper-in-peoples-own-ai-apps)) |
 | `library.json` | no | Public documents for the Documents page and its cited search (text goes to the records database, see below) |
 | `forms.json` | no | Forms people fill in online, such as an exterior change request, an RSVP or a poll (see [forms.md](forms.md)) |
 | `reviews.json` | no | Turns on the review screen for architectural requests: what an application needs, the rules to check for each kind of change, and what every decision letter says (see [reviews.md](reviews.md)) |
@@ -52,7 +52,7 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 
 `porch` is optional. `tagline` is the small line above the home page heading (it defaults to `place`). `quickLinks` appear as chips under the search box; each `href` is a path on the site or an `https://` address.
 
-`assistant` is optional. It turns on the Ask page (`/ask`), where an AI helper with this `name` answers questions from the document library and cites each passage. It needs a `library.json` and a Workers AI binding; see [ask.md](ask.md). `intro` replaces the first line of that page. `"skill": { "version": "2027-01-15" }` also offers the helper as a download for people's own AI apps, from the files in the pack's `skill/` folder; change the version whenever they change. See [ask.md](ask.md#the-helper-in-peoples-own-ai-apps).
+`assistant` is optional. It turns on the Ask page (`/ask`), where an AI helper with this `name` answers questions from the document library and cites each passage. It needs a `library.json` and a Workers AI binding; see [ask.md](ask.md). `intro` replaces the first line of that page. `"skill": { "version": "2027-01-15" }` also offers the helper as a download for people's own AI apps, filled in from the pack and from any notes in its `skill/` folder. Change the version when a change is worth a new copy. See [ask.md](ask.md#the-helper-in-peoples-own-ai-apps).
 
 `signIn` is optional. It turns on resident sign-in by emailed code and the "Your home" page (`/me`), and adds a **Your home** link to the header. `{}` is enough; `intro` replaces the first paragraph of the sign-in page (400 characters at most). It needs the records database and an email binding; see [signin.md](signin.md).
 

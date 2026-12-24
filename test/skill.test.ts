@@ -5,8 +5,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { crc32 } from 'node:zlib';
 import { handle, type Env } from '../src/index.ts';
+import { FILE_LIMITS } from '../src/files.ts';
 import { deskAnswer, packAnswers, saveVersions, type SaveOptions } from '../src/answers.ts';
 import { SKILL_ANSWERS, skillProblems, type Skill } from '../src/skill.ts';
+import { buildSkill, type SkillPack } from '../src/skill-build.ts';
+import { markdownIn } from '../scripts/helper.ts';
 import type { Pack } from '../src/types.ts';
 import { validatePack } from '../src/validate.ts';
 import { zipText } from '../src/zip.ts';
@@ -55,7 +58,8 @@ test('the helper downloads as a skill with the published answers in it', async (
   assert.equal(res.headers.get('content-disposition'), 'attachment; filename="maple-commons-helper.zip"');
   assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
   const files = await zipOf(res);
-  assert.deepEqual([...files.keys()], ['SKILL.md', 'references/requests.md', SKILL_ANSWERS].map((f) => `${skill.name}/${f}`));
+  assert.deepEqual([...files.keys()], [...skill.files.map((f) => f.path), SKILL_ANSWERS].map((f) => `${skill.name}/${f}`));
+  assert.equal(skill.files[0].path, 'SKILL.md');
   const main = files.get(`${skill.name}/SKILL.md`)!;
   assert.match(main, /^---\nname: maple-commons-helper\n/);
   assert.match(main, /https:\/\/demo\.example\/faq\.md/);
@@ -90,14 +94,14 @@ test('the same helper comes as one text file', async () => {
   const text = await res.text();
   assert.match(text, /^> \*\*Acorn in one file\*\*/);
   assert.doesNotMatch(text, /^name: /m, 'the lines for an app that installs skills are left out');
-  for (const path of ['references/requests.md', SKILL_ANSWERS]) assert.ok(text.includes(`**File: \`${path}\`**`), path);
+  for (const path of ['references/send-a-request.md', SKILL_ANSWERS]) assert.ok(text.includes(`**File: \`${path}\`**`), path);
 });
 
 test('the answers say which version of the helper is current', async () => {
   const line = `Current Acorn version: ${skill.version}`;
   const text = await (await get('/faq.md')).text();
   assert.ok(text.indexOf(line) > 0 && text.indexOf(line) < text.indexOf('\n## '), 'near the top, before the first topic');
-  assert.match(skill.files[0].text, /a line "Current Acorn version"/, 'SKILL.md looks for the same words');
+  assert.match(skill.files[0].text, /a line "Current Acorn version: /, 'SKILL.md looks for the same words');
   assert.doesNotMatch(await (await get('/faq')).text(), /Current Acorn version/);
   assert.doesNotMatch(await (await get('/faq.md', {}, { ...pack, skill: undefined })).text(), /Current Acorn version/);
 });
@@ -117,19 +121,75 @@ test('the Ask page offers the download with the steps for each app', async () =>
   assert.equal((await handle(new Request(`${origin}/ask/helper.zip`, { method: 'POST', headers: { origin } }), {}, pack)).status, 405);
 });
 
+const shared = markdownIn(new URL('../skill', import.meta.url).pathname);
+const textOf = (built: Skill, path: string) => built.files.find((f) => f.path === path)?.text ?? '';
+
+test('the guides are filled in from the pack', () => {
+  const { skill: built, problems } = buildSkill(pack, shared, []);
+  assert.deepEqual(problems, []);
+  const main = textOf(built, 'SKILL.md');
+  assert.match(main, /^---\nname: maple-commons-helper\ndescription: Unofficial helper for residents of Maple Commons, a made-up neighborhood/);
+  assert.match(main, /Sam Rivera \(Example Property Management\), manager@example\.org, 555-0100, or the owner portal at https:\/\/example\.org\/portal\./);
+  assert.match(textOf(built, 'references/exterior-changes.md'), /a rowhome or a detached house[\s\S]*at least 45 days[\s\S]*\{\{site\}\}\/forms\/exterior-change/);
+  assert.match(textOf(built, 'references/who-fixes-what.md'), /### Roof\n\n- Rowhome: shared\. The association replaces shingles\..* Source: Demo Declaration 2\.1\.\n- Detached house: the owner\./);
+  assert.match(textOf(built, 'references/paint-colors.md'), /\*\*Building A\*\* \(2, 4, 6, 8 Orchard Lane\): Body: River Stone \(DEMO-101\);/);
+  assert.match(main, /never send the person to Sam Rivera with it\. The link \{\{site\}\}\/request\?to=board/);
+  assert.match(main, /If you can't open these files.*For a concern about Sam Rivera or the management company, give \{\{site\}\}\/request\?to=board instead/);
+  assert.match(textOf(built, 'references/send-a-request.md'), /If the link doesn't work.*When it's about Sam Rivera or the management company, give \{\{site\}\}\/request\?to=board/);
+  const limits = /up to (\d+) files of (\d+) MB each/.exec(textOf(built, 'references/send-a-request.md'))!;
+  assert.deepEqual([Number(limits[1]), Number(limits[2]) * 1_000_000], [FILE_LIMITS.perSend, FILE_LIMITS.eachBytes]);
+  for (const f of built.files) {
+    assert.deepEqual([...f.text.matchAll(/\{\{([^}]*)\}\}/g)].filter(([, w]) => !['site', 'version'].includes(w)), [], f.path);
+    assert.doesNotMatch(f.text, /\n{3}|undefined|\(\)|\S {2}/, f.path);
+  }
+});
+
+test('a community with almost nothing in its pack still gets a whole helper', () => {
+  const bare: SkillPack = {
+    community: { ...pack.community, id: 'elm-court', name: 'Elm Court HOA', shortName: 'Elm Court', place: 'Example City: East Side', homeTypes: [{ id: 'house', label: 'House' }], contacts: { emergency: 'Then call the board.' }, clocks: {}, signIn: undefined, assistant: { name: 'Twig', skill: { version: '2027-01-15' } } },
+  };
+  const { skill: built, problems } = buildSkill(bare, shared, []);
+  assert.deepEqual([...problems, ...skillProblems(built)], []);
+  assert.equal(built.name, 'elm-court-helper');
+  const all = built.files.map((f) => f.text).join('\n');
+  assert.doesNotMatch(all, /paint-colors|\/explorer|\/library|\/signin|to=board|or the management company|call the board at|The chart/);
+  assert.match(all, /where to go next: the request form at \{\{site\}\}\/request\./);
+  assert.match(all, /send the person to the board\./);
+  assert.match(all, /\{\{site\}\}\/request\?kind=architectural/);
+  assert.match(all, /the board can say how long it usually takes\./);
+  const quoted = /^description: (".*")$/m.exec(all)?.[1];
+  assert.match(JSON.parse(quoted!), /^Unofficial helper .*Example City: East Side/, 'a colon would end a plain line, so this one is quoted');
+});
+
+test("a community's notes go into the guide of the same name, and win", () => {
+  const notes = [{ path: 'general.md', text: 'Ask {{manager}} about the pond.\n' }, { path: 'meetings.md', text: '- Meetings are at {{site}}/p/our-story.\n' }];
+  const { skill: built, problems } = buildSkill(pack, shared, notes);
+  assert.deepEqual(problems, []);
+  assert.match(textOf(built, 'SKILL.md'), /## In Maple Commons\n\nWhere this part differs from the rest, this part is right\.\n\nAsk Sam Rivera about the pond\.\n\n## Your version/);
+  assert.match(textOf(built, 'references/meetings.md'), /## In Maple Commons[\s\S]*\{\{site\}\}\/p\/our-story\.\n$/);
+  assert.doesNotMatch(textOf(built, 'references/getting-started.md'), /## In Maple Commons/);
+
+  assert.match(buildSkill(pack, shared, [{ path: 'pool.md', text: 'x' }]).problems.join(), /skill\/pool\.md isn't the name of a guide; use one of exterior-changes\.md, general\.md/);
+  assert.match(buildSkill(pack, shared, [{ path: 'general.md', text: 'Call {{plumber}}.' }]).problems.join(), /\{\{plumber\}\} in SKILL\.md isn't a word the helper knows/);
+});
+
 test('the build names what is wrong with a skill', () => {
   assert.deepEqual(skillProblems(skill), []);
-  const main = skill.files[0].text;
   const wrong = (over: Partial<Skill>) => skillProblems({ ...skill, ...over }).join('\n');
-  const file = (text: string, path = 'SKILL.md') => ({ files: [{ path, text }, ...skill.files.slice(1)] });
-  assert.match(wrong({ files: skill.files.slice(1) }), /SKILL\.md is missing/);
+  const main = (text: string) => ({ files: [{ path: 'SKILL.md', text }, ...skill.files.slice(1)] });
   for (const version of ['', '1.2', '2026-13-01', '2026-12-24B']) assert.match(wrong({ version }), /must be a date/, version);
   assert.equal(wrong({ version: '2026-12-24b' }), '');
-  assert.match(wrong({ name: 'Acorn Helper' }), /"name"/);
-  assert.match(wrong(file(main.replace(/^description:.*$/m, 'description:'))), /"description"/);
-  assert.match(wrong(file(main.replaceAll('{{version}}', '2026-12-24'))), /must say \{\{version\}\}/);
-  assert.match(wrong(file(`${main}\n{{name}}`)), /\{\{name\}\} isn't one of/);
-  assert.match(wrong(file(`${main}\nSee \`references/paint.md\`.`)), /mentions references\/paint\.md, which isn't there/);
-  assert.match(wrong({ files: [...skill.files, { path: SKILL_ANSWERS, text: 'x' }] }), /give this file another name/);
-  assert.ok(validatePack({ ...pack, skill: undefined }).some((p) => p.includes('community.assistant.skill')), 'a setting with no files behind it');
+  assert.match(wrong({ name: 'Acorn Helper' }), /skill\.name must be lower case/);
+  assert.match(wrong(main(skill.files[0].text.replace(/^description:.*$/m, `description: ${'x'.repeat(1025)}`))), /1,024 characters/);
+  assert.match(wrong(main(`${skill.files[0].text}\nSee \`references/pond.md\`.`)), /mentions references\/pond\.md, which isn't there/);
+  assert.ok(validatePack({ ...pack, skill: undefined }).some((p) => p.includes('community.assistant.skill')), 'a setting the build made nothing from');
+});
+
+test('the helper points to the residents\' calendar only when there is one', async () => {
+  const files = await zipOf(await get('/ask/helper.zip'));
+  for (const name of ['meetings', 'getting-started']) assert.match(files.get(`${skill.name}/references/${name}.md`)!, /https:\/\/demo\.example\/calendar /, name);
+  assert.match(files.get(`${skill.name}/references/meetings.md`)!, /https:\/\/demo\.example\/calendar\.ics\n/);
+  const { calendar: _, ...community } = pack.community;
+  const without = buildSkill({ ...pack, community } as SkillPack, shared, []).skill;
+  for (const f of without.files) assert.doesNotMatch(f.text, /\/calendar\b/, f.path);
 });

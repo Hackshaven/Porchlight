@@ -21,6 +21,7 @@
     "weather": "node scripts/weather.ts",
     "flood-map": "node scripts/flood-map.ts",
     "backup": "node scripts/backup.ts",
+    "helper": "node scripts/helper.ts",
     "deny-check": "node scripts/check-deny-list.ts"
   },
   "dependencies": {

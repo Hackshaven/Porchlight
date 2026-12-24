@@ -68,6 +68,7 @@ npm run dev       # serves the demo at http://localhost:8787 (staff desk at /des
 | `viewer/` | The 3D map's browser script, built on three.js |
 | `reader/` | The script that reads PDF reports in the browser, built on pdf.js |
 | `editor/` | The editor with buttons for staff boxes that take formatted text, built on ProseMirror ([docs/editor.md](docs/editor.md)) |
+| `skill/` | How the AI helper works in people's own AI apps, filled in from each community's pack ([docs/ask.md](docs/ask.md#the-helper-in-peoples-own-ai-apps)) |
 | `starter/` | The private settings folder a new community starts from |
 | `packs/demo/` | Maple Commons, a made-up community used for development and tests |
 | `packs/law/` | Clocks and notes from public law, shared by every community in a state (CC BY 4.0) |

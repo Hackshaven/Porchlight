@@ -56,7 +56,7 @@ export async function demo(request: Request, env: WorkerEnv, now = new Date()): 
   if (SHARED.test(path)) return shared();
   // The home page and the calendar show what this visitor may have announced, and the helper reads the
   // answers they may have changed. Looking or asking never starts a copy.
-  if (path === '/' || path === '/ask' || CALENDAR_PATH.test(path)) return (await own()) ?? shared();
+  if (path === '/' || path === '/ask' || path.startsWith('/ask/') || CALENDAR_PATH.test(path)) return (await own()) ?? shared();
   if (path === DESK_PATH && reading) {
     const only = url.searchParams.get('as') === 'requests';
     return new Response(null, { status: 303, headers: { location: '/desk', 'cache-control': 'no-store', 'set-cookie': only ? cookie(DESK_COOKIE, REQUESTS_ONLY, COPY_HOURS * 3600) : cookie(DESK_COOKIE, '', 0) } });
