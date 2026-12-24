@@ -6,6 +6,7 @@ import { $, el, get } from './dom.js';
 import { closer, home, place, shut, spotAt, tap, tapTwice, treeAt, unitOf } from './details.js';
 import { points } from './labels.js';
 import { refresh } from './layers.js';
+import { addMiddle, connectMeasure, measured, measuring, stop, undo } from './measure.js';
 import { build, discard } from './model.js';
 import { askedFor, openFile, panel } from './panel.js';
 import { startsIn } from './geo.js';
@@ -102,6 +103,7 @@ const moves = {
 function startWalk() {
   if (ctl.landing) return;
   if (busy()) return walk(ctl.target.x, ctl.target.y);
+  stop();
   if (!subject) return void ($('#stand').hidden = false);
   const about = subject;
   shut();
@@ -119,8 +121,10 @@ const actions = {
     rise();
   },
 };
-/** While a spot is being chosen, the arrow keys move the map under the mark and Enter picks what it is on. */
-const choosing = { ArrowLeft: () => slide(-1, 0), ArrowRight: () => slide(1, 0), ArrowUp: () => slide(0, 1), ArrowDown: () => slide(0, -1), Enter: useMiddle };
+/** While a spot is being chosen or measured, the arrow keys move the map under the mark and Enter picks what it is on. */
+const nudges = { ArrowLeft: () => slide(-1, 0), ArrowRight: () => slide(1, 0), ArrowUp: () => slide(0, 1), ArrowDown: () => slide(0, -1) };
+const choosing = { ...nudges, Enter: useMiddle };
+const ruling = { ...nudges, Enter: addMiddle, Backspace: undo };
 const keys = { '+': 'in', '=': 'in', '-': 'out' };
 const slides = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
 const steps = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'ahead', ArrowDown: 'back', a: 'left', d: 'right', w: 'ahead', s: 'back' };
@@ -150,21 +154,24 @@ function fill(on) {
   for (let node = box; node !== document.body; node = node.parentElement) for (const other of node.parentElement.children) if (other !== node) other.inert = on;
 }
 const full = () => box.classList.contains('full');
-/** On a phone the picture is small, so a walk gets the whole screen, and gives it back at the end. */
+/** On a phone the picture is small, so walking and measuring get the whole screen, and give it back at the end. */
 let filled = false;
 let scrolled = 0;
-ctl.addEventListener('walk', () => {
+function spread() {
   if (full() || !matchMedia('(max-width: 820px)').matches) return;
   filled = true;
   scrolled = scrollY;
   fill(true);
-});
-ctl.addEventListener('leave', () => {
+}
+function fold() {
   if (!filled) return;
   filled = false;
   fill(false);
   scrollTo(0, scrolled);
-});
+}
+ctl.addEventListener('walk', spread);
+ctl.addEventListener('leave', fold);
+ctl.addEventListener('measure', ({ on }) => (on ? spread() : fold()));
 
 /** Scrolling moves the page until someone starts using the map; from then on it zooms, until the pointer leaves. */
 function shareWheel() {
@@ -201,6 +208,7 @@ function connect() {
     if (e.key !== 'Escape') return;
     if (choosingStand()) $('#stand').hidden = true;
     else if (!$('#card').hidden || busy()) shut();
+    else if (measuring()) stop();
     else if (walking()) rise();
     else fill(false);
   });
@@ -216,7 +224,7 @@ function connect() {
       return;
     }
     const way = slides[e.key];
-    const act = (asking() && choosing[e.key]) || (keys[e.key] && moves[keys[e.key]][0]) || (way && (e.shiftKey ? () => (way[0] ? ease(way[0] * -0.45, spin) : ease(way[1] * 0.2, tip)) : () => slide(way[0] * 2, way[1] * 2)));
+    const act = (asking() && choosing[e.key]) || (measuring() && !e.shiftKey && ruling[e.key]) || (keys[e.key] && moves[keys[e.key]][0]) || (way && (e.shiftKey ? () => (way[0] ? ease(way[0] * -0.45, spin) : ease(way[1] * 0.2, tip)) : () => slide(way[0] * 2, way[1] * 2)));
     if (!act || (walking() && e.key !== 'Enter')) return;
     e.preventDefault();
     hold();
@@ -235,9 +243,9 @@ function connect() {
         if (!spot) return;
         $('#stand').hidden = true;
         walk(...spot);
-      } else if (!tapped(e)) tap(e);
+      } else if (!measured(e) && !tapped(e)) tap(e);
     },
-    double: (e) => tapped(e) || tapTwice(),
+    double: (e) => measuring() || tapped(e) || tapTwice(), // the first tap has measured already
   });
   $('#stage').addEventListener('pointerdown', () => ($('#tip').hidden = true), { once: true });
   $('#card-close').onclick = () => {
@@ -264,7 +272,7 @@ async function find(value) {
   const spot = a[list][j];
   if (a !== area && !(await open(a))) return;
   points();
-  if (list === 'places' && !busy()) {
+  if (list === 'places' && !busy() && !measuring()) {
     const trees = layerOf('show-trees');
     if (trees && !trees.on && treeAt(spot)) {
       trees.on = true; // asking for a tree brings the trees back
@@ -279,7 +287,7 @@ async function find(value) {
   const m = el('div', { className: 'tag here', textContent: spot.name });
   m.at = new T.Vector3(spot.x, spot.y, height(now, spot.x, spot.y) + (building?.height ?? 9) + 2);
   marks.append(m);
-  if (!building || busy()) return fly(spot.x, spot.y, 90);
+  if (!building || busy() || measuring()) return fly(spot.x, spot.y, 90);
   const about = unitOf(building, spot.name);
   aim(null, about);
   home(building, spot.name);
@@ -292,6 +300,7 @@ export async function start() {
   take(await adding);
   connect();
   connectAdded();
+  connectMeasure();
   fillFinder();
   if (map.areas.length > 1) {
     for (const a of map.areas) {

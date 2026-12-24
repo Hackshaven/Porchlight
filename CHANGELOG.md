@@ -4,6 +4,12 @@ What each version of Porchlight changes, newest first, and whether there is anyt
 
 **How versions are numbered.** The last number goes up for fixes. The middle one goes up for new features, which may add tables to the database: an update adds them by itself, and older code still runs with them there. The first goes up only when a community has something to do by hand, such as changing its pack or a setting. That version's notes start with **To do**.
 
+## Next
+
+- **Measuring on the 3D map**: tap two spots for a distance, how much higher one end is, and the slope. Tap three corners or more for an area, the length around it, and how much mulch or rock covers it. A tap on a roof gives its height ([docs/map.md](docs/map.md#getting-around)).
+
+**To do:** nothing.
+
 ## [1.0.0]
 
 The first release. Everything the [README](README.md#what-it-does) lists is in it.

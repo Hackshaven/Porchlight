@@ -42,11 +42,21 @@ export function mapPage(pack: Pack, map: BuiltMap, level: MapAudience, base: Map
 <p id="tip"><span class="touch">Drag to move, pinch to zoom, twist to turn. Two fingers up or down tilt it. Double-tap a spot to go there.</span><span class="mouse">Drag to move, scroll to zoom, right-drag to turn and tilt. Double-click to go to a spot.</span></p>
 </div>
 <div id="finder"><label class="sr" for="find">Find a home${places ? ' or place' : ''}</label>
-<select id="find"><option value="">Find a home${places ? ' or place' : ''}</option></select></div>
+<select id="find"><option value="">Find a home${places ? ' or place' : ''}</option></select>
+<button type="button" id="measure" class="over" aria-pressed="false" title="Measure a distance or an area">Measure</button></div>
 <div id="stand" class="panel" role="group" aria-labelledby="stand-what" hidden>
 <p id="stand-what" role="status">Tap or click the spot where you want to stand.</p>
 <button type="button" class="btn" id="stand-here">Start in the middle</button>
 <button type="button" class="btn outline" id="stand-stop">Cancel</button>
+</div>
+<div id="measuring" class="panel" role="group" aria-label="Measure" hidden>
+<div class="top"><div class="seg" role="group" aria-label="What to measure"><button type="button" data-measure="line" aria-pressed="true">Distance</button><button type="button" data-measure="area" aria-pressed="false">Area</button></div>
+<button type="button" class="close" id="measure-stop" aria-label="Stop measuring">${icon('close', 22)}</button></div>
+<p id="measured" role="status"></p>
+<p id="fill" hidden><label for="deep">Mulch or&nbsp;rock</label><select id="deep">${[1, 2, 3, 4, 6].map((n) => `<option value="${n}"${n === 3 ? ' selected' : ''}>${n} in deep</option>`).join('')}</select><output id="yards" for="deep"></output></p>
+<p class="acts"><button type="button" class="btn" id="measure-here">Use the middle</button><button type="button" class="btn outline" id="measure-undo">Undo</button><button type="button" class="btn outline" id="measure-clear">Start over</button></p>
+<p class="meta">An estimate from the map, not a survey.</p>
+<p class="sr">With the map selected, the arrow keys move it under the mark in the middle, Enter measures to that spot and Backspace takes the last one away.</p>
 </div>
 ${staff?.canAct ? `<div id="placing" class="panel" role="group" aria-labelledby="placing-what" hidden>
 <p id="placing-what" role="status"></p>
@@ -96,7 +106,7 @@ ${planned.length ? `<section class="contact" aria-labelledby="h-later"><h2 id="h
 <script type="module" src="/map/viewer/${e(map.viewer.js)}"></script>`;
   return layout(pack, m.title, base, body, {
     title: m.title,
-    intro: `Move around, pick layers, and tap anything to see what it is, or choose Walk to see it from the ground. The same information is also <a href="${base}/list">in a plain list</a>.`,
+    intro: `Move around, pick layers, and tap anything to see what it is. Walk shows it from the ground, and Measure gives distances and areas. The same information is also <a href="${base}/list">in a plain list</a>.`,
     up: above(base),
   });
 }

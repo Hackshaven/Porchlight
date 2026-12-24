@@ -24,7 +24,7 @@
 #tools { grid-area: 3 / 2; align-self: end; justify-self: start; position: relative; z-index: 1; }
 #card { --card-pad: 16px; grid-area: 2 / 3; position: relative; z-index: 1; margin: 0 0 16px; max-height: 340px; overflow: auto; }
 .map .side { grid-area: 3 / 3; position: relative; z-index: 1; min-height: 0; overflow: auto; }
-.map .mapview:has(#card[hidden]) + .side { grid-row: 2 / 4; }
+.map .mapview:has(#card[hidden]):has(#measuring[hidden]) + .side { grid-row: 2 / 4; }
 
 /* buttons that sit side by side, like the site's tabs */
 .map .seg button, #tools button {
@@ -44,8 +44,11 @@
 .map:not(.walking) .foot, .map.walking .over { display: none !important; }
 
 /* finding a home, on the picture so it is there in full screen too */
-#finder { grid-area: 2 / 2; align-self: start; justify-self: end; margin-right: 16px; position: relative; z-index: 1; width: 230px; }
-#finder select { width: 100%; min-height: 48px; font-weight: 700; color: var(--brand); border-color: var(--brand); }
+#finder { grid-area: 2 / 2; align-self: start; justify-self: end; margin-right: 16px; position: relative; z-index: 1; display: flex; gap: 8px; }
+#finder select { flex: 0 1 230px; width: 230px; min-width: 0; min-height: 48px; font-weight: 700; color: var(--brand); border-color: var(--brand); }
+#measure { flex: none; min-height: 48px; padding: 0 16px; border: 1px solid var(--brand); border-radius: 6px; background: var(--raised); color: var(--brand); font: 700 15px var(--body); cursor: pointer; }
+#measure:hover { background: var(--tint); }
+#measure[aria-pressed=true] { background: var(--brand); color: var(--on-brand); }
 
 /* starting a walk, and where it has got to */
 #stand:not([hidden]) { grid-area: 3 / 2; align-self: start; justify-self: center; position: relative; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px; max-width: 420px; padding: 14px 16px; box-shadow: 0 2px 12px rgba(0, 0, 0, .3); }
@@ -95,6 +98,29 @@
 .map.placing .dot { pointer-events: none; }
 .map.placing .dot:not(.sel) { opacity: .55; }
 .cross { position: absolute; left: 0; top: 0; width: 34px; height: 34px; margin: -17px 0 0 -17px; border: 3px solid var(--on-brand); border-radius: 50%; box-shadow: 0 0 0 2px var(--brand), inset 0 0 0 2px var(--brand); background: radial-gradient(circle, var(--accent) 0 4px, transparent 5px); }
+
+/* measuring, in the place of the card, which closes for it */
+#measuring:not([hidden]) { grid-area: 2 / 3; position: relative; z-index: 2; margin: 0 0 16px; padding: 12px; }
+#measuring p { margin: 10px 0 0; }
+#measuring .top { display: flex; justify-content: space-between; gap: 8px; }
+#measuring .seg button { min-height: 44px; padding: 0 16px; }
+#measuring .close { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--brand); cursor: pointer; }
+#measuring .close:hover { background: var(--tint); }
+#measured { min-height: 56px; }
+#measured strong { display: block; font: 700 26px/1.2 var(--display); color: var(--brand); }
+#fill:not([hidden]) { display: grid; grid-template-columns: min-content 118px 1fr; align-items: center; gap: 10px; }
+#fill label { font: 700 15px/1.2 var(--body); }
+#fill select { width: 100%; min-height: 44px; padding-left: 10px; font-size: 15px; }
+#fill output { font-weight: 700; font-size: 15px; }
+#measuring .acts { display: flex; gap: 8px; }
+#measuring .btn { flex: 1 1 auto; min-height: 44px; padding: 0 8px; font-size: 15px; white-space: nowrap; }
+#measuring .btn:disabled { opacity: .5; cursor: default; }
+#measuring .meta { margin-top: 8px; font-size: 14px; }
+.map.measuring #view { cursor: crosshair; }
+.map.measuring .dot { pointer-events: none; }
+.map.measuring #tip { display: none; }
+.knot { position: absolute; left: 0; top: 0; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: var(--on-brand); border: 4px solid var(--brand); box-shadow: 0 0 0 2px var(--on-brand); }
+.tag.long { background: var(--brand); color: var(--on-brand); font-size: 14px; line-height: 20px; }
 
 /* the layer list */
 .map .side label[for=find], .map .side label[for=file] { display: block; font-weight: 700; margin-bottom: 6px; }
@@ -154,7 +180,7 @@ html:has(.map.full) { overflow: hidden; }
 @media (max-width: 920px) { #full span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
 
 /* no room for the finder beside the area tabs, so it goes under them */
-@media (min-width: 821px) and (max-width: 1120px) { #areas:not(:empty) ~ .mapview #finder { justify-self: start; margin-top: 58px; } }
+@media (min-width: 821px) and (max-width: 1240px) { #areas:not(:empty) ~ .mapview #finder { justify-self: start; margin-top: 58px; } }
 
 /* phones: tabs, then the picture, which stays in view while the layers below it scroll */
 @media (max-width: 820px) {
@@ -175,7 +201,11 @@ html:has(.map.full) { overflow: hidden; }
   .map:not(.full) .mapview:has(form) { position: relative; }
   .map:not(.full) .mapview:has(form) #stage { height: 34vh; height: 34svh; min-height: 200px; }
   #card:has(form.stack) { position: relative; left: 0; right: 0; bottom: 0; max-height: none; margin: 10px; }
-  #finder { position: absolute; left: 10px; top: 10px; margin: 0; width: 236px; }
+  #finder { position: absolute; left: 10px; right: 10px; top: 10px; justify-self: stretch; margin: 0; }
+  #finder select { flex: 1 1 200px; }
+  #measuring:not([hidden]) { position: absolute; left: 10px; right: 10px; bottom: calc(var(--bar) + 10px); justify-self: stretch; margin: 0; padding: 10px 12px; box-shadow: 0 2px 12px rgba(0, 0, 0, .3); }
+  #measuring p { margin-top: 8px; }
+  #measuring .meta { margin-top: 6px; }
   #where, #tip { left: 50%; transform: translateX(-50%); }
   #where { bottom: auto; top: 66px; }
   #tip { bottom: 10px; }
@@ -200,3 +230,15 @@ html:has(.map.full) { overflow: hidden; }
 @media (max-width: 820px), (max-height: 760px) { .pagehead .strip { display: none; } }
 /* a phone on its side has no room to keep the picture in place */
 @media (max-width: 820px) and (max-height: 520px) { .map:not(.full) .mapview { position: relative; } }
+/* nor for a tall panel under the finder, so the panel lies flat along the bottom */
+@media (min-width: 640px) and (max-width: 820px) and (max-height: 520px) {
+  #finder { right: auto; width: 336px; }
+  #measuring:not([hidden]) { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px 12px; }
+  #measuring p, #measuring .meta { margin: 0; }
+  #measuring .top { display: contents; }
+  #measured { grid-area: 1 / 2; min-height: 0; }
+  #measuring .close { grid-area: 1 / 3; }
+  #fill:not([hidden]) { grid-area: 2 / 1 / auto / 3; }
+  #measuring .acts { grid-area: 2 / 2 / auto / 4; justify-self: end; }
+  #measuring .meta { grid-area: 3 / 1 / auto / 4; }
+}

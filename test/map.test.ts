@@ -5,6 +5,7 @@ import { handle, type Env } from '../src/index.ts';
 import { linkHome } from '../src/homes.ts';
 import { buildMap } from '../src/map-build.ts';
 import { inkOn, keepInside, onPolygon, shapeProblem, standsOn } from '../viewer/geo.js';
+import { along, crosses, sayArea, sayFill, sayLength, sayRise, trueScale, within } from '../viewer/sizes.js';
 import { mayFetch, sameForAll, type BuiltMap, type MapAudience, type MapManifest } from '../src/map.ts';
 import type { OutgoingEmail } from '../src/signin.ts';
 import type { Pack } from '../src/types.ts';
@@ -58,6 +59,8 @@ test('visitors get the map page, with a script policy of its own', async () => {
   assert.match(body, /<footer class="site">/);
   assert.match(body, /<a href="\/map\/list">in a plain list<\/a>/);
   assert.match(body, /<label [^>]*for="find">/);
+  assert.match(body, /<button [^>]*id="measure"[^>]*>Measure<\/button>/);
+  assert.match(body, /An estimate from the map, not a survey\./);
   assert.match(body, /<noscript> It needs JavaScript\. <a href="\/map\/list">The plain list<\/a>/);
   assert.ok(existsSync(new URL(`${files}/map/viewer/${map.viewer.js}`)));
 });
@@ -339,4 +342,55 @@ test('the middle of the view stays over the community', () => {
   assert.deepEqual(keepInside(ell, -5, 3), [0, 3], 'one outside comes back to the nearest edge');
   assert.deepEqual(keepInside(ell, 20, 20), [10, 4], 'or to a corner');
   assert.deepEqual(keepInside(ell, 5, 9), [4, 9], 'the empty part of an L is outside too');
+});
+
+test('measuring adds up lengths and areas', () => {
+  const spots = (...list: [number, number][]) => list.map(([x, y]) => ({ x, y, z: 0 }));
+  assert.equal(along(spots([0, 0], [3, 4], [3, 10])), 11);
+  assert.equal(along(spots([5, 5])), 0);
+  assert.equal(along([{ x: 0, y: 0, z: 0 }, { x: 3, y: 4, z: 12 }]), 5, 'lengths are flat');
+  const ell = spots([0, 0], [10, 0], [10, 4], [4, 4], [4, 10], [0, 10]);
+  assert.equal(within(ell), 64);
+  assert.equal(within([...ell].reverse()), 64, 'either way around');
+  assert.equal(crosses(ell), false);
+  assert.equal(crosses(spots([0, 0], [4, 0], [0, 3])), false, 'a triangle has no sides that could cross');
+  assert.equal(crosses(spots([0, 0], [10, 10], [10, 0], [0, 10])), true);
+  assert.equal(crosses(spots([0, 0], [10, 0], [10, 10], [5, -2])), true, 'the side that closes the shape counts too');
+});
+
+test('measuring undoes the stretch of a map projection', () => {
+  // a degree is about 111 km north, and less to the east the farther from the equator
+  const flat = (lat: number, stretch: number) => {
+    const s = Math.sin((lat * Math.PI) / 180);
+    const k = 1 - 0.00669437999014 * s * s;
+    const north = (111319.4908 * (1 - 0.00669437999014)) / k ** 1.5;
+    const east = (111319.4908 * Math.cos((lat * Math.PI) / 180)) / Math.sqrt(k);
+    return { origin: [-100, lat], toLocal: [[east * stretch, 0, 0], [0, north * stretch, 0]] };
+  };
+  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-6, `${a} is not ${b}`);
+  near(trueScale(flat(40, 1)), 1);
+  near(trueScale(flat(40, 0.9996)), 1 / 0.9996);
+  near(trueScale(flat(0, 1.3)), 1 / 1.3);
+  // turning the area on the page changes nothing
+  const { origin, toLocal: [[a], [, d]] } = flat(40, 0.9996);
+  const [c, s] = [Math.cos(0.4), Math.sin(0.4)];
+  near(trueScale({ origin, toLocal: [[a * c, -d * s, 7], [a * s, d * c, 9]] }), 1 / 0.9996);
+});
+
+test('measuring says sizes the way people do', () => {
+  const FOOT = 0.3048;
+  assert.equal(sayLength(9.04 * FOOT), '9 ft');
+  assert.equal(sayLength(12.34 * FOOT), '12.3 ft');
+  assert.equal(sayLength(1234.4 * FOOT), '1,234 ft');
+  assert.equal(sayArea(32.4 * FOOT ** 2), '32 sq ft');
+  assert.equal(sayArea(1287 * FOOT ** 2), '1,290 sq ft');
+  assert.equal(sayArea(21780 * FOOT ** 2), '21,800 sq ft (0.5 acres)');
+  assert.equal(sayFill(324 * FOOT ** 2, 1), '1 cubic yard');
+  assert.equal(sayFill(1000 * FOOT ** 2, 3), '9.3 cubic yards');
+  assert.equal(sayFill(36900 * FOOT ** 2, 3), '342 cubic yards');
+  assert.equal(sayFill(0.01, 1), '0.1 cubic yards');
+  assert.equal(sayRise(0.05, 10), 'The two ends are about level.');
+  assert.equal(sayRise(1, 20), 'The end is 3.3 ft higher than the start, a 5% slope.');
+  assert.equal(sayRise(-0.1, 20), 'The end is 0.3 ft lower than the start, a slope under 1%.');
+  assert.equal(sayRise(9, 0), 'The end is 29.5 ft higher than the start.', 'no slope for a height');
 });

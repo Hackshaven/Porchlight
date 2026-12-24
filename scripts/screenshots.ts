@@ -34,6 +34,7 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'map-flood', title: 'Map with the flood zones on', path: '/map?layer=flood' },
   { name: 'map-home', title: 'A home on the map', path: '/map' },
   { name: 'map-walk', title: 'Walking on the map', path: '/map' },
+  { name: 'map-measure', title: 'Measuring on the map', path: '/map' },
   { name: 'map-list', title: 'Map as a list', path: '/map/list' },
   { name: 'library', title: 'Documents', path: '/library' },
   { name: 'library-search', title: 'Documents (search)', path: '/library?q=fence' },
@@ -261,6 +262,15 @@ async function photograph(browser: Browser, url: string, check = false): Promise
         await page.click('[data-do=walk]');
         await page.click('#stand-here');
         await page.waitForSelector('.map.walking');
+      }
+      if (p.name === 'map-measure' && (await page.$('#measure'))) {
+        await page.click('#measure');
+        await page.click('[data-measure=area]');
+        await page.focus('#view');
+        for (const [key, times] of [['ArrowRight', 3], ['ArrowUp', 3], ['ArrowLeft', 3], ['ArrowDown', 1]] as const) {
+          await page.keyboard.press('Enter');
+          for (let i = 0; i < times; i++) await page.keyboard.press(key);
+        }
       }
       shots.set(`${p.name}-${size.name}`, {
         status: response?.status() ?? 0,

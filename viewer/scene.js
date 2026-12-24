@@ -99,8 +99,8 @@ function placeMarks() {
     taken.push([x, y, a, b]);
     return true;
   };
-  // the chosen home first, then house numbers, then names
-  const rank = (m) => (m.classList.contains('here') ? 2 : m.classList.contains('num') ? 1 : 0);
+  // the chosen home and what is being measured first, then house numbers, then names
+  const rank = (m) => (m.matches('.here, .long') ? 2 : m.classList.contains('num') ? 1 : 0);
   for (const m of [...marks.children].sort((p, q) => rank(q) - rank(p))) {
     v.copy(m.at);
     if (sees && !sees(m, v)) {
@@ -179,11 +179,13 @@ let aimedAt = null;
 export let subject = null;
 export const nextSubject = () => aimedAt;
 
-/** How many pixels of the picture's bottom are behind the open card. None on a wide screen, where the card is at the side. */
+/** How many pixels of the picture's bottom are behind the open card or the measuring panel. None on a wide screen, where they are at the side. */
 function hidden() {
-  const card = $('#card').getBoundingClientRect();
   const { width, bottom } = stage.getBoundingClientRect();
-  return card.width > width / 2 ? Math.max(0, bottom - card.top) : 0;
+  return Math.max(...['#card', '#measuring'].map((id) => {
+    const over = $(id).getBoundingClientRect();
+    return over.width > width / 2 ? Math.max(0, bottom - over.top) : 0;
+  }));
 }
 
 /** How many pixels of the picture's top are behind the finder. None on a wide screen, where there is room beside it. */

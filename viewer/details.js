@@ -6,7 +6,8 @@ import { linesOf } from './fence.js';
 import { footprint, inside, local, onPolygon, singles, standsOn, toPath, toSegment } from './geo.js';
 import { middle } from './labels.js';
 import { flagOf, here, valueOf } from './layers.js';
-import { aim, cam, canvas, centered, distance, distanceFor, draw, drawTwice, fly, makeRoom, marks, nextSubject, reshadow } from './scene.js';
+import { stop } from './measure.js';
+import { aim, cam, canvas, centered, distance, distanceFor, draw, drawTwice, fly, height, makeRoom, marks, nextSubject, reshadow } from './scene.js';
 import { area, layerOf, layers, map, now } from './state.js';
 import { go, standBy, walking } from './walk.js';
 import { LISTS_DISAGREE, compareKey, listById, nameOn } from './treelists.js';
@@ -51,6 +52,7 @@ export function shut() {
 /** Opens the card: a small label saying what kind of thing it is, a title, [name, value] rows (empty values are skipped), then paragraphs and anything already built. */
 export function card(kind, title, rows = [], ...rest) {
   leave();
+  stop();
   clearTrees();
   light();
   $('#stand').hidden = true;
@@ -255,12 +257,19 @@ function hit(e) {
 
 /** The spot on the ground under a tap, in the area's own meters. A tree counts as where its trunk stands. */
 export function spotAt(e) {
+  const spot = landed(e);
+  return spot && [spot.x, spot.y];
+}
+
+/** The same with its height, which on a home or a small structure is where the tap landed on it. */
+export function landed(e) {
   touched = null; // this tap is for the spot, not for what stands there
   const h = hit(e);
   if (!h) return null;
   const { kind, list } = h.object.userData;
   const { x, y } = kind === 'tree' ? list[h.instanceId] : h.point;
-  return [x, y];
+  const ground = kind !== 'home' && kind !== 'thing';
+  return { x, y, z: ground ? height(now, x, y) : h.point.z, ground };
 }
 
 /** The ground that was tapped last, for a second tap on it: by then a card may have moved the picture. */
