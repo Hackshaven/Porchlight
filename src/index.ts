@@ -45,6 +45,9 @@ import { askPage } from './pages-ask.ts';
 import { publishedAnswers } from './answers.ts';
 import { today } from './clocks.ts';
 import { answerRoutes, answersAsFile, deskAnswerRoutes, FAQ_PATH, type AnswerHttp } from './answer-routes.ts';
+import { weatherAlerts, type Fetcher } from './alerts.ts';
+import { CALENDAR_PATH, calendarRoutes, deskNewsRoutes, newsNow, type NewsHttp } from './news-routes.ts';
+import { homeNews, NEWS_STYLE, type HomeNews } from './pages-news.ts';
 import {
   CODE_MINUTES,
   SESSION_COOKIE,
@@ -182,6 +185,8 @@ export interface Env {
   AGENT_LIMIT?: RateLimiter;
   /** The site's own address, such as https://hoa.example.org, so what agents read can link to its page. */
   SITE_URL?: string;
+  /** Answers in place of api.weather.gov: the demo's made-up alert, or a test's. No setting turns it on. */
+  WEATHER_ALERTS?: Fetcher;
 }
 
 const SECURITY_HEADERS: Record<string, string> = {
@@ -686,6 +691,27 @@ function answerHttp(pack: Pack): AnswerHttp {
   };
 }
 
+function newsHttp(pack: Pack): NewsHttp {
+  return {
+    ...answerHttp(pack),
+    calendar: (body, filename) => new Response(body, { headers: { 'content-type': ICS_TYPE, 'content-disposition': `inline; filename="${filename}"`, 'cache-control': 'public, no-cache', 'x-robots-tag': 'noindex', ...SECURITY_HEADERS } }),
+  };
+}
+
+/** The home page, with what is new. It still opens when the news can't be read. */
+async function home(env: Env, pack: Pack): Promise<Response> {
+  const now = new Date();
+  const alerts = await weatherAlerts(pack, now, env.WEATHER_ALERTS, log);
+  let news: HomeNews = { alerts, announcements: [], dates: [], now };
+  try {
+    if (env.DB) news = await newsNow(env.DB, pack, alerts, now);
+  } catch (err) {
+    log({ event: 'news', step: 'failed', reason: errorCode(err) });
+  }
+  // Asked for again each time, so an announcement shows as soon as it's published.
+  return html(porch(pack, homeNews(pack, news), NEWS_STYLE), 200, { 'cache-control': 'public, no-cache' });
+}
+
 /** Who is asking for the public map: a signed-in person with a home here is a resident. */
 async function mapLevel(request: Request, env: Env, signinOn: boolean): Promise<{ level: MapAudience; signedIn: boolean }> {
   const person = signinOn ? await currentPerson(env.DB!, request) : null;
@@ -930,6 +956,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     }
     if (pack.forms && (path === '/desk/forms' || path.startsWith('/desk/forms/'))) return deskFormRoutes(request, url, path, env.DB, pack, user, formHttp(pack, env));
     if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return deskAnswerRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), { ai: env.AI, model: env.AI_MODEL, log });
+    if (path === '/desk/news' || path.startsWith('/desk/news/')) return deskNewsRoutes(request, url, path, env.DB, pack, user, newsHttp(pack), () => weatherAlerts(pack, new Date(), env.WEATHER_ALERTS, log));
     if (pack.reviews && isReviewPath(path)) return reviewRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), { ai: env.AI, model: env.AI_MODEL, notices, later, log });
     if (path === '/desk' && !isPost) {
       const show = url.searchParams.get('show') === 'closed' ? 'closed' : 'open';
@@ -1071,6 +1098,12 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     return answerRoutes(request, url, path, env.DB, pack, { check: siteKey ? turnstileField(siteKey) : '', problems }, answerHttp(pack));
   }
 
+  // The residents' calendar. Calendar apps follow /calendar.ics, so it answers without a sign-in of its own.
+  if (pack.community.calendar && CALENDAR_PATH.test(path)) {
+    if (isPost) return refused(405, 'Nothing to send here.');
+    return calendarRoutes(path, env.DB, pack, (env.SITE_URL || url.origin).replace(/\/+$/, ''), newsHttp(pack));
+  }
+
   // The helper as a download for people's own AI apps, put together now so its answers are today's.
   const download = pack.skill && !isPost ? /^\/ask\/helper\.(zip|txt)$/.exec(path)?.[1] : undefined;
   if (pack.skill && download) {
@@ -1146,7 +1179,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
 
   switch (path) {
     case '/':
-      return html(porch(pack));
+      return home(env, pack);
     case '/explorer': {
       const page = explorer(pack, url);
       return page ? html(page) : html(notFound(pack), 404);

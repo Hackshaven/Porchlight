@@ -16,6 +16,7 @@ The code is the same for every community. Everything that makes a site about one
 - [Questions and answers](docs/answers.md) that staff edit on the site, and a [document library](docs/library.md) whose search quotes each passage with its document, page and section.
 - [Ask](docs/ask.md): an AI helper that answers from those answers and documents, and shows where each answer comes from.
 - [Requests](docs/requests.md) with a private tracking link, photos and emails, and [forms](docs/forms.md) for repairs, exterior changes, RSVPs and straw polls.
+- [News and dates](docs/news.md): announcements and weather alerts on the home page, and a calendar people can follow in Apple Calendar, Google Calendar or Outlook.
 - [Sign-in by emailed code](docs/signin.md), with a page about their own home.
 
 **For the board and the manager**

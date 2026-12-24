@@ -13,6 +13,8 @@ import {
   boardSummary, calendarEntries, calendarEvents, isMeeting, valueOf, type BoardItem, type ItemKind,
 } from './board.ts';
 import { calendarFile } from './ics.ts';
+import { sharedFrom } from './news.ts';
+import { boardDateNote } from './pages-news.ts';
 import { QUESTIONS, questionsTooBig, reportRoutes, suggestedNext, TEXT_LIMIT, type PacketAi } from './report-routes.ts';
 import { packetsFor } from './packets.ts';
 import { PACKET_STYLE, packetSection } from './pages-packets.ts';
@@ -312,7 +314,9 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
       const note = source ? `"${columnLabel(pack, 'project', 'next')}" now ends with ${source}. Change it as you like. Nothing is saved until you press "Save changes".` : '';
       return http.page(projectPage(pack, ctx, fresh, changes, await listDecisions(db, { project: id }), l, problems, values, saved, whole, note, filedSection(pack, ctx, await filedFor(db, 'project', id))), status);
     }
-    return http.page(datePage(pack, ctx, fresh, changes, l, problems, values, saved, whole), status);
+    const offer = isMeeting(pack, fresh) && !fresh.archived && Boolean(fresh.on_date && fresh.on_date >= ctx.today);
+    const residents = pack.community.calendar ? boardDateNote(await sharedFrom(db, fresh.id), fresh, offer, user.canAct) : '';
+    return http.page(datePage(pack, ctx, fresh, changes, l, problems, values, saved, whole, residents), status);
   }
 
   if (path === '/desk/board/calendar') {

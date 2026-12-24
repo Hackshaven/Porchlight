@@ -76,6 +76,14 @@ export interface Community {
     /** A sentence or two at the top of the sign-in page: who can sign in and what they'll see. */
     intro?: string;
   };
+  /**
+   * The residents' calendar: a page of dates staff choose to share, with a file calendar apps can follow.
+   * Leave it out and there is no calendar page. Needs the records database (docs/news.md).
+   */
+  calendar?: {
+    /** A sentence or two at the top of the page, such as how to join a board meeting. May hold [links](https://example.org). */
+    intro?: string;
+  };
   porch?: {
     /** Small line above the home page heading, e.g. "A lakeside neighborhood". Defaults to place. */
     tagline?: string;
@@ -138,6 +146,8 @@ export interface Theme {
     pageBanner?: Banner;
     /** Art that rises into the footer, such as a skyline. Its bottom edge should be the brand color. */
     footer?: Picture;
+    /** A square PNG of 180 px or more, for a phone's home screen and browsers whose tabs can't show logo.svg. */
+    icon?: Picture;
   };
   /**
    * How page sections are divided: "rails" draws two thin lines in the line color, like a two-rail fence;
@@ -508,6 +518,8 @@ export interface WeatherPack {
   at: [number, number];
   /** Miles around it whose rain and snow gauges count. Left out, it starts at 1.5 and widens where gauges are few. */
   near?: number;
+  /** Show National Weather Service watches, warnings and advisories on the home page (docs/news.md). */
+  alerts?: boolean;
   /** NOAA IDs of gauges, stations or airports to leave out. */
   skip?: string[];
   agreements?: SnowAgreement[];

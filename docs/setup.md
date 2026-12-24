@@ -133,6 +133,8 @@ Each of these is a few lines in `wrangler.jsonc`, where the starter has them rea
 | Emails about requests | A domain set up for Email Sending. Workers Paid to reach people outside the board | [requests.md](requests.md#emails) |
 | Owners signing in to see their requests and home | The same, and `signIn` in `community.json` | [signin.md](signin.md) |
 | A check that visitors are people | A Turnstile widget and its secret | [requests.md](requests.md#spam-guards) |
+| A calendar residents can follow in their own calendar app | `calendar` in `community.json` | [news.md](news.md) |
+| Weather alerts on the home page | `weather.json` with `"alerts": true` | [news.md](news.md#weather-alerts) |
 | An AI helper that answers from your documents | `library.json`, `assistant` in `community.json`, and Workers AI | [ask.md](ask.md) |
 | The same helper in people's own AI apps | `skill/`, and `assistant.skill` in `community.json` | [ask.md](ask.md#the-helper-in-peoples-own-ai-apps) |
 | Forwarded email, and minutes drafted from a recording | Email Routing on the domain, and Workers AI | [minutes.md](minutes.md) |

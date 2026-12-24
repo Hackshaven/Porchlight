@@ -16,6 +16,7 @@ const PATHS = {
   turnRight: 'M20 4v5h-5M19.4 9A8.2 8.2 0 1 0 20 14',
   expand: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
   close: 'M6 6l12 12M18 6 6 18',
+  calendar: 'M4 6h16v14H4zM4 10.5h16M8 3.5V8M16 3.5V8',
   map: 'M9 4 3 6.5v13L9 17l6 3 6-2.5v-13L15 7zM9 4v13M15 7v13',
 } as const;
 

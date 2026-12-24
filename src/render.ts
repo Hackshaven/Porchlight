@@ -1,6 +1,6 @@
 import type { Banner, BuildingView, HomeBanner, HomeType, Pack, Part, PartRule, Who } from './types.ts';
 import { PAGE_BLOCK } from './art.ts';
-import { escapeHtml as e, inline, renderMarkdown, slugify } from './markdown.ts';
+import { escapeHtml as e, inline, phoneLinks, renderMarkdown, slugify } from './markdown.ts';
 import { houseDrawing } from './house.ts';
 import { icon, type IconName } from './icons.ts';
 
@@ -286,6 +286,7 @@ export function layout(pack: Pack, title: string, path: string, body: string, he
   nav.push(['/faq', 'Questions']);
   if (pack.library && c.assistant) nav.push(['/ask', `Ask ${c.assistant.name}`]);
   if (pack.library) nav.push(['/library', 'Documents']);
+  if (c.calendar) nav.push(['/calendar', 'Calendar']);
   if (pack.paint) nav.push(['/paint', 'Paint colors']);
   if (pack.map?.manifest.audience === 'everyone') nav.push(['/map', 'Map']);
   for (const p of c.pages || []) nav.push([`/p/${p.slug}`, p.title]);
@@ -298,6 +299,14 @@ export function layout(pack: Pack, title: string, path: string, body: string, he
   const portalPill = portalUrl ? `<a class="pill" href="${e(portalUrl)}">${e(c.contacts.portal?.name || 'Owner portal')}</a>` : '';
   // A plain link, the same for everyone, so public pages can still be cached.
   const homePill = c.signIn ? `<a class="pill" href="/me"${path === '/me' ? ' aria-current="page"' : ''}>Your home</a>` : '';
+  const m = c.contacts.manager;
+  const reach = m ? [m.email ? `<a href="mailto:${e(m.email)}">${e(m.email)}</a>` : '', m.phone ? `<a href="tel:${e(m.phone.replace(/[^0-9+]/g, ''))}">${e(m.phone)}</a>` : ''].filter(Boolean).join(' or ') : '';
+  const contact = reach ? `<p>Questions? ${m!.name ? `Contact ${e(m!.name)}${m!.org ? `, ${e(m!.org)}` : ''}: ` : ''}${reach}</p>` : '';
+  const tabIcon = pack.theme.art?.icon ? pack.art?.[pack.theme.art.icon.file] : undefined;
+  const icons = [
+    tabIcon ? `<link rel="icon" type="image/png" sizes="${tabIcon.width}x${tabIcon.height}" href="${e(tabIcon.src)}"><link rel="apple-touch-icon" href="${e(tabIcon.src)}">` : '',
+    pack.assets?.logo ? '<link rel="icon" type="image/svg+xml" href="/logo.svg">' : '',
+  ].filter(Boolean).join('');
   const logo = pack.assets?.logo ? '<img src="/logo.svg" alt="" width="40" height="40">' : '';
   return `<!doctype html>
 <html lang="en">
@@ -305,14 +314,14 @@ export function layout(pack: Pack, title: string, path: string, body: string, he
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${e(title)} · ${e(c.shortName)}</title>
-${fonts}
+${icons}${fonts}
 <style>${css(pack)}${style}</style>
 </head>
 <body>
 <a class="skip" href="#content">Skip to content</a>
 <header class="site"><div class="wrap"><a class="brandname" href="/">${logo}<span>${e(c.name)}</span></a><nav class="main" aria-label="Main">${navHtml}</nav>${portalPill}${homePill}</div></header>
 ${head ? pageHead(pack, head) : ''}${scrollableTables(body)}
-${pack.theme.art?.footer ? picture(pack, pack.theme.art.footer.file, '', 'class="footer-sky" loading="lazy"') : ''}<footer class="site"><div class="wrap"><p>${e(c.disclaimer)}${portal}</p><p>Runs on <a href="${SOURCE_URL}">Porchlight</a>${path.startsWith('/desk') && pack.version ? ` ${e(pack.version)}` : ''}, open-source software for neighborhood associations.</p></div></footer>
+${pack.theme.art?.footer ? picture(pack, pack.theme.art.footer.file, '', 'class="footer-sky" loading="lazy"') : ''}<footer class="site"><div class="wrap"><p>${e(c.disclaimer)}${portal}</p>${contact}<p>Runs on <a href="${SOURCE_URL}">Porchlight</a>${path.startsWith('/desk') && pack.version ? ` ${e(pack.version)}` : ''}, open-source software for neighborhood associations.</p></div></footer>
 </body>
 </html>`;
 }
@@ -325,7 +334,7 @@ function contactSections(pack: Pack): string {
 <p>${m.email ? `<a href="mailto:${e(m.email)}">${e(m.email)}</a>` : ''}${m.phone ? `<br><a href="tel:${e(m.phone.replace(/[^0-9+]/g, ''))}">${e(m.phone)}</a>` : ''}</p>
 ${m.note ? `<p class="label" style="text-transform:none;letter-spacing:0">${e(m.note)}</p>` : ''}</section>`
     : '';
-  return `<section class="callout" aria-labelledby="h-emerg"><p class="label">Emergency</p><h2 id="h-emerg" style="font-size:21px;color:var(--ink)">Fire, gas or injury? Call 911 first.</h2><p>${e(pack.community.contacts.emergency)}</p></section>${manager}`;
+  return `<section class="callout" aria-labelledby="h-emerg"><p class="label">Emergency</p><h2 id="h-emerg" style="font-size:21px;color:var(--ink)">Fire, gas or injury? Call 911 first.</h2><p>${phoneLinks(pack.community.contacts.emergency)}</p></section>${manager}`;
 }
 
 function timelineInner(pack: Pack): string {
@@ -366,7 +375,8 @@ function pageFigure(pack: Pack, file: string, alt: string, caption: string | und
   return `<figure>${img}${caption ? `<figcaption>${e(caption)}</figcaption>` : ''}</figure>`;
 }
 
-export function porch(pack: Pack): string {
+/** The home page. `news` is what goes above its tasks, as HTML, with the styles it needs. */
+export function porch(pack: Pack, news = '', newsStyle = ''): string {
   const c = pack.community;
   const views = pack.maintenance?.views || [];
   const hasAsk = Boolean(pack.library && c.assistant);
@@ -397,6 +407,7 @@ export function porch(pack: Pack): string {
   if (hasAsk && fixes) tiles.push(['/faq', 'Questions and answers', 'Rules, meetings and dues in plain language.', 'question']);
   if (hasForms(pack)) tiles.push(['/forms', 'Forms', 'Fill one in online, or print it.', 'form']);
   if (pack.library) tiles.push(['/library', 'Documents', 'Search the governing documents. Every result names its page.', 'book']);
+  if (c.calendar) tiles.push(['/calendar', 'Calendar', 'Board meetings and other dates.', 'calendar']);
   if (pack.paint) {
     const chips = pack.paint.colors.filter((p) => p.hex && /^#[0-9A-Fa-f]{6}$/.test(p.hex)).slice(0, 8);
     const art = chips.length ? `<span class="swatches" aria-hidden="true">${chips.map((p) => `<i style="background:${p.hex}"></i>`).join('')}</span>` : 'brush';
@@ -425,13 +436,13 @@ ${lockup}<p class="label" style="color:var(--tint)">${e(c.porch?.tagline || c.pl
 ${quick ? `<ul class="quick" aria-label="Common questions">${quick}</ul>` : ''}
 </div>${art}</section>
 <main id="content"><div class="wrap">
-<h2>Start with a task</h2>
+${news}<h2>Start with a task</h2>
 <ul class="features">${features}</ul>
 ${tileHtml ? `<ul class="tiles small">${tileHtml}</ul>` : ''}
 ${story ? `${divider(pack)}${story}` : ''}
 <div class="below">${contactSections(pack)}</div>
 </div></main>`;
-  return layout(pack, 'Home', '/', body);
+  return layout(pack, 'Home', '/', body, undefined, news ? newsStyle : '');
 }
 
 function ruleDetail(pack: Pack, part: Part, rule: PartRule, typeLabel: string, note = ''): string {

@@ -19,7 +19,7 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 | `hero.svg` | no | Wide artwork along the bottom of the home page banner (served at `/hero.svg`) |
 | `art/` | no | Pictures named in `theme.json`, `maintenance.json`, `timeline.json`, `community.json` or a custom page (see [Pictures](#pictures)) |
 | `board.json` | no | Turns on the board room on the staff desk, with the columns of the board's project tracker and calendar (see [board.md](board.md)) and when the manager's reports are expected, which also turns on the money pages (see [reports.md](reports.md) and [money.md](money.md)). It can also turn on the yearly disclosures and the records request log (see [records.md](records.md)) |
-| `weather.json` | no | The community's location and snow agreements. Puts snow and hail days on the board calendar and adds a climate page, both filled from public records (see [climate.md](climate.md)). Needs `board.json` |
+| `weather.json` | no | The community's location and snow agreements. Puts snow and hail days on the board calendar and adds a climate page, both filled from public records (see [climate.md](climate.md)). It can also show weather alerts on the home page (see [news.md](news.md#weather-alerts)). Needs `board.json` |
 | `map/` | no | A 3D map of the community's land, homes, trees and more, with layers that can be for everyone, residents or the board (see [map.md](map.md)) |
 
 ## community.json
@@ -42,6 +42,7 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
   "pages": [{ "slug": "our-story", "title": "Our story", "file": "pages/our-story.md", "intro": "How the neighborhood began." }],
   "assistant": { "name": "Acorn", "intro": "Ask about our rules and documents." },
   "signIn": { "intro": "Owners and residents can sign in to follow their requests." },
+  "calendar": { "intro": "Owners are welcome at every board meeting." },
   "porch": {
     "tagline": "A made-up neighborhood for trying Porchlight",
     "quickLinks": [{ "label": "When can bins go out?", "href": "/faq?q=bins" }]
@@ -54,6 +55,8 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 `assistant` is optional. It turns on the Ask page (`/ask`), where an AI helper with this `name` answers questions from the document library and cites each passage. It needs a `library.json` and a Workers AI binding; see [ask.md](ask.md). `intro` replaces the first line of that page. `"skill": { "version": "2027-01-15" }` also offers the helper as a download for people's own AI apps, from the files in the pack's `skill/` folder; change the version whenever they change. See [ask.md](ask.md#the-helper-in-peoples-own-ai-apps).
 
 `signIn` is optional. It turns on resident sign-in by emailed code and the "Your home" page (`/me`), and adds a **Your home** link to the header. `{}` is enough; `intro` replaces the first paragraph of the sign-in page (400 characters at most). It needs the records database and an email binding; see [signin.md](signin.md).
+
+`calendar` is optional. It turns on the residents' calendar (`/calendar`), its menu item and home page tile, and the address calendar apps can follow. `{}` is enough; `intro` replaces the line under the page's heading (400 characters at most, links allowed). Staff choose the dates on the desk; see [news.md](news.md).
 
 `lawPack` is optional. It names a folder under `packs/law/`, which supplies legal clocks such as records-request deadlines, what owners have to get each year ([records.md](records.md#law-packs)), and what an association can't refuse ([reviews.md](reviews.md)). Leave it out if there isn't one for your state: [setup.md](setup.md#9-if-your-state-isnt-there-yet) says what works without it.
 
@@ -195,6 +198,7 @@ A line holding only `{{timeline}}` inserts the timeline block. It is the only bl
 
 Pictures live in the pack folder, usually under `art/`, and can be PNG, JPEG, WebP or SVG, up to 1.5 MB each. Besides `theme.art` and maintenance `views`:
 
+- `theme.art.icon`: the picture for a browser tab, a bookmark and a phone's home screen. It must be a square PNG at least 180 pixels wide, with a background of its own, because phones cut its corners round. Without it, browsers that can use `logo.svg` in the tab still do.
 - `community.assistant.avatar`: a picture of the AI helper, shown on its home page card.
 - `timeline.picture` (`file`, `alt`, `caption`): shown beside the timeline on the home page.
 - `timeline.panorama`: a wide picture under the timeline, such as a labeled view. It scrolls sideways on phones.

@@ -3,7 +3,7 @@
 // staff can have bold, links and lists (docs/editor.md).
 
 import type { Pack } from './types.ts';
-import { escapeHtml as e, inline, messageHtml } from './markdown.ts';
+import { escapeHtml as e, inline, messageHtml, phoneLinks } from './markdown.ts';
 import { layout } from './render.ts';
 import { dayOf, daysBetween, showDate, today } from './clocks.ts';
 import {
@@ -38,7 +38,7 @@ export function problemsBox(problems: string[]): string {
 
 /** Above any form that someone might reach for in an emergency. */
 export function emergencyNote(pack: Pack): string {
-  return `<div class="callout"><p class="label">Emergency</p><p style="margin:0"><strong>Fire, gas or injury? Call 911 first.</strong> ${e(pack.community.contacts.emergency)} This form is not watched around the clock.</p></div>`;
+  return `<div class="callout"><p class="label">Emergency</p><p style="margin:0"><strong>Fire, gas or injury? Call 911 first.</strong> ${phoneLinks(pack.community.contacts.emergency)} This form is not watched around the clock.</p></div>`;
 }
 
 /** On every form that sends a request, when the site has an AI that staff can ask about one. */
@@ -289,7 +289,7 @@ export function desk(pack: Pack, staff: string, rows: DeskRow[], show: 'open' | 
         )
         .join('')}</tbody></table></div>`
     : `<p>No ${show} requests.</p>`;
-  const links = [pack.board ? '<a href="/desk/board">Board room</a>' : '', pack.reviews ? '<a href="/desk/reviews">Architectural reviews</a>' : '', withPeople ? '<a href="/desk/people">People and homes</a>' : '', pack.forms ? '<a href="/desk/forms">Forms</a>' : '', '<a href="/desk/answers">Questions and answers</a>', pack.map ? '<a href="/desk/map">Map</a>' : ''].filter(Boolean);
+  const links = [pack.board ? '<a href="/desk/board">Board room</a>' : '', pack.reviews ? '<a href="/desk/reviews">Architectural reviews</a>' : '', withPeople ? '<a href="/desk/people">People and homes</a>' : '', pack.forms ? '<a href="/desk/forms">Forms</a>' : '', '<a href="/desk/answers">Questions and answers</a>', '<a href="/desk/news">News and dates</a>', pack.map ? '<a href="/desk/map">Map</a>' : ''].filter(Boolean);
   const more = links.length && !requestsOnly ? `<p>${links.join(' · ')}</p>` : '';
   const body = main(`<p class="label">Staff desk · ${atDesk(staff)}</p><div class="titlebar"><h1>Requests</h1>${more}</div>${tabs}${table}`);
   return layout(pack, 'Staff desk', '/desk', body);

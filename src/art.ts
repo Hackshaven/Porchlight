@@ -37,7 +37,7 @@ export function artReferences(pack: Pick<Pack, 'theme' | 'community' | 'maintena
     if (file !== undefined) refs.push({ file: String(file), where });
   };
   const art = pack.theme?.art || {};
-  for (const key of ['logoLarge', 'homeBanner', 'pageBanner', 'footer'] as const) add(art[key]?.file, `theme.art.${key}`);
+  for (const key of ['logoLarge', 'homeBanner', 'pageBanner', 'footer', 'icon'] as const) add(art[key]?.file, `theme.art.${key}`);
   add(pack.community?.assistant?.avatar, 'community.assistant.avatar');
   add(pack.timeline?.picture?.file, 'timeline.picture');
   add(pack.timeline?.panorama?.file, 'timeline.panorama');

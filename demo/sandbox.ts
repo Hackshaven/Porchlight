@@ -50,6 +50,9 @@ export interface DemoEnv {
   SANDBOX?: { idFromName(name: string): unknown; get(id: unknown): { fetch(request: Request): Promise<Response> } };
 }
 
+/** The one weather alert the demo ever has, in the form the National Weather Service sends. It never asks them. */
+const madeUpAlert = async () => Response.json({ features: [{ properties: { event: 'Wind Advisory', status: 'Actual', messageType: 'Alert', severity: 'Moderate', ends: new Date(Math.ceil(Date.now() / 3_600_000 + 9) * 3_600_000).toISOString() } }] });
+
 /** The name of the copy everyone who has only looked shares today. */
 export const sharedCopy = (build: DemoBuild, now = new Date()) => `${build.version}/shared/${today(timeZoneOf(build.pack), now)}`;
 
@@ -213,6 +216,7 @@ export class DemoSandbox {
       // Shows the page about agents. The demo never answers at this made-up hostname, so none can connect.
       AGENT_HOST: 'agents.example.org',
       AGENT_ACCESS_AUD: 'made-up',
+      WEATHER_ALERTS: madeUpAlert,
     };
   }
 
@@ -255,6 +259,8 @@ export class DemoSandbox {
     if (path === '/desk/forms' || path.startsWith('/desk/forms/')) return SIDES.deskForms;
     if (path === '/faq' || path.startsWith('/faq/')) return SIDES.faq;
     if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return SIDES.deskAnswers;
+    if (path === '/calendar') return SIDES.calendar;
+    if (path === '/desk/news' || path.startsWith('/desk/news/')) return SIDES.deskNews;
     if (path === '/signin') return SIDES.signin;
     if (path === '/me' || path.startsWith('/me/')) return SIDES.me;
     if (path === '/signin/code' && readCookie(request, SIGNIN_COOKIE)) {

@@ -6,6 +6,7 @@
 
 import buildJson from '../src/generated/demo.json' with { type: 'json' };
 import { handle, sameOrigin } from '../src/index.ts';
+import { CALENDAR_PATH } from '../src/news-routes.ts';
 import { base64url } from '../src/requests.ts';
 import { cookie, readCookie } from '../src/signin.ts';
 import { underLimit, visitorKey, type RateLimiter } from '../src/guard.ts';
@@ -53,8 +54,9 @@ export async function demo(request: Request, env: WorkerEnv, now = new Date()): 
   };
 
   if (SHARED.test(path)) return shared();
-  // The helper reads the answers this visitor may have changed. Asking alone never starts a copy.
-  if (path === '/ask') return (await own()) ?? shared();
+  // The home page and the calendar show what this visitor may have announced, and the helper reads the
+  // answers they may have changed. Looking or asking never starts a copy.
+  if (path === '/' || path === '/ask' || CALENDAR_PATH.test(path)) return (await own()) ?? shared();
   if (path === DESK_PATH && reading) {
     const only = url.searchParams.get('as') === 'requests';
     return new Response(null, { status: 303, headers: { location: '/desk', 'cache-control': 'no-store', 'set-cookie': only ? cookie(DESK_COOKIE, REQUESTS_ONLY, COPY_HOURS * 3600) : cookie(DESK_COOKIE, '', 0) } });

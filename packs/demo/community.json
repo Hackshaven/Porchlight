@@ -51,6 +51,9 @@
   "signIn": {
     "intro": "Owners and residents of Maple Commons can sign in to follow their requests and see their home's paint scheme and who looks after each part. The manager links your sign-in to your home after checking the owner list."
   },
+  "calendar": {
+    "intro": "Board meetings and other dates for everyone in Maple Commons. Owners are welcome at every board meeting. For the link to an online one, [email Sam](mailto:manager@example.org)."
+  },
   "porch": {
     "tagline": "A made-up neighborhood for trying Porchlight",
     "quickLinks": [
