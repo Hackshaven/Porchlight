@@ -254,7 +254,6 @@ function comesAfter(c: VendorContract, all: VendorContract[]): VendorContract | 
 
 function lookAt(v: Omit<ContractView, 'look'>, day: string): Look | null {
   const { contract: c, next, noticeBy } = v;
-  if (v.phase === 'upcoming') return null;
   if (v.phase === 'ended') {
     if (next || !c.ends_on) return null;
     return {
@@ -266,9 +265,11 @@ function lookAt(v: Omit<ContractView, 'look'>, day: string): Look | null {
   }
   if (!c.ends_on) return null;
   const ends = dayLabel(c.ends_on);
+  const goesOn = Boolean(next && same(next.vendor, c.vendor));
   const unsigned = next && next.paper !== 'signed' ? `The next one, with ${next.vendor}, has no signed copy on file yet.` : '';
   // With the same vendor's next contract signed, there's nothing to stop. A proposal settles nothing.
-  if (noticeBy && noticeBy >= day && daysBetween(day, noticeBy) <= NOTICE_AHEAD && !(next && !unsigned && same(next.vendor, c.vendor))) {
+  // A long notice can be due before the contract even starts.
+  if (noticeBy && noticeBy >= day && daysBetween(day, noticeBy) <= NOTICE_AHEAD && !(goesOn && !unsigned)) {
     const stop = c.at_end === 'renews' ? `Without ${c.notice_days} days' notice, it renews by itself after ${ends}.` : `That is ${c.notice_days} days before it ends on ${ends}. Whether it renews by itself isn't known.`;
     return {
       tone: 'soon',
@@ -277,12 +278,12 @@ function lookAt(v: Omit<ContractView, 'look'>, day: string): Look | null {
       when: noticeBy,
     };
   }
-  if (daysBetween(day, c.ends_on) > END_AHEAD) return null;
+  if (v.phase === 'upcoming' || daysBetween(day, c.ends_on) > END_AHEAD) return null;
   let text = '';
-  if (next) text = unsigned;
-  else if (c.at_end === 'renews') {
-    if (!noticeBy) text = "It renews by itself, and how much notice it takes to stop that isn't known.";
-  } else text = c.at_end === 'ends' ? 'It ends unless both sides agree to a new one, and nothing is lined up after it.' : "Nothing is lined up after it, and what happens then isn't known.";
+  // Someone else taking over doesn't stop this one from renewing.
+  if (c.at_end === 'renews' && !noticeBy && !goesOn) text = `It renews by itself, and how much notice it takes to stop that isn't known.${unsigned ? ` ${unsigned}` : ''}`;
+  else if (next) text = unsigned;
+  else if (c.at_end !== 'renews') text = c.at_end === 'ends' ? 'It ends unless both sides agree to a new one, and nothing is lined up after it.' : "Nothing is lined up after it, and what happens then isn't known.";
   return text ? { tone: 'soon', label: `Ends ${ends}`, text, when: c.ends_on } : null;
 }
 

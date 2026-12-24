@@ -63,6 +63,13 @@ test('a contract asks for a look when a deadline is near, when nothing follows i
   assert.match(early.text, /renews by itself after December 31, 2026\. The next one, with Green Row Grounds, has no signed copy/);
   assert.match(viewOf('2026-11-15', contract({ ...year, notice_days: null, at_end: 'renews' })).look!.text, /how much notice it takes to stop that isn't known/);
 
+  assert.match(viewOf('2026-11-15', contract({ ...year, notice_days: null, at_end: 'renews' }), { ...next, vendor: 'Meadow Crew', paper: 'signed' }).look!.text, /how much notice it takes to stop that isn't known/, 'someone else taking over does not stop it');
+
+  const winter = contract({ starts_on: '2026-11-01', ends_on: '2027-03-31', at_end: 'renews', notice_days: 180, paper: 'signed' });
+  assert.equal(viewOf('2026-09-15', winter).look?.label, 'Give notice by October 2, 2026', 'the deadline is before it even starts');
+  assert.equal(viewOf('2026-07-01', winter).look, null);
+  assert.equal(viewOf('2026-10-15', contract({ starts_on: '2026-11-01', ends_on: '2026-12-15', at_end: 'ends' })).look, null, 'one that has not started has no end to warn of');
+
   assert.equal(viewOf('2027-01-01', ends).look?.tone, 'late');
   assert.equal(viewOf('2027-01-01', ends, next).look, null, 'something newer took over');
   assert.equal(viewOf('2027-01-01', contract({})).look, null, 'nothing is known, so there is nothing to act on');
@@ -210,6 +217,8 @@ test('the page shows unknown for what no document says, and the spreadsheet leav
   const withOld = await text(env, page);
   assert.match(withOld, /<strong>Management<\/strong>.*?← Ended /);
   assert.match(withOld, /about \$16,800 a year\. 1 more varies or has no yearly price here\. 1 that ended with nothing newer isn(?:'|&#39;)t counted\./);
+  // One that ends by itself needs no notice for that, known or not.
+  assert.match(await text(env, `${page}/3`), /None needed at the end<small>How much it takes to end it early isn(?:'|&#39;)t known<\/small>/);
   await post(env, `${page}/3`, { 'form-action': 'archive' });
 
   const csv = await get(env, `${page}.csv`);
