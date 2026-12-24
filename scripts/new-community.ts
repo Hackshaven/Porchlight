@@ -6,8 +6,8 @@
 // --name, --short and --place are needed. Leave out --law when packs/law has nothing for your state.
 
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { cpSync, existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(import.meta.dirname, '..');
@@ -32,6 +32,13 @@ export function slugOf(name: string): string {
     .replace(/-+$/, '');
 }
 
+/** Where a path really is, past any links, whether or not its last folders exist yet. */
+function realPath(path: string): string {
+  let there = path;
+  while (!existsSync(there) && dirname(there) !== there) there = dirname(there);
+  return join(realpathSync.native(there), relative(there, path));
+}
+
 /** What stops a folder from being started, if anything. */
 export function problems(target: string, c: Partial<NewCommunity>, laws: string[]): string[] {
   const out: string[] = [];
@@ -45,7 +52,7 @@ export function problems(target: string, c: Partial<NewCommunity>, laws: string[
       out.push(`--time-zone ${c.timeZone} isn't a time zone. Use a name such as America/Chicago`);
     }
   }
-  const inside = relative(root, target);
+  const inside = relative(realPath(root), realPath(target));
   // Another drive on Windows gives a whole path back. A folder can also be named "..settings".
   const outside = inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside);
   if (!outside) out.push(`${target} is inside this public repository. Put it beside it, such as ../my-settings`);
