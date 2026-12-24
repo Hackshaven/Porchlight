@@ -415,18 +415,20 @@ const comparable = (c: VendorContract) => yearlyCents(c) ?? (c.cost_per === 'ter
 export function priceHistory(views: ContractView[]): PriceHistory[] {
   return byService(views).map(({ service, views: list }) => {
     let before: PricePoint | null = null;
-    const points = list.map((view): PricePoint => {
+    // Nobody knows when one with no date held, so it goes last and nothing is measured against it.
+    const dated = (v: ContractView) => orderOf(v.contract) !== '';
+    const points = [...list.filter(dated), ...list.filter((v) => !dated(v))].map((view): PricePoint => {
       const yearly = comparable(view.contract);
-      const change = before && before.yearly && yearly !== null ? { cents: yearly - before.yearly, percent: percentUp(before.yearly, yearly), from: before } : null;
+      const change = before?.yearly && yearly !== null && dated(view) ? { cents: yearly - before.yearly, percent: percentUp(before.yearly, yearly), from: before } : null;
       const point = { view, when: whenWords(view.contract), yearly, change };
       if (yearly !== null) before = point;
       return point;
     });
-    const priced = points.filter((p) => p.yearly && orderOf(p.view.contract));
+    const priced = points.filter((p) => p.yearly !== null && dated(p.view));
     const [first, last] = [priced[0], priced[priced.length - 1]];
     const years = first ? daysBetween(orderOf(first.view.contract), orderOf(last.view.contract)) / 365.25 : 0;
-    // Two prices a year apart say all there is in the change between them.
-    const overall = years >= 1.9 ? { first, last, percent: percentUp(first.yearly!, last.yearly!), perYear: ((last.yearly! / first.yearly!) ** (1 / years) - 1) * 100 } : null;
+    // Two prices a year apart say all there is in the change between them, and no percentage starts from nothing.
+    const overall = years >= 1.9 && first.yearly ? { first, last, percent: percentUp(first.yearly!, last.yearly!), perYear: ((last.yearly! / first.yearly!) ** (1 / years) - 1) * 100 } : null;
     return { service, points, overall };
   }).sort((a, b) => a.service.localeCompare(b.service));
 }

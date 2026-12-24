@@ -124,9 +124,17 @@ test('the price history sets each price beside the last one known, and says what
   assert.equal(h.overall!.percent.toFixed(2), '51.25');
   assert.equal(h.overall!.perYear.toFixed(1), '7.1');
   assert.equal(history(year(2025, 100_00), year(2026, 110_00))[0].overall, null, 'two prices a year apart need no summary');
+  // Nobody knows when an undated price held, so it goes last and nothing is measured against it.
+  const [loose] = history(contract({ cost_cents: 200_00, cost_per: 'year' }), contract({ price_year: 2020, cost_cents: 100_00, cost_per: 'year' }), contract({ price_year: 2021, cost_cents: 110_00, cost_per: 'year' }));
+  assert.deepEqual(loose.points.map((p) => [p.when, p.yearly, p.change?.cents ?? null]), [['2020', 100_00, null], ['2021', 110_00, 10_00], ['', 200_00, null]]);
+  // Nothing is a price too, but no percentage starts from it.
+  const free = (...cents: number[]) => history(...cents.map((n, i) => contract({ price_year: 2020 + i * 2, cost_cents: n, cost_per: 'year' })))[0];
+  assert.deepEqual([free(100_00, 120_00, 0).overall!.last.when, free(100_00, 120_00, 0).overall!.percent], ['2024', -100]);
+  assert.equal(free(0, 120_00, 130_00).overall, null);
+  assert.deepEqual(free(0, 120_00, 130_00).points.map((p) => p.change?.cents ?? null), [null, null, 10_00]);
   // A season's price is a year's. What has no year or varies isn't compared.
   assert.deepEqual(history(contract({ starts_on: '2025-03-01', ends_on: '2025-11-15', cost_cents: 900_00, cost_per: 'term' }), contract({ price_year: 2026, cost_cents: 950_00, cost_per: 'term' }))[0].points.map((p) => [p.when, p.yearly]), [['Mar 2025 to Nov 2025', 900_00], ['2026', 950_00]]);
-  assert.deepEqual(history(contract({ cost_cents: 900_00, cost_per: 'term' }), contract({ starts_on: '2026-02-01', cost_per: 'varies' }), contract({ ends_on: '2027-06-30' }))[0].points.map((p) => [p.when, p.yearly]), [['', null], ['From Feb 2026', null], ['Until Jun 2027', null]]);
+  assert.deepEqual(history(contract({ cost_cents: 900_00, cost_per: 'term' }), contract({ starts_on: '2026-02-01', cost_per: 'varies' }), contract({ ends_on: '2027-06-30' }))[0].points.map((p) => [p.when, p.yearly]), [['From Feb 2026', null], ['Until Jun 2027', null], ['', null]]);
 });
 
 test('the price history page lists every service with more than one contract', async () => {
@@ -153,6 +161,8 @@ test('the price history page lists every service with more than one contract', a
   await addContract(env.DB!, { ...landscaping, cost_per: null, starts_on: '2022-01-01', ends_on: '2022-12-31' }, staff);
   await addContract(env.DB!, { ...landscaping, starts_on: '2023-01-01', ends_on: '2023-12-31', cost_cents: 110_000 }, staff);
   assert.match(await text(env, prices), /<td>Up 16%<small>\$1,800 a year more than 2021<\/small>/);
+  for (const [price_year, cost_cents] of [[2020, 95_00], [2024, 0]]) await addContract(env.DB!, { service: 'Pond', vendor: 'Stillwater', ...NOTHING, price_year, cost_cents, cost_per: 'year' }, staff);
+  assert.match(await text(env, prices), /From \$95 a year \(2020\) to \$0 \(2024\): down 100%\.</, 'a yearly rate says nothing once the price is nothing');
   // The same table is on each contract's own page, but not on one with nothing before or after it.
   assert.match(await text(env, `${page}/2`), /Price over the years.*<strong>2020<\/strong>/s);
   assert.doesNotMatch(await text(env, `${page}/6`), /Price over the years/);

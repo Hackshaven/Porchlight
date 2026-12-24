@@ -279,7 +279,7 @@ function priceTable(h: PriceHistory, here?: number): string {
 function overallLine({ overall }: PriceHistory): string {
   if (!overall) return '';
   const { first, last } = overall;
-  const words = Math.abs(overall.percent) < 0.05 ? 'the same' : `${overall.percent > 0 ? 'up' : 'down'} ${percent(overall.percent)}, or about ${percent(overall.perYear)} a year`;
+  const words = Math.abs(overall.percent) < 0.05 ? 'the same' : `${overall.percent > 0 ? 'up' : 'down'} ${percent(overall.percent)}${last.yearly ? `, or about ${percent(overall.perYear)} a year` : ''}`;
   return `<p>${e(`From ${dollars(first.yearly!)} a year (${first.when}) to ${dollars(last.yearly!)} (${last.when}): ${words}.`)}</p>`;
 }
 
