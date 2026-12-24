@@ -152,8 +152,8 @@ export function readRecords(pack: Pack, day: string, field: (key: string) => unk
 
 // Reading and saving.
 
-export async function getRecords(db: Database, id: number): Promise<RecordsRow | null> {
-  return db.prepare('SELECT * FROM records_requests WHERE id = ?').bind(id).first<RecordsRow>();
+export async function getRecords(db: Database, id: number, sharedOnly = false): Promise<RecordsRow | null> {
+  return db.prepare(`SELECT * FROM records_requests WHERE id = ?${sharedOnly ? LOG_NOT_KEPT : ''}`).bind(id).first<RecordsRow>();
 }
 
 const COLUMNS = ['asked_on', 'due_on', 'who', 'what', 'came', 'outcome', 'answered_on', 'gave', 'held', 'held_note', 'fee_cents', 'links', 'note'] as const;
@@ -237,8 +237,13 @@ const SITE = `SELECT r.id, r.title, r.status, r.created_at, r.contact_name, r.wh
     (SELECT due_on FROM clocks WHERE request_id = r.id AND rule_id = 'records-request' ORDER BY id DESC LIMIT 1) AS due_on
   FROM requests r WHERE r.kind = 'records'`;
 
-export async function siteRequest(db: Database, id: string): Promise<SiteRequest | null> {
-  return db.prepare(`${SITE} AND r.id = ?`).bind(id).first<SiteRequest>();
+/** What someone who can't open requests sent to only the board doesn't get. */
+const NOT_KEPT = ' AND r.board_only IS NULL';
+/** The same for what was written down about one of those requests. */
+const LOG_NOT_KEPT = ' AND NOT EXISTS (SELECT 1 FROM requests r WHERE r.id = records_requests.request_id AND r.board_only IS NOT NULL)';
+
+export async function siteRequest(db: Database, id: string, sharedOnly = false): Promise<SiteRequest | null> {
+  return db.prepare(`${SITE}${sharedOnly ? NOT_KEPT : ''} AND r.id = ?`).bind(id).first<SiteRequest>();
 }
 
 /** What the desk already knows about one sent on the site. Its deadline counts from that day, so the form doesn't ask for it. */
@@ -256,9 +261,9 @@ function viewOf(pack: Pack, day: string, row: RecordsRow | null, request: SiteRe
 }
 
 /** Every request on the log, the newest first. */
-export async function recordsViews(db: Database, pack: Pack, day: string): Promise<RecordsView[]> {
-  const rows = (await db.prepare('SELECT * FROM records_requests').all<RecordsRow>()).results;
-  const sent = (await db.prepare(SITE).all<SiteRequest>()).results;
+export async function recordsViews(db: Database, pack: Pack, day: string, sharedOnly = false): Promise<RecordsView[]> {
+  const rows = (await db.prepare(`SELECT * FROM records_requests WHERE 1${sharedOnly ? LOG_NOT_KEPT : ''}`).all<RecordsRow>()).results;
+  const sent = (await db.prepare(`${SITE}${sharedOnly ? NOT_KEPT : ''}`).all<SiteRequest>()).results;
   const logged = rows.filter((r) => !r.archived).map((r) => viewOf(pack, day, r, sent.find((s) => s.id === r.request_id) || null));
   // One that was taken off the log stays off, wherever it came from.
   const waiting = sent.filter((s) => !rows.some((r) => r.request_id === s.id)).map((s) => viewOf(pack, day, null, s));
@@ -269,8 +274,8 @@ export async function recordsView(db: Database, pack: Pack, day: string, row: Re
   return viewOf(pack, day, row, row.request_id ? await siteRequest(db, row.request_id) : null);
 }
 
-export async function archivedRecords(db: Database): Promise<RecordsRow[]> {
-  return (await db.prepare('SELECT * FROM records_requests WHERE archived = 1 ORDER BY asked_on DESC, id DESC').all<RecordsRow>()).results;
+export async function archivedRecords(db: Database, sharedOnly = false): Promise<RecordsRow[]> {
+  return (await db.prepare(`SELECT * FROM records_requests WHERE archived = 1${sharedOnly ? LOG_NOT_KEPT : ''} ORDER BY asked_on DESC, id DESC`).all<RecordsRow>()).results;
 }
 
 /** The day an owner who asked by certified mail, and paid any fee, can start to claim money for not getting an answer. Null when that can't happen. */
@@ -347,10 +352,10 @@ const CARD_AHEAD = 14;
 const CARDS = 3;
 
 /** A card for each request written down here that needs an answer soon. While one sent on the site has a clock running on the desk, that gets the card. */
-export async function recordsNeeds(db: Database, pack: Pack, day: string): Promise<Need[]> {
+export async function recordsNeeds(db: Database, pack: Pack, day: string, sharedOnly = false): Promise<Need[]> {
   if (!pack.board?.records) return [];
   const rows = (await db
-    .prepare(`SELECT * FROM records_requests WHERE archived = 0 AND outcome = 'open' AND due_on <= ?
+    .prepare(`SELECT * FROM records_requests WHERE archived = 0 AND outcome = 'open' AND due_on <= ?${sharedOnly ? LOG_NOT_KEPT : ''}
         AND NOT EXISTS (SELECT 1 FROM clocks c JOIN requests q ON q.id = c.request_id WHERE c.request_id = records_requests.request_id AND c.stopped_on IS NULL AND q.status <> 'closed')
       ORDER BY due_on, id`)
     .bind(dueDate(day, CARD_AHEAD, 'calendar'))

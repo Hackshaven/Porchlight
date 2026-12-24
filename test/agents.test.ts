@@ -183,6 +183,18 @@ test('only someone who may open the whole desk can sign an agent in', async () =
   assert.equal((await send(env, ping)).status, 200);
 });
 
+test("an agent works for someone whose role opens the board room, and stops when their role doesn't", async () => {
+  const env = setup();
+  const ping = async (email: string) => (await send(env, { jsonrpc: '2.0', id: 1, method: 'ping' }, { as: await token('agents', { email }) })).status;
+  const add = (email: string, role: string) => env.DB.prepare("INSERT INTO staff_accounts (email, role, added_at, added_by) VALUES (?, ?, '2026-12-01T00:00:00Z', ?)").bind(email, role, staff).run();
+  await add('priya@example.org', 'board');
+  await add('ellis@example.org', 'review');
+  assert.equal(await ping('priya@example.org'), 200);
+  assert.equal(await ping('ellis@example.org'), 403);
+  await env.DB.prepare("UPDATE staff_accounts SET ended_at = '2026-12-02T00:00:00Z' WHERE email = 'priya@example.org'").run();
+  assert.equal(await ping('priya@example.org'), 403);
+});
+
 test('messages that are too long, too many, or from another website are turned away', async () => {
   const ping = { jsonrpc: '2.0', id: 1, method: 'ping' };
   const env = setup();

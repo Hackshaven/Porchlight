@@ -29,11 +29,11 @@ What an agent reads goes to the company that runs it, under that person's accoun
 
 ## What staff see
 
-**AI agents** (`/desk/board/agents`) has the address, how to connect, and a list of what agents have read: the day, whose agent, the app, which record and how many times. Everyone who can open the whole staff desk sees the whole list. It keeps 90 days. The words an agent searched for aren't kept. The app's name is only what the app says about itself. If a read can't be noted, the agent gets nothing.
+**AI agents** (`/desk/board/agents`) has the address, how to connect, and a list of what agents have read: the day, whose agent, the app, which record and how many times. Everyone who opens the board room sees the whole list. It keeps 90 days. The words an agent searched for aren't kept. The app's name is only what the app says about itself. If a read can't be noted, the agent gets nothing.
 
 ## Who can connect one
 
-People in `STAFF_EMAILS`, each for their own agent. A [requests-only sign-in](requests.md#requests-only-sign-ins) can't, and neither can a read-only viewer token.
+People in `STAFF_EMAILS`, and anyone whose [role](accounts.md) opens the board room, each for their own agent. They also have to be on the agents' own Access policy (below), which the Accounts page doesn't change. When a role is taken away, that person's agent stops at once. A [requests-only sign-in](requests.md#requests-only-sign-ins) can't, and neither can a read-only viewer token.
 
 An agent signs in through Cloudflare Access, like the staff desk, but at an Access application of its own. That matters: Access gives each application its own audience tag, and the staff desk accepts only its own. So an agent's sign-in can't open the desk or send it a form, even though it carries a director's email. Don't turn on Managed OAuth for the Access application in front of the whole site: that would let an agent do whatever its person can.
 

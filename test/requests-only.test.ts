@@ -107,13 +107,13 @@ test('people on both lists hear about new requests, and the board is told who re
   const { board, manager, sent } = desks();
   const id = await send(board);
   assert.deepEqual(sent.map((m) => m.to), [BOARD, MANAGER]);
-  assert.match(await text(board, `/desk/r/${id}`), /including anyone whose sign-in opens requests only/);
-  assert.doesNotMatch(await text(manager, `/desk/r/${id}`), /including anyone whose sign-in/);
+  assert.match(await text(board, `/desk/r/${id}`), /including the manager and anyone else who opens requests/);
+  assert.doesNotMatch(await text(manager, `/desk/r/${id}`), /including the manager/);
 
   const alone = desks({ REQUEST_STAFF_EMAILS: undefined });
   const other = await send(alone.board);
   assert.deepEqual(alone.sent.map((m) => m.to), [BOARD]);
-  assert.doesNotMatch(await text(alone.board, `/desk/r/${other}`), /including anyone whose sign-in/);
+  assert.doesNotMatch(await text(alone.board, `/desk/r/${other}`), /including the manager/);
   assert.equal((await get(alone.manager, '/desk')).status, 403, 'on no list, no desk');
 
   const chosen = desks({ NOTICE_EMAILS: 'inbox@example.org' });

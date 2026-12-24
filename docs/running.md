@@ -13,14 +13,16 @@ If the check fails, nothing has changed on the site. Open its log: a problem in 
 
 ## People coming and going
 
-Two lists decide who gets in, and someone has to be on both:
+An administrator does both on the site, at **Staff desk, Accounts and roles**. [accounts.md](accounts.md) explains the roles and what happens when you take someone's access away.
 
-1. **The Access policy** says who may sign in: Zero Trust, **Access controls**, **Applications**, the site's application, its policy.
-2. **`STAFF_EMAILS`** (the whole desk) or **`REQUEST_STAFF_EMAILS`** (requests and nothing else) says what they can open: **Workers & Pages**, the Worker, **Settings**, **Variables and Secrets**. Cloudflare never shows the current value, so you type the whole list again.
+- **Adding someone:** choose **Add someone**, then follow what their page says is left to do. Without [a key for Cloudflare's sign-in list](accounts.md#letting-the-site-keep-the-sign-in-list), that is adding their address there by hand: Zero Trust, **Access controls**, **Policies**, the policy that lets staff in.
+- **When someone leaves:** open their page and take their access away. The desk closes to them at once. Without the key, take them off Cloudflare's list too.
 
-When someone leaves, take them off both. The second closes the desk to them at once. Someone already signed in can still see pages outside the desk until that sign-in ends, unless you edit the application and choose **Revoke existing tokens**, which signs everyone out. Then:
+**The people in the settings are the way back in.** `STAFF_EMAILS` (everything) and `REQUEST_STAFF_EMAILS` (requests and nothing else) are on the Worker: **Workers & Pages**, the Worker, **Settings**, **Variables and Secrets**. The site can't change them. Cloudflare never shows the current value, so you type the whole list again. Keep it to one or two people, and check it when the board changes.
 
-- Turn off any live calendar link they made, at `/desk/board/calendar/links`.
+Someone already signed in can still see pages outside the desk until that sign-in ends, unless you edit the Access application and choose **Revoke existing tokens**, which signs everyone out. Then:
+
+- For someone in the settings, turn off any live calendar link they made, at `/desk/board/calendar/links`. For everyone else that happens by itself.
 - If AI agents are on, take them off that application's policy too ([agents.md](agents.md)).
 - If they could open the Cloudflare account or the GitHub repository, remove them there, and replace the deploy key.
 - Their inbox in the board room stays private to their address. Ask them to file what the board needs before they go.
@@ -105,8 +107,10 @@ Always into a new, empty database, so the old one is still there if something go
 | What you see | What it usually is |
 | --- | --- |
 | Cloudflare's sign-in says you have no access | Your email isn't in the Access policy |
+| "Your sign-in doesn't open this page" | Your role leaves it closed. An administrator can change that at `/desk/accounts` |
+| The Accounts page says the sign-in list couldn't be read | The key in `ACCESS_POLICY_TOKEN` ran out or was deleted. Roles still work. [Make a new one](accounts.md#letting-the-site-keep-the-sign-in-list) |
 | No code comes | The email isn't in the policy (Access doesn't say so, to protect who is), or it went to spam |
-| "This page is for the board and the manager" | Your email is missing from `STAFF_EMAILS`. If everyone gets this, the secret is gone, or `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD` changed |
+| "This page is for the board and the manager" | You have no role on the Accounts page, and your email isn't in `STAFF_EMAILS`. If everyone gets this, the secret is gone, or `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD` changed |
 | A pull request's check is red | Open the log. The site hasn't changed |
 | "Authentication error" while putting it live | The deploy key ran out or was deleted. Make a new one and paste it over `CLOUDFLARE_API_TOKEN` in the GitHub repository |
 | The site is slow or shows a Cloudflare error page | [cloudflarestatus.com](https://www.cloudflarestatus.com/) first. Then the Worker's **Observability** page in Cloudflare |

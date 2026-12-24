@@ -69,6 +69,14 @@ interface SampleRequest {
   spot?: string;
 }
 
+/** People the board let onto the staff desk, for the Accounts page. Days ago, as everywhere here. */
+export const ACCOUNTS: Array<{ name: string; email: string; role: string; roleName: string; notices?: boolean; added: number; seen?: number; ended?: number }> = [
+  { name: 'Pat Olsen', email: 'pat.olsen@example.org', role: 'board', roleName: 'Board member', added: 400, seen: 47, ended: 45 },
+  { name: 'Priya Shah', email: 'priya.shah@example.org', role: 'board', roleName: 'Board member', notices: true, added: 120, seen: 3 },
+  { name: 'Ellis Grant', email: 'ellis.grant@example.org', role: 'review', roleName: 'Review committee', notices: true, added: 60, seen: 6 },
+  { name: 'Lee Novak', email: 'lee.novak@example.org', role: 'look', roleName: 'Look only', added: 2 },
+];
+
 export const PEOPLE: SamplePerson[] = [
   { id: 'p_sample-jordan', email: RESIDENT, name: 'Jordan Lee', phone: '555-0142', joined: 40, home: { id: 'h_sample-orchard-4', label: '4 Orchard Lane', type: 'rowhome', paint: 'A' } },
   { id: 'p_sample-alex', email: 'alex.kim@example.org', name: 'Alex Kim', phone: '555-0117', joined: 33, home: { id: 'h_sample-maple-16', label: '16 Maple Court', type: 'house' } },
@@ -220,6 +228,13 @@ export async function loadSamples(db: Database, pack: Pack, staff: string, manag
     if (!p.home) continue;
     add('INSERT INTO homes (id, label, home_type, paint_group, created_at) VALUES (?, ?, ?, ?, ?)', p.home.id, p.home.label, p.home.type, p.home.paint ?? null, at(p.joined));
     add("INSERT INTO memberships (person_id, home_id, role, verified_at) VALUES (?, ?, 'owner', ?)", p.id, p.home.id, at(p.joined - 1));
+  }
+
+  const changes = ACCOUNTS.flatMap((a) => [{ ago: a.added, action: 'access:add', target: `${a.email}: ${a.roleName}` }, ...(a.ended ? [{ ago: a.ended, action: 'access:end', target: a.email }] : [])]);
+  for (const c of changes.sort((a, b) => b.ago - a.ago)) add('INSERT INTO audit_log (at, actor, action, target) VALUES (?, ?, ?, ?)', at(c.ago), staff, c.action, c.target);
+  for (const a of ACCOUNTS) {
+    add('INSERT INTO staff_accounts (email, name, role, notices, added_at, added_by, seen_on, ended_at, ended_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      a.email, a.name, a.role, a.notices ? 1 : 0, at(a.added), staff, a.seen === undefined ? null : day(a.seen), a.ended ? at(a.ended) : null, a.ended ? staff : null);
   }
 
   const counters = new Map<string, number>();

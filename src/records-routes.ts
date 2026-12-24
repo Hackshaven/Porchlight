@@ -12,6 +12,7 @@ import {
   type DisclosureList, type ItemValues, type ShareValues, type YearView,
 } from './disclosures.ts';
 import { addRecords, archivedRecords, archiveRecords, emptyRecords, getRecords, readRecords, recordsCsv, recordsValues, recordsView, recordsViews, RECORDS_FIELDS, sentValues, siteRequest, updateRecords, type RecordsRow, type RecordsValues, type SiteRequest } from './records.ts';
+import { sharedOnly } from './roles.ts';
 import { itemAnchor, itemHref, itemPage, newRequestPage, noListPage, RECORDS, requestHref, requestPage, REQUESTS, requestsPage, yearHref, yearPage } from './pages-records.ts';
 
 const CSV = 'text/csv; charset=utf-8';
@@ -91,12 +92,14 @@ async function itemRoutes(form: FormData | null, url: URL, db: Database, pack: P
 }
 
 async function requestRoutes(form: FormData | null, url: URL, path: string, db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, now: Date): Promise<Response> {
+  // One that began as a request to only the board isn't here for someone whose role leaves those out.
+  const shared = Boolean(ctx.user && sharedOnly(ctx.user));
   if (path === REQUESTS || path === `${REQUESTS}.csv`) {
     if (form) return http.refused(405, 'Nothing to send here.');
-    const views = await recordsViews(db, pack, ctx.today);
+    const views = await recordsViews(db, pack, ctx.today, shared);
     if (path !== REQUESTS) return http.download(recordsCsv(pack, views), `records-requests-${ctx.today}.csv`, CSV);
     const year = /^(?:19|20)\d\d$/.exec(url.searchParams.get('year') || '')?.[0] || ctx.today.slice(0, 4);
-    return http.page(requestsPage(pack, ctx, views, await archivedRecords(db), year));
+    return http.page(requestsPage(pack, ctx, views, await archivedRecords(db, shared), year));
   }
   const show = async (id: number, problems: string[] = [], values?: RecordsValues, status = 200, checked?: RecordsRow) => {
     const whole = url.searchParams.get('history') === 'all';
@@ -111,7 +114,7 @@ async function requestRoutes(form: FormData | null, url: URL, path: string, db: 
 
   if (path === `${REQUESTS}/new`) {
     const from = url.searchParams.get('from');
-    const sent = from ? await siteRequest(db, from.slice(0, 40)) : null;
+    const sent = from ? await siteRequest(db, from.slice(0, 40), shared) : null;
     if (from && !sent) return http.notFound();
     const logged = async () => sent && (await db.prepare('SELECT * FROM records_requests WHERE request_id = ?').bind(sent.id).first<RecordsRow>());
     const known = await logged();
@@ -135,7 +138,7 @@ async function requestRoutes(form: FormData | null, url: URL, path: string, db: 
   }
 
   const id = /^[1-9]\d{0,9}$/.exec(path.slice(REQUESTS.length + 1));
-  const row = id && (await getRecords(db, Number(id[0])));
+  const row = id && (await getRecords(db, Number(id[0]), shared));
   if (!row) return http.notFound();
   if (!form) return show(row.id);
   const step = String(form.get('form-action') || '');

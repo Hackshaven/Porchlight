@@ -25,6 +25,9 @@ export type Query = (statements: string[]) => Promise<Row[][]>;
 /** Tables that fill themselves again: the documents, the weather, and sign-ins that would have run out. */
 const SKIP = /^(sqlite_|_cf_|d1_migrations$|library_|weather_days$|weather_facts$|sessions$|signin_attempts$)/;
 
+/** Tables a new database comes with rows in. A copy's own rows take their place, so a role someone deleted stays deleted. */
+const FILLED = ['staff_roles'];
+
 // D1 takes statements of up to 100,000 bytes, so a longer row is written in pieces. A character takes
 // up to 3 bytes for each unit of its length, and twice that in a piece written as hex (see literal).
 const STATEMENT = 90_000;
@@ -125,6 +128,7 @@ async function readAll(query: Query, now: Date): Promise<Backup> {
       `-- Porchlight records, copied ${now.toISOString().slice(0, 19)}Z${last ? `, after migration ${last}` : ''}. Private: this names people.`,
       '-- To put them back, see "Backups" in docs/running.md.',
       'PRAGMA defer_foreign_keys = true;',
+      ...FILLED.filter((t) => found.has(t)).map((t) => `DELETE FROM ${name(t)};`),
       ...[...found].flatMap(([t, r]) => r.flatMap((row) => rowSql(t, row))),
       ...given.flatMap((s) => [`DELETE FROM sqlite_sequence WHERE name = ${literal(s.name)};`, `INSERT INTO sqlite_sequence (name, seq) VALUES (${literal(s.name)}, ${literal(s.seq)});`]),
       '',

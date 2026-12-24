@@ -3,6 +3,7 @@
 
 import type { BoardColumn, Pack } from './types.ts';
 import type { FeedRow } from './feeds.ts';
+import { mayOpenDesk, opens, type Area, type DeskUser, type Level } from './roles.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { layout } from './render.ts';
 import { dayOf, daysBetween, showDate } from './clocks.ts';
@@ -16,6 +17,8 @@ import {
 export interface BoardContext {
   staff: string;
   canAct: boolean;
+  /** The person, for what their role opens. Without it, everything. */
+  user?: DeskUser;
   /** Feedback notes nobody has marked done. */
   openFeedback: number;
   /** The page's own path, so feedback says where it came from. */
@@ -147,6 +150,9 @@ const NAV: Array<[string, string]> = [
   ['/desk/board/feedback', 'Feedback'],
 ];
 
+/** Whether the person looking has this part of the desk. */
+const has = (ctx: BoardContext, area: Area, level?: Level) => !ctx.user || opens(ctx.user, area, level);
+
 function feedbackForm(ctx: BoardContext, id: string, label: string, about = ''): string {
   return `<form method="post" action="/desk/board/feedback" class="stack"><input type="hidden" name="page" value="${e(ctx.path)}">${about ? `<input type="hidden" name="about" value="${e(about)}">` : ''}
 <div><label for="${id}">${e(label)}</label><textarea id="${id}" name="text" maxlength="2000" required style="min-height:110px"></textarea></div>
@@ -156,7 +162,7 @@ function feedbackForm(ctx: BoardContext, id: string, label: string, about = ''):
 function prototypeNote(pack: Pack, ctx: BoardContext): string {
   const note = pack.board?.prototype;
   if (!note) return '';
-  const form = ctx.canAct
+  const form = ctx.canAct && has(ctx, 'board', 'change')
     ? `<details><summary>Tell us what would help on this page</summary>${feedbackForm(ctx, 'fb-proto', 'What would make this page more useful? What is missing or wrong?')}</details>`
     : '';
   const thanks = ctx.thanks ? '<p role="status"><strong>Thank you. Your note is saved.</strong></p>' : '';
@@ -164,7 +170,7 @@ function prototypeNote(pack: Pack, ctx: BoardContext): string {
 }
 
 export function shell(pack: Pack, ctx: BoardContext, active: string, title: string, inner: string, style = ''): string {
-  const nav = NAV.filter(([href]) => ((href !== REPORTS && href !== MONEY) || pack.board?.reports) && (href !== CLIMATE || pack.weather) && (href !== RECORDS || pack.board?.records) && (href !== AGENTS || ctx.agents)).map(([href, label]) => {
+  const nav = NAV.filter(([href]) => ((href !== REPORTS && href !== MONEY) || pack.board?.reports) && (href !== CLIMATE || pack.weather) && (href !== RECORDS || pack.board?.records) && (href !== AGENTS || ctx.agents) && (!ctx.user || mayOpenDesk(ctx.user, href))).map(([href, label]) => {
     const [n, what] = href === '/desk/board/feedback' ? [ctx.openFeedback, 'not done'] : href === '/desk/board/inbox' ? [ctx.inbox, 'waiting'] : [0, ''];
     const count = n ? ` <span class="count" aria-label="${n} ${what}">${n}</span>` : '';
     return `<a href="${href}"${href === active ? ' aria-current="page"' : ''}>${e(label)}${count}</a>`;
@@ -173,7 +179,7 @@ export function shell(pack: Pack, ctx: BoardContext, active: string, title: stri
 <p class="label"><a href="/desk">Staff desk</a> · Board room · ${atDesk(ctx.staff)}</p>
 ${prototypeNote(pack, ctx)}
 <div class="board">
-<nav class="board-nav" aria-label="Board room">${nav}<span class="sep" aria-hidden="true"></span><a href="/desk">Requests</a>${pack.map ? '<a href="/desk/map">Map</a>' : ''}</nav>
+<nav class="board-nav" aria-label="Board room">${nav}<span class="sep" aria-hidden="true"></span>${has(ctx, 'requests') ? '<a href="/desk">Requests</a>' : ''}${pack.map && has(ctx, 'map') ? '<a href="/desk/map">Map</a>' : ''}</nav>
 <div class="board-main">${inner}</div>
 </div></div></main>`;
   return layout(pack, `${title} · Board room`, '/desk', body, undefined, STYLE + style);
@@ -236,7 +242,7 @@ ${needs}
 ${projectTable(pack, s.projects, ctx.today, 'Open projects, soonest due first')}</section>
 <div class="boardcols">
 <section class="card" aria-labelledby="h-upcoming"><h2 id="h-upcoming">Coming up</h2>${upcoming}</section>
-<section class="card" aria-labelledby="h-clocks"><h2 id="h-clocks">Clocks running</h2><p class="meta">Deadlines on requests, from the rule each one names.</p>${clocks}</section>
+${has(ctx, 'requests') ? `<section class="card" aria-labelledby="h-clocks"><h2 id="h-clocks">Clocks running</h2><p class="meta">Deadlines on requests, from the rule each one names.</p>${clocks}</section>` : ''}
 <section class="card" aria-labelledby="h-changed"><h2 id="h-changed">What changed this week</h2>${changes}</section>
 </div>
 ${ideas ? `<section aria-labelledby="h-coming"><h2 id="h-coming">Ideas for later</h2><p>Not built yet. Say which would help and how.</p><ul class="coming">${ideas}</ul></section>` : ''}`;

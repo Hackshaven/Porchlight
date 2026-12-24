@@ -23,7 +23,7 @@
   // database id in its settings repo.
   "d1_databases": [{ "binding": "DB", "database_name": "porchlight-demo", "database_id": "local-demo", "migrations_dir": "migrations" }],
   "vars": {
-    // Who may use the staff desk. Locally, copy .dev.vars.example to .dev.vars to sign in as this person.
+    // Who opens the whole staff desk and adds everyone else (docs/accounts.md). Locally, copy .dev.vars.example to .dev.vars to sign in as this person.
     "STAFF_EMAILS": "manager@example.org"
   },
   // The Ask page needs Workers AI. It's off here because local AI calls go to your

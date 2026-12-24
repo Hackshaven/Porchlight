@@ -1,8 +1,8 @@
 // The addresses for what the site tells everyone: /calendar and its files for people and their
 // calendar apps, and /desk/news for staff. index.ts checks the staff sign-in before the desk's
-// side runs, and a sign-in that opens requests only never gets there.
+// side runs, and only someone whose role opens news gets there.
 
-import type { DeskUser } from './access.ts';
+import { opens, type DeskUser } from './roles.ts';
 import type { AnswerHttp } from './answer-routes.ts';
 import type { WeatherAlert } from './alerts.ts';
 import type { Database } from './db.ts';
@@ -74,13 +74,15 @@ export async function deskNewsRoutes(request: Request, url: URL, path: string, d
   const notice = !isPost && Object.hasOwn(NOTICES, did) ? NOTICES[did] : '';
   const seen = Number(form?.get('seen'));
   const site = Boolean(pack.community.calendar);
+  // Dates here can come from the board's own calendar, which not every role opens.
+  const withBoard = Boolean(pack.board) && opens(user, 'board');
 
   const readDate = (): DateText => ({ title: line('title', NEWS_MAX.title), on_date: text('on_date', 10), time: line('time', 40), place: line('place', NEWS_MAX.place), note: line('note', NEWS_MAX.note) });
 
   if (path === NEWS || (path === `${NEWS}/dates/meetings` && site)) {
     if (isPost && path === NEWS) return http.refused(405, 'Nothing to send here.');
     if (!isPost && path !== NEWS) return http.redirect(NEWS);
-    const board = pack.board && site ? await listItems(db, 'date') : [];
+    const board = withBoard && site ? await listItems(db, 'date') : [];
     const dates = site ? await datesFrom(db, day) : [];
     const meetings = notShared(pack, board, dates, day);
     const { on_date: _, ...shared } = readDate();
@@ -98,7 +100,7 @@ export async function deskNewsRoutes(request: Request, url: URL, path: string, d
     }
     const byId = new Map(board.map((b) => [b.id, b]));
     return http.page(newsDesk(pack, user.who, {
-      announcements: await allAnnouncements(db), dates, drift: new Map(dates.map((d) => [d.id, drift(d, byId.get(d.board_date || ''), showDate)])), meetings, pick, problems, alerts: await alerts(), canAct: user.canAct, day, notice,
+      announcements: await allAnnouncements(db), dates, drift: new Map(withBoard ? dates.map((d) => [d.id, drift(d, byId.get(d.board_date || ''), showDate)]) : []), meetings, pick, problems, alerts: await alerts(), canAct: user.canAct, day, notice,
     }), problems.length ? 422 : 200);
   }
 
@@ -106,8 +108,8 @@ export async function deskNewsRoutes(request: Request, url: URL, path: string, d
   if (dated) {
     const d = dated === 'new' ? null : await publicDate(db, Number(dated));
     if (dated !== 'new' && !d) return http.notFound();
-    const from = d?.board_date && pack.board ? await getItem(db, 'date', d.board_date) : null;
-    const off = d ? drift(d, from, showDate) : '';
+    const from = d?.board_date && withBoard ? await getItem(db, 'date', d.board_date) : null;
+    const off = d && withBoard ? drift(d, from, showDate) : '';
     const typed = isPost || !d ? readDate() : d;
     const page = (problems: string[], status = 200) => http.page(datePageForAll(pack, user.who, d, typed, problems, user.canAct, off, from ? `/desk/board/calendar/${encodeURIComponent(from.id)}` : ''), status);
     if (!isPost) return page([]);

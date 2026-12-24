@@ -20,16 +20,17 @@ At least two people should be able to open each of these.
 | Secret | Where it is | What it's for | How to replace it |
 | --- | --- | --- | --- |
 | `CLOUDFLARE_API_TOKEN` | This repository: Settings, Secrets and variables, Actions | Lets a merge put the site live | Make a new one in Cloudflare (Manage account, Account API tokens), paste it over the old one here, then delete the old one there |
-| `STAFF_EMAILS` | Cloudflare: Workers & Pages, the Worker, Settings, Variables and Secrets | Who can open the staff desk | Type the whole list again. Cloudflare never shows the old one, so keep the list below up to date |
+| `STAFF_EMAILS` | Cloudflare: Workers & Pages, the Worker, Settings, Variables and Secrets | Who can always open the whole staff desk, and add everyone else | Type the whole list again. Cloudflare never shows the old one, so keep the list below up to date |
+| `ACCESS_POLICY_TOKEN`, if it's on | The same place | Lets the site add people to Cloudflare's sign-in list, and nothing else | Make a new one ([how](https://github.com/hackshaven/porchlight/blob/main/docs/accounts.md#letting-the-site-keep-the-sign-in-list)), paste it over the old one, then delete the old one in Cloudflare |
 | `TURNSTILE_SECRET`, if it's on | The same place | The check that a visitor is a person | Turnstile in Cloudflare, the widget, Settings, rotate the secret |
 
 ## Who is on the staff desk
 
-Names and roles only. The emails themselves are in the secret above and in the Access policy.
+The site has the list, with what each person opens: the staff desk, **Accounts and roles**. Write down here only the one or two people in `STAFF_EMAILS`, who can always get in. Names, not emails.
 
-| Person | Role | Whole desk or requests only | Since |
-| --- | --- | --- | --- |
-| | | | |
+| Person | Since |
+| --- | --- |
+| | |
 
 ## What it costs
 

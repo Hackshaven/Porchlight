@@ -10,25 +10,25 @@ Owners and residents send requests, each one gets a private tracking page, and t
 
 ## Requests-only sign-ins
 
-A community manager often answers requests but shouldn't read the board's own work, such as draft questions about the manager's reports. Put their email in `REQUEST_STAFF_EMAILS` instead of `STAFF_EMAILS`, and allow it in the Access application.
+A community manager often answers requests but shouldn't read the board's own work, such as draft questions about the manager's reports. Give them the **Community manager** role on the [Accounts page](accounts.md). Or, to keep it in the site's settings, put their email in `REQUEST_STAFF_EMAILS` instead of `STAFF_EMAILS`, and allow it in the Access application. Both open the same things.
 
 - **What opens:** the list at `/desk`, each request's page with its files, and everything staff do there: reply, save an internal note, change the status and the sorting, ask the AI for a suggestion, start and stop clocks, and remove a file. Each action is logged under their email.
-- **What stays closed:** every other address under `/desk`, including the board room with its minutes and inboxes, reports, forms, questions and answers, people and homes, and the map. `mayOpenDesk` in `src/access.ts` lists what is open, so a page added to the desk later starts closed.
-- **Where a request is:** they see the closest address and a link to the spot in Google Maps, instead of the board's map. Only the whole desk can move it.
-- **Internal notes are shared.** They read every note on every request, old ones included. Once the list has someone on it, the note box tells the board so. Read the notes already there before you add the first person.
-- **Someone on both lists** gets requests only. To see what a manager sees, add your own second address for a few minutes.
-- **Moving someone here from the whole desk** doesn't turn off a [live calendar link](board.md#live-calendar-links) they made. Turn it off at `/desk/board/calendar/links`.
+- **What stays closed:** every other address under `/desk`, including the board room with its minutes and inboxes, reports, forms, questions and answers, people and homes, and the map. `mayOpenDesk` in `src/roles.ts` says what is open, so a page added to the desk later starts closed.
+- **Where a request is:** they see the closest address and a link to the spot in Google Maps, instead of the board's map. Only someone whose role changes the map can move it.
+- **Internal notes are shared.** They read every note on every request, old ones included. Once someone like this is on the desk, the note box tells the board so. Read the notes already there before you add the first person.
+- **Someone on both settings lists** gets requests only, whatever role they have on the Accounts page. To see what a manager sees, add your own second address for a few minutes.
+- **Moving someone in the settings from one list to the other** doesn't turn off a [live calendar link](board.md#live-calendar-links) they made. Turn it off at `/desk/board/calendar/links`. A new role on the Accounts page does that by itself.
 
-To take the access away, remove the email from the list and from the Access application.
+To take the access away, use the person's page under Accounts and roles. For someone in the settings, remove the email from the list and from the Access application.
 
 ## Only the board
 
-Someone with a concern about the manager needs a way to raise it that doesn't go to the manager. The request form asks **Who should see it?**, and "Only the board" keeps the request from every requests-only sign-in. `/request?kind=concern&to=board` opens the form with that picked.
+Someone with a concern about the manager needs a way to raise it that doesn't go to the manager. The request form asks **Who should see it?**, and "Only the board" keeps the request from everyone whose [role](accounts.md#roles) leaves those out, the manager first of all. `/request?kind=concern&to=board` opens the form with that picked.
 
-- **What it hides:** the request isn't in a requests-only list, and its page, files and buttons answer the way a number nobody has used does. Numbers run in order, so a gap can show that a request exists, but nothing about it.
-- **Emails** about it go to the people who open the whole desk (`STAFF_EMAILS`, without anyone on `REQUEST_STAFF_EMAILS`), even when `NOTICE_EMAILS` is set, because that list may reach the manager.
+- **What it hides:** the request isn't in their list or on their map, and its page, files and buttons answer the way a number nobody has used does. Numbers run in order, so a gap can show that a request exists, but nothing about it.
+- **Emails** about it go to the people who can open it: `STAFF_EMAILS`, without anyone on `REQUEST_STAFF_EMAILS`, and anyone with such a role who asked for request emails. That holds even when `NOTICE_EMAILS` is set, because that list may reach the manager.
 - **The sender's choice stands.** Staff can't share a request its sender kept to the board. The board can keep any other request to itself from the request's page, and share it again. The manager may have read it before then, and once it's shared they read every note on it.
-- **It is offered only when it's true.** The form leaves the question out when the manager's address in `community.json` is on `STAFF_EMAILS`, or when that list is empty. If that changes while someone has the form open, their "Only the board" isn't sent: the form comes back and says who would see it.
+- **It is offered only when it's true.** The form leaves the question out when the manager's address in `community.json` opens such requests, or when nobody does. If that changes while someone has the form open, their "Only the board" isn't sent: the form comes back and says who would see it.
 - The community's own [forms](forms.md) don't ask. A read-only viewer token sees these requests, like everything else on the desk.
 
 ## Sorting a request
@@ -72,12 +72,12 @@ For a new community, follow [setup.md](setup.md), which has these steps in order
 2. **Staff sign-in.** Put a Cloudflare Access application in front of `/desk` (or the whole site during a pilot), allowing named emails only. Then set these Worker variables:
    - `ACCESS_TEAM_DOMAIN`: your team address, such as `https://yourteam.cloudflareaccess.com`
    - `ACCESS_AUD`: the application's Audience (AUD) tag, from its settings
-   - `STAFF_EMAILS`: comma-separated emails allowed to use the whole desk
+   - `STAFF_EMAILS`: comma-separated emails that open the whole desk. One or two people are enough: they add everyone else on the [Accounts page](accounts.md)
    - `REQUEST_STAFF_EMAILS` (optional): comma-separated emails that open requests and nothing else on the desk; see [Requests-only sign-ins](#requests-only-sign-ins)
 
    The app checks the Access token's signature, audience, issuer, expiry and email itself, so the desk stays closed if Access is misconfigured or bypassed.
 
-   **Sign out** is at the top of the staff pages (the full-screen map has none), and on the page someone gets when their email isn't on a list. A requests-only sign-in has it too. It opens `/desk/sign-out`, which sends them to Access's own sign-out address. Use it to switch to another account.
+   **Sign out** is at the top of the staff pages (the full-screen map has none), and on the page someone gets when their email has no access. A requests-only sign-in has it too. It opens `/desk/sign-out`, which sends them to Access's own sign-out address. Use it to switch to another account.
 
    Optional, for debugging while the site holds only test requests: `DESK_VIEWER_TOKENS`, comma-separated client IDs of Access service tokens (they end in `.access`). A listed token can open the desk read-only: it sees requests but gets no forms, and any change it tries is refused. Add a Service Auth policy for the token to the Access application. Remove the token from the list before real requests come in.
 3. **Resident sign-in (optional).** Owners and residents can sign in by emailed code to see their requests and their home in one place; see [signin.md](signin.md).
@@ -122,7 +122,7 @@ With Cloudflare Email Service set up (the `EMAIL` binding and `EMAIL_FROM`, as f
 | Receipt | The sender | Their private tracking link |
 | Update | The sender | A staff reply (quoted, with its links and lists), a new status, or a started decision clock |
 
-- **Staff** are `NOTICE_EMAILS` if set, otherwise everyone on `STAFF_EMAILS` and `REQUEST_STAFF_EMAILS` (up to 10 addresses). For a request [only the board](#only-the-board) sees, they are the people who open the whole desk.
+- **Staff** are `NOTICE_EMAILS` if set, otherwise everyone on `STAFF_EMAILS` and `REQUEST_STAFF_EMAILS` and, either way, people on the [Accounts page](accounts.md#adding-someone) who asked for these emails and whose role opens the request (up to 10 addresses in all). For a request [only the board](#only-the-board) sees, they are the people who can open it.
 - **The sender** is their account's address if they were signed in (signing in proved they get mail there), otherwise the email typed on the form. Internal notes never send an email.
 - **Less is more.** A staff email leaves out the request's text and the sender's contact details: they're on the desk. A receipt never repeats what the sender typed, so the form can't be used to mail strangers someone else's words.
 - **Limits.** `NOTICE_HOURLY_LIMIT` (default 30) caps request emails per hour across the site, counted separately for staff emails and emails to senders, so senders' emails can never use up the staff's share. Every try counts, sent or failed. Emails go out after the page answers, and a failed email never stops a request.

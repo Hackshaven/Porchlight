@@ -8,13 +8,18 @@ import type { Pack } from './types.ts';
 import type { Database } from './db.ts';
 import { playRecording } from './recordings.ts';
 import { customPage, explorer, hasForms, notFound, paint, porch } from './render.ts';
-import { canKeepToBoard, deskUser, mayOpenDesk, staffList, type AccessSettings, type DeskUser } from './access.ts';
+import { isAccountsPath, staffAccountRoutes } from './account-routes.ts';
+import { accountsToTell, everyone, inboxOwners, roleOf } from './accounts.ts';
+import { canKeepToBoard, deskUser, type AccessSettings } from './access.ts';
+import { atPath, mayOpenDesk, openLinks, opens, seesAll, sharedOnly, type DeskUser } from './roles.ts';
+import { signInList } from './signin-list.ts';
 import { FEED_PATH, feedFor } from './feeds.ts';
 import { deskFormRoutes, FORM_PATH, formRoutes, type FormHttp, type Sending } from './form-routes.ts';
 import { fieldOf, formForKind, generalSpot, SPOT_PROBLEM, waitingFor } from './forms.ts';
 import { receiveEmail, type InboundMessage } from './intake-email.ts';
 import { boardCalendarFile, boardRoutes, ICS_TYPE, type BoardHttp } from './board-routes.ts';
 import { isReviewPath, reviewRoutes } from './review-routes.ts';
+import { reviewHref } from './pages-reviews.ts';
 import { BEFORE_LETTER, letterSent, readyForClock } from './reviews.ts';
 import {
   addRequesterMessage,
@@ -35,7 +40,7 @@ import {
   type Urgency,
 } from './requests.ts';
 import { clearSuggestion, forReplyBox, mayRead, saveSuggestion, suggest, suggestionFor } from './request-ai.ts';
-import { desk, deskRequest, notSetUp, reviewedElsewhere, requestForm, requestsOnlyPage, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
+import { closedPage, desk, deskMenu, deskParts, deskRequest, notSetUp, reviewedElsewhere, requestForm, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
 import { getDocument, lastChecked, listDocuments, readPage, searchLibrary } from './library.ts';
 import { documentPage, libraryEmpty, libraryHome, pageView } from './pages-library.ts';
 import { askLibrary, QUESTION_MAX, type AiBinding } from './ask.ts';
@@ -87,7 +92,7 @@ import { waitingForms } from './pages-forms.ts';
 import { agentAddress, agentDoor, isAgentHost } from './agents.ts';
 import { peopleList, personPage } from './pages-people.ts';
 import { manifestFor, mayFetch, mayOpen, sameForAll, type BuiltMap, type MapAudience } from './map.ts';
-import { addressPlace, hasPhotos, mapNotes, notesForViewer, placeOf, placeRequest, saveNote, unplaceRequest, type SaveResult } from './map-notes.ts';
+import { addressPlace, hasPhotos, mapNotes, notesForViewer, placeOf, placeRequest, saveNote, unplaceRequest, type MapRequests, type SaveResult } from './map-notes.ts';
 import { mapForResidents, mapList, mapOff, mapPage, type MapBase, type StaffMap } from './pages-map.ts';
 import { FORM_LIMIT_PROBLEM, TURNSTILE_ORIGIN, TURNSTILE_PROBLEM, passesTurnstile, turnstileField, turnstileKey, underFormLimit, underLimit, visitorKey, type RateLimiter } from './guard.ts';
 import { emailsFor, errorCode, noticeNewRequest, noticeRequesterMessage, noticeUpdate, noticesFrom, requesterAddress, type Change, type Notices } from './notices.ts';
@@ -119,10 +124,21 @@ export interface Env {
   ACCESS_TEAM_DOMAIN?: string;
   /** Application Audience (AUD) tag of the Access application in front of the staff desk. */
   ACCESS_AUD?: string;
-  /** Comma-separated emails allowed to use the staff desk. */
+  /**
+   * Comma-separated emails that open the whole staff desk. These people are the way back in: the
+   * Accounts page (docs/accounts.md) adds everyone else, and can't change or remove anyone here.
+   */
   STAFF_EMAILS?: string;
   /** Comma-separated emails that open the requests desk and nothing else on the staff desk. See docs/requests.md. */
   REQUEST_STAFF_EMAILS?: string;
+  /**
+   * With all three, the Accounts page keeps Cloudflare's sign-in list in step (docs/accounts.md): the
+   * account's id, the id of the one Access policy that lists people, and a key for that policy alone.
+   */
+  ACCESS_ACCOUNT_ID?: string;
+  ACCESS_POLICY_ID?: string;
+  /** A Worker secret, never in git. */
+  ACCESS_POLICY_TOKEN?: string;
   /** Access service token client IDs that may view the desk read-only (debugging during tests). */
   DESK_VIEWER_TOKENS?: string;
   /** Local development only (.dev.vars): act as this staff email on localhost. */
@@ -158,7 +174,7 @@ export interface Env {
   SIGNIN_HOURLY_LIMIT?: string;
   /** Request emails to send: "staff", "requester" or both, comma-separated. Off when empty. See docs/requests.md. */
   NOTICES?: string;
-  /** Who gets staff emails, comma-separated. Defaults to STAFF_EMAILS and REQUEST_STAFF_EMAILS. */
+  /** Who gets staff emails, comma-separated. Defaults to STAFF_EMAILS and REQUEST_STAFF_EMAILS. People added on the Accounts page choose there. */
   NOTICE_EMAILS?: string;
   /** The address request emails come from. Defaults to EMAIL_FROM. */
   NOTICE_FROM?: string;
@@ -457,7 +473,8 @@ function refused(status: number, text: string): Response {
   return new Response(text, { status, headers: { 'content-type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS, ...PRIVATE_HEADERS } });
 }
 
-function accessSettings(env: Env): AccessSettings {
+function accessSettings(env: Env, pack: Pack = builtPack): AccessSettings {
+  const db = env.DB;
   return {
     teamDomain: env.ACCESS_TEAM_DOMAIN,
     audience: env.ACCESS_AUD,
@@ -465,6 +482,7 @@ function accessSettings(env: Env): AccessSettings {
     requestStaffEmails: env.REQUEST_STAFF_EMAILS,
     viewerTokens: env.DESK_VIEWER_TOKENS,
     devStaffEmail: env.DEV_STAFF_EMAIL,
+    roleOf: db && ((email) => roleOf(db, email, today(timeZoneOf(pack)))),
   };
 }
 
@@ -768,9 +786,9 @@ async function mapRoutes(request: Request, path: string, base: MapBase, level: M
 /** Asks the AI how to sort a request and for a draft of a reply, and keeps both for staff to use or not. Returns a problem to show and its status, or null. */
 async function askForSuggestion(env: Env, db: Database, pack: Pack, id: string, user: DeskUser): Promise<[problem: string, status: number] | null> {
   if (!env.AI) return ["The AI isn't turned on for this site.", 503];
-  const req = await findById(db, id, user.requestsOnly);
+  const req = await findById(db, id, sharedOnly(user));
   if (!req || !mayRead(req)) return ["The AI doesn't read a request that is closed or that only the board sees.", 422];
-  if (reviewedElsewhere(pack, req, user)) return ['Open the review for this request. It has an AI first read of its own.', 422];
+  if (reviewedElsewhere(pack, req, { user })) return ['Open the review for this request. It has an AI first read of its own.', 422];
   const events = await eventsFor(db, id, true);
   const answers = await publishedAnswers(db, pack);
   const homeType = req.home_id ? (await db.prepare('SELECT home_type FROM homes WHERE id = ?').bind(req.home_id).first<{ home_type: string }>())?.home_type : undefined;
@@ -788,18 +806,190 @@ async function askForSuggestion(env: Env, db: Database, pack: Pack, id: string, 
  * What staff added to the map, for the staff map's own script. A POST saves one change first.
  * Either way the answer holds everything as it now is, so the map shows what others added too.
  */
-async function mapAdded(request: Request, db: Database | undefined, map: BuiltMap, user: DeskUser): Promise<Response> {
+async function mapAdded(request: Request, db: Database | undefined, map: BuiltMap, user: DeskUser, show: MapRequests): Promise<Response> {
   let result: SaveResult | Record<string, never> = {};
   if (request.method === 'POST') {
     if (!db) return refused(503, 'The records database is not connected.');
     const form = await readForm(request);
     if (!form) return refused(400, 'That form could not be read.');
-    result = await saveNote(db, map, user.who, form);
+    result = await saveNote(db, map, user.who, form, new Date(), show);
   }
-  const added = notesForViewer(map, db ? await mapNotes(db) : { pins: [], flags: [], requests: [] });
+  const added = notesForViewer(map, db ? await mapNotes(db, show) : { pins: [], flags: [], requests: [] });
   const res = json({ ...added, ...result }, 'status' in result ? result.status : 200);
   for (const [k, v] of Object.entries(PRIVATE_HEADERS)) res.headers.set(k, v);
   return res;
+}
+
+/**
+ * The staff desk, for someone signed in to it. Every address belongs to an area of the desk
+ * (src/roles.ts), and from here on `user.canAct` says what they may do in the area at hand.
+ */
+/** A desk page without links to what this person can't open. Files and downloads go as they are. */
+async function onlyOpenLinks(res: Response, user: DeskUser): Promise<Response> {
+  if (seesAll(user) || res.headers.has('content-disposition') || !res.headers.get('content-type')?.startsWith('text/html')) return res;
+  return new Response(openLinks(await res.text(), user), res);
+}
+
+/** The staff desk. Everything here is closed until a role opens it. */
+async function deskRoutes(request: Request, url: URL, path: string, env: Env, pack: Pack, signedIn: DeskUser, notices: Notices | null, later: Later): Promise<Response> {
+  const isPost = request.method === 'POST';
+  // A link to an application, such as the one in an email, leads to its review for someone who opens those and not requests.
+  const applied = pack.reviews && env.DB && !isPost && !opens(signedIn, 'requests') && opens(signedIn, 'reviews') ? /^\/desk\/r\/([A-Z]-\d{4,})$/.exec(path) : null;
+  if (applied && (await findById(env.DB!, applied[1], sharedOnly(signedIn)))?.kind === 'architectural') return redirect(reviewHref(applied[1]));
+  if (!mayOpenDesk(signedIn, path)) return privateHtml(closedPage(pack, signedIn), 403);
+  const user = atPath(signedIn, path);
+  if (isPost && !user.canAct) return refused(403, user.canAct === signedIn.canAct ? 'This sign-in can look at the desk but not change anything.' : 'Your role can look at this part of the desk but not change anything in it.');
+  const staff = user.who;
+  // To someone whose role leaves out what only the board sees, those requests aren't there: not in a list, not as a page, not as a file.
+  const shared = sharedOnly(user);
+  const requestsOnMap: MapRequests = !opens(user, 'requests') ? 'none' : shared ? 'shared' : 'all';
+  if ((path === '/desk/map' || path.startsWith('/desk/map/')) && mayOpen(pack.map, 'board')) {
+    if (path === (isPost ? '/desk/map/save' : '/desk/map/added.json')) return mapAdded(request, env.DB, pack.map, user, requestsOnMap);
+    const notes = path === '/desk/map/list' && env.DB ? await mapNotes(env.DB, requestsOnMap) : undefined;
+    if (!isPost) return mapRoutes(request, path, '/desk/map', 'board', env, pack, pack.map, { canAct: user.canAct && Boolean(env.DB), notes });
+  }
+  if (!env.DB) return privateHtml(notSetUp(pack));
+  if (pack.board && (path === '/desk/board' || path.startsWith('/desk/board/'))) {
+    return boardRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), new Date(), env.CALENDAR_FEEDS === 'on', { ai: boardAi(env), log }, agentAddress(env, pack));
+  }
+  if (pack.forms && (path === '/desk/forms' || path.startsWith('/desk/forms/'))) return deskFormRoutes(request, url, path, env.DB, pack, user, formHttp(pack, env));
+  if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return deskAnswerRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), { ai: env.AI, model: env.AI_MODEL, log });
+  if (path === '/desk/news' || path.startsWith('/desk/news/')) return deskNewsRoutes(request, url, path, env.DB, pack, user, newsHttp(pack), () => weatherAlerts(pack, new Date(), env.WEATHER_ALERTS, log));
+  if (pack.reviews && isReviewPath(path)) return reviewRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), { ai: env.AI, model: env.AI_MODEL, notices, later, log });
+  if (isAccountsPath(path)) return staffAccountRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), accessSettings(env, pack), signInList(env, log));
+  if (path === '/desk' && !isPost) {
+    if (!opens(user, 'requests')) {
+      const parts = deskParts(pack, user);
+      return parts.length === 1 ? redirect(parts[0][0]) : privateHtml(deskMenu(pack, user));
+    }
+    const show = url.searchParams.get('show') === 'closed' ? 'closed' : 'open';
+    return privateHtml(desk(pack, user, await listForDesk(env.DB, show, shared), show));
+  }
+  if (pack.community.signIn && path === '/desk/people' && !isPost) {
+    const q = (url.searchParams.get('q') || '').trim().slice(0, 100);
+    return privateHtml(peopleList(pack, staff, await listPeople(env.DB, q, shared), q, opens(user, 'requests')));
+  }
+  const who = pack.community.signIn ? /^\/desk\/people\/(p_[A-Za-z0-9_-]{6,40})$/.exec(path) : null;
+  if (who) {
+    const person = await getPerson(env.DB, who[1]);
+    if (!person) return privateHtml(notFound(pack), 404);
+    let problems: string[] = [];
+    let values: Record<string, string> = {};
+    if (isPost) {
+      const form = await readForm(request);
+      if (!form) return refused(400, 'That form could not be read.');
+      const action = String(form.get('action') || '');
+      if (action === 'link') {
+        const parsed = parseLinkForm(form, pack);
+        if (parsed.link) {
+          await linkHome(env.DB, staff, person.id, parsed.link);
+          return redirect(`/desk/people/${person.id}?linked=${parsed.noPaintMatch ? 'no-paint' : '1'}`);
+        }
+        problems = parsed.problems;
+        values = Object.fromEntries([...form.entries()].map(([k, v]) => [k, String(v)]));
+      } else if (action === 'unlink') {
+        await unlinkHome(env.DB, staff, person.id, String(form.get('home') || ''), String(form.get('role') || ''));
+        return redirect(`/desk/people/${person.id}`);
+      } else problems = ['Unknown action.'];
+    }
+    const linked = url.searchParams.get('linked');
+    const notice = isPost ? '' : linked === 'no-paint' ? 'no-paint' : linked ? 'linked' : '';
+    const page = personPage(pack, staff, person, await homesFor(env.DB, person.id), opens(user, 'requests') ? await requestsFor(env.DB, person.id, shared) : null, await homeLabels(env.DB), user.canAct, problems, values, notice);
+    return privateHtml(page, problems.length ? 422 : 200);
+  }
+  const about = /^\/desk\/r\/([A-Z]-\d{4,})(?:\/|$)/.exec(path);
+  if (about && shared && !(await findById(env.DB, about[1], true))) return privateHtml(notFound(pack), 404);
+  const file = /^\/desk\/r\/([A-Z]-\d{4,})\/f\/([^/]+)$/.exec(path);
+  if (file) {
+    const req = isPost ? null : await findById(env.DB, file[1], shared);
+    // Someone who works on reviews and not requests gets an application's files, and no others.
+    const theirs = req && (opens(user, 'requests') || (pack.reviews && req.kind === 'architectural'));
+    return theirs ? serveFile(env, env.DB, req, file[2], true) : refused(404, 'File not found.');
+  }
+  const one = /^\/desk\/r\/([A-Z]-\d{4,})$/.exec(path);
+  if (one) {
+    const id = one[1];
+    const map = mayOpen(pack.map, 'board') ? pack.map : null;
+    // Putting a request on the board's map takes a role that changes the map. Anyone else reads where it is.
+    const onMap = opens(user, 'map', 'change') ? map : null;
+    let problem = '';
+    let typed = '';
+    let status = 422;
+    if (isPost) {
+      const form = await readForm(request);
+      if (!form) return refused(400, 'That form could not be read.');
+      // A form can take a while to arrive, and the board may have kept the request to itself since.
+      if (shared && !(await findById(env.DB, id, true))) return privateHtml(notFound(pack), 404);
+      const action = String(form.get('action') || '');
+      if (action === 'remove-file') {
+        // Removing a file that's already gone changes nothing, so a second click is harmless.
+        if (env.FILES) await removeFile(env.DB, env.FILES, id, String(form.get('file') || ''), staff);
+        return redirect(`/desk/r/${id}`);
+      }
+      if (onMap && action.startsWith('map-')) {
+        let done: SaveResult = { problem: 'Unknown action.', status: 422 };
+        if (action === 'map-remove') done = await unplaceRequest(env.DB, staff, id);
+        else if (action === 'map-address') {
+          const at = addressPlace(onMap, String(form.get('address') || ''));
+          done = at ? await placeRequest(env.DB, onMap, staff, id, at[0], at[1], 'address') : { problem: 'Choose an address from the list.', status: 422 };
+        } else if (action === 'map-photo') {
+          const photo = (await filesFor(env.DB, id)).find((f) => f.id === form.get('file') && !f.removed_at);
+          done = await placeRequest(env.DB, onMap, staff, id, photo?.lon ?? NaN, photo?.lat ?? NaN, 'photo');
+        }
+        if ('saved' in done) return redirect(`/desk/r/${id}#h-map`);
+        problem = done.problem;
+      }
+      if (action === 'clear-suggestion') {
+        await clearSuggestion(env.DB, id);
+        return redirect(`/desk/r/${id}`);
+      }
+      if (action === 'suggest') {
+        const done = await askForSuggestion(env, env.DB, pack, id, user);
+        if (!done) return redirect(`/desk/r/${id}#h-ai`);
+        [problem, status] = done;
+      }
+      let a: StaffAction | null = null;
+      if (action === 'reply' || action === 'note') a = { action, text: String(form.get('text') || '') };
+      else if (action === 'status') a = { action, status: String(form.get('status') || '') as Status };
+      else if (action === 'sort') a = { action, kind: String(form.get('kind') || '') as Kind, urgency: String(form.get('urgency') || '') as Urgency, partId: String(form.get('part') || '') };
+      else if (action === 'start-clock') a = { action };
+      else if ((action === 'board-only' || action === 'share') && !shared) a = { action };
+      else if (action === 'stop-clock') a = { action, clockId: Number(form.get('clock')) };
+      // What someone wrote comes back with the page when it can't be saved.
+      if (a?.action === 'reply' || a?.action === 'note') typed = a.text;
+      const before = a?.action === 'status' ? (await findById(env.DB, id, shared))?.status : undefined;
+      // The clock runs from a complete application, so what reviewers marked missing holds it here too.
+      const starting = !problem && a?.action === 'start-clock' ? await findById(env.DB, id, shared) : null;
+      const ready = starting && (await readyForClock(env.DB, pack, starting));
+      if (ready && (await letterSent(env.DB, id))) problem = BEFORE_LETTER.otherwise;
+      else if (ready?.missing.length) problem = "A reviewer marked something missing from this application, so the decision clock can't start yet.";
+      if (!problem) problem = a ? (await applyStaffAction(env.DB, pack, id, staff, a, new Date(), shared, ready?.only)) || '' : 'Unknown action.';
+      if (!problem && a && notices?.requester) {
+        // Tell the sender about what they can see: replies, status changes and a started clock.
+        const change: Change | null =
+          a.action === 'reply' ? { kind: 'reply', text: a.text.trim() }
+          : a.action === 'status' && before !== a.status ? { kind: 'status', status: a.status }
+          : a.action === 'start-clock' ? { kind: 'clock' }
+          : null;
+        if (change) await later(noticeUpdate(env.DB, notices, id, change));
+      }
+      if (!problem) return redirect(`/desk/r/${id}`);
+    }
+    const events = await eventsFor(env.DB, id, false);
+    const clocks = await clocksFor(env.DB, id);
+    const emails = await emailsFor(env.DB, id);
+    const files = await filesFor(env.DB, id);
+    const place = map && { map, place: await placeOf(env.DB, id) };
+    const suggestion = await suggestionFor(env.DB, id);
+    // Read last: if the board has kept the request to itself by now, someone who can't open those gets none of the above.
+    const req = await findById(env.DB, id, shared);
+    if (!req) return privateHtml(notFound(pack), 404);
+    const requester = req.opened_by ? await requesterSummary(env.DB, req.opened_by) : null;
+    const drafted = !isPost && url.searchParams.has('draft') && Boolean(suggestion?.reply) && mayRead(req);
+    const help = { ai: Boolean(env.AI), suggestion, text: drafted ? forReplyBox(suggestion!.reply!) : typed, drafted };
+    return staffHtml(pack, deskRequest(pack, staff, req, events, clocks, problem, user.canAct, requester, emails, files, place, { user, sharedNotes: (await everyone(accessSettings(env, pack), env.DB)).some((u) => opens(u, 'requests') && sharedOnly(u)), told: await letterSent(env.DB, id) }, help), problem ? status : 200);
+  }
+  return privateHtml(notFound(pack), 404);
 }
 
 /**
@@ -813,12 +1003,13 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const isPost = method === 'POST';
   // The agents' own hostname answers agents and nothing else, whether or not they're turned on.
-  if (isAgentHost(env, url.hostname)) return agentDoor(request, url, env, pack, { access: accessSettings(env), refused, read: (r, limit) => readCapped(r.body, limit), headers: { ...SECURITY_HEADERS, ...PRIVATE_HEADERS }, log });
+  if (isAgentHost(env, url.hostname)) return agentDoor(request, url, env, pack, { access: accessSettings(env, pack), refused, read: (r, limit) => readCapped(r.body, limit), headers: { ...SECURITY_HEADERS, ...PRIVATE_HEADERS }, log });
   if (method !== 'GET' && method !== 'HEAD' && !isPost) {
     return new Response('Method not allowed', { status: 405, headers: { allow: 'GET, HEAD, POST', ...SECURITY_HEADERS } });
   }
   if (isPost && !sameOrigin(request, url)) return refused(403, 'This form must be sent from this site.');
-  const notices = env.DB ? noticesFrom(env, pack, url.origin) : null;
+  const db = env.DB;
+  const notices = db ? noticesFrom(env, pack, url.origin, (req) => accountsToTell(accessSettings(env, pack), db, req)) : null;
   const later: Later = async (work) => {
     if (waitUntil) waitUntil(work);
     else await work;
@@ -836,7 +1027,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
   if (path === '/request') {
     if (!env.DB) return privateHtml(notSetUp(pack));
     const s = await sending(request, env, env.DB, pack, signinOn, notices, later);
-    const offerBoardOnly = canKeepToBoard(accessSettings(env), pack.community.contacts.manager?.email);
+    const offerBoardOnly = canKeepToBoard(await everyone(accessSettings(env, pack), env.DB), pack.community.contacts.manager?.email);
     const formPage = (values: Record<string, string>, problems: string[], status = 200) =>
       privateHtml(requestForm(pack, values, problems, s.person?.email, s.emailsSender, s.check, s.uploads, offerBoardOnly, s.aiHelps, s.filesOff), status, { check: Boolean(s.check), spot: hasPhotos(pack.map) });
     if (!isPost) {
@@ -951,152 +1142,9 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
 
   // The staff desk, behind Cloudflare Access.
   if (path === '/desk' || path.startsWith('/desk/')) {
-    const user = demoStaff ?? await deskUser(request, accessSettings(env));
+    const user = demoStaff ?? await deskUser(request, accessSettings(env, pack));
     if (!user) return privateHtml(staffOnly(pack), 403);
-    if (!mayOpenDesk(user, path)) return privateHtml(requestsOnlyPage(pack), 403);
-    if (isPost && !user.canAct) return refused(403, 'This sign-in can look at the desk but not change anything.');
-    const staff = user.who;
-    if ((path === '/desk/map' || path.startsWith('/desk/map/')) && mayOpen(pack.map, 'board')) {
-      if (path === (isPost ? '/desk/map/save' : '/desk/map/added.json')) return mapAdded(request, env.DB, pack.map, user);
-      const notes = path === '/desk/map/list' && env.DB ? await mapNotes(env.DB) : undefined;
-      if (!isPost) return mapRoutes(request, path, '/desk/map', 'board', env, pack, pack.map, { canAct: user.canAct && Boolean(env.DB), notes });
-    }
-    if (!env.DB) return privateHtml(notSetUp(pack));
-    if (pack.board && (path === '/desk/board' || path.startsWith('/desk/board/'))) {
-      return boardRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), new Date(), env.CALENDAR_FEEDS === 'on', { ai: boardAi(env), log }, agentAddress(env, pack));
-    }
-    if (pack.forms && (path === '/desk/forms' || path.startsWith('/desk/forms/'))) return deskFormRoutes(request, url, path, env.DB, pack, user, formHttp(pack, env));
-    if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return deskAnswerRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), { ai: env.AI, model: env.AI_MODEL, log });
-    if (path === '/desk/news' || path.startsWith('/desk/news/')) return deskNewsRoutes(request, url, path, env.DB, pack, user, newsHttp(pack), () => weatherAlerts(pack, new Date(), env.WEATHER_ALERTS, log));
-    if (pack.reviews && isReviewPath(path)) return reviewRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), { ai: env.AI, model: env.AI_MODEL, notices, later, log });
-    if (path === '/desk' && !isPost) {
-      const show = url.searchParams.get('show') === 'closed' ? 'closed' : 'open';
-      return privateHtml(desk(pack, staff, await listForDesk(env.DB, show, user.requestsOnly), show, Boolean(pack.community.signIn), user.requestsOnly));
-    }
-    if (pack.community.signIn && path === '/desk/people' && !isPost) {
-      const q = (url.searchParams.get('q') || '').trim().slice(0, 100);
-      return privateHtml(peopleList(pack, staff, await listPeople(env.DB, q), q));
-    }
-    const who = pack.community.signIn ? /^\/desk\/people\/(p_[A-Za-z0-9_-]{6,40})$/.exec(path) : null;
-    if (who) {
-      const person = await getPerson(env.DB, who[1]);
-      if (!person) return privateHtml(notFound(pack), 404);
-      let problems: string[] = [];
-      let values: Record<string, string> = {};
-      if (isPost) {
-        const form = await readForm(request);
-        if (!form) return refused(400, 'That form could not be read.');
-        const action = String(form.get('action') || '');
-        if (action === 'link') {
-          const parsed = parseLinkForm(form, pack);
-          if (parsed.link) {
-            await linkHome(env.DB, staff, person.id, parsed.link);
-            return redirect(`/desk/people/${person.id}?linked=${parsed.noPaintMatch ? 'no-paint' : '1'}`);
-          }
-          problems = parsed.problems;
-          values = Object.fromEntries([...form.entries()].map(([k, v]) => [k, String(v)]));
-        } else if (action === 'unlink') {
-          await unlinkHome(env.DB, staff, person.id, String(form.get('home') || ''), String(form.get('role') || ''));
-          return redirect(`/desk/people/${person.id}`);
-        } else problems = ['Unknown action.'];
-      }
-      const linked = url.searchParams.get('linked');
-      const notice = isPost ? '' : linked === 'no-paint' ? 'no-paint' : linked ? 'linked' : '';
-      const page = personPage(pack, staff, person, await homesFor(env.DB, person.id), await requestsFor(env.DB, person.id), await homeLabels(env.DB), user.canAct, problems, values, notice);
-      return privateHtml(page, problems.length ? 422 : 200);
-    }
-    // To a requests-only sign-in, a request kept to the board isn't there: not its page, its files or its buttons.
-    const about = /^\/desk\/r\/([A-Z]-\d{4,})(?:\/|$)/.exec(path);
-    if (about && user.requestsOnly && !(await findById(env.DB, about[1], true))) return privateHtml(notFound(pack), 404);
-    const file = /^\/desk\/r\/([A-Z]-\d{4,})\/f\/([^/]+)$/.exec(path);
-    if (file) {
-      const req = isPost ? null : await findById(env.DB, file[1], user.requestsOnly);
-      return req ? serveFile(env, env.DB, req, file[2], true) : refused(404, 'File not found.');
-    }
-    const one = /^\/desk\/r\/([A-Z]-\d{4,})$/.exec(path);
-    if (one) {
-      const id = one[1];
-      const map = mayOpen(pack.map, 'board') ? pack.map : null;
-      // Putting a request on the board's map takes the whole desk. A requests-only sign-in reads where it is.
-      const onMap = user.requestsOnly ? null : map;
-      let problem = '';
-      let typed = '';
-      let status = 422;
-      if (isPost) {
-        const form = await readForm(request);
-        if (!form) return refused(400, 'That form could not be read.');
-        // A form can take a while to arrive, and the board may have kept the request to itself since.
-        if (user.requestsOnly && !(await findById(env.DB, id, true))) return privateHtml(notFound(pack), 404);
-        const action = String(form.get('action') || '');
-        if (action === 'remove-file') {
-          // Removing a file that's already gone changes nothing, so a second click is harmless.
-          if (env.FILES) await removeFile(env.DB, env.FILES, id, String(form.get('file') || ''), staff);
-          return redirect(`/desk/r/${id}`);
-        }
-        if (onMap && action.startsWith('map-')) {
-          let done: SaveResult = { problem: 'Unknown action.', status: 422 };
-          if (action === 'map-remove') done = await unplaceRequest(env.DB, staff, id);
-          else if (action === 'map-address') {
-            const at = addressPlace(onMap, String(form.get('address') || ''));
-            done = at ? await placeRequest(env.DB, onMap, staff, id, at[0], at[1], 'address') : { problem: 'Choose an address from the list.', status: 422 };
-          } else if (action === 'map-photo') {
-            const photo = (await filesFor(env.DB, id)).find((f) => f.id === form.get('file') && !f.removed_at);
-            done = await placeRequest(env.DB, onMap, staff, id, photo?.lon ?? NaN, photo?.lat ?? NaN, 'photo');
-          }
-          if ('saved' in done) return redirect(`/desk/r/${id}#h-map`);
-          problem = done.problem;
-        }
-        if (action === 'clear-suggestion') {
-          await clearSuggestion(env.DB, id);
-          return redirect(`/desk/r/${id}`);
-        }
-        if (action === 'suggest') {
-          const done = await askForSuggestion(env, env.DB, pack, id, user);
-          if (!done) return redirect(`/desk/r/${id}#h-ai`);
-          [problem, status] = done;
-        }
-        let a: StaffAction | null = null;
-        if (action === 'reply' || action === 'note') a = { action, text: String(form.get('text') || '') };
-        else if (action === 'status') a = { action, status: String(form.get('status') || '') as Status };
-        else if (action === 'sort') a = { action, kind: String(form.get('kind') || '') as Kind, urgency: String(form.get('urgency') || '') as Urgency, partId: String(form.get('part') || '') };
-        else if (action === 'start-clock') a = { action };
-        else if ((action === 'board-only' || action === 'share') && !user.requestsOnly) a = { action };
-        else if (action === 'stop-clock') a = { action, clockId: Number(form.get('clock')) };
-        // What someone wrote comes back with the page when it can't be saved.
-        if (a?.action === 'reply' || a?.action === 'note') typed = a.text;
-        const before = a?.action === 'status' ? (await findById(env.DB, id, user.requestsOnly))?.status : undefined;
-        // The clock runs from a complete application, so what reviewers marked missing holds it here too.
-        const starting = !problem && a?.action === 'start-clock' ? await findById(env.DB, id, user.requestsOnly) : null;
-        const ready = starting && (await readyForClock(env.DB, pack, starting));
-        if (ready && (await letterSent(env.DB, id))) problem = BEFORE_LETTER.otherwise;
-        else if (ready?.missing.length) problem = "A reviewer marked something missing from this application, so the decision clock can't start yet.";
-        if (!problem) problem = a ? (await applyStaffAction(env.DB, pack, id, staff, a, new Date(), user.requestsOnly, ready?.only)) || '' : 'Unknown action.';
-        if (!problem && a && notices?.requester) {
-          // Tell the sender about what they can see: replies, status changes and a started clock.
-          const change: Change | null =
-            a.action === 'reply' ? { kind: 'reply', text: a.text.trim() }
-            : a.action === 'status' && before !== a.status ? { kind: 'status', status: a.status }
-            : a.action === 'start-clock' ? { kind: 'clock' }
-            : null;
-          if (change) await later(noticeUpdate(env.DB, notices, id, change));
-        }
-        if (!problem) return redirect(`/desk/r/${id}`);
-      }
-      const events = await eventsFor(env.DB, id, false);
-      const clocks = await clocksFor(env.DB, id);
-      const emails = await emailsFor(env.DB, id);
-      const files = await filesFor(env.DB, id);
-      const place = map && { map, place: await placeOf(env.DB, id) };
-      const suggestion = await suggestionFor(env.DB, id);
-      // Read last: if the board has kept the request to itself by now, a requests-only sign-in gets none of the above.
-      const req = await findById(env.DB, id, user.requestsOnly);
-      if (!req) return privateHtml(notFound(pack), 404);
-      const requester = req.opened_by ? await requesterSummary(env.DB, req.opened_by) : null;
-      const drafted = !isPost && url.searchParams.has('draft') && Boolean(suggestion?.reply) && mayRead(req);
-      const help = { ai: Boolean(env.AI), suggestion, text: drafted ? forReplyBox(suggestion!.reply!) : typed, drafted };
-      return staffHtml(pack, deskRequest(pack, staff, req, events, clocks, problem, user.canAct, requester, emails, files, place, { requestsOnly: user.requestsOnly, sharedNotes: Boolean(env.REQUEST_STAFF_EMAILS?.trim()), told: await letterSent(env.DB, id) }, help), problem ? status : 200);
-    }
-    return privateHtml(notFound(pack), 404);
+    return onlyOpenLinks(await deskRoutes(request, url, path, env, pack, user, notices, later), user);
   }
 
   // The knowledge base: questions and answers from the records database, or the pack until staff bring them in.
@@ -1223,6 +1271,7 @@ export default {
   },
   /** Email forwarded to someone's private inbox address. An error here makes the sender's mail system try again later. */
   async email(message: InboundMessage, env: Env): Promise<void> {
-    await receiveEmail(message, env.INTAKE_ADDRESS ? env.DB : undefined, staffList(accessSettings(env)), log, timeZoneOf(builtPack));
+    const db = env.INTAKE_ADDRESS ? env.DB : undefined;
+    await receiveEmail(message, db, db ? await inboxOwners(accessSettings(env), db) : [], log, timeZoneOf(builtPack));
   },
 } satisfies ExportedHandler<Env>;

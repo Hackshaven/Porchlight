@@ -1,7 +1,7 @@
 // The addresses of the architectural review screen: /desk/reviews. index.ts has checked the staff
-// sign-in and that this person may open the whole desk before any of this runs.
+// sign-in and that this person's role opens reviews before any of this runs.
 
-import type { DeskUser } from './access.ts';
+import { sharedOnly, type DeskUser } from './roles.ts';
 import type { AiBinding } from './ask.ts';
 import type { Database } from './db.ts';
 import type { Pack } from './types.ts';
@@ -44,11 +44,13 @@ const EARLIER_NOTICES: Record<string, string> = { saved: 'Saved.', removed: 'Tak
 export async function reviewRoutes(request: Request, url: URL, path: string, db: Database, pack: Pack, user: DeskUser, http: ReviewHttp, tools: ReviewTools, now = new Date()): Promise<Response> {
   const isPost = request.method === 'POST';
   const day = today(timeZoneOf(pack), now);
-  if (path === REVIEWS) return isPost ? http.refused(405, 'Nothing to send here.') : http.page(reviewsPage(pack, user.who, await reviewQueue(db)));
+  // Someone whose role leaves out requests sent to only the board gets nothing about them here either.
+  const shared = sharedOnly(user);
+  if (path === REVIEWS) return isPost ? http.refused(405, 'Nothing to send here.') : http.page(reviewsPage(pack, user.who, await reviewQueue(db, shared)));
 
   if (path === DECISIONS || path === `${DECISIONS}.csv`) {
     if (isPost) return http.refused(405, 'Nothing to send here.');
-    const all = await pastDecisions(db);
+    const all = await pastDecisions(db, shared);
     if (path !== DECISIONS) return http.download(toCsv(decisionTable(all)), `architectural-decisions-${day}.csv`, 'text/csv; charset=utf-8');
     const q = (url.searchParams.get('q') || '').trim().slice(0, 100);
     const change = (url.searchParams.get('change') || '').slice(0, 120);
@@ -75,7 +77,7 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
   }
 
   const m = /^\/desk\/reviews\/([A-Z]-\d{4,})(\/letter)?$/.exec(path);
-  const req = m ? await findById(db, m[1]) : null;
+  const req = m ? await findById(db, m[1], shared) : null;
   if (!req || req.kind !== 'architectural') return http.notFound();
   const { id } = req;
   if (m![2]) {
@@ -84,7 +86,8 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
   }
 
   const show = async (more: Pick<ReviewView, 'done' | 'problems' | 'typed' | 'seen'> = {}, status = 200) => {
-    const fresh = (await findById(db, id))!;
+    const fresh = await findById(db, id, shared);
+    if (!fresh) return http.notFound();
     const review = await reviewOf(db, id);
     const events = await eventsFor(db, id, false);
     const decisions = await decisionsOf(db, id);
@@ -92,7 +95,7 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
     return http.page(
       reviewPage(pack, {
         staff: user.who, canAct: user.canAct, req: fresh, events, clocks: await clocksFor(db, id), files: await filesFor(db, id), facts: factsOf(pack, fresh, review), review,
-        checks: await checksOf(db, id), views: await viewsOf(db, id), decisions, past: await pastDecisions(db), others: await othersAt(db, fresh), lastPiece: lastFromSender(pack, fresh, events),
+        checks: await checksOf(db, id), views: await viewsOf(db, id), decisions, past: await pastDecisions(db, shared), others: await othersAt(db, fresh, shared), lastPiece: lastFromSender(pack, fresh, events),
         mail: to ? { to } : { none: tools.notices?.requester ? 'no-address' : 'off' }, read: readOf(review), ai: Boolean(tools.ai), ...more,
       }),
       status,
@@ -105,6 +108,8 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
 
   const form = await http.readForm(request);
   if (!form) return http.refused(400, 'That form could not be read.');
+  // A form can take a while to arrive, and the board may have kept the request to itself since.
+  if (shared && !(await findById(db, id, true))) return http.notFound();
   const action = String(form.get('action') || '');
   const text = (k: string) => String(form.get(k) ?? '').replace(/\r\n?/g, '\n').trim();
   const seen = Number(form.get('seen'));
@@ -149,7 +154,7 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
     }
     case 'ask': {
       const words = text('text');
-      const problem = await applyStaffAction(db, pack, id, user.who, { action: 'reply', text: words, status: 'waiting' }, now, false, BEFORE_LETTER);
+      const problem = await applyStaffAction(db, pack, id, user.who, { action: 'reply', text: words, status: 'waiting' }, now, shared, BEFORE_LETTER);
       if (problem === BEFORE_LETTER.otherwise) return late(words);
       if (problem) return wrong('complete', [problem], { text: words });
       if (tools.notices?.requester) await tools.later(noticeUpdate(db, tools.notices, id, { kind: 'reply', text: words }));
@@ -159,7 +164,7 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
       const on = text('on');
       const { missing, only } = await readyForClock(db, pack, req);
       if (missing.length) return wrong('complete', [`${missing.length === 1 ? 'One line is' : `${missing.length} lines are`} marked missing. Ask for ${missing.length === 1 ? 'it' : 'them'}, or change the line if it doesn't apply.`], { on });
-      const problem = await applyStaffAction(db, pack, id, user.who, { action: 'start-clock', on }, now, false, only);
+      const problem = await applyStaffAction(db, pack, id, user.who, { action: 'start-clock', on }, now, shared, only);
       if (problem === only.otherwise) return wrong('complete', [problem], { on }, 409);
       if (problem) return wrong('complete', [problem], { on });
       if (tools.notices?.requester) await tools.later(noticeUpdate(db, tools.notices, id, { kind: 'clock' }));

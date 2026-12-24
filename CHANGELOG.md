@@ -6,6 +6,7 @@ What each version of Porchlight changes, newest first, and whether there is anyt
 
 ## Unreleased
 
+- **Accounts and roles**: at `/desk/accounts`, administrators add people to the staff desk, give each a role, and take the access away again. A role says which parts of the desk someone can look at or change. There are five to start with, for administrators, directors, a manager, a review committee and someone who only looks, and a board can change them or add its own. The site can also keep Cloudflare's sign-in list in step, with a key for that one list ([docs/accounts.md](docs/accounts.md)).
 - **The AI helper in people's own AI apps**: the Ask page can offer the helper as a download for Claude, ChatGPT and Gemini, with the steps for each. Porchlight has the guides, your pack fills them in, and a few notes of your own add the rest. The download always has today's published answers, and an older copy says when there is a newer one ([docs/ask.md](docs/ask.md#the-helper-in-peoples-own-ai-apps)).
 - **News and dates**: staff write announcements that show on the home page on the days they choose. A residents' calendar lists meetings and other dates, and people can follow it in Apple Calendar, Google Calendar or Outlook. The board's own calendar stays private: a meeting shows only when someone picks it. The home page can also show weather alerts from the National Weather Service ([docs/news.md](docs/news.md)).
 - **An icon for browser tabs and phone home screens**, from the pack's logo and, if there is one, `theme.art.icon`.
@@ -14,9 +15,9 @@ What each version of Porchlight changes, newest first, and whether there is anyt
 - A link to the request form can also fill in the place and how soon ([docs/requests.md](docs/requests.md#how-it-works)). The helper uses it.
 - Headings that fold open have an arrow again, and links that look like buttons keep their text color under the pointer.
 
-Migration 0026 adds two tables, for the announcements and the residents' dates.
+Migration 0026 adds two tables, for the announcements and the residents' dates. Migration 0027 adds two, for accounts and roles.
 
-**To do:** nothing. To offer the helper, add `assistant.skill` to `community.json`. To turn on the residents' calendar, add `calendar` to `community.json`, and if the site is behind a sign-in, let `/calendar.ics` through so calendar apps can read it. For weather alerts, add `"alerts": true` to `weather.json`.
+**To do:** nothing. Everyone in `STAFF_EMAILS` and `REQUEST_STAFF_EMAILS` keeps what they had. To let the site keep the sign-in list, make the key in [docs/accounts.md](docs/accounts.md#letting-the-site-keep-the-sign-in-list). To offer the helper, add `assistant.skill` to `community.json`. To turn on the residents' calendar, add `calendar` to `community.json`, and if the site is behind a sign-in, let `/calendar.ics` through so calendar apps can read it. For weather alerts, add `"alerts": true` to `weather.json`.
 
 ## [1.0.0]
 

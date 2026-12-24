@@ -69,14 +69,18 @@ export interface MapNotes {
   requests: OpenRequest[];
 }
 
-export async function mapNotes(db: Database): Promise<MapNotes> {
+/** Whose requests go on the map: `none` for someone who can't open requests, `shared` without the ones only the board sees. */
+export type MapRequests = 'all' | 'shared' | 'none';
+const SEEN: Record<MapRequests, string> = { all: '', shared: ' AND r.board_only IS NULL', none: ' AND 0' };
+
+export async function mapNotes(db: Database, show: MapRequests = 'all'): Promise<MapNotes> {
   const pins = db.prepare('SELECT * FROM map_pins WHERE removed_at IS NULL ORDER BY id DESC').all<PinRow>();
   const flags = db.prepare('SELECT * FROM map_flags WHERE id IN (SELECT MAX(id) FROM map_flags GROUP BY layer_id, section_id) ORDER BY id DESC').all<FlagRow>();
   const requests = db
     .prepare(
       `SELECT r.id, r.kind, r.title, r.status, r.urgency, r.where_text, r.created_at, h.label AS home, p.lon, p.lat
        FROM requests r LEFT JOIN map_places p ON p.request_id = r.id LEFT JOIN homes h ON h.id = r.home_id
-       WHERE r.status <> 'closed' ORDER BY r.created_at DESC`,
+       WHERE r.status <> 'closed'${SEEN[show]} ORDER BY r.created_at DESC`,
     )
     .all<OpenRequest>();
   return { pins: (await pins).results, flags: (await flags).results, requests: (await requests).results };
@@ -171,6 +175,7 @@ export type SaveResult = { problem: string; status: 409 | 422 } | { saved: { kin
 
 const refuse = (problem: string, status: 409 | 422 = 422): SaveResult => ({ problem, status });
 const OFF_MAP = "That spot isn't on the map.";
+const NO_REQUEST = 'That request no longer exists.';
 const CHANGED = 'Someone else changed this since you opened it. Close this card and open it again to see what they wrote.';
 /** About 1 cm. Anything finer is noise. */
 const round = (degrees: number) => Math.round(degrees * 1e7) / 1e7;
@@ -178,14 +183,18 @@ const round = (degrees: number) => Math.round(degrees * 1e7) / 1e7;
 /**
  * Makes one change from the map's own forms and logs who did it. Pins and flags carry `seen`,
  * the version the person was looking at, so two people can't overwrite each other unnoticed.
+ * `show` is which requests this person may read, and so may place.
  */
-export async function saveNote(db: Database, map: BuiltMap, actor: string, form: FormData, now = new Date()): Promise<SaveResult> {
+export async function saveNote(db: Database, map: BuiltMap, actor: string, form: FormData, now = new Date(), show: MapRequests = 'all'): Promise<SaveResult> {
   const get = (k: string) => String(form.get(k) ?? '').trim();
   const [lon, lat] = ['lon', 'lat'].map((k) => (get(k) ? round(Number(get(k))) : NaN));
   const note = get('note').replace(/\r\n?/g, '\n');
   if (note.length > NOTE_LIMITS.note) return refuse(`Keep the note under ${NOTE_LIMITS.note} characters.`);
 
-  switch (get('do')) {
+  const act = get('do');
+  if (show !== 'all' && (act === 'place' || act === 'unplace') && !(await db.prepare(`SELECT r.id FROM requests r WHERE r.id = ?${SEEN[show]}`).bind(get('request')).first())) return refuse(NO_REQUEST);
+
+  switch (act) {
     case 'pin': {
       const kind = get('kind');
       const title = get('title').replace(/\s+/g, ' ');
@@ -283,7 +292,7 @@ export async function flagSection(db: Database, map: BuiltMap, actor: string, f:
 /** Puts a request on the map, or moves it. Also used by the desk's own page for the request. */
 export async function placeRequest(db: Database, map: BuiltMap, actor: string, id: string, lon: number, lat: number, source: PlaceRow['source'], now = new Date()): Promise<SaveResult> {
   if (!spotOn(map, lon, lat)) return refuse(OFF_MAP);
-  if (!(await db.prepare('SELECT id FROM requests WHERE id = ?').bind(id).first())) return refuse('That request no longer exists.');
+  if (!(await db.prepare('SELECT id FROM requests WHERE id = ?').bind(id).first())) return refuse(NO_REQUEST);
   const at = seconds(now);
   await db.batch([
     db

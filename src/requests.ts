@@ -208,9 +208,9 @@ export async function findByToken(db: Database, token: string): Promise<RequestR
   return db.prepare(`${REQUEST_ROW} WHERE r.tracking_hash = ?`).bind(await hashToken(token)).first<RequestRow>();
 }
 
-/** To a requests-only sign-in, a request kept to the board isn't there. */
-export async function findById(db: Database, id: string, requestsOnly = false): Promise<RequestRow | null> {
-  return db.prepare(`${REQUEST_ROW} WHERE r.id = ?${requestsOnly ? ' AND r.board_only IS NULL' : ''}`).bind(id).first<RequestRow>();
+/** `sharedOnly` is for someone whose role leaves out what only the board sees: to them, a request kept to the board isn't there. */
+export async function findById(db: Database, id: string, sharedOnly = false): Promise<RequestRow | null> {
+  return db.prepare(`${REQUEST_ROW} WHERE r.id = ?${sharedOnly ? ' AND r.board_only IS NULL' : ''}`).bind(id).first<RequestRow>();
 }
 
 export async function eventsFor(db: Database, id: string, publicOnly: boolean): Promise<EventRow[]> {
@@ -226,9 +226,9 @@ export interface DeskRow extends RequestRow {
   next_due: string | null;
 }
 
-/** Requests for the staff desk, soonest deadline first, then oldest first. A requests-only sign-in doesn't get the board's own. */
-export async function listForDesk(db: Database, show: 'open' | 'closed', requestsOnly = false): Promise<DeskRow[]> {
-  const where = `${show === 'open' ? "r.status <> 'closed'" : "r.status = 'closed'"}${requestsOnly ? ' AND r.board_only IS NULL' : ''}`;
+/** Requests for the staff desk, soonest deadline first, then oldest first. `sharedOnly` leaves out the board's own. */
+export async function listForDesk(db: Database, show: 'open' | 'closed', sharedOnly = false): Promise<DeskRow[]> {
+  const where = `${show === 'open' ? "r.status <> 'closed'" : "r.status = 'closed'"}${sharedOnly ? ' AND r.board_only IS NULL' : ''}`;
   const sql = `SELECT r.*, (SELECT MIN(due_on) FROM clocks c WHERE c.request_id = r.id AND c.stopped_on IS NULL) AS next_due
     FROM requests r WHERE ${where}
     ORDER BY next_due IS NULL, next_due, r.created_at
@@ -305,15 +305,15 @@ const mayDecide = (also?: Condition): Condition => ({
 
 /**
  * Applies one staff action and records who did it. Returns a problem to show, or null.
- * `requestsOnly`: the sign-in opens requests and nothing else, so it can't change one kept to the board.
+ * `sharedOnly`: this person can't see a request kept to the board, so they can't change one either.
  */
-export async function applyStaffAction(db: Database, pack: Pack, id: string, actor: string, a: StaffAction, now = new Date(), requestsOnly = false, also?: Condition): Promise<string | null> {
-  const req = await findById(db, id, requestsOnly);
+export async function applyStaffAction(db: Database, pack: Pack, id: string, actor: string, a: StaffAction, now = new Date(), sharedOnly = false, also?: Condition): Promise<string | null> {
+  const req = await findById(db, id, sharedOnly);
   if (!req) return GONE;
   const at = stamp(now);
   const only = a.action === 'sort' ? maySort(a.kind) : a.action === 'start-clock' ? mayDecide(also) : also;
   // Every statement looks for the request again. If the board kept it to itself since the line above, nothing is saved.
-  const its = `FROM requests WHERE id = ?${requestsOnly ? ' AND board_only IS NULL' : ''}${only ? ` AND ${only.sql}` : ''}`;
+  const its = `FROM requests WHERE id = ?${sharedOnly ? ' AND board_only IS NULL' : ''}${only ? ` AND ${only.sql}` : ''}`;
   // What `its` needs. It comes last in every statement.
   const itself = [id, ...(only?.values ?? [])];
   const event = (kind: EventRow['kind'], isPublic: boolean, detail: string) =>
@@ -325,7 +325,7 @@ export async function applyStaffAction(db: Database, pack: Pack, id: string, act
   /** Saves them together. The first one gives the request's id back if it was still there. If not, it says what changed. */
   const save = async (...statements: Statement[]) => {
     if ((await db.batch(statements))[0].results.length) return null;
-    const left = await findById(db, id, requestsOnly);
+    const left = await findById(db, id, sharedOnly);
     if (!left || !only) return GONE;
     return a.action === 'start-clock' && left.kind !== 'architectural' ? NO_DECISION_CLOCK : only.otherwise;
   };
@@ -420,7 +420,7 @@ export async function applyStaffAction(db: Database, pack: Pack, id: string, act
       if (req.board_only === 'sender') return 'The person who sent this chose that only the board sees it, so it stays that way.';
       await db.batch([
         db.prepare("UPDATE requests SET board_only = ?, updated_at = ? WHERE id = ? AND board_only IS NOT 'sender'").bind(keep ? 'board' : null, at, id),
-        event('note', false, keep ? 'Kept to the board. Requests-only sign-ins no longer see this request.' : 'Shared again. Requests-only sign-ins see this request, with every note on it.'),
+        event('note', false, keep ? 'Kept to the board. The manager no longer sees this request.' : 'Shared again. The manager sees this request, with every note on it.'),
         audit(a.action),
         ...(keep ? [forget] : []),
       ]);

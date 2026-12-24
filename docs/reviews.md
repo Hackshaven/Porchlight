@@ -8,7 +8,7 @@ A place for the people who review requests to change the outside of a home: is t
 
 Add a `reviews.json` to the pack. Without it, `/desk/reviews` isn't there, and a request's page keeps its "Application is complete" button. The deadline comes from `community.clocks.architecturalDecisionDays`.
 
-Everyone on `STAFF_EMAILS` can work on reviews. A [requests-only sign-in](requests.md#requests-only-sign-ins) can't open them. It keeps the "Application is complete" button on the request's page, and it reads the letter there, like every other reply. Reviews aren't shared with [people's own AI agents](agents.md).
+Everyone on `STAFF_EMAILS` can work on reviews, and so can anyone whose [role](accounts.md) opens them, such as a review committee that sees nothing else. A [requests-only sign-in](requests.md#requests-only-sign-ins) can't open them. It keeps the "Application is complete" button on the request's page, and it reads the letter there, like every other reply. Reviews aren't shared with [people's own AI agents](agents.md).
 
 ## The list
 

@@ -182,15 +182,18 @@ export function stageOf(r: Pick<QueueRow, 'status' | 'due_on' | 'last_from' | 'l
   return r.status === 'waiting' && !(r.last_from && r.last_to && r.last_from > r.last_to) ? 'owner' : 'check';
 }
 
+/** What someone who can't open the board's own requests doesn't get, for a query on requests as `r`. */
+const notKept = (sharedOnly: boolean) => (sharedOnly ? ' AND r.board_only IS NULL' : '');
+
 /** Open architectural requests, soonest deadline first, and approved work nobody has marked finished. */
-export async function reviewQueue(db: Database): Promise<QueueRow[]> {
+export async function reviewQueue(db: Database, sharedOnly = false): Promise<QueueRow[]> {
   const sql = `SELECT r.id, r.title, r.status, r.where_text, r.board_only, r.created_at, d.outcome, d.sent_at, d.finish_by, d.finished_on,
       (SELECT MIN(due_on) FROM clocks c WHERE c.request_id = r.id AND c.rule_id = '${DECISION_CLOCK}' AND c.stopped_on IS NULL) AS due_on,
       (SELECT MAX(at) FROM request_events ev WHERE ev.request_id = r.id AND ev.actor = 'requester') AS last_from,
       (SELECT MAX(at) FROM request_events ev WHERE ev.request_id = r.id AND ev.actor <> 'requester' AND ev.kind = 'reply') AS last_to,
       (SELECT COUNT(*) FROM review_views v WHERE v.request_id = r.id) AS views
     FROM requests r LEFT JOIN review_decisions d ON d.request_id = r.id AND d.replaced_at IS NULL
-    WHERE r.kind = 'architectural' AND (r.status <> 'closed' OR (d.sent_at IS NOT NULL AND d.finished_on IS NULL AND d.outcome <> 'denied'))
+    WHERE r.kind = 'architectural' AND (r.status <> 'closed' OR (d.sent_at IS NOT NULL AND d.finished_on IS NULL AND d.outcome <> 'denied'))${notKept(sharedOnly)}
     ORDER BY due_on IS NULL, due_on, r.created_at, r.id`;
   return (await db.prepare(sql).all<QueueRow>()).results;
 }
@@ -546,8 +549,9 @@ export async function setFinished(db: Database, requestId: string, day: string |
 // Past decisions
 
 /** Decisions that stand and that owners were told about, with the ones entered from old papers, newest first. */
-export async function pastDecisions(db: Database): Promise<DecisionRow[]> {
-  return (await db.prepare('SELECT * FROM review_decisions WHERE replaced_at IS NULL AND (request_id IS NULL OR sent_at IS NOT NULL) ORDER BY decided_on DESC, id DESC').all<DecisionRow>()).results;
+export async function pastDecisions(db: Database, sharedOnly = false): Promise<DecisionRow[]> {
+  const seen = sharedOnly ? ' AND NOT EXISTS (SELECT 1 FROM requests r WHERE r.id = review_decisions.request_id AND r.board_only IS NOT NULL)' : '';
+  return (await db.prepare(`SELECT * FROM review_decisions WHERE replaced_at IS NULL AND (request_id IS NULL OR sent_at IS NOT NULL)${seen} ORDER BY decided_on DESC, id DESC`).all<DecisionRow>()).results;
 }
 
 /** A decision entered from old papers. One that came from a request is on the request's review. */
@@ -602,9 +606,9 @@ export function sameHome(a: string | null, b: string | null): boolean {
 }
 
 /** Other architectural requests from the same home. */
-export async function othersAt(db: Database, req: Pick<RequestRow, 'id' | 'where_text'>): Promise<Array<Pick<RequestRow, 'id' | 'title' | 'status' | 'created_at' | 'where_text'>>> {
+export async function othersAt(db: Database, req: Pick<RequestRow, 'id' | 'where_text'>, sharedOnly = false): Promise<Array<Pick<RequestRow, 'id' | 'title' | 'status' | 'created_at' | 'where_text'>>> {
   if (!req.where_text || !homeKey(req.where_text)) return [];
-  const { results } = await db.prepare("SELECT id, title, status, created_at, where_text FROM requests WHERE kind = 'architectural' AND id <> ? AND where_text IS NOT NULL ORDER BY created_at DESC").bind(req.id).all<Pick<RequestRow, 'id' | 'title' | 'status' | 'created_at' | 'where_text'>>();
+  const { results } = await db.prepare(`SELECT r.id, r.title, r.status, r.created_at, r.where_text FROM requests r WHERE r.kind = 'architectural' AND r.id <> ? AND r.where_text IS NOT NULL${notKept(sharedOnly)} ORDER BY r.created_at DESC`).bind(req.id).all<Pick<RequestRow, 'id' | 'title' | 'status' | 'created_at' | 'where_text'>>();
   return results.filter((r) => sameHome(r.where_text, req.where_text));
 }
 
