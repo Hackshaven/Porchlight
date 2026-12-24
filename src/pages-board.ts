@@ -129,6 +129,7 @@ const coming = (pack: Pack) => pack.board?.coming || [];
 const REPORTS = '/desk/board/reports';
 const MONEY = '/desk/board/money';
 const CLIMATE = '/desk/board/climate';
+const RECORDS = '/desk/board/records';
 export const AGENTS = '/desk/board/agents';
 const NAV: Array<[string, string]> = [
   ['/desk/board', 'Needs the board'],
@@ -140,6 +141,7 @@ const NAV: Array<[string, string]> = [
   ['/desk/board/minutes', 'Minutes'],
   [REPORTS, 'Reports'],
   [MONEY, 'Money'],
+  [RECORDS, 'Records'],
   ['/desk/board/inbox', 'Your inbox'],
   [AGENTS, 'AI agents'],
   ['/desk/board/feedback', 'Feedback'],
@@ -162,7 +164,7 @@ function prototypeNote(pack: Pack, ctx: BoardContext): string {
 }
 
 export function shell(pack: Pack, ctx: BoardContext, active: string, title: string, inner: string, style = ''): string {
-  const nav = NAV.filter(([href]) => ((href !== REPORTS && href !== MONEY) || pack.board?.reports) && (href !== CLIMATE || pack.weather) && (href !== AGENTS || ctx.agents)).map(([href, label]) => {
+  const nav = NAV.filter(([href]) => ((href !== REPORTS && href !== MONEY) || pack.board?.reports) && (href !== CLIMATE || pack.weather) && (href !== RECORDS || pack.board?.records) && (href !== AGENTS || ctx.agents)).map(([href, label]) => {
     const [n, what] = href === '/desk/board/feedback' ? [ctx.openFeedback, 'not done'] : href === '/desk/board/inbox' ? [ctx.inbox, 'waiting'] : [0, ''];
     const count = n ? ` <span class="count" aria-label="${n} ${what}">${n}</span>` : '';
     return `<a href="${href}"${href === active ? ' aria-current="page"' : ''}>${e(label)}${count}</a>`;

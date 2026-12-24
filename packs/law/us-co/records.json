@@ -1,0 +1,202 @@
+{
+  "disclosures": {
+    "days": 90,
+    "citation": "C.R.S. 38-33.3-209.4",
+    "link": "https://colorado.public.law/statutes/crs_38-33.3-209.4",
+    "about": "The association pays for it. Owners can't be charged.",
+    "items": [
+      {
+        "id": "association",
+        "group": "The association",
+        "label": "The association's name, address and phone number, and its manager's",
+        "about": "Also the community's name, and the date and the reception number (or book and page) of the recorded declaration. When the address, the agent or the manager changes, owners get the new one within 90 days.",
+        "citation": "C.R.S. 38-33.3-209.4(1)",
+        "standing": true
+      },
+      {
+        "id": "fiscal-year",
+        "group": "Money",
+        "label": "The day the {this} fiscal year starts",
+        "citation": "C.R.S. 38-33.3-209.4(2)(a)",
+        "standing": true
+      },
+      {
+        "id": "budget",
+        "group": "Money",
+        "label": "The operating budget for {this}",
+        "citation": "C.R.S. 38-33.3-209.4(2)(b)",
+        "from": "budget"
+      },
+      {
+        "id": "assessments",
+        "group": "Money",
+        "label": "What owners pay in {this}, by type of home",
+        "about": "Regular and special assessments.",
+        "citation": "C.R.S. 38-33.3-209.4(2)(c)"
+      },
+      {
+        "id": "statements",
+        "group": "Money",
+        "label": "The yearly financial statements for {last}",
+        "about": "With any money held in reserve.",
+        "citation": "C.R.S. 38-33.3-209.4(2)(d)"
+      },
+      {
+        "id": "audit",
+        "group": "Money",
+        "label": "The results of the latest audit or review",
+        "about": "The latest one there is, whatever year it covers.",
+        "citation": "C.R.S. 38-33.3-209.4(2)(e)"
+      },
+      {
+        "id": "reserve-study",
+        "group": "Money",
+        "label": "The latest reserve study a developer had to order",
+        "about": "Only for a community whose developer had to have one done under C.R.S. 38-33.3-209.2. The rule is from August 2026.",
+        "citation": "C.R.S. 38-33.3-209.4(2)(j)",
+        "standing": true
+      },
+      {
+        "id": "insurance",
+        "group": "Money",
+        "label": "A list of every insurance policy",
+        "about": "Property, liability, directors and officers, fidelity and any others. For each: the company, the limits, the deductibles, anyone else it insures and the day it ends.",
+        "citation": "C.R.S. 38-33.3-209.4(2)(f)",
+        "from": "insurance"
+      },
+      {
+        "id": "bylaws",
+        "group": "Governing documents",
+        "label": "The bylaws",
+        "citation": "C.R.S. 38-33.3-209.4(2)(g)",
+        "standing": true
+      },
+      {
+        "id": "articles",
+        "group": "Governing documents",
+        "label": "The articles of incorporation",
+        "citation": "C.R.S. 38-33.3-209.4(2)(g)",
+        "standing": true
+      },
+      {
+        "id": "rules",
+        "group": "Governing documents",
+        "label": "The rules and regulations",
+        "citation": "C.R.S. 38-33.3-209.4(2)(g)",
+        "standing": true
+      },
+      {
+        "id": "minutes",
+        "group": "Governing documents",
+        "label": "Minutes of the {last} board and owner meetings",
+        "citation": "C.R.S. 38-33.3-209.4(2)(h)",
+        "from": "minutes"
+      },
+      {
+        "id": "policy-collection",
+        "group": "Written policies",
+        "label": "Collecting unpaid assessments",
+        "citation": "C.R.S. 38-33.3-209.5(1)(b)(I)",
+        "link": "https://colorado.public.law/statutes/crs_38-33.3-209.5",
+        "standing": true
+      },
+      {
+        "id": "policy-conflicts",
+        "group": "Written policies",
+        "label": "Conflicts of interest on the board",
+        "citation": "C.R.S. 38-33.3-209.5(1)(b)(II)",
+        "link": "https://colorado.public.law/statutes/crs_38-33.3-209.5",
+        "standing": true
+      },
+      {
+        "id": "policy-meetings",
+        "group": "Written policies",
+        "label": "How meetings are run",
+        "citation": "C.R.S. 38-33.3-209.5(1)(b)(III)",
+        "link": "https://colorado.public.law/statutes/crs_38-33.3-209.5",
+        "standing": true
+      },
+      {
+        "id": "policy-enforcement",
+        "group": "Written policies",
+        "label": "Enforcing the covenants and rules",
+        "about": "With the notice, the hearing and the schedule of fines.",
+        "citation": "C.R.S. 38-33.3-209.5(1)(b)(IV)",
+        "link": "https://colorado.public.law/statutes/crs_38-33.3-209.5",
+        "standing": true
+      },
+      {
+        "id": "policy-records",
+        "group": "Written policies",
+        "label": "Owners seeing and copying records",
+        "citation": "C.R.S. 38-33.3-209.5(1)(b)(V)",
+        "link": "https://colorado.public.law/statutes/crs_38-33.3-209.5",
+        "standing": true
+      },
+      {
+        "id": "policy-investing",
+        "group": "Written policies",
+        "label": "Investing the reserves",
+        "citation": "C.R.S. 38-33.3-209.5(1)(b)(VI)",
+        "link": "https://colorado.public.law/statutes/crs_38-33.3-209.5",
+        "standing": true
+      },
+      {
+        "id": "policy-adopting",
+        "group": "Written policies",
+        "label": "Adopting and changing policies and rules",
+        "citation": "C.R.S. 38-33.3-209.5(1)(b)(VII)",
+        "link": "https://colorado.public.law/statutes/crs_38-33.3-209.5",
+        "standing": true
+      },
+      {
+        "id": "policy-disputes",
+        "group": "Written policies",
+        "label": "Disputes between the association and owners",
+        "citation": "C.R.S. 38-33.3-209.5(1)(b)(VIII)",
+        "link": "https://colorado.public.law/statutes/crs_38-33.3-209.5",
+        "standing": true
+      },
+      {
+        "id": "policy-reserves",
+        "group": "Written policies",
+        "label": "When a reserve study is done, and how the work is paid for",
+        "citation": "C.R.S. 38-33.3-209.5(1)(b)(IX)",
+        "link": "https://colorado.public.law/statutes/crs_38-33.3-209.5",
+        "standing": true
+      }
+    ],
+    "ways": [
+      { "id": "web", "label": "On a web page", "about": "Owners have to be told its address by first-class mail or email.", "tell": true },
+      { "id": "office", "label": "At the association's main place of business", "about": "On a literature table or in a binder there." },
+      { "id": "mail", "label": "By mail, or handed to each owner" }
+    ]
+  },
+  "requests": {
+    "citation": "C.R.S. 38-33.3-317",
+    "link": "https://colorado.public.law/statutes/crs_38-33.3-317",
+    "rules": [
+      "The request has to be in writing and say which records, clearly enough to find them. The association can ask for it at least 10 days ahead.",
+      "Nobody has to say why they want them.",
+      "Owners can look at them during normal business hours, or at the next regular board meeting if that is within 30 days.",
+      "Copies can cost a reasonable amount, no more than it takes to make them, and that can be collected first."
+    ],
+    "certified": {
+      "days": 30,
+      "text": "When a request came by certified mail and any fee was paid, an owner who has no answer after 30 days can claim $50 a day, counted from the 11th business day, up to $500 or what it really cost them, whichever is more."
+    },
+    "may": [
+      { "id": "plans", "label": "Architectural drawings, plans and designs, unless their legal owner agrees", "citation": "(3)(a)" },
+      { "id": "bids", "label": "Contracts, leases, bids and purchases still being negotiated", "citation": "(3)(b)" },
+      { "id": "attorney", "label": "What the attorney and the board say to each other in confidence", "citation": "(3)(c)" },
+      { "id": "unlawful", "label": "Anything another law says not to give out", "citation": "(3)(d)" },
+      { "id": "closed", "label": "Records of a closed session of the board", "citation": "(3)(e)" },
+      { "id": "homes", "label": "Records about a home that isn't the requester's", "citation": "(3)(f)" },
+      { "id": "time-share", "label": "Names and addresses of time-share owners", "citation": "(3)(g)" }
+    ],
+    "must": [
+      { "id": "personnel", "label": "Personnel, salary and medical records", "citation": "(3.5)(a)" },
+      { "id": "personal", "label": "Personal details, such as bank accounts, phone numbers, email addresses, driver's licenses and Social Security numbers. An owner can agree in writing to share their phone and email.", "short": "Personal details, such as phone numbers and accounts", "citation": "(3.5)(b)" }
+    ]
+  }
+}

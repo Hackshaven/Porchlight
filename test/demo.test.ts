@@ -340,6 +340,27 @@ test('the sample money pages have something to show', async () => {
   }
 });
 
+test('the sample disclosures and records requests fit the time of year', async () => {
+  for (const [now, title, says] of [
+    ['2027-01-20T18:00:00Z', '2027 disclosures', /Same as last year[\s\S]*Not yet\. Once they have them/],
+    ['2027-07-20T18:00:00Z', '2027 disclosures', /Given to owners<\/span><strong>February 21, 2027/],
+  ] as const) {
+    mock.timers.enable({ apis: ['Date'], now: new Date(now) });
+    try {
+      const { go } = visitor(setup().env);
+      const page = await go('/desk/board/records');
+      assert.match(page.body, new RegExp(`<h1>${title}</h1>`));
+      assert.match(page.body, says);
+      const requests = await go('/desk/board/records/requests?year=2027');
+      assert.match(requests.body, /The contract with the manager[\s\S]*2027 in numbers/);
+      assert.match((await go('/desk/board')).body, /Answer an owner who asked to see records/);
+      assert.match((await go('/desk/board/records/requests/2')).body, /Two bids for the second half of the work/);
+    } finally {
+      mock.timers.reset();
+    }
+  }
+});
+
 test('the sample inbox, recording and minutes are there to try', async () => {
   const { env } = setup();
   const { go } = visitor(env);

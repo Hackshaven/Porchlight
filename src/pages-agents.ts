@@ -39,6 +39,7 @@ export function agentsPage(pack: Pack, ctx: BoardContext, address: string, reads
 <li>Requests, and anything on the People page</li>
 <li>Vendor contracts</li>
 ${reports}
+${pack.board?.records ? '<li>What owners get each year, and their requests to see records</li>' : ''}
 <li>Archived projects and dates</li>
 <li>What a project said before someone changed it</li></ul></section>
 </div>

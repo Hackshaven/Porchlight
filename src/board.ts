@@ -6,7 +6,9 @@ import type { BoardColumn, Pack } from './types.ts';
 import { dayOf, daysBetween, dueDate, wallTime } from './clocks.ts';
 import { CsvError, parseCsv, toCsv } from './csv.ts';
 import { contractLabel, contractViews, listContracts, type ContractView } from './contracts.ts';
+import { disclosureLabel, disclosureNeeds } from './disclosures.ts';
 import { moneyLabel, type MoneyKind } from './money-records.ts';
+import { recordsLabel, recordsNeeds } from './records.ts';
 import type { CalendarEvent } from './ics.ts';
 import { dayLabel, listWords, monthLabel } from './findings.ts';
 import { openMinutes } from './minutes.ts';
@@ -441,8 +443,8 @@ export async function setArchived(db: Database, kind: ItemKind, id: string, arch
   ]);
 }
 
-/** What a change can be to: a project, a calendar date, a vendor contract (contracts.ts) or something on the Money pages (money-records.ts). */
-export type ChangeKind = ItemKind | 'contract' | MoneyKind;
+/** What a change can be to: a project, a calendar date, a vendor contract (contracts.ts), something on the Money pages (money-records.ts), what owners get each year (disclosures.ts) or a request to see records (records.ts). */
+export type ChangeKind = ItemKind | 'contract' | MoneyKind | 'disclosure' | 'records';
 
 export interface ChangeRow {
   id: number;
@@ -980,6 +982,7 @@ export async function boardSummary(db: Database, pack: Pack, day: string): Promi
   }
   const contracts = contractNeed(contractViews(await listContracts(db), day));
   if (contracts) needs.push(contracts);
+  needs.push(...(await disclosureNeeds(db, pack, day)), ...(await recordsNeeds(db, pack, day)));
   const clocks = await db
     .prepare(`SELECT c.request_id, c.label, c.started_on, c.due_on, r.title FROM clocks c JOIN requests r ON r.id = c.request_id
       WHERE c.stopped_on IS NULL AND r.status <> 'closed' AND c.due_on <= ? ORDER BY c.due_on`)
@@ -1119,24 +1122,31 @@ export async function boardSummary(db: Database, pack: Pack, day: string): Promi
 export async function recentChanges(db: Database, pack: Pack, since: string): Promise<string[]> {
   const lines: Array<{ at: string; text: string }> = [];
   const changes = await db
-    .prepare(`SELECT kind, item_id, what, MAX(at) AS at, GROUP_CONCAT(field) AS fields, COUNT(*) AS n, MAX(via) AS via,
+    .prepare(`SELECT kind, item_id, what, MAX(at) AS at, GROUP_CONCAT(field) AS fields, COUNT(DISTINCT item_id) AS items, MAX(via) AS via,
         CASE kind
           WHEN 'contract' THEN (SELECT 'The ' || service || ' contract' FROM board_contracts WHERE id = CAST(item_id AS INTEGER))
           WHEN 'fund' THEN (SELECT 'The ' || name || ' reserve fund' FROM money_funds WHERE id = CAST(item_id AS INTEGER))
           WHEN 'work' THEN (SELECT 'Reserve work, ' || name FROM money_work WHERE id = CAST(item_id AS INTEGER))
           WHEN 'cover' THEN (SELECT 'Insurance, ' || name FROM money_cover WHERE id = CAST(item_id AS INTEGER))
           WHEN 'account' THEN (SELECT 'Account ' || code FROM money_accounts WHERE id = CAST(item_id AS INTEGER))
+          WHEN 'disclosure' THEN 'What owners get for ' || substr(item_id, 1, 4)
+          WHEN 'records' THEN 'A records request'
           WHEN 'project' THEN item_id END AS name
-      FROM board_changes WHERE at >= ? GROUP BY kind, item_id, what ORDER BY at DESC LIMIT 12`)
+      FROM board_changes WHERE at >= ? GROUP BY kind, CASE kind WHEN 'disclosure' THEN substr(item_id, 1, 4) ELSE item_id END, what ORDER BY at DESC LIMIT 12`)
     .bind(since)
-    .all<{ kind: ChangeKind; item_id: string; what: ChangeRow['what']; at: string; fields: string | null; n: number; via: string | null; name: string | null }>();
+    .all<{ kind: ChangeKind; item_id: string; what: ChangeRow['what']; at: string; fields: string | null; items: number; via: string | null; name: string | null }>();
   for (const c of changes.results) {
     const name = c.name || 'A calendar date';
-    const labelOf = (f: string) => (c.kind === 'contract' ? contractLabel(f) : c.kind === 'project' || c.kind === 'date' ? columnLabel(pack, c.kind, f) : moneyLabel(c.kind, f));
+    const labelOf = (f: string) => {
+      if (c.kind === 'project' || c.kind === 'date') return columnLabel(pack, c.kind, f);
+      return c.kind === 'contract' ? contractLabel(f) : c.kind === 'disclosure' ? disclosureLabel(f) : c.kind === 'records' ? recordsLabel(f) : moneyLabel(c.kind, f);
+    };
     const via = c.via === 'import' ? ' from the spreadsheet' : '';
     const fields = [...new Set((c.fields || '').split(',').filter(Boolean))].map((f) => labelOf(f).toLowerCase());
     const text =
       c.what === 'added' ? `${name} was added${via}.`
+      // A year's list has many things on it, and one sitting can go through them all.
+      : c.kind === 'disclosure' && c.items > 1 ? `${name}: ${c.items} things changed.`
       : c.what === 'changed' ? `${name}: ${fields.slice(0, 3).join(', ')}${fields.length > 3 ? ' and more' : ''} changed${via}.`
       : `${name} was ${c.what}.`;
     lines.push({ at: c.at, text });
