@@ -5,14 +5,9 @@ import type { Database } from './db.ts';
 import type { Pack } from './types.ts';
 import type { BoardHttp } from './board-routes.ts';
 import type { BoardContext } from './pages-board.ts';
-import { dueDate } from './clocks.ts';
+import { dueDate, isDay } from './clocks.ts';
 import { latestNotes, notesFor, saveNote, snowAmounts, snowBeside, stormDays, weatherBetween, weatherFacts, type SnowDay } from './weather.ts';
 import { CLIMATE, climatePage, WEATHER_DAY, weatherDayPage, weatherHref } from './pages-weather.ts';
-
-/** A real day of the calendar, not only the shape of one. */
-function isDay(day: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(Date.parse(`${day}T00:00:00Z`)) && new Date(`${day}T00:00:00Z`).toISOString().startsWith(day);
-}
 
 export async function weatherRoutes(form: FormData | null, url: URL, path: string, db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, now: Date): Promise<Response | null> {
   if (!pack.weather) return null;
