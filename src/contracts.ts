@@ -1,0 +1,368 @@
+// The board's vendor contracts: what each is for, when it ends, how much notice it takes and what it
+// costs. Everything here reads and writes the records database, or works dates out from it; nothing
+// here renders HTML. What nobody has found in a document stays empty and shows as unknown. See
+// docs/board.md#contracts.
+
+import type { Database } from './db.ts';
+import { daysBetween, dueDate, isDay } from './clocks.ts';
+import { toCsv } from './csv.ts';
+import { dayLabel, money } from './findings.ts';
+import { stamp } from './signin.ts';
+
+/** What happens on the end date. */
+export type AtEnd = 'renews' | 'ends' | 'open';
+/** What one price pays for. */
+export type CostPer = 'month' | 'quarter' | 'year' | 'term' | 'varies';
+/** The best copy of the contract the board has. */
+export type Paper = 'signed' | 'unsigned' | 'none';
+
+export interface VendorContract {
+  id: number;
+  service: string;
+  vendor: string;
+  starts_on: string | null;
+  ends_on: string | null;
+  at_end: AtEnd | null;
+  notice_days: number | null;
+  notice: string | null;
+  cost_cents: number | null;
+  cost_per: CostPer | null;
+  cost_note: string | null;
+  budget_line: string | null;
+  paper: Paper;
+  links: string | null;
+  note: string | null;
+  revision: number;
+  archived: number;
+  created_at: string;
+  created_by: string;
+  updated_at: string;
+  updated_by: string;
+}
+
+/** What a person fills in, in the order the form asks. Contracts have the same columns in every community. */
+export const CONTRACT_FIELDS = [
+  ['service', 'What it covers'],
+  ['vendor', 'Vendor'],
+  ['starts_on', 'Starts'],
+  ['ends_on', 'Ends'],
+  ['at_end', 'What happens at the end'],
+  ['notice_days', 'Days of notice'],
+  ['notice', 'How to give notice'],
+  ['cost', 'Price'],
+  ['cost_per', 'What the price is for'],
+  ['cost_note', 'About the price'],
+  ['budget_line', 'Budget lines'],
+  ['paper', 'The copy we have'],
+  ['links', 'Documents'],
+  ['note', 'Notes'],
+] as const;
+export type ContractKey = (typeof CONTRACT_FIELDS)[number][0];
+export type ContractValues = Record<ContractKey, string>;
+
+export const contractLabel = (key: string): string => CONTRACT_FIELDS.find(([k]) => k === key)?.[1] || key;
+
+/** The menus' choices, in the words the pages use. */
+export const AT_END: Record<AtEnd, string> = {
+  renews: 'It renews by itself unless someone gives notice',
+  ends: 'It ends unless both sides agree to a new one',
+  open: 'It has no end date, and runs until someone ends it',
+};
+export const COST_PER: Record<CostPer, string> = { month: 'A month', quarter: 'Three months', year: 'A year', term: 'The whole contract', varies: 'It varies, such as hourly work' };
+export const PAPER: Record<Paper, string> = { signed: 'A signed copy', unsigned: 'Only an unsigned copy or a proposal', none: 'Nothing on file' };
+
+const LONG = new Set<ContractKey>(['links', 'note']);
+const LIMITS: Partial<Record<ContractKey, number>> = { service: 80, vendor: 120 };
+export const limitOf = (key: ContractKey) => LIMITS[key] ?? (LONG.has(key) ? 4000 : 400);
+
+const plainAmount = (cents: number) => money(cents).replace(/\.00$/, '');
+
+/** A contract as its form holds it: text for every field, empty where it isn't known. */
+export function valuesOf(c: VendorContract): ContractValues {
+  return {
+    service: c.service,
+    vendor: c.vendor,
+    starts_on: c.starts_on || '',
+    ends_on: c.ends_on || '',
+    at_end: c.at_end || '',
+    notice_days: c.notice_days === null ? '' : String(c.notice_days),
+    notice: c.notice || '',
+    cost: c.cost_cents === null ? '' : plainAmount(c.cost_cents),
+    cost_per: c.cost_per || '',
+    cost_note: c.cost_note || '',
+    budget_line: c.budget_line || '',
+    paper: c.paper,
+    links: c.links || '',
+    note: c.note || '',
+  };
+}
+
+/** A field's value the way people read it, for the history and the spreadsheet. */
+export function shownValue(key: ContractKey, value: string): string {
+  if (!value) return '';
+  if (key === 'starts_on' || key === 'ends_on') return dayLabel(value);
+  if (key === 'at_end') return AT_END[value as AtEnd] || value;
+  if (key === 'cost_per') return COST_PER[value as CostPer] || value;
+  if (key === 'paper') return PAPER[value as Paper] || value;
+  return value;
+}
+
+/** "$1,079", "1079.5" or "1,079.50" in cents. Null when it isn't an amount. */
+export function readAmount(text: string): number | null {
+  const m = /^\$?\s*(\d{1,3}(?:,\d{3})+|\d{1,9})(?:\.(\d{1,2}))?$/.exec(text.trim());
+  return m ? Number(m[1].replace(/,/g, '')) * 100 + Number((m[2] || '').padEnd(2, '0')) : null;
+}
+
+type Columns = Omit<VendorContract, 'id' | 'revision' | 'archived' | 'created_at' | 'created_by' | 'updated_at' | 'updated_by'>;
+
+/** Reads a contract's form: what was typed, tidied, and the row to save when nothing is wrong with it. */
+export function readContract(field: (key: string) => unknown): { values: ContractValues; row: Columns | null; problems: string[] } {
+  const values = Object.fromEntries(CONTRACT_FIELDS.map(([key]) => {
+    const text = String(field(key) ?? '').replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').trim();
+    return [key, (LONG.has(key) ? text : text.replace(/\s+/g, ' ')).slice(0, limitOf(key))];
+  })) as ContractValues;
+  const problems: string[] = [];
+  if (!values.service) problems.push('Say what the contract covers, such as Landscaping.');
+  if (!values.vendor) problems.push('Name the vendor.');
+  for (const key of ['starts_on', 'ends_on'] as const) {
+    if (values[key] && !isDay(values[key])) problems.push(`Choose the day it ${key === 'starts_on' ? 'starts' : 'ends'} again, or leave it empty if it isn't known.`);
+  }
+  if (isDay(values.starts_on) && isDay(values.ends_on) && values.ends_on < values.starts_on) problems.push('It ends before it starts. Check the two dates.');
+  const oneOf = <T extends string>(key: ContractKey, choices: Record<T, string>): T | null => {
+    if (!values[key]) return null;
+    if (Object.hasOwn(choices, values[key])) return values[key] as T;
+    problems.push(`Choose "${contractLabel(key)}" from the menu.`);
+    return null;
+  };
+  const at_end = oneOf<AtEnd>('at_end', AT_END);
+  const cost_per = oneOf<CostPer>('cost_per', COST_PER);
+  const paper = oneOf<Paper>('paper', PAPER) || 'none';
+  values.paper = paper;
+  if (at_end === 'open' && values.ends_on) problems.push('It has an end date, and also says that it has none. Clear one of the two.');
+  const days = /^(\d{1,3})(?: days?)?$/i.exec(values.notice_days);
+  if (values.notice_days && !days) problems.push('Write the notice as a number of days, such as 30, or leave it empty if it isn\'t known.');
+  const cents = values.cost ? readAmount(values.cost) : null;
+  if (values.cost && cents === null) problems.push('Write the price as an amount, such as $1,250 or 1250.50. Words about it go in "About the price".');
+  if (cents !== null && !cost_per) problems.push('Say what the price is for, such as a month or a year.');
+  if (cents !== null && cost_per === 'varies') problems.push('The price has an amount, and also says that it varies. Clear the amount, or say what it pays for.');
+  if (values.cost_per && cost_per !== 'varies' && !values.cost) problems.push('Write the price, or clear what it is for if it isn\'t known.');
+  if (problems.length) return { values, row: null, problems };
+  const text = (key: ContractKey) => values[key] || null;
+  return {
+    values,
+    problems,
+    row: {
+      service: values.service, vendor: values.vendor, starts_on: text('starts_on'), ends_on: text('ends_on'), at_end,
+      notice_days: days ? Number(days[1]) : null, notice: text('notice'), cost_cents: cents, cost_per, cost_note: text('cost_note'),
+      budget_line: text('budget_line'), paper, links: text('links'), note: text('note'),
+    },
+  };
+}
+
+// Reading and saving.
+
+export async function listContracts(db: Database, archived = false): Promise<VendorContract[]> {
+  return (await db.prepare('SELECT * FROM board_contracts WHERE archived = ? ORDER BY service, starts_on, id').bind(archived ? 1 : 0).all<VendorContract>()).results;
+}
+
+export async function getContract(db: Database, id: number): Promise<VendorContract | null> {
+  return db.prepare('SELECT * FROM board_contracts WHERE id = ?').bind(id).first<VendorContract>();
+}
+
+const COLUMNS = ['service', 'vendor', 'starts_on', 'ends_on', 'at_end', 'notice_days', 'notice', 'cost_cents', 'cost_per', 'cost_note', 'budget_line', 'paper', 'links', 'note'] as const;
+
+export async function addContract(db: Database, row: Columns, actor: string, now = new Date()): Promise<number> {
+  const at = stamp(now);
+  const [made] = await db.batch<{ id: number }>([
+    db.prepare(`INSERT INTO board_contracts (${COLUMNS.join(', ')}, created_at, created_by, updated_at, updated_by) VALUES (${COLUMNS.map(() => '?').join(', ')}, ?, ?, ?, ?) RETURNING id`)
+      .bind(...COLUMNS.map((c) => row[c]), at, actor, at, actor),
+    // IDs only go up, so the newest row is the one just added.
+    db.prepare("INSERT INTO board_changes (kind, item_id, at, actor, what) SELECT 'contract', MAX(id), ?, ?, 'added' FROM board_contracts").bind(at, actor),
+  ]);
+  return made.results[0].id;
+}
+
+/** Saves a contract over `was`, and records each changed field. False when someone else saved it since, and then nothing is. */
+export async function updateContract(db: Database, was: VendorContract, row: Columns, actor: string, now = new Date()): Promise<boolean> {
+  const [old, next] = [valuesOf(was), valuesOf({ ...was, ...row })];
+  const changed = CONTRACT_FIELDS.map(([key]) => key).filter((key) => old[key] !== next[key]);
+  if (!changed.length) return true;
+  const at = stamp(now);
+  const done = await db.batch<{ id: number }>([
+    // The history goes first, while the old revision still matches.
+    ...changed.map((key) =>
+      db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what, field, old, new)
+          SELECT 'contract', id, ?, ?, 'changed', ?, ?, ? FROM board_contracts WHERE id = ? AND revision = ?`)
+        .bind(at, actor, key, shownValue(key, old[key]) || null, shownValue(key, next[key]) || null, was.id, was.revision)),
+    db.prepare(`UPDATE board_contracts SET ${COLUMNS.map((c) => `${c} = ?`).join(', ')}, revision = revision + 1, updated_at = ?, updated_by = ? WHERE id = ? AND revision = ? RETURNING id`)
+      .bind(...COLUMNS.map((c) => row[c]), at, actor, was.id, was.revision),
+  ]);
+  return done[done.length - 1].results.length > 0;
+}
+
+/** Moves a contract off the list, or back. Nothing is deleted. */
+export async function archiveContract(db: Database, id: number, archived: boolean, actor: string, now = new Date()): Promise<void> {
+  const at = stamp(now);
+  const [to, from] = archived ? [1, 0] : [0, 1];
+  await db.batch([
+    db.prepare("INSERT INTO board_changes (kind, item_id, at, actor, what) SELECT 'contract', id, ?, ?, ? FROM board_contracts WHERE id = ? AND archived = ?").bind(at, actor, archived ? 'archived' : 'restored', id, from),
+    db.prepare('UPDATE board_contracts SET archived = ?, revision = revision + 1, updated_at = ?, updated_by = ? WHERE id = ? AND archived = ?').bind(to, at, actor, id, from),
+  ]);
+}
+
+// Where each contract stands on a day.
+
+/** Days ahead that a notice deadline, or an end with nothing after it, is worth a look. */
+const NOTICE_AHEAD = 60;
+const END_AHEAD = 90;
+/** A contract for the same thing that starts this long before another ends, or later, comes after it. */
+const OVERLAP = 45;
+
+export interface Look {
+  tone: 'late' | 'soon';
+  label: string;
+  text: string;
+  /** The day it's about. */
+  when: string;
+}
+
+export interface ContractView {
+  contract: VendorContract;
+  phase: 'upcoming' | 'current' | 'ended';
+  /** The one that comes after it, for the same thing. */
+  next: VendorContract | null;
+  /** The last day to give notice so that it ends on its end date. Null when it isn't known, or there's nothing to stop. */
+  noticeBy: string | null;
+  /** What to do about it, when something is. */
+  look: Look | null;
+}
+
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+function comesAfter(c: VendorContract, all: VendorContract[]): VendorContract | null {
+  const later = all.filter((o) => {
+    if (o.id === c.id || !same(o.service, c.service)) return false;
+    // With no end known, only the same vendor's newer one replaces it. Two vendors may both be at work.
+    if (!c.ends_on) return Boolean(same(o.vendor, c.vendor) && o.starts_on && c.starts_on && o.starts_on > c.starts_on);
+    if (o.starts_on) return o.starts_on >= dueDate(c.ends_on, -OVERLAP, 'calendar') && o.starts_on > (c.starts_on || '');
+    return Boolean(o.ends_on && o.ends_on > c.ends_on);
+  });
+  return later.sort((a, b) => (a.starts_on || a.ends_on!).localeCompare(b.starts_on || b.ends_on!))[0] || null;
+}
+
+function lookAt(v: Omit<ContractView, 'look'>, day: string): Look | null {
+  const { contract: c, next, noticeBy } = v;
+  if (v.phase === 'upcoming') return null;
+  if (v.phase === 'ended') {
+    if (next || !c.ends_on) return null;
+    return {
+      tone: 'late',
+      label: `Ended ${dayLabel(c.ends_on)}`,
+      text: c.at_end === 'renews' ? 'It renews by itself, so it may still be running. Find out until when, then change its dates here.' : 'No newer one is here. Add the new contract, or archive this one if the work is over.',
+      when: c.ends_on,
+    };
+  }
+  if (!c.ends_on) return null;
+  const ends = dayLabel(c.ends_on);
+  // With the next year's contract from the same vendor here, there's nothing to stop.
+  if (noticeBy && noticeBy >= day && daysBetween(day, noticeBy) <= NOTICE_AHEAD && !(next && same(next.vendor, c.vendor))) {
+    return {
+      tone: 'soon',
+      label: `Give notice by ${dayLabel(noticeBy)}`,
+      text: c.at_end === 'renews' ? `Without ${c.notice_days} days' notice, it renews by itself after ${ends}.` : `That is ${c.notice_days} days before it ends on ${ends}. Whether it renews by itself isn't known.`,
+      when: noticeBy,
+    };
+  }
+  if (daysBetween(day, c.ends_on) > END_AHEAD) return null;
+  let text = '';
+  if (next) {
+    if (next.paper !== 'signed') text = `The next one, with ${next.vendor}, has no signed copy on file yet.`;
+  } else if (c.at_end === 'renews') {
+    if (!noticeBy) text = "It renews by itself, and how much notice it takes to stop that isn't known.";
+  } else text = c.at_end === 'ends' ? 'It ends unless both sides agree to a new one, and nothing is lined up after it.' : "Nothing is lined up after it, and what happens then isn't known.";
+  return text ? { tone: 'soon', label: `Ends ${ends}`, text, when: c.ends_on } : null;
+}
+
+export function contractViews(contracts: VendorContract[], day: string): ContractView[] {
+  return contracts.map((c) => {
+    const next = comesAfter(c, contracts);
+    const over = c.ends_on ? c.ends_on < day : Boolean(next?.starts_on && next.starts_on <= day);
+    const stops = c.ends_on && c.notice_days !== null && c.at_end !== 'ends';
+    const view = {
+      contract: c,
+      phase: over ? 'ended' as const : c.starts_on && c.starts_on > day ? 'upcoming' as const : 'current' as const,
+      next,
+      noticeBy: stops ? dueDate(c.ends_on!, -c.notice_days!, 'calendar') : null,
+    };
+    return { ...view, look: lookAt(view, day) };
+  });
+}
+
+/** Contracts for one thing, the earliest first. */
+export interface ContractGroup {
+  service: string;
+  views: ContractView[];
+}
+
+/** The contracts by what they're for, the one with the soonest date to act on first and those with no date last. */
+export function contractGroups(views: ContractView[], day: string): ContractGroup[] {
+  const groups = new Map<string, ContractView[]>();
+  for (const v of views) {
+    const key = v.contract.service.trim().toLowerCase();
+    groups.set(key, [...(groups.get(key) || []), v]);
+  }
+  const soonest = (list: ContractView[]) =>
+    list.map((v) => {
+      if (v.look) return v.look.when;
+      if (v.phase === 'ended') return '9999';
+      return v.noticeBy && v.noticeBy >= day ? v.noticeBy : v.contract.ends_on || (v.contract.at_end === 'open' ? '9998' : '9999');
+    }).sort()[0];
+  const starts = (v: ContractView) => v.contract.starts_on || v.contract.ends_on || '';
+  return [...groups.values()]
+    .sort((a, b) => soonest(a).localeCompare(soonest(b)) || a[0].contract.service.localeCompare(b[0].contract.service))
+    .map((list) => ({ service: list[0].contract.service, views: [...list].sort((a, b) => starts(a).localeCompare(starts(b))) }));
+}
+
+/** A contract's name where several are listed. One that hasn't started says when it will. */
+export const contractName = (v: ContractView) => `${v.contract.service} with ${v.contract.vendor}${v.phase === 'upcoming' ? `, from ${dayLabel(v.contract.starts_on!)}` : ''}`;
+
+/** What nobody has found yet about the contracts that are running or coming, to ask for. */
+export function contractGaps(views: ContractView[]): Array<{ what: string; names: string[] }> {
+  const live = views.filter((v) => v.phase !== 'ended');
+  const which = (test: (c: VendorContract) => boolean) => live.filter((v) => test(v.contract)).map(contractName);
+  return [
+    { what: 'A signed copy', names: which((c) => c.paper !== 'signed') },
+    { what: 'When it ends', names: which((c) => !c.ends_on && c.at_end !== 'open') },
+    { what: 'How much notice it takes', names: which((c) => c.notice_days === null) },
+    { what: 'What it costs', names: which((c) => c.cost_cents === null && c.cost_per !== 'varies') },
+  ].filter((g) => g.names.length);
+}
+
+/** About what a contract costs in a year, in cents. Null when it varies, isn't known, or covers more than a year at one price. */
+export function yearlyCents(c: VendorContract): number | null {
+  if (c.cost_cents === null) return null;
+  switch (c.cost_per) {
+    case 'month': return c.cost_cents * 12;
+    case 'quarter': return c.cost_cents * 4;
+    case 'year': return c.cost_cents;
+    case 'term': return c.starts_on && c.ends_on && daysBetween(c.starts_on, c.ends_on) <= 366 ? c.cost_cents : null;
+    default: return null;
+  }
+}
+
+/** The price in a few words, such as "$1,400 a month". Empty when nobody knows it. */
+export function costWords(c: VendorContract): string {
+  if (c.cost_per === 'varies') return 'Varies';
+  if (c.cost_cents === null) return '';
+  return `${plainAmount(c.cost_cents)} ${{ month: 'a month', quarter: 'every 3 months', year: 'a year', term: 'in all' }[c.cost_per!]}`;
+}
+
+/** The contracts as a spreadsheet, with the notice deadline worked out. */
+export function contractsCsv(views: ContractView[]): string {
+  const rows = views.map((v) => {
+    const values = valuesOf(v.contract);
+    // Dates stay as 2027-03-04, which spreadsheets read as dates.
+    return [...CONTRACT_FIELDS.map(([key]) => (key.endsWith('_on') ? values[key] : shownValue(key, values[key]))), v.noticeBy || ''];
+  });
+  return toCsv([[...CONTRACT_FIELDS.map(([, label]) => label), 'Give notice by'], ...rows]);
+}

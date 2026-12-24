@@ -133,6 +133,7 @@ const NAV: Array<[string, string]> = [
   ['/desk/board', 'Needs the board'],
   ['/desk/board/projects', 'Projects'],
   ['/desk/board/calendar', 'Calendar'],
+  ['/desk/board/contracts', 'Contracts'],
   [CLIMATE, 'Climate'],
   ['/desk/board/decisions', 'Decisions'],
   ['/desk/board/minutes', 'Minutes'],
@@ -273,7 +274,7 @@ function linkName(href: string): string {
 }
 
 /** Each https address in the text as a link, named by the words before it on its line. */
-function linkList(text: string): string {
+export function linkList(text: string): string {
   const items: string[] = [];
   for (const line of text.split('\n').map((l) => l.trim()).filter(Boolean)) {
     const urls = [...line.matchAll(/https:\/\/[^\s<>"]+/g)];
@@ -346,15 +347,15 @@ export function problemsBox(problems: string[]): string {
   return problems.length ? `<div class="problems" role="alert"><p style="margin-top:0"><strong>Please fix this:</strong></p><ul>${problems.map((p) => `<li>${e(p)}</li>`).join('')}</ul></div>` : '';
 }
 
-/** An item's changes, newest first. Past HISTORY_SHOWN, a link to `all` shows the rest. */
-function historyList(pack: Pack, kind: ItemKind, changes: ChangeRow[], all: string | null): string {
+/** An item's changes, newest first. Past HISTORY_SHOWN, a link to `all` shows the rest. `labelOf` names a field. */
+export function historyList(pack: Pack, changes: ChangeRow[], all: string | null, labelOf: (field: string) => string): string {
   if (!changes.length) return '<p>No changes yet.</p>';
   const more = all !== null && changes.length > HISTORY_SHOWN;
   const items = (more ? changes.slice(0, HISTORY_SHOWN) : changes).map((c) => {
     const who = `${e(c.actor)}${c.via === 'import' ? ' (from the spreadsheet)' : ''}`;
     const when = e(stampText(pack, c.at));
     if (c.what !== 'changed') return `<li>${when}: ${c.what === 'added' ? 'Added' : c.what === 'archived' ? 'Archived' : 'Restored'} by ${who}.</li>`;
-    const label = e(columnLabel(pack, kind, c.field || ''));
+    const label = e(labelOf(c.field || ''));
     const old = c.old ? `<del>${e(c.old)}</del> ` : '';
     return `<li>${when}: <strong>${label}</strong> ${old}${c.new ? `→ ${e(c.new)}` : 'cleared'} <small>by ${who}</small></li>`;
   });
@@ -384,7 +385,7 @@ ${edit}
 <div class="actions">${archive}</div>
 <section aria-labelledby="h-dec"><h2 id="h-dec">Decisions</h2>${decisionList(decisions, false)}${ctx.canAct ? `<p><a href="/desk/board/decisions?project=${encodeURIComponent(item.id)}#record">Record a decision about ${e(item.id)}</a></p>` : ''}</section>
 ${filed}
-<section aria-labelledby="h-hist"><h2 id="h-hist">History</h2>${historyList(pack, 'project', changes, wholeHistory ? null : `${projectHref(item.id)}?history=all#h-hist`)}</section>`;
+<section aria-labelledby="h-hist"><h2 id="h-hist">History</h2>${historyList(pack, changes, wholeHistory ? null : `${projectHref(item.id)}?history=all#h-hist`, (f) => columnLabel(pack, 'project', f))}</section>`;
   return shell(pack, ctx, '/desk/board/projects', `${item.id} ${item.title}`, inner);
 }
 
@@ -627,7 +628,7 @@ export function datePage(pack: Pack, ctx: BoardContext, item: BoardItem, changes
 ${item.archived ? '<p class="callout">This date is off the calendar.</p>' : ''}${saved ? '<p role="status" class="callout">Saved.</p>' : ''}
 ${top}<section class="card">${factList(pack, 'date', item)}</section>
 ${edit}<div class="actions">${archive}</div>
-<section aria-labelledby="h-hist"><h2 id="h-hist">History</h2>${historyList(pack, 'date', changes, wholeHistory ? null : `${dateHref(item.id)}?history=all#h-hist`)}</section>`;
+<section aria-labelledby="h-hist"><h2 id="h-hist">History</h2>${historyList(pack, changes, wholeHistory ? null : `${dateHref(item.id)}?history=all#h-hist`, (f) => columnLabel(pack, 'date', f))}</section>`;
   return shell(pack, ctx, '/desk/board/calendar', item.title, inner);
 }
 

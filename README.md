@@ -65,7 +65,7 @@ This repo must never hold a real community's name, streets, people, domains or d
 | --- | --- |
 | 0 | Public porch from a community pack (done) |
 | 1 | Requests with private tracking pages and clocks, a staff desk behind Cloudflare Access (done); document library with cited search (done); Ask page that answers from the documents with citations (done); resident sign-in by emailed code, with a "Your home" page (done; passkeys later); request emails, rate limits and an optional Turnstile check (done); forms from the community pack (done); questions and answers edited on the desk, with search, tags and history (done); 3D map from the community pack, where staff can save pins, fence conditions and where a request is (done) |
-| 2 | Board room: needs-you queue, projects, finance view, meeting packet digest, minutes drafted from a recording (prototype) |
+| 2 | Board room: needs-you queue, projects, vendor contracts, finance view, meeting packet digest, minutes drafted from a recording (prototype) |
 | 3 | More AI helpers: request triage and draft replies (drafts only) |
 | 4 | Connectors and plugins: email forwarding and transcripts (prototype), document stores |
 

@@ -12,6 +12,11 @@ export function dayOf(timeZone: string, at: string): string {
   return at.length > 10 ? today(timeZone, new Date(at)) : at;
 }
 
+/** A real day of the calendar as YYYY-MM-DD, not only the shape of one. */
+export function isDay(day: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(Date.parse(`${day}T00:00:00Z`)) && new Date(`${day}T00:00:00Z`).toISOString().startsWith(day);
+}
+
 function toUtc(date: string): Date {
   const [y, m, d] = date.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d));
