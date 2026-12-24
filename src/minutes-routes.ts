@@ -150,7 +150,7 @@ async function followUpLinks(db: Database, m: MinutesRow, meeting: BoardItem | n
   });
 }
 
-async function oneMinutes(form: FormData | null, url: URL, id: number, db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, now: Date): Promise<Response> {
+async function oneMinutes(form: FormData | null, url: URL, id: number, db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, now: Date, tries = 3): Promise<Response> {
   const m = await getMinutes(db, id);
   if (!m) return http.notFound();
   const item = await getItem(db, 'date', m.meeting_id);
@@ -192,14 +192,18 @@ async function oneMinutes(form: FormData | null, url: URL, id: number, db: Datab
   }
   if (CHECK_STEPS.includes(action as CheckStep)) {
     const step = action as CheckStep;
-    if (m.status !== 'draft') return problem('Someone already marked these minutes checked, so nothing was changed.', 409);
     const typed = { words: field(form, 'words').slice(0, 4000), who: field(form, 'who'), kind: field(form, 'kind') };
-    const raw = field(form, 'was');
-    const next = clearCheck(m.text, Number(field(form, 'at')), raw, step, typed);
-    if ('problem' in next) return show({ problems: [next.problem], typedCheck: next.gone ? undefined : { ...typed, raw, step } }, next.gone ? 409 : 422);
-    if (!hasLines(next.text)) return problem('That would leave the minutes with no lines. Delete them instead, or add a line first.', 422);
-    // Against the text as it is now, so a change to another line since the page was opened isn't lost.
-    if (next.text !== m.text && !(await saveMinutes(db, id, { details: m.details, text: next.text }, false, m.revision, ctx.staff, now))) return problem(`${stale} Try again.`, 409);
+    // What someone typed comes back with every answer that didn't save it, in its card or beside the draft.
+    const not = (text: string, status: number, at: number | null) => show({ problems: [text], typedCheck: { ...typed, at, step } }, status);
+    if (m.status !== 'draft') return not('Someone already marked these minutes checked, so nothing was changed.', 409, null);
+    const line = { at: Number(field(form, 'at')), raw: field(form, 'was'), topic: field(form, 'under'), twin: field(form, 'twin') === '1' };
+    const next = clearCheck(m.text, line, seen === m.revision, step, typed);
+    if ('problem' in next) return not(next.problem, next.at === null ? 409 : 422, next.at);
+    if (!hasLines(next.text)) return not('That would leave the minutes with no lines. Delete them instead, or add a line first.', 422, line.at);
+    if (next.text !== m.text && !(await saveMinutes(db, id, { details: m.details, text: next.text }, false, m.revision, ctx.staff, now))) {
+      // Someone saved in the moment between. The choice is about one line, so try it on their version.
+      return tries > 1 ? oneMinutes(form, url, id, db, pack, ctx, http, now, tries - 1) : not(`${stale} Try again.`, 409, null);
+    }
     return http.redirect(`${minutesHref(id)}?done=${step}#h-checks`);
   }
   if (action !== 'save' && action !== 'check') return http.refused(400, 'That form could not be read.');

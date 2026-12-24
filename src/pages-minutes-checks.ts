@@ -73,8 +73,15 @@ export function saidAbout(line: MinutesLine, from: Sources): string {
 
 /** What someone typed in a card that couldn't be saved. */
 export interface TypedCheck extends Typed {
-  raw: string;
+  /** Which line it was about, or null when that line isn't there to go back to. */
+  at: number | null;
   step: CheckStep;
+}
+
+/** Someone's words when the line they were for has changed or gone, to copy from. */
+export function unsaved(typed: TypedCheck | undefined): string {
+  if (!typed || typed.at !== null || !(typed.step === 'fix' || typed.step === 'add') || !typed.words.trim()) return '';
+  return `<section class="card noprint" aria-labelledby="h-unsaved"><h2 id="h-unsaved">What you wrote</h2><p>It isn't saved. Copy it from here if you still need it.</p>${typed.who.trim() ? `<p><strong>Who has it:</strong> ${e(typed.who)}</p>` : ''}<p style="white-space:pre-line;margin:0">${e(typed.words.trim())}</p></section>`;
 }
 
 const KINDS: Array<[OpenCheck['kind'], string]> = [['motion', 'Decision'], ['action', 'Task'], ['heading', 'Heading']];
@@ -86,7 +93,7 @@ function card(c: OpenCheck, n: number, m: MinutesRow, from: Sources, open: boole
   const id = checkSpot(n);
   const said = whatWasSaid({ kind: c.kind === 'heading' ? 'text' : c.kind, text: c.raw }, from);
   const form = (step: CheckStep, inner: string, style = '') =>
-    `<form method="post" action="/desk/board/minutes/${m.id}" enctype="multipart/form-data"${style}><input type="hidden" name="form-action" value="${step}"><input type="hidden" name="at" value="${c.at}"><input type="hidden" name="was" value="${e(c.raw)}">${inner}</form>`;
+    `<form method="post" action="/desk/board/minutes/${m.id}" enctype="multipart/form-data"${style}><input type="hidden" name="form-action" value="${step}"><input type="hidden" name="seen" value="${m.revision}"><input type="hidden" name="at" value="${c.at}"><input type="hidden" name="under" value="${e(c.topic)}"><input type="hidden" name="was" value="${e(c.raw)}">${c.twin ? '<input type="hidden" name="twin" value="1">' : ''}${inner}</form>`;
   const press = (step: CheckStep, words: string, minor = false) => form(step, `<button class="btn${minor ? ' outline' : ''}" type="submit" aria-describedby="${id}-line">${words}</button>`);
   const fold = (step: CheckStep, name: string, inner: string, shown = false) =>
     `<details${shown || typed?.step === step ? ' open' : ''}><summary class="btn outline" aria-describedby="${id}-line">${name}</summary>${form(step, inner, ' class="stack"')}</details>`;
@@ -116,12 +123,12 @@ export function checkCards(m: MinutesRow, from: Sources, done: CheckStep | null,
   const checks = openChecks(m.text);
   const news = done ? `<p role="status" class="callout">${DONE[done]} ${checks.length ? `${checks.length} left.` : 'Nothing is left to check. Read the whole draft, then <a href="#h-done">say that you\'ve checked it</a>.'}</p>` : '';
   if (!checks.length) return news ? `<section class="noprint" id="h-checks">${news}</section>` : '';
-  const first = Math.max(0, typed ? checks.findIndex((c) => c.raw === typed.raw) : 0);
+  const first = Math.max(0, typed ? checks.findIndex((c) => c.at === typed.at) : 0);
   const listen = from.recording ? "A recorder can mishear, so press play when the words don't settle it." : "A recorder can mishear, so listen to the recording when the words don't settle it.";
   return `<section class="noprint" aria-labelledby="h-checks"><h2 id="h-checks">${linesLeft(checks.length)}</h2>${news}
 <p>${from.words?.turns ? `Read what was said, then choose. ${listen}` : 'Look each one up, then choose.'} Each choice is saved right away.</p>
 <datalist id="check-names">${namesIn(m.details.present).map((n) => `<option value="${e(n)}"></option>`).join('')}<option value="The board"></option></datalist>
-<ol class="checks">${checks.map((c, n) => card(c, n, m, from, n === first, n === first ? typed : undefined)).join('')}</ol></section>`;
+<ol class="checks">${checks.map((c, n) => card(c, n, m, from, n === first, c.at === typed?.at ? typed : undefined)).join('')}</ol></section>`;
 }
 
 /** The end of a draft's page: saying it's checked, once no line is left. */

@@ -1,7 +1,7 @@
 // Clearing a draft's [check: …] notes one line at a time, in plain words, so that nobody has to know
 // the marks the minutes are kept with (docs/minutes.md).
 
-import { minutesTopics, PLACE, withoutPlaces, type MinutesLine } from './minutes.ts';
+import { MINUTES_MAX, minutesTopics, PLACE, withoutPlaces, type MinutesLine } from './minutes.ts';
 import { CHECK } from './packets.ts';
 
 /** A line with something to check. */
@@ -20,7 +20,12 @@ export interface OpenCheck {
   blank: boolean;
   /** Nothing else is under its heading, so the heading goes with it. */
   only: boolean;
+  /** Another line under the same heading, or one named the same, says exactly this. */
+  twin: boolean;
 }
+
+/** The line someone's card was about, as they saw it. */
+export type SeenCheck = Pick<OpenCheck, 'at' | 'raw' | 'topic' | 'twin'>;
 
 export const BLANK = '____';
 const NOTES_LAST = new RegExp(`(?:${CHECK.source}|${PLACE.source})+(?=[\\s.,;]*$)`, 'gi');
@@ -45,7 +50,7 @@ function standsAlone(lines: string[], at: number): boolean {
 export function openChecks(text: string): OpenCheck[] {
   const lines = linesIn(text);
   let topic = '';
-  return lines.flatMap((raw, at) => {
+  const found = lines.flatMap((raw, at): Array<Omit<OpenCheck, 'twin'>> => {
     const heading = isHeading(raw);
     const plain = withoutPlaces(raw.replace(GAP_LAST, `$1 ${BLANK}`).replace(NOTES_LAST, '').replace(CHECK, ` ${BLANK}`)).trim();
     if (heading) topic = plain.replace(/^#+\s*/, '');
@@ -62,7 +67,10 @@ export function openChecks(text: string): OpenCheck[] {
       only: !heading && standsAlone(lines, at),
     }];
   });
+  return found.map((c) => ({ ...c, twin: found.some((o) => o.at !== c.at && same(o, c)) }));
 }
+
+const same = (a: Pick<OpenCheck, 'raw' | 'topic'>, b: Pick<OpenCheck, 'raw' | 'topic'>) => a.raw === b.raw && a.topic === b.topic;
 
 /** What a person can do about a line: leave it as it is, change its words, take it out, or write what a note says is missing. */
 export type CheckStep = 'right' | 'fix' | 'out' | 'add';
@@ -83,41 +91,56 @@ function placeMissed(raw: string): string {
   return where && `[${where}]`.match(PLACE) ? ` [${where}]` : '';
 }
 
-/**
- * The text with one line's notes cleared, the way someone chose. The line is found by what it said when
- * they saw it, so a change to another line meanwhile is kept.
- */
-export function clearCheck(text: string, at: number, raw: string, step: CheckStep, typed: Typed): { text: string } | { problem: string; gone?: boolean } {
-  const lines = linesIn(text);
-  const found = lines.flatMap((l, i) => (l === raw ? [i] : []));
-  const i = found.includes(at) ? at : found.length === 1 ? found[0] : -1;
-  const seen = openChecks(raw)[0];
-  if (!seen) return { problem: 'That form could not be read.' };
+/** The lines under a heading, and under any other named the same. */
+function under(topic: string, lines: string[]): string[] {
+  let now = '';
+  return lines.filter((l) => {
+    if (isHeading(l)) now = withoutPlaces(l.replace(CHECK, '')).replace(/^\s*#+\s*/, '').trim();
+    return now === topic;
+  });
+}
 
-  let now: string[] = [];
+/** What takes the line's place, or what's wrong with what someone typed. */
+function instead(line: OpenCheck, step: CheckStep, typed: Typed): string[] | string {
+  const { raw } = line;
+  if (step === 'out') return [];
   if (step === 'right') {
-    if (seen.blank) return { problem: 'Fill in the blank first.' };
-    now = seen.words ? [raw.replace(CHECK, '').trimEnd()] : [];
-  } else if (step !== 'out') {
-    const kind = step === 'fix' ? seen.kind : typed.kind === 'motion' || typed.kind === 'action' ? typed.kind : 'point';
-    const said = (step === 'fix' ? [typed.words] : typed.words.split('\n')).map(oneLine).filter(Boolean);
-    const who = oneLine(typed.who).replace(/:/g, '').trim().slice(0, 60);
-    if (!said.length) return { problem: step === 'fix' ? 'Write what the line should say, or take it out.' : 'Write the line to add.' };
-    if (said.some((s) => /_{2,}/.test(s))) return { problem: `Fill in the blank (${BLANK}).` };
-    if (kind === 'action' && who.length < 2) return { problem: 'Say who has the task. It can be "The board".' };
-    const places = step === 'fix' ? (raw.match(PLACE) || []).map((p) => ` ${p.trim()}`).join('') : placeMissed(raw);
-    now = said.map((s) => `${MARKS[kind]}${kind === 'action' ? `${who}: ` : ''}${s}${places}`);
+    if (line.blank) return 'Fill in the blank first.';
+    return line.words ? [raw.replace(CHECK, '').trimEnd()] : [];
   }
-  if (i < 0) {
+  const kind = step === 'fix' ? line.kind : typed.kind === 'motion' || typed.kind === 'action' ? typed.kind : 'point';
+  const said = (step === 'fix' ? [typed.words] : typed.words.split('\n')).map(oneLine).filter(Boolean);
+  const who = oneLine(typed.who).replace(/:/g, '').trim().slice(0, 60);
+  if (!said.length) return step === 'fix' ? 'Write what the line should say, or take it out.' : 'Write the line to add.';
+  if (said.some((s) => /_{2,}/.test(s))) return `Fill in the blank (${BLANK}).`;
+  if (kind === 'action' && who.length < 2) return 'Say who has the task. It can be "The board".';
+  const places = step === 'fix' ? (raw.match(PLACE) || []).map((p) => ` ${p.trim()}`).join('') : placeMissed(raw);
+  return said.map((s) => `${MARKS[kind]}${kind === 'action' ? `${who}: ` : ''}${s}${places}`);
+}
+
+/**
+ * The text with one line's notes cleared, the way someone chose. `fresh` says that the text is still
+ * the one they saw. If it isn't, the line is found by its words and its heading, so a change to another
+ * line is kept. When that could be a different line that says the same, nothing is changed.
+ */
+export function clearCheck(text: string, seen: SeenCheck, fresh: boolean, step: CheckStep, typed: Typed): { text: string } | { problem: string; at: number | null } {
+  const lines = linesIn(text);
+  const alike = openChecks(text).filter((c) => same(c, seen));
+  const line = fresh ? alike.find((c) => c.at === seen.at) : !seen.twin && alike.length === 1 ? alike[0] : undefined;
+  if (!line) {
     // Pressed twice: the first press did it.
-    if (now.length && now.every((l) => lines.includes(l))) return { text };
-    return { problem: "That line isn't there any more the way you saw it. Someone changed it, or it was already taken out. Here's the draft as it is now.", gone: true };
+    const before = openChecks(`# ${seen.topic}\n${seen.raw}`).find((c) => c.raw === seen.raw);
+    const done = before && !seen.twin && !alike.length ? instead(before, step, typed) : [];
+    const there = under(seen.topic, lines);
+    if (Array.isArray(done) && done.length && done.every((l) => there.includes(l))) return { text };
+    return { problem: "That line isn't there any more the way you saw it. Someone changed it, or it was already taken care of. Here's the draft as it is now.", at: null };
   }
-  const alone = !now.length && standsAlone(lines, i);
-  lines.splice(i, 1, ...now);
-  if (alone) {
-    const heading = lines.slice(0, i).findLastIndex(isHeading);
-    lines.splice(heading, 1);
-  }
-  return { text: lines.join('\n').replace(/\n{3,}/g, '\n\n').trim() };
+  const now = instead(line, step, typed);
+  if (typeof now === 'string') return { problem: now, at: line.at };
+  lines.splice(line.at, 1, ...now);
+  if (!now.length && line.only) lines.splice(lines.slice(0, line.at).findLastIndex(isHeading), 1);
+  const next = lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  // Saving cuts off what doesn't fit, which would be the end of the minutes.
+  if (next.length > MINUTES_MAX) return { problem: `That would make the minutes longer than the ${MINUTES_MAX.toLocaleString('en-US')} characters the app keeps. Use fewer words, or shorten another part first.`, at: line.at };
+  return { text: next };
 }

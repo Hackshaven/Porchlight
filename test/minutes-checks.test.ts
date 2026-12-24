@@ -8,7 +8,7 @@ import type { DeskUser } from '../src/access.ts';
 import { addItem, getItem } from '../src/board.ts';
 import { handle, type Env } from '../src/index.ts';
 import { fileTranscript } from '../src/intake.ts';
-import { addMinutes, getMinutes, minutesOutline } from '../src/minutes.ts';
+import { addMinutes, getMinutes, MINUTES_MAX, minutesOutline } from '../src/minutes.ts';
 import { clearCheck, openChecks, type CheckStep, type Typed } from '../src/minutes-checks.ts';
 import type { Pack } from '../src/types.ts';
 import { testDatabase } from './helpers/d1.ts';
@@ -26,10 +26,11 @@ const TEXT = `# Trees
 # Pond
 - One bid is in. [6:18 to 10:14] [check: where this came from]`;
 
+const nothing: Typed = { words: '', who: '', kind: '' };
 /** Clears the note on the nth line that has one. */
 function clear(text: string, n: number, step: CheckStep, typed: Partial<Typed> = {}): string {
   const c = openChecks(text)[n];
-  const next = clearCheck(text, c.at, c.raw, step, { words: '', who: '', kind: '', ...typed });
+  const next = clearCheck(text, c, true, step, { ...nothing, ...typed });
   return 'text' in next ? next.text : `PROBLEM: ${next.problem}`;
 }
 
@@ -74,18 +75,54 @@ test('a line written for something missing says where it was heard', () => {
   assert.equal(clear('# Gate\n[check: what the board heard]', 0, 'add', { kind: 'action', who: 'Riley', words: 'order the part' }), '# Gate\n> Riley: order the part');
 });
 
-test('a line is found by its words, so a change to another line is kept', () => {
+test('a line is found by its words and heading, so a change to another line is kept', () => {
   const [, vote] = openChecks(TEXT);
   const moved = `# Call to order\n- All here.\n\n${TEXT}`;
-  const next = clearCheck(moved, vote.at, vote.raw, 'right', { words: '', who: '', kind: '' });
+  const next = clearCheck(moved, vote, false, 'right', nothing);
   assert.equal('text' in next && next.text, moved.replace(' [check: the motion and the vote]', ''));
-  const again = clearCheck(clear(TEXT, 1, 'right'), vote.at, vote.raw, 'right', { words: '', who: '', kind: '' });
+  const again = clearCheck(clear(TEXT, 1, 'right'), vote, false, 'right', nothing);
   assert.equal('text' in again && again.text, clear(TEXT, 1, 'right'), 'pressed twice');
-  const gone = clearCheck(clear(TEXT, 1, 'out'), vote.at, vote.raw, 'right', { words: '', who: '', kind: '' });
-  assert.ok('gone' in gone && gone.gone);
+  const gone = clearCheck(clear(TEXT, 1, 'out'), vote, false, 'right', nothing);
+  assert.ok('problem' in gone && gone.at === null);
+});
+
+test('topics that all start with the same note are never mixed up', () => {
+  const start = minutesOutline([{ id: 'G-1', title: 'Gate' }, { id: 'G-2', title: 'Pond pump' }], []);
+  const [, gate, pump] = openChecks(start);
+  assert.deepEqual([gate.raw === pump.raw, gate.topic, pump.topic, gate.twin], [true, 'Gate', 'Pond pump', false]);
+  // The same press twice, and a page left open: neither may land on the other topic's note.
+  const task = { words: 'order the part', who: 'Riley', kind: 'action' };
+  const filled = clearCheck(start, gate, true, 'add', task);
+  assert.ok('text' in filled);
+  const twice = clearCheck(filled.text, gate, false, 'add', task);
+  assert.equal('text' in twice && twice.text, filled.text);
+  const left = clearCheck(start, gate, true, 'right', nothing);
+  assert.ok('text' in left && !left.text.includes('# Gate'));
+  for (const step of ['right', 'out', 'add'] as const) {
+    const next = clearCheck(left.text, gate, false, step, task);
+    assert.ok('problem' in next && next.at === null, step);
+  }
+
+  // Two headings named the same, with the same note: only the page as it was seen can tell them apart.
+  const pair = '# Gate\n[check: what the board heard]\n\n# Gate\n[check: what the board heard]';
+  const [one, two] = openChecks(pair);
+  assert.ok(one.twin && two.twin);
+  const second = clearCheck(pair, two, true, 'add', { ...nothing, words: 'The latch sticks.' });
+  assert.equal('text' in second && second.text, '# Gate\n[check: what the board heard]\n\n# Gate\n- The latch sticks.');
+  assert.ok('problem' in clearCheck('text' in second ? second.text : '', two, false, 'right', nothing));
+});
+
+test('a change that would cut off the end of long minutes is turned down', () => {
+  const long = `${TEXT}\n${'- One more line of the minutes.\n'.repeat(1300)}`.slice(0, MINUTES_MAX - 20).trim();
+  const c = openChecks(long)[0];
+  const next = clearCheck(long, c, true, 'fix', { ...nothing, words: 'The bid is for 40 trees. '.repeat(20) });
+  assert.ok('problem' in next && /longer than the 40,000 characters/.test(next.problem) && next.at === c.at);
+  assert.ok('text' in clearCheck(long, c, true, 'right', nothing));
 });
 
 // ---- The page
+
+const plain = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
 
 async function room(text = TEXT) {
   const db = testDatabase();
@@ -101,10 +138,10 @@ async function room(text = TEXT) {
   const press = async (n: number, step: CheckStep, typed: Partial<Typed> = {}) => {
     const card = (await read()).match(new RegExp(`<li class="card" id="check-${n}">[\\s\\S]*?</li>`))![0];
     const form = card.split('<form').find((f) => f.includes(`value="${step}"`))!;
-    const field = (name: string) => form.match(new RegExp(`name="${name}" value="([^"]*)"`))![1].replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
-    return send({ 'form-action': step, at: field('at'), was: field('was'), ...typed });
+    const hidden = Object.fromEntries([...form.matchAll(/<input type="hidden" name="([\w-]+)" value="([^"]*)"/g)].map((m) => [m[1], plain(m[2])]));
+    return send({ ...hidden, ...typed });
   };
-  return { db, meeting, path, send, read, now, press };
+  return { db, id, meeting, path, send, read, now, press };
 }
 
 test('someone clears a draft from its cards, then says it is checked', async () => {
@@ -160,10 +197,48 @@ test('the last line stays, and a line that changed meanwhile is left alone', asy
   assert.match((await now()).text, /One bid/);
 
   const other = await room();
-  const gone = await other.send({ 'form-action': 'right', at: '1', was: '- The bid is for 50 trees. [check: 50 not heard there]' });
+  const gone = await other.send({ 'form-action': 'fix', seen: '1', at: '1', under: 'Trees', was: '- The bid is for 50 trees. [check: 50 not heard there]', words: 'The bid is for <50> trees.' });
   assert.equal(gone.status, 409);
-  assert.match(await gone.text(), /isn&#39;t there any more|isn't there any more/);
+  const html = await gone.text();
+  assert.match(html, /isn&#39;t there any more|isn't there any more/);
+  assert.match(html, /What you wrote[\s\S]*The bid is for &lt;50&gt; trees\.<\/p>/, 'their words are there to copy');
   assert.equal((await other.now()).text, TEXT);
+});
+
+test("a task that can't be saved comes back under its own topic", async () => {
+  const { press, now } = await room(minutesOutline([{ id: 'G-1', title: 'Gate' }, { id: 'G-2', title: 'Pond pump' }], []));
+  const html = await (await press(3, 'add', { kind: 'action', words: 'order the part' })).text();
+  const card = (n: number) => html.match(new RegExp(`id="check-${n}">[\\s\\S]*?</li>`))![0];
+  assert.match(card(3), /^id="check-3"><details open>[\s\S]*Pond pump[\s\S]*order the part<\/textarea>/);
+  assert.doesNotMatch(card(2), /order the part/);
+  await press(3, 'add', { kind: 'action', who: 'Riley', words: 'order the part' });
+  assert.match((await now()).text, /# Pond pump\n> Riley: order the part/);
+});
+
+test('someone else saving at the same moment costs nobody their words', async () => {
+  const { db, id, now, press } = await room();
+  // Their save lands between this one's look at the draft and its own save, as often as `times` says.
+  const meanwhile = (times: number) => {
+    const { prepare } = db;
+    db.prepare = (sql) => {
+      if (times <= 0 || !sql.startsWith('UPDATE board_minutes SET details')) return prepare(sql);
+      times -= 1;
+      const real = prepare(sql);
+      return { ...real, bind: (...v) => ({ ...real, first: async <T>() => {
+        const m = (await prepare('SELECT revision, text FROM board_minutes WHERE id = ?').bind(id).first<{ revision: number; text: string }>())!;
+        await prepare('UPDATE board_minutes SET revision = revision + 1, text = ? WHERE id = ?').bind(`${m.text}\n- Added by someone else.`, id).run();
+        return prepare(sql).bind(...v).first<T>();
+      } }) };
+    };
+  };
+  meanwhile(1);
+  assert.equal((await press(1, 'fix', { words: 'The bid is for about 40 trees.' })).status, 303);
+  assert.match((await now()).text, /about 40 trees[\s\S]*Added by someone else/, 'both are kept');
+
+  meanwhile(9);
+  const busy = await press(2, 'fix', { words: 'tell the owners soon', who: 'Riley' });
+  assert.equal(busy.status, 409);
+  assert.match(await busy.text(), /What you wrote[\s\S]*Riley[\s\S]*tell the owners soon/);
 });
 
 test('a topic with nothing yet asks for a line first', async () => {
