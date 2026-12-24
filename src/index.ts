@@ -34,7 +34,7 @@ import {
   type Status,
   type Urgency,
 } from './requests.ts';
-import { clearSuggestion, forReplyBox, gapIn, mayRead, saveSuggestion, suggest, suggestionFor } from './request-ai.ts';
+import { clearSuggestion, forReplyBox, mayRead, saveSuggestion, suggest, suggestionFor } from './request-ai.ts';
 import { desk, deskRequest, notSetUp, reviewedElsewhere, requestForm, requestsOnlyPage, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
 import { getDocument, lastChecked, listDocuments, readPage, searchLibrary } from './library.ts';
 import { documentPage, libraryEmpty, libraryHome, pageView } from './pages-library.ts';
@@ -737,10 +737,12 @@ async function askForSuggestion(env: Env, db: Database, pack: Pack, id: string, 
   const homeType = req.home_id ? (await db.prepare('SELECT home_type FROM homes WHERE id = ?').bind(req.home_id).first<{ home_type: string }>())?.home_type : undefined;
   const { sorting, ...rest } = await suggest({ db, ai: env.AI, model: env.AI_MODEL, pack, answers, homeType, uploads: Boolean(env.FILES) }, req, events);
   // Counts only: never the request or what came back.
-  log({ event: 'request-suggest', status: !sorting ? 'unavailable' : rest.reply ? 'done' : 'no-reply', sources: rest.sources.length, neurons: Math.round(rest.neurons * 10) / 10 });
+  log({ event: 'request-suggest', status: rest.stopped ? 'stopped' : !sorting ? 'unavailable' : rest.reply ? 'done' : 'no-reply', sources: rest.sources.length, neurons: Math.round(rest.neurons * 10) / 10 });
+  const dropped: [string, number] = ['Someone replied, closed the request or kept it to the board while the AI was reading, so nothing was kept.', 422];
+  if (rest.stopped) return dropped;
   if (!sorting) return ["The AI didn't answer. Try again in a minute, or go on without it.", 503];
   const saved = await saveSuggestion(db, id, { sorting, ...rest }, Math.max(0, ...events.map((ev) => ev.id)), user.who);
-  return saved ? null : ['Someone replied, closed the request or kept it to the board while the AI was reading, so nothing was kept.', 422];
+  return saved ? null : dropped;
 }
 
 /**
@@ -1022,8 +1024,6 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
         else if (action === 'stop-clock') a = { action, clockId: Number(form.get('clock')) };
         // What someone wrote comes back with the page when it can't be saved.
         if (a?.action === 'reply' || a?.action === 'note') typed = a.text;
-        const gap = a?.action === 'reply' ? gapIn(a.text) : null;
-        if (gap) problem = `The reply still has ${gap} in it. Fill that in or take it out, then post it.`;
         const before = a?.action === 'status' ? (await findById(env.DB, id, user.requestsOnly))?.status : undefined;
         // The clock runs from a complete application, so what reviewers marked missing holds it here too.
         const starting = !problem && a?.action === 'start-clock' ? await findById(env.DB, id, user.requestsOnly) : null;

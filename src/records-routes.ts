@@ -129,7 +129,9 @@ async function requestRoutes(form: FormData | null, url: URL, path: string, db: 
     if (known) return already(known);
     if (!row) return http.page(newRequestPage(pack, ctx, values, sent, problems), 422);
     const id = await addRecords(db, row, sent?.id || null, ctx.staff, now);
-    return id ? http.redirect(`${requestHref(id)}?saved=1`) : already((await logged())!);
+    if (id) return http.redirect(`${requestHref(id)}?saved=1`);
+    const other = await logged();
+    return other ? already(other) : http.page(newRequestPage(pack, ctx, values, sent, ["Someone sorted this request as something else since you opened this page, so it can't go on the log. If it is a records request, change how it's sorted on its own page first."]), 409);
   }
 
   const id = /^[1-9]\d{0,9}$/.exec(path.slice(REQUESTS.length + 1));
@@ -139,6 +141,7 @@ async function requestRoutes(form: FormData | null, url: URL, path: string, db: 
   const step = String(form.get('form-action') || '');
   if (step === 'archive' || step === 'restore') {
     await archiveRecords(db, row.id, step === 'archive', ctx.staff, now);
+    if (step === 'restore' && (await getRecords(db, row.id))?.archived) return show(row.id, ["Its request is sorted as something else now, so this can't go back on the log. If it is a records request, change how it's sorted on its own page first."], undefined, 409);
     return http.redirect(requestHref(row.id));
   }
   const { values, row: next, problems } = read(form, row.request_id ? await siteRequest(db, row.request_id) : null);
