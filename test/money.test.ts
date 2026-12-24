@@ -411,6 +411,8 @@ test("a policy shows its own year's budget once, and what was written down befor
   assert.deepEqual([kept.name, kept.state, kept.checked_on], ['Theft', 'yes', now], 'nothing else changed');
   assert.deepEqual((await changesFor(db, 'cover', '1')).filter((c) => c.what === 'changed').map((c) => c.field), ['checked_on']);
   assert.doesNotMatch(await text(env, `${page}/insurance/4`), /This is from before the policy/, 'nobody knows, so there is nothing to check');
+  await addMoney(db, 'cover', row('cover', { name: 'Sheds', state: 'yes', checked_on: '2025-06-01' }), staff);
+  assert.match(await text(env, `${page}/insurance/5`), /This is from before the policy/, 'typed in today, from an old look at the policy');
 });
 
 test('accounts at one bank share its insurance limit, and a bank nobody wrote down stays unknown', () => {
