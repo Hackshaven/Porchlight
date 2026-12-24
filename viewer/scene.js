@@ -256,6 +256,15 @@ export const hold = () => {
   ctl.landing = false;
 };
 
+/** Calls `step(time)` on every frame until it returns false. Anything else that moves the camera ends it. */
+export function roll(step) {
+  hold();
+  const go = (t) => {
+    if (step(t)) moving = requestAnimationFrame(go);
+  };
+  moving = requestAnimationFrame(go);
+}
+
 /** Runs `go(0 to 1)` over some milliseconds, easing to a stop. Anything else that moves the camera ends it. Resolves when it gets there. */
 export function glide(ms, go) {
   hold();
