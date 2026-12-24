@@ -19,6 +19,7 @@ import { sortPages, splitPages } from '../src/report-text.ts';
 import { lonlat } from '../viewer/geo.js';
 import { SAMPLE_DETAILS, SAMPLE_EMAIL, SAMPLE_FILED_EMAIL, SAMPLE_MINUTES, SAMPLE_TRANSCRIPT, SAMPLE_WALK, SAMPLE_WALK_TITLE } from './minutes.ts';
 import { SAMPLE_ACCOUNTS, SAMPLE_COVER, SAMPLE_FUNDS } from './money.ts';
+import { recordsSamples } from './records.ts';
 import type { DemoWeather } from './weather.ts';
 import { SAMPLE_CHECKED, SAMPLE_CHECKED_DOCS, SAMPLE_PACKET_DOCS, SAMPLE_SUMMARY, sampleFinancials, sampleManagement } from './reports.ts';
 
@@ -250,6 +251,7 @@ export async function loadSamples(db: Database, pack: Pack, staff: string, manag
   if (pack.board) contractSamples(add, at, day, staff);
   if (pack.board?.reports) reportSamples(add, at, day, staff, pack.board.reports.known || []);
   if (pack.board?.reports) moneySamples(add, at, day, staff);
+  if (pack.board?.records) recordsSamples(add, at, day, staff, pack);
   if (pack.weather && weather) weatherSamples(add, at, day, staff, weather);
   await db.batch(run);
   if (pack.faq) await answerSamples(db, at, day, pack, staff);

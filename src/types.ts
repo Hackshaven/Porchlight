@@ -270,6 +270,10 @@ export interface LawPack {
   limits?: LawLimit[];
   /** The day the limits were last checked at the source. */
   limitsChecked?: string;
+  /** What owners have to be given each year (records.json). */
+  disclosures?: DisclosureRules;
+  /** What an owner who asks for records can see, and what stays back (records.json). */
+  requests?: RecordsRequestRules;
 }
 
 /** One limit in a law pack, in plain words, with where to read it. */
@@ -280,6 +284,66 @@ export interface LawLimit {
   text: string;
   citation: string;
   url: string;
+}
+
+/** One thing owners have to be given each year. */
+export interface DisclosureItem {
+  id: string;
+  /** The heading it goes under. */
+  group: string;
+  /** {this} and {last} turn into the fiscal year that has started and the one before it. */
+  label: string;
+  about?: string;
+  /** The rule that asks for it. */
+  citation?: string;
+  /** Where to read that rule, when it isn't on the page of the whole list's. */
+  link?: string;
+  /** Rarely changes from one year to the next, so last year's can be used again with one press. */
+  standing?: boolean;
+  /** The part of the board room that helps with it. */
+  from?: (typeof DISCLOSURE_FROM)[number];
+  /** Documents in library.json that are it. */
+  library?: string[];
+}
+export const DISCLOSURE_FROM = ['budget', 'insurance', 'minutes'] as const;
+
+/** A way of giving it all to owners. `tell` is for one where owners have to be told where to look. */
+export interface DisclosureWay {
+  id: string;
+  label: string;
+  about?: string;
+  tell?: boolean;
+}
+
+export interface DisclosureRules {
+  /** Calendar days after the end of a fiscal year. */
+  days: number;
+  citation: string;
+  link?: string;
+  about?: string;
+  items: DisclosureItem[];
+  ways: DisclosureWay[];
+}
+
+/** A reason to hold records back. `citation` is the part of the law's section. */
+export interface HoldReason {
+  id: string;
+  label: string;
+  /** A shorter label, for lists. */
+  short?: string;
+  citation?: string;
+}
+
+/** The deadline is the law pack's clock "records-request". */
+export interface RecordsRequestRules {
+  citation: string;
+  link?: string;
+  rules?: string[];
+  /** What follows when a request that came by certified mail goes unanswered this many calendar days. */
+  certified?: { days: number; text: string };
+  /** What the association may hold back, and what it has to. */
+  may?: HoldReason[];
+  must?: HoldReason[];
 }
 
 /** What a library document is, for grouping on the Documents page. */
@@ -370,6 +434,22 @@ export interface NamedVotes {
   source: string;
 }
 
+/** The community's own changes to what the law pack asks for. An empty group takes the law pack's lists as they are. */
+export interface BoardRecordsPack {
+  /** The first day of the fiscal year, as "MM-DD". Default: "01-01". */
+  yearStarts?: string;
+  /** Calendar days after the end of a fiscal year, when the community's own rule is shorter or the law pack has none. */
+  days?: number;
+  /** Where the community's own documents say the same, or more. */
+  sources?: { disclosures?: string; requests?: string };
+  /** Things to add. One with a law pack item's id changes that item. */
+  items?: Array<Partial<DisclosureItem> & { id: string }>;
+  /** Law pack items that don't apply here. */
+  leaveOut?: string[];
+  /** Takes the place of the law pack's list. */
+  ways?: DisclosureWay[];
+}
+
 export interface BoardPack {
   /** Shows this note, with a feedback box, at the top of every board page while the board tries it out. */
   prototype?: string;
@@ -393,6 +473,8 @@ export interface BoardPack {
     /** Decisions the minutes have to record with each director's vote by name (docs/minutes.md). */
     namedVotes?: NamedVotes;
   };
+  /** What owners get each year, and their requests to see records (docs/records.md). Without it those pages are off. */
+  records?: BoardRecordsPack;
   /** Ideas that aren't built yet, each shown with a way to say whether it would help. */
   coming?: Array<{ id: string; title: string; text: string }>;
 }

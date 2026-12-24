@@ -53,10 +53,12 @@ for (const ref of community.pages || []) {
 }
 
 const lawDir = join(root, 'packs', 'law', community.lawPack || '');
-const lawFile = <T>(file: string): T | undefined => (existsSync(join(lawDir, file)) ? (JSON.parse(readFileSync(join(lawDir, file), 'utf8')) as T) : undefined);
-const law = lawFile<NonNullable<Pack['law']>>('clocks.json');
-const limits = lawFile<{ checked: string; limits: LawLimit[] }>('limits.json');
-if (law && limits) Object.assign(law, { limits: limits.limits, limitsChecked: limits.checked });
+const lawFile = (name: string) => (existsSync(join(lawDir, name)) ? JSON.parse(readFileSync(join(lawDir, name), 'utf8')) : undefined);
+const limits = lawFile('limits.json') as { checked: string; limits: LawLimit[] } | undefined;
+const clocks = lawFile('clocks.json') as Pack['law'];
+// records.json: what owners get each year, and the rules for asking to see records.
+// limits.json: what the law keeps an association from refusing.
+const law: Pack['law'] = clocks && { ...clocks, ...lawFile('records.json'), ...(limits && { limits: limits.limits, limitsChecked: limits.checked }) };
 
 // Optional artwork. Editors often leave comments, an XML header or a large metadata
 // block in an SVG; none of it is needed to draw, so it is dropped here.
@@ -85,13 +87,18 @@ const formErrors = (forms || []).flatMap((f) =>
   (Array.isArray(f?.replaces) ? f.replaces : []).filter((id) => !library?.documents?.some((d) => d.id === id)).map((id) => `form "${f.id}" replaces "${id}", which isn't in library.json`),
 );
 
+const board = readJson<Pack['board']>('board.json');
+const recordsErrors = (Array.isArray(board?.records?.items) ? board.records.items : []).flatMap((i) =>
+  (Array.isArray(i?.library) ? i.library : []).filter((id) => !library?.documents?.some((d) => d.id === id)).map((id) => `board.records: "${i.id}" names the document "${id}", which isn't in library.json`),
+);
+
 const pack: Pack = {
   community,
   theme: readJson<Pack['theme']>('theme.json', true)!,
   maintenance: readJson('maintenance.json'),
   paint: readJson('paint.json'),
   timeline: readJson('timeline.json'),
-  board: readJson('board.json'),
+  board,
   weather: readJson('weather.json'),
   forms,
   reviews: readJson('reviews.json'),
@@ -207,7 +214,7 @@ function bundleViewer(spot: boolean): { js: string; css: string; spot?: string }
   return { js: bundle('main.js', 'js'), css: bundle('viewer.css', 'css'), ...(spot ? { spot: bundle('spot.js', 'js', 'spot') } : {}) };
 }
 
-const errors = [...artErrors, ...mapErrors, ...validatePack(pack), ...formErrors, ...libraryErrors];
+const errors = [...artErrors, ...mapErrors, ...validatePack(pack), ...formErrors, ...recordsErrors, ...libraryErrors];
 if (errors.length) {
   console.error(`The pack in ${packDir} has ${errors.length} problem(s):`);
   for (const e of errors) console.error(`  - ${e}`);
