@@ -1,7 +1,7 @@
 // Fingers and mouse on the picture. The map works like the ones people already have on their
 // phones: one finger drags the ground, two fingers zoom and turn it, and a double tap goes to a spot.
 // While walking, a drag looks around instead (walk.js).
-import { calm, canvas, ctl, distance, drag, groundUnder, hold, pivot, shift, stage, turnAt, zoomAt } from './scene.js';
+import { calm, canvas, ctl, distance, drag, groundUnder, hold, pivot, roll, shift, stage, turnAt, zoomAt } from './scene.js';
 import { now } from './state.js';
 
 /** How far a finger may slip and still be tapping, in pixels. */
@@ -147,7 +147,7 @@ function coast(t) {
   if (speed < distance() / 6000) return;
   if (speed > most) [vx, vy] = [(vx * most) / speed, (vy * most) / speed];
   let before = performance.now();
-  run((time) => {
+  roll((time) => {
     const dt = Math.min(50, time - before);
     before = time;
     shift(vx * dt, vy * dt);
@@ -156,14 +156,6 @@ function coast(t) {
     vy *= slow;
     return Math.hypot(vx, vy) > distance() / 20000;
   });
-}
-
-let running = 0;
-/** Calls `step(time)` on every frame until it returns false or a finger comes down. */
-function run(step) {
-  cancelAnimationFrame(running);
-  const go = (t) => (running = !down.size && step(t) ? requestAnimationFrame(go) : 0);
-  running = requestAnimationFrame(go);
 }
 
 /** Buttons that keep going while they are held down, and take one step when they are tapped or pressed with a key. */

@@ -219,6 +219,7 @@ function connect() {
     const act = (asking() && choosing[e.key]) || (keys[e.key] && moves[keys[e.key]][0]) || (way && (e.shiftKey ? () => (way[0] ? ease(way[0] * -0.45, spin) : ease(way[1] * 0.2, tip)) : () => slide(way[0] * 2, way[1] * 2)));
     if (!act || (walking() && e.key !== 'Enter')) return;
     e.preventDefault();
+    hold();
     act();
   });
   canvas.addEventListener('keyup', (e) => pressed.delete(steps[e.key.length === 1 ? e.key.toLowerCase() : e.key]));
