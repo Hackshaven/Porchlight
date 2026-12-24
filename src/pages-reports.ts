@@ -19,7 +19,8 @@ import { addMonths, dayLabel, listWords, money, monthLabel, type Finding } from 
 import { lateReports, REPORT_WORDS, type FinancialReport, type ManagementReport, type QuestionRow, type Report, type reportFindings, type Reports } from './reports.ts';
 import { CHART_STYLE, columnChart, lineChart, type ChartPoint } from './charts.ts';
 
-const STYLE = `${CHART_STYLE}
+/** The Money pages (pages-money.ts) look the same. */
+export const REPORT_STYLE = `${CHART_STYLE}
 .subnav{margin:0 0 20px}
 .board-main section{margin-top:28px}
 .board-main h3 .badge{font-family:var(--body)}
@@ -66,7 +67,7 @@ const TABS: Array<[Tab, string, string]> = [['latest', '/desk/board/reports', 'L
 
 function page(pack: Pack, ctx: BoardContext, tab: Tab, title: string, inner: string, script = ''): string {
   const tabs = `<nav class="subnav" aria-label="Reports"><ul class="seg">${TABS.map(([id, href, label]) => `<li><a href="${href}"${id === tab ? ' aria-current="page"' : ''}>${label}</a></li>`).join('')}</ul></nav>`;
-  return shell(pack, ctx, '/desk/board/reports', title, tabs + inner + script, STYLE);
+  return shell(pack, ctx, '/desk/board/reports', title, tabs + inner + script, REPORT_STYLE);
 }
 
 export const reportHref = (id: number) => `/desk/board/reports/${id}`;

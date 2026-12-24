@@ -24,6 +24,7 @@ import { dayMarks } from './pages-weather.ts';
 import { notesIn, weatherBetween } from './weather.ts';
 import { weatherRoutes } from './weather-routes.ts';
 import { contractRoutes } from './contract-routes.ts';
+import { moneyRoutes } from './money-routes.ts';
 import { filedSection, INBOX } from './pages-intake.ts';
 import { RECORDING_STYLE, recordingSection } from './pages-recordings.ts';
 import { recordingRoutes } from './recording-routes.ts';
@@ -142,7 +143,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
 
   const report = await reportRoutes(form, url, path, db, pack, ctx, http, ai, now);
   if (report) return report;
-  const own = (await intakeRoutes(form, url, path, db, pack, ctx, http, now)) || (await minutesRoutes(form, url, path, db, pack, ctx, http, ai, now)) || (await weatherRoutes(form, url, path, db, pack, ctx, http, now)) || (await contractRoutes(form, url, path, db, pack, ctx, http, now));
+  const own = (await intakeRoutes(form, url, path, db, pack, ctx, http, now)) || (await minutesRoutes(form, url, path, db, pack, ctx, http, ai, now)) || (await weatherRoutes(form, url, path, db, pack, ctx, http, now)) || (await contractRoutes(form, url, path, db, pack, ctx, http, now)) || (await moneyRoutes(form, url, path, db, pack, ctx, http, now));
   if (own) return own;
 
   if (path === AGENTS) {

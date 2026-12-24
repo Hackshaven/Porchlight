@@ -64,11 +64,11 @@ function unguard(cell: string): string {
   return cell.startsWith("'") && GUARDED.test(cell.slice(1)) ? cell.slice(1) : cell;
 }
 
-/** Writes rows as CSV with Windows line endings, which every spreadsheet reads. */
-export function toCsv(rows: string[][]): string {
+/** Writes rows as CSV with Windows line endings, which every spreadsheet reads. A number is never a formula, so one below zero stays a number. */
+export function toCsv(rows: Array<Array<string | number>>): string {
   return rows
     .map((r) => r.map((c) => {
-      const v = guard(c);
+      const v = typeof c === 'number' ? String(c) : guard(c);
       return /[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
     }).join(','))
     .join('\r\n') + '\r\n';

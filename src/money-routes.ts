@@ -1,0 +1,202 @@
+// The addresses for the Money pages. board-routes.ts has read the form and checked who's asking
+// before this runs. They're on when the pack's reports are, since balances and spending come from there.
+
+import type { Database } from './db.ts';
+import type { Pack } from './types.ts';
+import type { BoardHttp } from './board-routes.ts';
+import type { BoardContext } from './pages-board.ts';
+import { changesFor, STALE_EDIT } from './board.ts';
+import { budgetCsv, budgetYear } from './budget.ts';
+import { contractViews, listContracts, readAmount } from './contracts.ts';
+import { yearOf } from './financial-checks.ts';
+import { lateReports, listReports, type FinancialReport } from './reports.ts';
+import { addMoney, archiveMoney, getMoney, listMoney, moneyValues, readMoney, readPercent, updateMoney, type Fund, type MoneyKind, type MoneyRows, type MoneyValues, type Work } from './money-records.ts';
+import { amountNeeded, assumptionsOf, fundBalance, leftOutOf, looseReserves, project, type Assumptions } from './reserves.ts';
+import { accountHref, accountPage, ACCOUNTS, accountsPage, accountViews, budgetPage, INSURANCE, MONEY, newMoneyPage, RESERVES, type EditOptions } from './pages-money.ts';
+import { fundCsv, fundHref, fundPage, reservesPage, TRIES, workHref, workPage, type FundView, type Trial } from './pages-reserves.ts';
+import { coverHref, coverPage, insurancePage, policiesIn, policyBegan } from './pages-insurance.ts';
+
+const CSV = 'text/csv; charset=utf-8';
+
+export async function moneyRoutes(form: FormData | null, url: URL, path: string, db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, now: Date): Promise<Response | null> {
+  if (!pack.board?.reports || (path !== MONEY && !path.startsWith(`${MONEY}/`))) return null;
+  const reports = await listReports(db);
+  const report: FinancialReport | undefined = reports.financials[reports.financials.length - 1];
+  const late = lateReports(pack, reports, ctx.today).find((l) => l.kind === 'financial')?.late || [];
+  const nothingToSend = () => http.refused(405, 'Nothing to send here.');
+  const whole = url.searchParams.get('history') === 'all';
+  const history = (kind: MoneyKind, id: number) => changesFor(db, kind, String(id), whole ? 0 : undefined);
+  const field = (key: string) => form!.get(key);
+
+  /** Archives, restores or saves a record from its own page. `show` draws that page again, with what went wrong. */
+  const change = async <K extends MoneyKind>(kind: K, row: MoneyRows[K], here: string, show: (fresh: MoneyRows[K], options: EditOptions) => Promise<string>): Promise<Response> => {
+    const step = String(field('form-action') || '');
+    if (step === 'archive' || step === 'restore') {
+      await archiveMoney(db, kind, row.id, step === 'archive', ctx.staff, now);
+      return http.redirect(here);
+    }
+    // One press says that a row still holds, with nothing else in the form.
+    const kept: MoneyValues | null = step === 'checked' && kind === 'cover' ? { ...moneyValues(kind, row), checked_on: ctx.today } : null;
+    const { values, row: next, problems } = readMoney(kind, kept ? (key) => kept[key] : field);
+    // Said before what's wrong with the form: the page that comes back carries the latest revision, so
+    // the next save would go over the other person's changes without a word.
+    const stale = async () => http.page(await show((await getMoney(db, kind, row.id))!, { problems: [STALE_EDIT, ...problems], values }), 409);
+    if (String(field('form-seen')) !== String(row.revision)) return stale();
+    if (!next) return http.page(await show(row, { problems, values }), 422);
+    if (!(await updateMoney(db, kind, row, next, ctx.staff, now))) return stale();
+    return http.redirect(`${here}?saved=1`);
+  };
+  const seen: EditOptions = { saved: url.searchParams.has('saved'), wholeHistory: whole };
+
+  // The budget.
+  if (path === MONEY || path === `${MONEY}/budget.csv`) {
+    if (form) return nothingToSend();
+    const all = reports.financials;
+    const years = [...new Set(all.map((r) => r.period.slice(0, 4)))].reverse();
+    const asked = url.searchParams.get('year');
+    const until = asked && years.includes(asked) ? all.filter((r) => r.period.slice(0, 4) === asked) : all;
+    const shown = until[until.length - 1];
+    if (!shown) return path === MONEY ? http.page(budgetPage(pack, ctx, null)) : http.notFound();
+    const budget = budgetYear(yearOf(until.map((r) => r.data)), await listContracts(db));
+    if (path !== MONEY) return http.download(budgetCsv(budget), `budget-${shown.period}.csv`, CSV);
+    return http.page(budgetPage(pack, ctx, budget, { report: shown, years, late: shown === report ? late : [] }));
+  }
+
+  // Where the money is kept.
+  if (path === ACCOUNTS || path.startsWith(`${ACCOUNTS}/`)) {
+    const known = await listMoney(db, 'account');
+    const views = report ? accountViews(report.data.balance, known) : [];
+    if (path === ACCOUNTS) return form ? nothingToSend() : http.page(accountsPage(pack, ctx, report, views, late));
+    const asked = decoded(path.slice(ACCOUNTS.length + 1));
+    const same = (code: string) => code.toLowerCase() === asked.toLowerCase();
+    const view = views.find((v) => same(v.code));
+    const row = known.find((k) => same(k.code)) || null;
+    if (!view && !row) return http.notFound();
+    const code = view?.code || row!.code;
+    const show = async (options: EditOptions, status = 200) => {
+      const fresh = (await listMoney(db, 'account')).find((k) => same(k.code)) || null;
+      const now2 = report && accountViews(report.data.balance, fresh ? [fresh] : []).find((v) => same(v.code));
+      return http.page(accountPage(pack, ctx, code, now2, fresh, options.values || moneyValues('account', fresh || {}), fresh ? await history('account', fresh.id) : [], options), status);
+    };
+    if (!form) return show(seen);
+    const { values, row: next, problems } = readMoney('account', field);
+    const stale = () => show({ problems: [STALE_EDIT, ...problems], values }, 409);
+    if (String(field('form-seen')) !== String(row?.revision ?? 0)) return stale();
+    if (!next) return show({ problems, values }, 422);
+    if (row) {
+      if (!(await updateMoney(db, 'account', row, next, ctx.staff, now))) return stale();
+    } else {
+      try {
+        await addMoney(db, 'account', next, ctx.staff, now, { code });
+      } catch (err) {
+        // An account has one row. When someone else added it a moment ago, theirs is the one to look at first.
+        if (!(await listMoney(db, 'account')).some((k) => same(k.code))) throw err;
+        return stale();
+      }
+    }
+    return http.redirect(`${accountHref(code)}?saved=1`);
+  }
+
+  // Insurance.
+  if (path === INSURANCE) {
+    if (form) return nothingToSend();
+    const policies = policiesIn(contractViews(await listContracts(db), ctx.today));
+    return http.page(insurancePage(pack, ctx, await listMoney(db, 'cover'), policies, report?.data, await listMoney(db, 'cover', true)));
+  }
+  if (path === `${INSURANCE}/new`) {
+    const page = (values: MoneyValues, problems: string[] = []) => newMoneyPage(pack, ctx, 'insurance', 'Add coverage', { href: INSURANCE, name: 'Insurance' }, 'cover', values, path, problems);
+    if (!form) return http.page(page(moneyValues('cover', { state: 'yes' })));
+    const { values, row, problems } = readMoney('cover', field);
+    if (!row) return http.page(page(values, problems), 422);
+    return http.redirect(`${coverHref(await addMoney(db, 'cover', row, ctx.staff, now))}?saved=1`);
+  }
+  if (path.startsWith(`${INSURANCE}/`)) {
+    const cover = await byId(db, 'cover', path.slice(INSURANCE.length + 1));
+    if (!cover) return http.notFound();
+    const began = policyBegan(contractViews(await listContracts(db), ctx.today));
+    const show = async (fresh: typeof cover, options: EditOptions) => coverPage(pack, ctx, fresh, began, await history('cover', fresh.id), options);
+    return form ? change('cover', cover, coverHref(cover.id), show) : http.page(await show(cover, seen));
+  }
+
+  // Reserves.
+  if (path !== RESERVES && !path.startsWith(`${RESERVES}/`)) return http.notFound();
+  const viewOf = (fund: Fund, work: Work[], a: Assumptions): FundView => {
+    const balance = fundBalance(fund, report?.data);
+    return { fund, balance, work, rows: balance.own === null ? null : project(balance.own, report!.as_of, a, work) };
+  };
+  if (path === RESERVES) {
+    if (form) return nothingToSend();
+    const funds = await listMoney(db, 'fund');
+    const work = await listMoney(db, 'work');
+    const views = funds.map((f) => viewOf(f, work.filter((w) => w.fund_id === f.id), assumptionsOf(f)));
+    return http.page(reservesPage(pack, ctx, report, late, views, looseReserves(funds, report?.data), await listMoney(db, 'fund', true)));
+  }
+  const rest = path.slice(RESERVES.length + 1);
+  if (rest === 'new') {
+    const page = (values: MoneyValues, problems: string[] = []) => newMoneyPage(pack, ctx, 'reserves', 'Add a fund', { href: RESERVES, name: 'Reserves' }, 'fund', values, path, problems);
+    if (!form) return http.page(page(moneyValues('fund')));
+    const { values, row, problems } = readMoney('fund', field);
+    if (!row) return http.page(page(values, problems), 422);
+    return http.redirect(`${fundHref(await addMoney(db, 'fund', row, ctx.staff, now))}?saved=1`);
+  }
+  const [, fundId, csv, workId] = /^(\d+)(?:(\.csv)|\/work\/(new|\d+))?$/.exec(rest) || [];
+  const fund = fundId ? await byId(db, 'fund', fundId) : null;
+  if (!fund) return http.notFound();
+
+  if (workId === 'new') {
+    const page = (values: MoneyValues, problems: string[] = []) => newMoneyPage(pack, ctx, 'reserves', 'Add work', { href: fundHref(fund.id), name: fund.name }, 'work', values, path, problems);
+    if (!form) return http.page(page(moneyValues('work')));
+    const { values, row, problems } = readMoney('work', field);
+    if (!row) return http.page(page(values, problems), 422);
+    return http.redirect(`${workHref({ fund_id: fund.id, id: await addMoney(db, 'work', row, ctx.staff, now, { fund_id: fund.id }) })}?saved=1`);
+  }
+  if (workId) {
+    const work = await byId(db, 'work', workId);
+    if (!work || work.fund_id !== fund.id) return http.notFound();
+    const show = async (fresh: Work, options: EditOptions) => workPage(pack, ctx, fund, fresh, await history('work', fresh.id), options);
+    return form ? change('work', work, workHref(work), show) : http.page(await show(work, seen));
+  }
+
+  const ofFund = async (archived: boolean) => (await listMoney(db, 'work', archived)).filter((w) => w.fund_id === fund.id);
+  const work = await ofFund(false);
+  if (csv) {
+    if (form) return nothingToSend();
+    const a = trialOf(fund, url.searchParams).assumptions;
+    const { rows } = viewOf(fund, work, a);
+    return rows ? http.download(fundCsv(fund, a, rows), `reserves-${fund.id}-${ctx.today}.csv`, CSV) : http.notFound();
+  }
+  const show = async (fresh: Fund, options: EditOptions) => {
+    const trial = trialOf(fresh, url.searchParams);
+    const view = viewOf(fresh, work, trial.assumptions);
+    const needed = view.rows ? amountNeeded(view.balance.own!, report!.as_of, trial.assumptions, work) : null;
+    return fundPage(pack, ctx, { view, trial, needed, notes: leftOutOf(fresh, work, view.balance, view.rows ? view.rows[view.rows.length - 1].year : null, trial.assumptions), report, late, archivedWork: await ofFund(true), changes: await history('fund', fresh.id) }, options);
+  };
+  return form ? change('fund', fund, fundHref(fund.id), show) : http.page(await show(fund, seen));
+}
+
+function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return '';
+  }
+}
+
+async function byId<K extends MoneyKind>(db: Database, kind: K, text: string): Promise<MoneyRows[K] | null> {
+  return /^[1-9]\d{0,9}$/.test(text) ? getMoney(db, kind, Number(text)) : null;
+}
+
+/** The numbers in the address, over the saved ones. One that can't be read is said, and the saved one stands. */
+function trialOf(fund: Fund, query: URLSearchParams): Trial {
+  const saved = assumptionsOf(fund);
+  const assumptions = { ...saved };
+  const problems: string[] = [];
+  for (const [name] of TRIES) {
+    const text = query.get(name)?.trim();
+    if (!text) continue;
+    const value = name === 'yearly' ? readAmount(text) : readPercent(text);
+    if (value === null) problems.push(name === 'yearly' ? 'Write what goes in each year as an amount, such as $30,000.' : `Write "${text.slice(0, 20)}" as a percent, such as 3 or 1.25.`);
+    else assumptions[name] = value;
+  }
+  return { assumptions, changed: TRIES.some(([name]) => assumptions[name] !== saved[name]), problems };
+}

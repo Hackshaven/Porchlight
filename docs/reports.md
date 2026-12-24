@@ -45,7 +45,7 @@ The Reports page groups what stands out into things worth asking about and thing
 
 Each says what the reports show, not why. The deposit insurance limit is the FDIC's $250,000 for each owner, bank and kind of account ([fdic.gov](https://www.fdic.gov/resources/deposit-insurance/understanding-deposit-insurance)). A bank can spread money over several banks to cover more, so the app asks rather than warns.
 
-**Money by month** (`/desk/board/reports/money`) charts reserves, operating cash and spending against budget, with the same figures in tables. When a month's report is missing, its spending is worked out from the year-to-date columns around it and drawn lighter.
+**Money by month** (`/desk/board/reports/money`) charts reserves, operating cash and spending against budget, with the same figures in tables. The [money pages](money.md) use the latest report's figures for the budget, the reserve funds and the bank accounts. When a month's report is missing, its spending is worked out from the year-to-date columns around it and drawn lighter.
 
 A management report's page also matches its items to the board's projects by the words they share. "Add to G-1" opens that project with the report's wording added to its next step. Nothing changes until someone saves it. Open projects the report doesn't seem to mention are listed too.
 

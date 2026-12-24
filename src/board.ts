@@ -6,6 +6,7 @@ import type { BoardColumn, Pack } from './types.ts';
 import { dayOf, daysBetween, dueDate, wallTime } from './clocks.ts';
 import { CsvError, parseCsv, toCsv } from './csv.ts';
 import { contractLabel, contractViews, listContracts, type ContractView } from './contracts.ts';
+import { moneyLabel, type MoneyKind } from './money-records.ts';
 import type { CalendarEvent } from './ics.ts';
 import { dayLabel, listWords, monthLabel } from './findings.ts';
 import { openMinutes } from './minutes.ts';
@@ -440,8 +441,8 @@ export async function setArchived(db: Database, kind: ItemKind, id: string, arch
   ]);
 }
 
-/** What a change can be to: a project, a calendar date or a vendor contract (contracts.ts). */
-export type ChangeKind = ItemKind | 'contract';
+/** What a change can be to: a project, a calendar date, a vendor contract (contracts.ts) or something on the Money pages (money-records.ts). */
+export type ChangeKind = ItemKind | 'contract' | MoneyKind;
 
 export interface ChangeRow {
   id: number;
@@ -901,6 +902,26 @@ function contractNeed(views: ContractView[]): Need | null {
   };
 }
 
+/** Days ahead that a CD coming due is worth a card, so the board can choose before the bank does. */
+const DUE_AHEAD = 45;
+
+/** A card for each CD someone wrote down a date for. The front page never reads a report's figures, so a date that's only in an account's name shows on the Accounts page. */
+async function depositNeeds(db: Database, day: string): Promise<Need[]> {
+  const due = await db
+    .prepare('SELECT code, bank, matures_on FROM money_accounts WHERE archived = 0 AND matures_on >= ? AND matures_on <= ? ORDER BY matures_on LIMIT 3')
+    .bind(day, dueDate(day, DUE_AHEAD, 'calendar'))
+    .all<{ code: string; bank: string | null; matures_on: string }>();
+  return due.results.map((a) => ({
+    tone: daysBetween(day, a.matures_on) <= 14 ? 'soon' as const : 'info' as const,
+    label: `Comes due ${dayLabel(a.matures_on)}`,
+    title: `Decide what happens to the CD in account ${a.code}`,
+    text: `${a.bank ? `It's at ${a.bank}. ` : ''}A bank often renews one by itself when nobody says otherwise.`,
+    href: `/desk/board/money/accounts/${encodeURIComponent(a.code)}`,
+    action: 'Open account',
+    when: a.matures_on,
+  }));
+}
+
 /** Everything the board room's front page shows, worked out from the records. */
 export async function boardSummary(db: Database, pack: Pack, day: string): Promise<BoardSummary> {
   const projects = (await listItems(db, 'project')).filter((p) => statusGroup(pack, p.status) !== 'done');
@@ -1012,6 +1033,7 @@ export async function boardSummary(db: Database, pack: Pack, day: string): Promi
     });
   }
   if (pack.board?.reports) {
+    needs.push(...(await depositNeeds(db, day)));
     const r = await reportsWaiting(db, pack, day);
     for (const { kind, late } of r.late) {
       needs.push({
@@ -1098,13 +1120,19 @@ export async function recentChanges(db: Database, pack: Pack, since: string): Pr
   const lines: Array<{ at: string; text: string }> = [];
   const changes = await db
     .prepare(`SELECT kind, item_id, what, MAX(at) AS at, GROUP_CONCAT(field) AS fields, COUNT(*) AS n, MAX(via) AS via,
-        CASE kind WHEN 'contract' THEN (SELECT service FROM board_contracts WHERE id = CAST(item_id AS INTEGER)) END AS service
+        CASE kind
+          WHEN 'contract' THEN (SELECT 'The ' || service || ' contract' FROM board_contracts WHERE id = CAST(item_id AS INTEGER))
+          WHEN 'fund' THEN (SELECT 'The ' || name || ' reserve fund' FROM money_funds WHERE id = CAST(item_id AS INTEGER))
+          WHEN 'work' THEN (SELECT 'Reserve work, ' || name FROM money_work WHERE id = CAST(item_id AS INTEGER))
+          WHEN 'cover' THEN (SELECT 'Insurance, ' || name FROM money_cover WHERE id = CAST(item_id AS INTEGER))
+          WHEN 'account' THEN (SELECT 'Account ' || code FROM money_accounts WHERE id = CAST(item_id AS INTEGER))
+          WHEN 'project' THEN item_id END AS name
       FROM board_changes WHERE at >= ? GROUP BY kind, item_id, what ORDER BY at DESC LIMIT 12`)
     .bind(since)
-    .all<{ kind: ChangeKind; item_id: string; what: ChangeRow['what']; at: string; fields: string | null; n: number; via: string | null; service: string | null }>();
+    .all<{ kind: ChangeKind; item_id: string; what: ChangeRow['what']; at: string; fields: string | null; n: number; via: string | null; name: string | null }>();
   for (const c of changes.results) {
-    const name = c.kind === 'project' ? c.item_id : c.kind === 'contract' ? `The ${c.service} contract` : 'A calendar date';
-    const labelOf = (f: string) => (c.kind === 'contract' ? contractLabel(f) : columnLabel(pack, c.kind, f));
+    const name = c.name || 'A calendar date';
+    const labelOf = (f: string) => (c.kind === 'contract' ? contractLabel(f) : c.kind === 'project' || c.kind === 'date' ? columnLabel(pack, c.kind, f) : moneyLabel(c.kind, f));
     const via = c.via === 'import' ? ' from the spreadsheet' : '';
     const fields = [...new Set((c.fields || '').split(',').filter(Boolean))].map((f) => labelOf(f).toLowerCase());
     const text =

@@ -17,6 +17,7 @@ import { readManagement } from '../src/management.ts';
 import { sortPages, splitPages } from '../src/report-text.ts';
 import { lonlat } from '../viewer/geo.js';
 import { SAMPLE_DETAILS, SAMPLE_EMAIL, SAMPLE_FILED_EMAIL, SAMPLE_MINUTES, SAMPLE_TRANSCRIPT, SAMPLE_WALK, SAMPLE_WALK_TITLE } from './minutes.ts';
+import { SAMPLE_ACCOUNTS, SAMPLE_COVER, SAMPLE_FUNDS } from './money.ts';
 import type { DemoWeather } from './weather.ts';
 import { SAMPLE_CHECKED, SAMPLE_CHECKED_DOCS, SAMPLE_PACKET_DOCS, SAMPLE_SUMMARY, sampleFinancials, sampleManagement } from './reports.ts';
 
@@ -240,6 +241,7 @@ export async function loadSamples(db: Database, pack: Pack, staff: string, manag
   if (pack.board) boardSamples(add, at, day, staff);
   if (pack.board) contractSamples(add, at, day, staff);
   if (pack.board?.reports) reportSamples(add, at, day, staff, pack.board.reports.known || []);
+  if (pack.board?.reports) moneySamples(add, at, day, staff);
   if (pack.weather && weather) weatherSamples(add, at, day, staff, weather);
   await db.batch(run);
   if (pack.faq) await answerSamples(db, at, day, pack, staff);
@@ -377,11 +379,33 @@ const SAMPLE_DATES: Array<{ id: string; title: string; ago: number; time?: strin
   { id: 'D-6', title: 'Quarterly board meeting', ago: NEXT_MEETING - 91, time: '6 to 7:30 PM', category: 'Meeting', owner: 'Riley', note: 'Online.', source: 'Bylaws' },
 ];
 
+function moneySamples(add: Add, at: (ago: number, minutes?: number) => string, day: (ago: number) => string, staff: string): void {
+  const year = Number(day(0).slice(0, 4));
+  let minutes = 0;
+  const save = (kind: string, table: string, id: number, row: Record<string, unknown>) => {
+    const when = at(35, minutes++);
+    const columns = { ...row, created_at: when, created_by: staff, updated_at: when, updated_by: staff };
+    const names = Object.keys(columns);
+    add(`INSERT INTO ${table} (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`, ...Object.values(columns));
+    add("INSERT INTO board_changes (kind, item_id, at, actor, what) VALUES (?, ?, ?, ?, 'added')", kind, String(id), when, staff);
+  };
+  let works = 0;
+  SAMPLE_FUNDS.forEach(({ fund, studyAgo, work }, i) => {
+    save('fund', 'money_funds', i + 1, { ...fund, study_on: `${year - studyAgo}-05-14`, ...(fund.plan_cents ? { plan_year: year + 1 } : {}) });
+    for (const { next, priced = studyAgo, ...w } of work) {
+      save('work', 'money_work', ++works, { fund_id: i + 1, ...w, ...(w.cost_cents ? { cost_year: year - priced } : {}), ...(next === undefined ? {} : { next_year: year + next }) });
+    }
+  });
+  SAMPLE_COVER.forEach((c, i) => save('cover', 'money_cover', i + 1, c));
+  SAMPLE_ACCOUNTS.forEach((a, i) => save('account', 'money_accounts', i + 1, a));
+  add("INSERT INTO board_changes (kind, item_id, at, actor, what, field, old, new) VALUES ('work', '4', ?, ?, 'changed', 'note', NULL, 'Put off last year.')", at(4), staff);
+}
+
 type Add = (sql: string, ...values: unknown[]) => void;
 
 /** The made-up vendor contracts. A date is days from today, or the last day of a month counted from the next meeting's, as the sample reports write it. */
 type SampleDay = number | { month: number; next?: boolean };
-const SAMPLE_CONTRACTS: Array<{ service: string; vendor: string; from?: SampleDay; to?: SampleDay; columns: Record<string, string | number> }> = [
+const SAMPLE_CONTRACTS: Array<{ service: string; vendor: string; from?: SampleDay; to?: SampleDay; yearsAgo?: number; columns: Record<string, string | number> }> = [
   { service: 'Management', vendor: 'Juniper Property Services (sample)', from: { month: -14, next: true }, to: { month: -2 },
     columns: { at_end: 'ends', notice_days: 60, notice: 'In writing, by certified mail.', cost_cents: 90000, cost_per: 'month', budget_line: '5000', paper: 'signed', links: 'Signed contract: https://example.org/files/management', note: 'The renewal was talked about at the last meeting. No new agreement has come yet.' } },
   { service: 'Landscaping', vendor: 'Green Row Grounds (sample)', from: { month: -16, next: true }, to: { month: -4 },
@@ -399,6 +423,17 @@ const SAMPLE_CONTRACTS: Array<{ service: string; vendor: string; from?: SampleDa
   { service: 'Pond care', vendor: 'Stillwater Pond Care (sample)', from: 210,
     columns: { cost_cents: 9500, cost_per: 'month', budget_line: '6300', paper: 'none', note: 'The price is from the invoices. The manager is looking for the contract.' } },
   { service: 'Gutter cleaning', vendor: 'Dry Eaves Gutters (sample)', columns: { budget_line: '6500', paper: 'none' } },
+  // Earlier ones, for the price history. The first has only its year.
+  { service: 'Landscaping', vendor: 'Meadow Crew (sample)', yearsAgo: 6, columns: { cost_cents: 1190000, cost_per: 'year', cost_note: 'From the minutes. Pruning was extra.', paper: 'none' } },
+  { service: 'Landscaping', vendor: 'Meadow Crew (sample)', from: { month: -40, next: true }, to: { month: -28 }, columns: { paper: 'none', note: 'Nobody has found the price.' } },
+  { service: 'Landscaping', vendor: 'Green Row Grounds (sample)', from: { month: -28, next: true }, to: { month: -16 },
+    columns: { at_end: 'renews', notice_days: 30, cost_cents: 128000, cost_per: 'month', paper: 'signed', links: 'Signed contract: https://example.org/files/landscaping-first-year' } },
+  { service: 'Management', vendor: 'Juniper Property Services (sample)', from: { month: -26, next: true }, to: { month: -14 },
+    columns: { at_end: 'ends', notice_days: 60, cost_cents: 90000, cost_per: 'month', paper: 'signed', links: 'Signed contract: https://example.org/files/management-first-year' } },
+  { service: 'Snow removal', vendor: 'Plow Partners (sample)', from: 470, to: 290,
+    columns: { at_end: 'renews', notice_days: 30, cost_cents: 415000, cost_per: 'term', cost_note: 'Storms over 10 inches were billed by the hour.', paper: 'signed', links: 'Signed contract: https://example.org/files/snow-last-year' } },
+  { service: 'Insurance', vendor: 'Prairie Mutual (sample)', from: 689, to: 325,
+    columns: { at_end: 'ends', cost_cents: 1865000, cost_per: 'year', paper: 'signed', links: 'Policy: https://example.org/files/policy-last-year' } },
 ];
 
 function contractSamples(add: Add, at: (ago: number, minutes?: number) => string, day: (ago: number) => string, staff: string): void {
@@ -411,7 +446,7 @@ function contractSamples(add: Add, at: (ago: number, minutes?: number) => string
     return d.next ? after : new Date(Date.parse(after) - DAY).toISOString().slice(0, 10);
   };
   SAMPLE_CONTRACTS.forEach((c, i) => {
-    const columns = { service: c.service, vendor: c.vendor, starts_on: on(c.from), ends_on: on(c.to), ...c.columns, created_at: at(40, i), created_by: staff, updated_at: at(40, i), updated_by: staff };
+    const columns = { service: c.service, vendor: c.vendor, starts_on: on(c.from), ends_on: on(c.to), price_year: c.yearsAgo ? Number(day(0).slice(0, 4)) - c.yearsAgo : null, ...c.columns, created_at: at(40, i), created_by: staff, updated_at: at(40, i), updated_by: staff };
     const names = Object.keys(columns);
     add(`INSERT INTO board_contracts (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`, ...Object.values(columns));
     add("INSERT INTO board_changes (kind, item_id, at, actor, what) VALUES ('contract', ?, ?, ?, 'added')", String(i + 1), at(40, i), staff);

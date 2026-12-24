@@ -6,7 +6,7 @@ Only staff signed in through Cloudflare Access can open it, like the rest of the
 
 ## What it shows
 
-- **Needs the board** (`/desk/board`): cards for what needs attention, late first. The next board meeting within 45 days and how many projects come to it; projects due in the next two weeks or overdue (paused ones are left out); calendar deadlines in the next 30 days; request clocks due in the next two weeks; requests that have waited two days or more for a reply; one card for the contracts that need a look; and, once the board adds reports, months that haven't come, a new report to look over and packet summaries to check; draft minutes to check, and checked ones for the board to approve when it meets within two weeks. Below them: open projects soonest first, what's coming up, the request clocks that are running, what changed in the last week, and ideas that aren't built yet, if the pack lists any.
+- **Needs the board** (`/desk/board`): cards for what needs attention, late first. The next board meeting within 45 days and how many projects come to it; projects due in the next two weeks or overdue (paused ones are left out); calendar deadlines in the next 30 days; request clocks due in the next two weeks; requests that have waited two days or more for a reply; one card for the contracts that need a look; a CD that comes due in the next 45 days; and, once the board adds reports, months that haven't come, a new report to look over and packet summaries to check; draft minutes to check, and checked ones for the board to approve when it meets within two weeks. Below them: open projects soonest first, what's coming up, the request clocks that are running, what changed in the last week, and ideas that aren't built yet, if the pack lists any.
 - **Projects** (`/desk/board/projects`): one row per project, filtered by owner and by active, paused, finished or archived. Each project page shows every column, the decisions that name it, and a history of every change: who, when, the old text and the new. Staff add, edit and archive projects there. Nothing is deleted. If someone else saved the same project while a form was open, the save stops and shows the latest version with what was typed, so no change is lost without a trace.
 - **Calendar** (`/desk/board/calendar`): a month at a time, as a grid of weeks, with the projects due on days that have no meeting. Each day with something on it links to that day in the month's list below the grid. Meeting days have a bar across the top; on a phone, days show how many things they hold instead of their titles. `?month=2027-02` picks a month and `?view=list` shows every date ahead as one list, as before. A meeting's page (`/desk/board/meeting/<date>/<id>`, or `/desk/board/meeting/<date>` for the first meeting that day, or `/desk/board/meeting/next`) lists the projects due that day, other deadlines on the same day and the decisions recorded for it, with a form to record more. With a location in the pack, the month also shows each snow and hail day, and each has a page for what was billed ([climate.md](climate.md)).
 - **Contracts** (`/desk/board/contracts`): a timeline of the vendor contracts, with each one's end date, notice deadline and price ([below](#contracts)).
@@ -15,6 +15,7 @@ Only staff signed in through Cloudflare Access can open it, like the rest of the
 - **Minutes** (`/desk/board/minutes`): drafted by an AI from a recording's transcript or written by hand, checked by a person, then approved by the board. [minutes.md](minutes.md) covers them.
 - **Your inbox** (`/desk/board/inbox`): forwarded email and recordings, private to each person until they file them with a project or a meeting ([minutes.md](minutes.md#your-inbox)).
 - **Reports** (`/desk/board/reports`): the manager's monthly reports together: what stands out, the money month by month, and questions to ask. A meeting's page can also hold a one-page summary of its packet. [reports.md](reports.md) covers both. Reports are on when `board.json` has `reports`.
+- **Money** (`/desk/board/money`): the budget against what was spent, how long each reserve fund lasts, what the insurance covers and where the money is kept. [money.md](money.md) covers it. It's on with the reports.
 - **AI agents** (`/desk/board/agents`): what people's own AI agents can read here, how to connect one, and what they have read ([agents.md](agents.md)). It's on when the deployment has an address for agents.
 - **Feedback** (`/desk/board/feedback`): notes sent from the box at the top of each board page, with the page each came from. Staff mark them done.
 
@@ -26,6 +27,7 @@ The Contracts page answers what a new director asks first: what have we signed, 
 
 - **A timeline** of the 18 months around today, one row for each thing the board pays for. A bar runs from a contract's start to its end, and a mark shows the last day to give notice. A contract whose end nobody knows has a dashed bar. One that runs until someone ends it fades out. One that ended too long ago to draw keeps its row, with the date.
 - **A table** with the same dates and the prices, the soonest date to act on first. `/desk/board/contracts.csv` downloads it.
+- **Price history** (`/desk/board/contracts/prices`): what each thing has cost from one contract to the next ([below](#price-history)).
 - **What we don't have yet**: the signed copies, end dates, notice periods and prices that nobody has found, to ask the manager or the vendor for.
 - **Needs a look**: a notice deadline in the next 60 days (even for a contract that hasn't started, but not once the same vendor's next one is signed), an end in the next 90 days with nothing signed to follow it, and a contract that ended with nothing newer. These are also one card on the board room's front page.
 
@@ -34,9 +36,20 @@ Only the name of the service and the vendor are required. **Leave out what no do
 - **Contracts with the same name follow each other.** Call this year's and next year's "Landscaping" and they share a row, and the page knows that something is lined up. "Add the one that comes next" on a contract's page starts a new one with the same vendor and terms. One that starts more than 45 days before the other ends runs beside it instead.
 - **The last day to give notice** is the end date less the days of notice. For a contract that ends by itself there is nothing to stop, so none shows. A contract can still count days another way, such as from the day a letter arrives, so read it before you rely on the date.
 - **A year's cost** is worked out from a monthly, quarterly or yearly price, or a price for a contract of a year or less.
-- **Budget lines** are the numbers or names in the manager's financial report ([reports.md](reports.md)), so a contract can be set beside what was budgeted and spent.
+- **Budget lines** are the numbers or names in the manager's financial report ([reports.md](reports.md)), so [the money pages](money.md#budget) set a contract beside what was budgeted and spent.
 
 Staff add, change and archive contracts there, with the same history and the same stop when two people save at once as projects have. Contract dates don't go on the board calendar by themselves.
+
+### Price history
+
+Add the contracts from earlier years under the same names as today's, and the Price history page sets them side by side: when each price held, what it came to, and how much it changed from the last price known. A thing with two prices two years apart or more also gets a line for the whole time, such as "up 41%, or about 5.2% a year". The same table is on each contract's own page.
+
+- **Prices are compared by the year.** A monthly price counts twelve times, and a price for a season counts once. Work billed by the hour has no yearly price, so put the rates in "About the price", in the same order every year, and they read down the page.
+- **A price nobody has found shows as unknown.** The next one is then compared with the last price known, and the page says which.
+- **Year of the price** is for a contract whose dates nobody knows but whose year is, such as a tree care program for 2025 or the returns for one tax year. It keeps the price in order without a made-up start or end. A later one for the same thing takes over from it when its own year or start arrives. The Contracts page counts a price for a whole job toward its own year's total and no later one. A price with neither a date nor a year goes last, and nothing is compared with it.
+- **A higher price can be for more work.** The page can't tell, so say in "About the price" what was included.
+
+An earlier contract that a newer one took over from asks for nothing. One with nothing newer under the same name does, because the page can't know that the work is over: archive it instead.
 
 ## The board's spreadsheets
 
@@ -118,7 +131,7 @@ The board room is on when the community pack has a `board.json`. Every part of i
   `long` makes a column a paragraph instead of one line. `skip` leaves a column out of imports and downloads, for one a spreadsheet formula fills in. Without `columns`, projects use ID, Project, Owner, Status, Next step, Due, Documents, and the calendar uses Date, Time, Item, Category, Lead, Notes, Source.
 - `waiting` and `done`: statuses that mean a project is paused or finished. Any other status counts as active. Defaults: on hold, paused, waiting, tabled, deferred; done, closed, complete, completed, finished, cancelled, canceled.
 - `meetings`: calendar categories that mean a board meeting. Default: Meeting and Meetings. **Add a meeting** asks only for the day, the time, the place and a name, and sets the first of these as the category.
-- `reports`: turns on the Reports pages and says when the manager's reports are expected ([reports.md](reports.md#turning-it-on)).
+- `reports`: turns on the Reports and [Money](money.md) pages and says when the manager's reports are expected ([reports.md](reports.md#turning-it-on)).
 - `minutes`: which decisions the minutes have to record with each director's vote by name ([minutes.md](minutes.md#votes-by-name)).
 - `coming`: ideas that aren't built yet, each shown on the front page with a link to say whether it would help. Without it, the front page has no ideas.
 
@@ -126,6 +139,6 @@ The board room is on when the community pack has a `board.json`. Every part of i
 
 ## Records
 
-Projects, dates, contracts, decisions and feedback live in the records database (`migrations/0006_board.sql`, `migrations/0019_contracts.sql`), never in the pack or in git, because they hold names, amounts and the board's working notes. `board.json` holds only the column headings and lists of words.
+Projects, dates, contracts, reserve funds, decisions and feedback live in the records database (`migrations/0006_board.sql`, `migrations/0019_contracts.sql`, `migrations/0021_money.sql`), never in the pack or in git, because they hold names, amounts and the board's working notes. `board.json` holds only the column headings and lists of words.
 
-The tables are `board_items` (projects and dates, with columns a community adds kept as JSON in `fields`), `board_contracts` (one row per contract, empty where something isn't known), `board_changes` (one row per changed field of any of them), `board_decisions` and `feedback`. Live calendar links are in `calendar_feeds` (`migrations/0008_calendar_feeds.sql`): whose each link is, its settings and a hash of its secret, never the secret. [minutes.md](minutes.md#records) lists the tables for the inbox and the minutes.
+The tables are `board_items` (projects and dates, with columns a community adds kept as JSON in `fields`), `board_contracts` (one row per contract, empty where something isn't known), `board_changes` (one row per changed field of any of them), `board_decisions` and `feedback`. [money.md](money.md#records) lists the tables of the money pages. Live calendar links are in `calendar_feeds` (`migrations/0008_calendar_feeds.sql`): whose each link is, its settings and a hash of its secret, never the secret. [minutes.md](minutes.md#records) lists the tables for the inbox and the minutes.
