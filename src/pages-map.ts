@@ -96,7 +96,7 @@ ${planned.length ? `<section class="contact" aria-labelledby="h-later"><h2 id="h
 <script type="module" src="/map/viewer/${e(map.viewer.js)}"></script>`;
   return layout(pack, m.title, base, body, {
     title: m.title,
-    intro: `Turn the map, pick layers, and tap anything to see what it is. The same information is also <a href="${base}/list">in a plain list</a>.`,
+    intro: `Move around, pick layers, and tap anything to see what it is, or choose Walk to see it from the ground. The same information is also <a href="${base}/list">in a plain list</a>.`,
     up: above(base),
   });
 }

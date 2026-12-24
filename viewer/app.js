@@ -98,19 +98,16 @@ const moves = {
   back: [() => strides.back(), strides.back],
 };
 
-/** Starts a walk: in front of what is picked, or wherever is tapped next. */
-let choosingStand = false;
-function askStand(on) {
-  choosingStand = on;
-  $('#stand').hidden = !on;
-}
+/** Starts a walk: in front of what is picked, or else wherever is tapped next. While a pin is being placed a tap is for that, so then it starts in the middle. */
 function startWalk() {
-  if (busy()) return;
-  if (!subject) return askStand(true);
+  if (busy()) return walk(ctl.target.x, ctl.target.y);
+  if (!subject) return void ($('#stand').hidden = false);
   const about = subject;
   shut();
   standBy(about);
 }
+/** Whether the next tap says where to stand. */
+const choosingStand = () => !$('#stand').hidden;
 
 const actions = {
   top: () => standBack(true),
@@ -191,15 +188,17 @@ function connect() {
     else b.onclick = actions[name];
   }
   $('#stand-here').onclick = () => {
-    askStand(false);
+    $('#stand').hidden = true;
     walk(ctl.target.x, ctl.target.y);
+  };
+  $('#stand-stop').onclick = () => {
+    $('#stand').hidden = true;
     canvas.focus({ preventScroll: true });
   };
-  $('#stand-stop').onclick = () => askStand(false);
   $('#full').onclick = () => fill(!full());
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    if (choosingStand) askStand(false);
+    if (choosingStand()) $('#stand').hidden = true;
     else if (!$('#card').hidden || busy()) shut();
     else if (walking()) rise();
     else fill(false);
@@ -217,7 +216,7 @@ function connect() {
     }
     const way = slides[e.key];
     const act = (asking() && choosing[e.key]) || (keys[e.key] && moves[keys[e.key]][0]) || (way && (e.shiftKey && way[0] ? () => ease(way[0] * -0.45, spin) : () => slide(way[0] * 2, way[1] * 2)));
-    if (!act || walking()) return;
+    if (!act || (walking() && e.key !== 'Enter')) return;
     e.preventDefault();
     act();
   });
@@ -229,14 +228,14 @@ function connect() {
     },
     tap(e) {
       $('#tip').hidden = true;
-      if (choosingStand) {
+      if (choosingStand()) {
         const spot = spotAt(e);
         if (!spot) return;
-        askStand(false);
+        $('#stand').hidden = true;
         walk(...spot);
       } else if (!tapped(e)) tap(e);
     },
-    double: () => busy() || tapTwice(),
+    double: (e) => tapped(e) || tapTwice(),
   });
   canvas.addEventListener('pointerdown', () => ($('#tip').hidden = true), { once: true });
   $('#card-close').onclick = () => {

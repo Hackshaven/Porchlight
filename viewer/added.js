@@ -247,7 +247,7 @@ function openItem(which, id) {
     refresh().then(panel);
   }
   const [x, y] = local(area, f.geometry.coordinates);
-  aim(new T.Vector3(x, y, height(now, x, y) + 14));
+  aim(new T.Vector3(x, y, height(now, x, y) + 14), { x, y, r: 6, h: 0 });
   addedCard(l, f);
   [...$('#marks').children].find((m) => m.f === f)?.classList.add('sel');
 }

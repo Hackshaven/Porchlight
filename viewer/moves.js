@@ -1,7 +1,7 @@
 // Fingers and mouse on the picture. The map works like the ones people already have on their
 // phones: one finger drags the ground, two fingers zoom and turn it, and a double tap goes to a spot.
 // While walking, a drag looks around instead (walk.js).
-import { canvas, calm, distance, drag, groundUnder, hold, pivot, shift, turnAt, zoomAt } from './scene.js';
+import { calm, canvas, distance, drag, groundUnder, hold, pivot, shift, stage, turnAt, zoomAt } from './scene.js';
 
 /** How far a finger may slip and still be tapping, in pixels. */
 const SLIP = 8;
@@ -14,6 +14,8 @@ const down = new Map();
 let act = null;
 /** Whether this touch can still be a tap: one finger that has hardly moved. */
 let still = false;
+/** Whether it has moved, so that a pin under the finger isn't opened by letting go. */
+let slipped = false;
 /** The spot of ground that is being dragged. */
 let held = null;
 /** Two fingers as they were a moment ago, and how far they have come since they went down. */
@@ -43,16 +45,23 @@ export function listen(on) {
     }
   };
 
-  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-  canvas.addEventListener('pointerdown', (e) => {
+  stage.addEventListener('contextmenu', (e) => e.preventDefault());
+  // The pins are buttons on top of the picture. A drag may start on one, but a tap on one is the pin's own.
+  stage.addEventListener('pointerdown', (e) => {
     hold();
-    canvas.setPointerCapture(e.pointerId);
-    down.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, turns: e.button === 2 || e.ctrlKey || e.shiftKey || e.metaKey });
+    slipped = false;
+    const pin = Boolean(e.target.closest('button'));
+    if (!pin) canvas.setPointerCapture(e.pointerId);
+    down.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, pin, turns: e.button === 2 || e.ctrlKey || e.shiftKey || e.metaKey });
     still = down.size === 1;
     begin();
   });
 
-  canvas.addEventListener('pointermove', (e) => {
+  stage.addEventListener('click', (e) => {
+    if (slipped) e.stopPropagation();
+  }, { capture: true });
+
+  stage.addEventListener('pointermove', (e) => {
     const p = down.get(e.pointerId);
     if (!p) return;
     const [dx, dy] = [e.clientX - p.x, e.clientY - p.y];
@@ -60,6 +69,8 @@ export function listen(on) {
     p.y = e.clientY;
     if (still && Math.hypot(p.x - p.x0, p.y - p.y0) < SLIP) return;
     still = false;
+    if (p.pin && !slipped) canvas.setPointerCapture(e.pointerId);
+    slipped = true;
     if (on.walker) return void (down.keys().next().value === e.pointerId && on.walker.look(dx, dy));
     if (down.size === 2) return void (paired ||= requestAnimationFrame(two)); // once both fingers have reported where they are
     if (down.size > 2) return;
@@ -71,7 +82,7 @@ export function listen(on) {
   const up = (e) => {
     const p = down.get(e.pointerId);
     if (!down.delete(e.pointerId)) return;
-    if (e.type === 'pointerup' && still && !p.turns) {
+    if (e.type === 'pointerup' && still && !p.turns && !p.pin) {
       const twice = last && e.timeStamp - last.t < 380 && Math.hypot(p.x - last.x, p.y - last.y) < 34;
       last = twice ? null : { x: p.x, y: p.y, t: e.timeStamp };
       if (twice) on.double(e);
@@ -80,8 +91,8 @@ export function listen(on) {
     still = false;
     begin();
   };
-  canvas.addEventListener('pointerup', up);
-  canvas.addEventListener('pointercancel', up);
+  stage.addEventListener('pointerup', up);
+  stage.addEventListener('pointercancel', up);
 
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();

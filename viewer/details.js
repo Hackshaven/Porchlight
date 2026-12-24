@@ -4,6 +4,7 @@ import { addedCard, leave, sectionTools } from './added.js';
 import { $, day, el, feet, money, since } from './dom.js';
 import { linesOf } from './fence.js';
 import { footprint, inside, local, onPolygon, singles, standsOn, toPath, toSegment } from './geo.js';
+import { middle } from './labels.js';
 import { flagOf, here, valueOf } from './layers.js';
 import { aim, cam, canvas, centered, distance, distanceFor, draw, drawTwice, fly, makeRoom, marks, nextSubject, reshadow } from './scene.js';
 import { area, layerOf, layers, map, now } from './state.js';
@@ -16,6 +17,7 @@ import { LISTS_DISAGREE, compareKey, listById, nameOn } from './treelists.js';
 function clearTrees(line, keep) {
   if (!line && !now.cleared) return;
   now.cleared = Boolean(line);
+  now.parted = null; // walk.js looks again at which crowns to leave out
   for (const m of now.wood) {
     const matrices = m.instanceMatrix.array;
     m.userData.all ??= matrices.slice();
@@ -37,6 +39,7 @@ const unpick = () => marks.querySelectorAll('.sel').forEach((m) => m.classList.r
 
 export function shut() {
   leave();
+  $('#stand').hidden = true;
   $('#card').hidden = true;
   $('#card-body').replaceChildren(); // the page is laid out differently while there is a form in the card
   makeRoom();
@@ -50,6 +53,7 @@ export function card(kind, title, rows = [], ...rest) {
   leave();
   clearTrees();
   light();
+  $('#stand').hidden = true;
   $('#card-kind').textContent = kind === title ? '' : kind;
   $('#card-title').textContent = title;
   const list = el('dl', { className: 'facts' });
@@ -129,6 +133,10 @@ export function section(f) {
   const flags = layers.find((l) => l.flags);
   const set = flagOf(flags, f);
   unpick();
+  if (!nextSubject()) {
+    const [x, y] = middle(f);
+    aim(null, { x, y, r: 6, h: 1.5 });
+  }
   const rows = [
     ['Condition', flags && valueOf(flags, f)],
     ['What they saw', set?.note],

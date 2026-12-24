@@ -13,7 +13,7 @@ const PACE = 5;
 const FAR = 70;
 
 const box = $('#map');
-/** Where the visitor stands, which way they face (0 is north, clockwise) and how far up they look, in radians. */
+/** Where the visitor stands, which way they face (0 is north, clockwise) and how far up they look, in radians, and `from`, how far away the camera was before. */
 let me = null;
 export const walking = () => Boolean(me);
 
@@ -59,9 +59,9 @@ function openNear(x, y) {
 const SKY = new T.Color('#cfe0ea');
 let plain; // the flat land the community seems to stand on, so there is a horizon
 
-/** The crowns the visitor is standing in, by mesh. They are left out, so nobody looks at the inside of a tree. */
-const parted = new Map();
+/** Leaves out the crowns the visitor is standing in, so nobody looks at the inside of a tree. */
 function part(on) {
+  const parted = (now.parted ??= new Map());
   for (const m of now.crowns) {
     const near = on ? m.userData.list.flatMap((t, i) => (t.lo < 3.5 && Math.hypot(t.x - me.x, t.y - me.y) < t.r + 0.8 ? [i] : [])) : [];
     if (near.join() === (parted.get(m) || '')) continue;
@@ -92,7 +92,7 @@ function lens() {
 
 /** House numbers and pins show only from close by, when nothing is in the way, and hang at about door height. */
 const readable = (m, v) => {
-  if (!m.classList.contains('num') && !m.classList.contains('dot') && !m.classList.contains('here')) return false;
+  if (!['num', 'dot', 'here', 'cross'].some((c) => m.classList.contains(c))) return false;
   const d = Math.hypot(v.x - me.x, v.y - me.y);
   if (d > FAR || !clear([me.x, me.y], [v.x, v.y], 9)) return false;
   v.z = Math.min(v.z, height(now, v.x, v.y) + 3.4);
@@ -112,7 +112,7 @@ function tellWhere() {
 export async function walk(x, y, way = facing(), pitch = 0) {
   const spot = openNear(x, y);
   if (me) return go(...spot, way, pitch);
-  const from = { far: distance(), look: cam.position.clone().sub(ctl.target) };
+  const from = distance();
   const [dx, dy] = ahead(way);
   await fly(spot[0] + dx * 8, spot[1] + dy * 8, 22, [-dx, -dy, 0.45], EYES);
   me = { x: spot[0], y: spot[1], way, pitch, from };
@@ -131,6 +131,7 @@ export async function walk(x, y, way = facing(), pitch = 0) {
   lookThrough(readable);
   pose();
   tellWhere();
+  canvas.focus({ preventScroll: true }); // the button that was pressed is gone by now
 }
 
 /** Which way the camera faces over the map. */
@@ -165,7 +166,8 @@ export function rise() {
   if (!me) return;
   const { x, y, from } = me;
   ctl.dispatchEvent({ type: 'leave' });
-  fly(x, y, Math.min(170, Math.max(70, from.far)), undefined, 0);
+  fly(x, y, Math.min(170, Math.max(70, from)), undefined, 0);
+  canvas.focus({ preventScroll: true });
 }
 
 /** Stands a few steps back from something, on the side the visitor sees now, where nothing is in the way. */
