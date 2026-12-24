@@ -6,6 +6,7 @@
 import packJson from './generated/pack.json' with { type: 'json' };
 import type { Pack } from './types.ts';
 import type { Database } from './db.ts';
+import { playRecording } from './recordings.ts';
 import { customPage, explorer, hasForms, notFound, paint, porch } from './render.ts';
 import { canKeepToBoard, deskUser, mayOpenDesk, staffList, type AccessSettings, type DeskUser } from './access.ts';
 import { FEED_PATH, feedFor } from './feeds.ts';
@@ -431,6 +432,9 @@ function boardHttp(pack: Pack, env: Env): BoardHttp {
       // A header takes plain letters only; the page shows the whole name.
       const plain = name.normalize('NFKD').replace(/[^A-Za-z0-9 ._()-]/g, '').trim() || file.kind;
       return object ? fileResponse(object, file, `${plain}.${extensionFor(file.content_type)}`) : refused(404, 'File not found.');
+    },
+    async play(recording, range) {
+      return (await playRecording(env.FILES!, recording, range, FILE_HEADERS)) || refused(404, 'The recording was not found.');
     },
     notFound: () => privateHtml(notFound(pack), 404),
     download: (body, filename, type, inline = false) =>
