@@ -359,6 +359,33 @@ test('nothing private comes back from any tool', async () => {
   assert.match(all, /CHECKEDMINUTES[\s\S]*APPROVEDMINUTES|APPROVEDMINUTES[\s\S]*CHECKEDMINUTES/, 'the open ones do');
 });
 
+test('notes about collections or a lawyer stay out, and a search can\'t find what was taken out', async () => {
+  const env = await filled();
+  const next = async (text: string) => {
+    await updateItem(env.DB, 'project', 'G-1', { next: text }, staff);
+    return (await call(env, 'list_projects', { show: 'all' })).data.projects.find((p: { id: string }) => p.id === 'G-1').next_step;
+  };
+  for (const text of ['Collections update: review the account at lot 4.', 'Ask the collection agency for a report.', 'The lawyer called.', 'They may be sued.', 'A hardship request came in.']) assert.equal(await next(text), LEFT_OUT, text);
+  for (const text of ['Move trash collection to Fridays.', 'Pay the pump invoice.']) assert.equal(await next(text), text);
+  const led = async (lead: string) => (await call(env, 'list_projects', { show: 'all', lead })).data.projects.map((p: { id: string }) => p.id);
+  assert.deepEqual(await led('casey'), ['L-1']);
+  for (const lead of ['pat@', 'example.org']) assert.deepEqual(await led(lead), [], lead);
+});
+
+test('old decisions and minutes are found however many came after', async () => {
+  const env = await filled();
+  const old = (await env.DB.prepare("SELECT id FROM board_minutes WHERE status = 'approved'").first<{ id: number }>())!.id;
+  const at = '2026-01-01T00:00:00Z';
+  env.DB.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 520)
+    INSERT INTO board_decisions (decided_on, text, result, created_at, created_by) SELECT '2030-01-01', 'Later ' || i, 'Passed', '${at}', '${staff}' FROM n`);
+  await addDecision(env.DB, { decided_on: '2019-05-01', text: 'An early one.', result: 'Passed', vote: null, project_id: null, source: null }, staff);
+  const found = (await call(env, 'list_decisions', { from: '2019-01-01', to: '2019-12-31' })).data;
+  assert.deepEqual([found.count, found.decisions[0].text], [1, 'An early one.']);
+  const last = (await env.DB.prepare('SELECT meeting_id AS id FROM board_minutes WHERE id = ?').bind(old).first<{ id: string }>())!.id;
+  for (let i = 0; i < 201; i++) await addMinutes(env.DB, { meetingId: last, details: { time: '', place: '', present: '', absent: '', ended: '', next: '' }, text: 'x', by: 'person' }, staff);
+  assert.match((await call(env, 'get_minutes', { id: old })).data.text, /APPROVEDMINUTES/);
+});
+
 test('a wrong question gets words the agent can use', async () => {
   const env = await filled();
   for (const [name, args, want] of [
@@ -399,6 +426,9 @@ test('staff see what agents read, without the words they searched for', async ()
     { who: staff, client: 'ExampleApp', tool: 'search_documents', about: '', times: 1 },
   ]);
 
+  // The page keeps to 90 days even when no agent has come by since.
+  await env.DB.prepare("INSERT INTO agent_reads (day, who, client, tool, about, last_at) VALUES ('2020-01-01', 'old@example.org', '', 'list_projects', '', '2020-01-01T00:00:00Z')").run();
+
   const odd = await send(env, modern('tools/call', { name: 'get_project', arguments: { id: '<b>1</b>' } }, '<script>alert(1)</script>'), { headers: modernHeaders('tools/call', 'get_project') });
   assert.equal(odd.status, 200);
   const open = (path: string, e: Env = env) => handle(new Request(`https://hoa.example.org${path}`), e, pack, undefined, { who: staff, canAct: true });
@@ -427,5 +457,10 @@ test("if a read can't be noted, nothing is read", async () => {
 
 test('emails and phone numbers come out of notes, and addresses on the web stay', () => {
   assert.equal(withoutContacts('Call 555-0142 or write pat.reed@example.org.'), 'Call [contact removed] or write [contact removed].');
+  for (const number of ['303-555-0142', '(303) 555-0142', '(303)555-0142', '303.555.0142', '3035550142', '303 555 0142', '(303) 555 0142', '303-555 0142', '303\u2011555\u20110142', '303 \u2013 555 \u2013 0142', '+1 303 555 0142', '1-303-555-0142']) {
+    assert.equal(withoutContacts(`Call ${number}, or not.`), 'Call [contact removed], or not.', number);
+  }
+  assert.equal(withoutContacts('See https://forms.example.org/f?from=pat@example.org&id=3035550142'), 'See https://forms.example.org/f?from=[contact removed]&id=3035550142');
+  assert.equal(withoutContacts('$1,303,555,0142 for 120 homes, 2026-12-24 to 2027-01-15, lots 101 102 103'), '$1,303,555,0142 for 120 homes, 2026-12-24 to 2027-01-15, lots 101 102 103');
   assert.equal(withoutContacts('Bids: https://files.example.org/d/555-0142 due 2027-02-01, $4,500'), 'Bids: https://files.example.org/d/555-0142 due 2027-02-01, $4,500');
 });

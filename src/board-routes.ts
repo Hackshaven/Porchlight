@@ -148,7 +148,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
   if (path === AGENTS) {
     if (!agents) return http.notFound();
     if (isPost) return http.refused(405, 'Nothing to send here.');
-    return http.page(agentsPage(pack, ctx, agents, await listReads(db)));
+    return http.page(agentsPage(pack, ctx, agents, await listReads(db, pack, now)));
   }
 
   if (path === '/desk/board/feedback') {

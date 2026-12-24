@@ -20,8 +20,8 @@ The agent connects to an address of its own, such as `https://agents.example.org
 
 **Notes need care.** People type what they like into a project's next step or a calendar date's notes. Two rules run over a project, a calendar date and a decision before an agent sees them:
 
-- Emails and phone numbers become `[contact removed]`.
-- A box that mentions an attorney, a lawsuit, a lien, collections or a closed session is left out whole. The agent is told that a director can read it in the board room.
+- Emails and phone numbers become `[contact removed]`, and so does any other ten-digit number.
+- A box that mentions an attorney or lawyer, a lawsuit, a lien, collections, a hardship or a closed session is left out whole. The agent is told that a director can read it in the board room.
 
 Rules like these miss things. An owner's name isn't caught, and neither is a sensitive matter in plain words. Keep both out of the notes, or archive the project.
 

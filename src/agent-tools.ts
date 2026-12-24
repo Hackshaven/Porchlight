@@ -11,7 +11,7 @@ import { calendarEntries, changesFor, columnLabel, columnsFor, getItem, isMeetin
 import { dayOf, daysBetween, dueDate, today } from './clocks.ts';
 import { getDocument, pageText, searchLibrary } from './library.ts';
 import { ToolProblem, type Tool } from './mcp.ts';
-import { listMinutes, meetingFor, type MinutesRow } from './minutes.ts';
+import { getMinutes, listMinutes, meetingFor, type MinutesRow } from './minutes.ts';
 import { packetsFor } from './packets.ts';
 import { soundsPrivate, withoutContacts } from './private-text.ts';
 import { timeZoneOf } from './requests.ts';
@@ -27,9 +27,15 @@ export interface AgentContext {
 /** What stands where the board's words sound like a closed session's. */
 export const LEFT_OUT = '[left out: this may be about a legal or collections matter. A director can read it in the board room.]';
 
+/**
+ * More words that keep a box from agents. Leaving out too much costs little, since a director can still
+ * read it. "Collection" alone is as often about trash or leaves.
+ */
+const PRIVATE_TOO = /\b(?:collections|collection (?:accounts?|actions?|agency|agencies|cases?|letters?|matters?|notices?|process)|lawyers?|legal advice|sued|suing|hardship|garnish\w*|arrears)\b/i;
+
 /** The board's own words, as an agent may read them. */
 function shown<T extends string | null>(text: T): T | string {
-  return text && (soundsPrivate(text) ? LEFT_OUT : withoutContacts(text));
+  return text && (soundsPrivate(text) || PRIVATE_TOO.test(text) ? LEFT_OUT : withoutContacts(text));
 }
 
 const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
@@ -143,7 +149,8 @@ export const AGENT_TOOLS: Tool<AgentContext>[] = [
       const show = String(args.show || 'open');
       const lead = String(args.lead || '').trim().toLowerCase();
       const projects = (await listItems(c.db, 'project')).filter((p) => {
-        if (lead && !(p.owner || '').toLowerCase().includes(lead)) return false;
+        // Only what an agent can see: a search must not find out what was taken out.
+        if (lead && !(shown(p.owner) || '').toLowerCase().includes(lead)) return false;
         const group = statusGroup(c.pack, p.status);
         return show === 'all' || (show === 'open' ? group !== 'done' : group === show);
       });
@@ -233,8 +240,7 @@ export const AGENT_TOOLS: Tool<AgentContext>[] = [
     },
     async run(args, c) {
       const [from, to] = [dayIn(args, 'from'), dayIn(args, 'to')];
-      const found = (await listDecisions(c.db, args.project === undefined ? {} : { project: String(args.project) }))
-        .filter((d) => (!from || d.decided_on >= from) && (!to || d.decided_on <= to));
+      const found = await listDecisions(c.db, { from: from || undefined, to: to || undefined, project: args.project === undefined ? undefined : String(args.project) });
       return { count: found.length, ...(found.length > MOST_DECISIONS ? { note: `Only the latest ${MOST_DECISIONS} are here. Ask for fewer days.` } : {}), decisions: found.slice(0, MOST_DECISIONS).map(decisionLine) };
     },
   },
@@ -256,7 +262,7 @@ export const AGENT_TOOLS: Tool<AgentContext>[] = [
     input: { id: { type: 'integer', description: 'The number from list_minutes.' } },
     required: ['id'],
     async run(args, c) {
-      const m = (await listMinutes(c.db)).find((x) => x.id === args.id);
+      const m = await getMinutes(c.db, Number(args.id));
       if (!m) throw new ToolProblem('There are no minutes with that number. list_minutes has them all.');
       if (!mayRead(m)) throw new ToolProblem('Those minutes are still a draft someone is checking, so agents can\'t read them yet.');
       return { ...minutesLine(c, m, await allDates(c.db)), details: Object.fromEntries(Object.entries(m.details).filter(([, v]) => v).map(([k, v]) => [k, withoutContacts(v)])), text: withoutContacts(m.text) };

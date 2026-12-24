@@ -100,8 +100,16 @@ const CONTACT = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?<![\d-])(?:\+?1[-. ])?(?:\(\d{3}
  */
 const SPOKEN_NUMBER = /(?<![\d$-] ?|[.,])(?:\+?1[-. ]?)?(?:\(\d{3}\) ?\d{3} \d{4}|\d{3} \d{3} \d{4}|\d{10})(?!,?\d)/g;
 
-/** Takes out emails and phone numbers, and leaves web addresses whole. */
-export const withoutContacts = (text: string) => text.replace(new RegExp(String.raw`https?:\/\/[^\s<>"]+|${CONTACT.source}`, 'g'), (found) => (/^https?:/.test(found) ? found : CONTACT_REMOVED));
+const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+/** Ten digits however they're spaced, with the long hyphens a word processor puts in. */
+const ANY_NUMBER = /(?<![\d$.,])(?:\+?1[-. ]?)?\(?\d{3}\)?[-./ \u00a0\u2010-\u2015]{0,3}\d{3}[-. \u00a0\u2010-\u2015]{0,3}\d{4}(?!,?\d)/g;
+const LINK_OR_CONTACT = new RegExp(String.raw`https?:\/\/[^\s<>"]+|${CONTACT.source}|${ANY_NUMBER.source}`, 'g');
+
+/**
+ * Takes out emails and phone numbers from words that leave the site. It would rather take out an invoice's
+ * number than leave a phone's. A web address keeps its digits, which are often a file's ID.
+ */
+export const withoutContacts = (text: string) => text.replace(LINK_OR_CONTACT, (found) => (/^https?:/.test(found) ? found.replace(EMAIL, CONTACT_REMOVED) : CONTACT_REMOVED));
 
 function takeAddresses(text: string, count: () => void): string {
   return text.replace(ADDRESS, (all, number: string, first: string, second: string | undefined, street: string | undefined) => {

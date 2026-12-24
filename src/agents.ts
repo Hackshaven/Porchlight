@@ -81,18 +81,21 @@ function aboutOf(tool: string, params: unknown): string {
   return found.filter(Boolean).join(' ').replace(/[^\w .,-]+/g, ' ').slice(0, 100);
 }
 
+const dropOld = (db: Database, day: string) => db.prepare('DELETE FROM agent_reads WHERE day < ?').bind(dueDate(day, -READS_KEPT_DAYS, 'calendar'));
+
 async function noteRead(db: Database, pack: Pack, r: Pick<AgentRead, 'who' | 'client' | 'tool' | 'about'>, now: Date): Promise<void> {
   const day = today(timeZoneOf(pack), now);
   const at = stamp(now);
   await db.batch([
     db.prepare(`INSERT INTO agent_reads (day, who, client, tool, about, last_at) VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT (day, who, client, tool, about) DO UPDATE SET times = times + 1, last_at = excluded.last_at`).bind(day, r.who, r.client, r.tool, r.about, at),
-    db.prepare('DELETE FROM agent_reads WHERE day < ?').bind(dueDate(day, -READS_KEPT_DAYS, 'calendar')),
+    dropOld(db, day),
   ]);
 }
 
-/** What agents read, latest first. */
-export async function listReads(db: Database, limit = READS_SHOWN + 1): Promise<AgentRead[]> {
+/** What agents read, latest first. Old lines go here too, for when no agent has come by since. */
+export async function listReads(db: Database, pack: Pack, now: Date, limit = READS_SHOWN + 1): Promise<AgentRead[]> {
+  await dropOld(db, today(timeZoneOf(pack), now)).run();
   return (await db.prepare('SELECT day, who, client, tool, about, times, last_at FROM agent_reads ORDER BY day DESC, last_at DESC LIMIT ?').bind(limit).all<AgentRead>()).results;
 }
 

@@ -676,12 +676,20 @@ export async function addDecision(db: Database, d: Omit<DecisionRow, 'id' | 'cre
   return row!.id;
 }
 
-export async function listDecisions(db: Database, filter: { on?: string; project?: string } = {}): Promise<DecisionRow[]> {
+export async function listDecisions(db: Database, filter: { on?: string; from?: string; to?: string; project?: string } = {}): Promise<DecisionRow[]> {
   const where = ['removed_at IS NULL'];
   const binds: string[] = [];
   if (filter.on) {
     where.push('decided_on = ?');
     binds.push(filter.on);
+  }
+  if (filter.from) {
+    where.push('decided_on >= ?');
+    binds.push(filter.from);
+  }
+  if (filter.to) {
+    where.push('decided_on <= ?');
+    binds.push(filter.to);
   }
   if (filter.project) {
     where.push('project_id = ?');
