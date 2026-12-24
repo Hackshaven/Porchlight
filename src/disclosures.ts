@@ -243,8 +243,14 @@ export interface MeetingMinutes {
 const FURTHEST = ['draft', 'checked', 'approved'];
 
 /** The meetings of the year before, up to today, with where each one's minutes stand. */
-export function lastYearsMinutes(list: DisclosureList, year: number, day: string, meetings: BoardItem[], minutes: MinutesRow[]): MeetingMinutes[] {
+export async function lastYearsMinutes(db: Database, list: DisclosureList, year: number, day: string, meetings: BoardItem[]): Promise<MeetingMinutes[]> {
   const [from, to] = [yearStart(list, year - 1), yearStart(list, year)];
+  // Found by the meeting's day, because listMinutes stops at the newest 200.
+  const minutes = (await db
+    .prepare(`SELECT m.id, m.meeting_id, m.status FROM board_minutes m JOIN board_items i ON i.kind = 'date' AND i.id = m.meeting_id
+      WHERE m.removed_at IS NULL AND i.on_date >= ? AND i.on_date < ? ORDER BY m.id DESC`)
+    .bind(from, to)
+    .all<Pick<MinutesRow, 'id' | 'meeting_id' | 'status'>>()).results;
   return meetings
     .filter((m) => m.on_date && m.on_date >= from && m.on_date < to && m.on_date <= day)
     .sort((a, b) => a.on_date!.localeCompare(b.on_date!))
@@ -281,22 +287,32 @@ export function disclosuresCsv(v: YearView): string {
 
 /** Days before the deadline that the front page starts to say so. */
 const CARD_AHEAD = 60;
+const CARDS = 3;
 
+/**
+ * A card for each year that's due soon or late, until someone writes down that owners have it. A late
+ * one stays when work on the next year begins. Years before the first one the board kept here have none.
+ */
 export async function disclosureNeeds(db: Database, pack: Pack, day: string): Promise<Need[]> {
   const list = disclosureList(pack);
   if (!list) return [];
-  const v = await yearView(db, list, workingYear(list, day));
-  const left = daysBetween(day, v.due);
-  if (v.shared?.shared_on || left > CARD_AHEAD) return [];
-  const { done, missing, unseen } = countItems(v.items);
-  const rest = [missing ? `${missing} still needed` : '', unseen ? `${unseen} not looked at yet` : ''].filter(Boolean).join(', ');
-  return [{
-    tone: left < 0 ? 'late' : left <= 21 ? 'soon' : 'info',
-    label: left < 0 ? `Was due ${dayLabel(v.due)}` : `Due ${dayLabel(v.due)}`,
-    title: `Give owners the ${v.label} disclosures`,
-    text: `${done} of ${v.items.length} ready${rest ? `, ${rest}` : ''}. ${left < 0 ? 'If owners have them, write down the day.' : ''}`.trim(),
-    href: `/desk/board/records/${v.year}`,
-    action: 'See the list',
-    when: v.due,
-  }];
+  const given = new Set((await db.prepare('SELECT year FROM disclosure_years WHERE shared_on IS NOT NULL').all<{ year: number }>()).results.map((r) => r.year));
+  const last = workingYear(list, day);
+  const years: number[] = [];
+  for (let y = Math.min(last, ...(await yearsKept(db))); y <= last; y++) if (!given.has(y) && daysBetween(day, dueOn(list, y)) <= CARD_AHEAD) years.push(y);
+  const views = await Promise.all(years.slice(-CARDS).map((y) => yearView(db, list, y)));
+  return views.map((v): Need => {
+    const left = daysBetween(day, v.due);
+    const { done, missing, unseen } = countItems(v.items);
+    const rest = [missing ? `${missing} still needed` : '', unseen ? `${unseen} not looked at yet` : ''].filter(Boolean).join(', ');
+    return {
+      tone: left < 0 ? 'late' : left <= 21 ? 'soon' : 'info',
+      label: left < 0 ? `Was due ${dayLabel(v.due)}` : `Due ${dayLabel(v.due)}`,
+      title: `Give owners the ${v.label} disclosures`,
+      text: `${done} of ${v.items.length} ready${rest ? `, ${rest}` : ''}. ${left < 0 ? 'If owners have them, write down the day.' : ''}`.trim(),
+      href: `/desk/board/records/${v.year}`,
+      action: 'See the list',
+      when: v.due,
+    };
+  });
 }

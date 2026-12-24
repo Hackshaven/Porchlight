@@ -233,7 +233,7 @@ function requestList(pack: Pack, ctx: BoardContext, views: RecordsView[]): strin
     const write = v.row || !ctx.canAct ? '' : `<a class="btn outline" href="${REQUESTS}/new?from=${encodeURIComponent(number)}">Write down the answer<span class="sr"> to ${e(number)}</span></a>`;
     const when = v.outcome === 'open'
       ? v.due ? `Answer due ${dayLabel(v.due)}, ${daysAway(daysBetween(ctx.today, v.due))}` : ''
-      : v.answered ? `Answered ${dayLabel(v.answered)}, ${tookWords(pack, v.took!)}${v.late ? ', after the deadline' : ''}` : '';
+      : v.took !== null ? `Answered ${dayLabel(v.answered!)}, ${tookWords(pack, v.took)}${v.late ? ', after the deadline' : ''}` : v.answered ? `Withdrawn ${dayLabel(v.answered)}` : '';
     const asked = `Asked ${dayLabel(v.asked)}${came ? `, ${CAME_WORDS[came]}` : ''}`;
     return `<li><h3>${link}</h3><div class="side">${outcomeBadge(v)}${write}</div><div class="rest"><p>${e([asked, when].filter(Boolean).join('. '))}.</p>${number || who ? `<p class="meta">${e([number, who].filter(Boolean).join(', '))}</p>` : ''}</div></li>`;
   }).join('');
@@ -258,16 +258,17 @@ export function requestsPage(pack: Pack, ctx: BoardContext, views: RecordsView[]
   const rest = views.filter((v) => v.outcome !== 'open' && v.asked.startsWith(year));
   const all = [...new Set([ctx.today.slice(0, 4), ...views.map((v) => v.asked.slice(0, 4))])].sort().reverse();
   const y = recordsYear(pack, views, year);
+  const off = archived.filter((r) => r.asked_on.startsWith(year)).length;
   const add = ctx.canAct ? `<a class="btn" href="${REQUESTS}/new">Write one down</a>` : '';
   const inner = `<div class="titlebar"><h1>Records requests</h1><div class="actions">${add}${views.length ? `<a class="btn outline" href="${REQUESTS}.csv">Download as a spreadsheet</a>` : ''}</div></div>
 <p>Owners can ask in writing to see the association's records.${clock ? ` They get an answer within ${clockWords(clock)}.` : ''} Requests sent on this site show here by themselves. Write down the ones that come by email, by letter or in person.</p>
 <section aria-labelledby="h-open"><h2 id="h-open">Waiting for an answer</h2>${open.length ? requestList(pack, ctx, open) : '<p>None right now.</p>'}</section>
 <section aria-labelledby="h-year"><h2 id="h-year">${e(year)} in numbers</h2>${years(all, year, (x) => `${REQUESTS}?year=${x}`)}
 <p>For the annual meeting. It names nobody.</p><blockquote class="card" style="margin:0 0 16px">${e(yearWords(pack, y))}</blockquote>
-${y.closed ? `<p class="callout">${y.closed} ${y.closed === 1 ? 'was' : 'were'} closed on the desk with no answer written down here. Add ${y.closed === 1 ? 'it' : 'them'} so the numbers are right.</p>` : ''}
+${y.closed ? `<p class="callout">${y.closed} ${y.closed === 1 ? 'was' : 'were'} closed on the desk with no answer written down here. Add ${y.closed === 1 ? 'it' : 'them'} so the numbers are right.</p>` : ''}${off ? `<p class="meta">Not counted: ${off} that ${off === 1 ? 'was' : 'were'} taken off the log.</p>` : ''}
 ${rest.length ? requestList(pack, ctx, rest) : ''}</section>
 ${rulesCard(pack)}
-${archived.length ? `<details><summary>Archived (${archived.length})</summary><ul>${archived.map((r) => `<li><a href="${requestHref(r.id)}">${e(clip(r.what, 100))}</a>, ${e(dayLabel(r.asked_on))}</li>`).join('')}</ul></details>` : ''}`;
+${archived.length ? `<details><summary>Taken off the log (${archived.length})</summary><p>Added by mistake, or twice. The year in numbers doesn't count them.</p><ul>${archived.map((r) => `<li><a href="${requestHref(r.id)}">${e(clip(r.what, 100))}</a>, ${e(dayLabel(r.asked_on))}</li>`).join('')}</ul></details>` : ''}`;
   return recordsShell(pack, ctx, 'requests', 'Records requests', inner);
 }
 
@@ -318,7 +319,7 @@ export function requestPage(pack: Pack, ctx: BoardContext, v: RecordsView, value
   const facts = [
     fact('Asked', `${e(dayLabel(r.asked_on))}${under([r.who || '', r.came ? CAME_WORDS[r.came] : ''].filter(Boolean).join(', '))}`),
     v.due && v.outcome === 'open' ? fact('Answer due', `${e(dayLabel(v.due))}${under(daysAway(daysBetween(ctx.today, v.due)))}`) : '',
-    fact('Answered', v.answered ? `${e(dayLabel(v.answered))}${under(`${tookWords(pack, v.took!)}${v.late ? `, after the deadline of ${dayLabel(v.due!)}` : ''}`)}` : ''),
+    v.outcome === 'withdrawn' ? fact('Withdrawn', e(dayLabel(v.answered!))) : fact('Answered', v.took !== null ? `${e(dayLabel(v.answered!))}${under(`${tookWords(pack, v.took)}${v.late ? `, after the deadline of ${dayLabel(v.due!)}` : ''}`)}` : ''),
     fact(recordsLabel('gave'), e(r.gave || '')),
     reasons.length || r.held_note ? fact('Held back', `${reasons.length ? reasonList(reasons) : ''}${under(r.held_note || '')}`) : '',
     fact(recordsLabel('fee'), r.fee_cents === null ? '' : e(money(r.fee_cents))),
@@ -328,9 +329,10 @@ export function requestPage(pack: Pack, ctx: BoardContext, v: RecordsView, value
   ].join('');
   const still = v.request && v.request.status !== 'closed' && v.outcome !== 'open' ? `<p class="callout"><a href="/desk/r/${e(v.request.id)}">${e(v.request.id)}</a> is still open on the desk. Close it there too, so its deadline stops.</p>` : '';
   const form = ctx.canAct ? `<section aria-labelledby="h-edit"><h2 id="h-edit">Change this</h2>${problemsBox(o.problems || [])}${requestForm(pack, values, here, 'Save', r.revision, Boolean(r.request_id))}</section>` : '';
-  const archive = ctx.canAct ? `<div class="actions"><form method="post" action="${here}"><input type="hidden" name="form-action" value="${r.archived ? 'restore' : 'archive'}"><button class="btn outline" type="submit">${r.archived ? 'Bring back to the list' : 'Archive this'}</button></form></div>` : '';
+  const archive = ctx.canAct ? `<section aria-labelledby="h-off"><h2 id="h-off">${r.archived ? 'Off the log' : 'Added by mistake?'}</h2><p>${r.archived ? "The year in numbers doesn't count it." : "Take it off the log, and the year in numbers won't count it. Its history stays, and you can bring it back. Leave a finished request where it is."}</p>
+<form method="post" action="${here}"><input type="hidden" name="form-action" value="${r.archived ? 'restore' : 'archive'}"><button class="btn outline" type="submit">${r.archived ? 'Bring back to the log' : 'Take it off the log'}</button></form></section>` : '';
   const inner = `<p class="label"><a href="${REQUESTS}">Records requests</a></p><h1>${e(clip(r.what, 120))}</h1>
-<p>${outcomeBadge(v)}${r.archived ? ' <span class="badge done">Archived</span>' : ''}</p>
+<p>${outcomeBadge(v)}${r.archived ? ' <span class="badge done">Off the log</span>' : ''}</p>
 ${o.saved ? '<p role="status" class="callout">Saved.</p>' : ''}${still}
 ${claim ? `<p class="callout">It came by certified mail. Without an answer, the owner can claim money from ${e(dayLabel(claim))}.</p>` : ''}
 <dl class="facts">${facts}</dl>

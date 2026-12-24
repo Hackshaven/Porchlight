@@ -1,4 +1,4 @@
-import { CLIMATE_SECTIONS, DISCLOSURE_FROM, FIELD_TYPES, LIBRARY_KINDS, SPOTS, TEXT_FROM, type BoardPack, type DisclosureItem, type DisclosureWay, type FieldType, type FormDef, type FormField, type HoldReason, type LibraryManifest, type OnlyWhen, type Pack, type WeatherPack, type Who } from './types.ts';
+import { CLIMATE_SECTIONS, DISCLOSURE_FROM, FIELD_TYPES, LIBRARY_KINDS, SPOTS, TEXT_FROM, type BoardPack, type DisclosureItem, type DisclosureWay, type FieldType, type FormDef, type FormField, type HoldReason, type LibraryManifest, type OnlyWhen, type Pack, type RecordsRequestRules, type WeatherPack, type Who } from './types.ts';
 import { ABOUT_KEYS, FORM_MAX, perHome } from './forms.ts';
 import { readAnswerFile } from './answers.ts';
 import { pagePictures } from './art.ts';
@@ -202,13 +202,10 @@ export function validatePack(pack: Pack): string[] {
     const { disclosures, requests } = pack.law;
     if (disclosures) {
       if (!wholeDays(disclosures.days) || !str(disclosures.citation)) errors.push('the law pack\'s disclosures need days and a citation');
-      for (const link of [disclosures.link, requests?.link]) if (link !== undefined && !/^https:\/\//.test(link)) errors.push(`law link "${link}" must start with https://`);
       errors.push(...itemProblems('law disclosures', disclosures.items, []), ...wayProblems('law disclosures', disclosures.ways));
     }
-    if (requests) {
-      if (!str(requests.citation)) errors.push('the law pack\'s rules for records requests need a citation');
-      for (const r of [...(requests.may || []), ...(requests.must || [])] as HoldReason[]) if (!SLUG.test(String(r?.id)) || !str(r.label)) errors.push(`law records request reason "${r?.id}" needs an id and a label`);
-    }
+    if (requests) errors.push(...requestProblems(requests));
+    for (const link of [disclosures?.link, requests?.link]) if (link !== undefined && !/^https:\/\//.test(String(link))) errors.push(`law link "${link}" must start with https://`);
   }
   return errors;
 }
@@ -245,8 +242,27 @@ function itemProblems(where: string, items: unknown, known: string[]): string[] 
 
 function wayProblems(where: string, ways: unknown): string[] {
   if (!Array.isArray(ways) || ways.length > 8) return [`${where}: ways must be a list of up to 8`];
-  const errors = (ways as Array<DisclosureWay | null>).filter((w) => !w || !SLUG.test(String(w.id)) || !str(w.label) || w.label.length > 120 || (w.about !== undefined && !str(w.about))).map((w) => `${where}: way "${w?.id}" needs an id and a label of 120 characters or fewer`);
+  const errors = (ways as Array<DisclosureWay | null>).filter((w) => !w || !str(w.id) || !SLUG.test(w.id) || !str(w.label) || w.label.length > 120 || (w.about !== undefined && !str(w.about))).map((w) => `${where}: way "${w?.id}" needs an id and a label of 120 characters or fewer`);
   if (new Set((ways as DisclosureWay[]).map((w) => w?.id)).size < ways.length) errors.push(`${where}: two ways have the same id`);
+  return errors;
+}
+
+/** Checks a law pack's rules for answering records requests. */
+function requestProblems(r: RecordsRequestRules): string[] {
+  const errors: string[] = [];
+  if (!str(r.citation)) errors.push("the law pack's rules for records requests need a citation");
+  if (r.rules !== undefined && (!Array.isArray(r.rules) || !r.rules.every(str))) errors.push('law records requests: rules must be a list of sentences');
+  if (r.certified !== undefined && (!isGroup(r.certified) || !wholeDays(r.certified.days) || !str(r.certified.text))) errors.push('law records requests: certified needs days and a text');
+  const seen = new Set<string>();
+  for (const key of ['may', 'must'] as const) {
+    const reasons: unknown = r[key] ?? [];
+    if (!Array.isArray(reasons)) errors.push(`law records requests: ${key} must be a list of reasons`);
+    else for (const x of reasons as Array<Partial<HoldReason> | null>) {
+      if (!x || !str(x.id) || !SLUG.test(x.id) || !str(x.label) || (x.short !== undefined && !str(x.short))) errors.push(`law records request reason "${x?.id}" needs an id and a label`);
+      else if (seen.has(x.id)) errors.push(`law records request reason "${x.id}" is listed twice`);
+      else seen.add(x.id);
+    }
+  }
   return errors;
 }
 

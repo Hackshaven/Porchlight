@@ -88,6 +88,17 @@ test('settings with mistakes are named when the pack is built', () => {
   assert.match(problems({ items: [{ id: 'a', group: 'A', label: 'A' }, { id: 'a', group: 'A', label: 'A' }] }), /listed twice/);
   assert.match(problems({ sources: { minutes: 'Bylaws' } }), /sources can have/);
   assert.match(problems({ ways: [{ id: 'Web page', label: 'On a web page' }] }), /way "Web page" needs an id/);
+  assert.match(problems({ ways: [{ label: 'By mail' }] }), /way "undefined" needs an id/);
+
+  const law = (requests: unknown) => validatePack({ ...pack, law: { ...pack.law!, requests: { ...pack.law!.requests!, ...(requests as object) } } }).join('\n');
+  assert.equal(law({}), '');
+  assert.match(law({ may: [{ label: 'Bids' }] }), /reason "undefined" needs an id/);
+  assert.match(law({ may: [null] }), /reason "undefined" needs an id/);
+  assert.match(law({ must: { id: 'bids', label: 'Bids' } }), /must must be a list of reasons/);
+  assert.match(law({ may: [{ id: 'personal', label: 'Bids' }] }), /reason "personal" is listed twice/);
+  assert.match(law({ rules: 'In writing.' }), /rules must be a list/);
+  assert.match(law({ certified: { text: 'They can claim money.' } }), /certified needs days/);
+  assert.match(law({ link: 'http://example.org/law' }), /must start with https/);
 });
 
 test('staff say where each thing stands, and the page counts it', async () => {
@@ -184,6 +195,10 @@ test('the minutes item lists last year\'s meetings and how far each one\'s minut
   assert.match(page, /Meeting M-1[\s\S]*?Checked, not approved yet[\s\S]*Meeting M-2[\s\S]*?None here/);
   assert.match(page, /approved minutes for 0 of 2/);
   assert.doesNotMatch(page, /Meeting M-3|Mail the budget<\/td>/);
+
+  const later = await meeting('M-4', `${y}-01-02`);
+  for (let i = 0; i < 201; i++) await addMinutes(db, { meetingId: later, details, text: 'Said.', by: 'person' }, staff);
+  assert.match(await text(env, `${RECORDS}/${y}/minutes`), /Meeting M-1[\s\S]*?Checked, not approved yet/, 'however many newer minutes there are');
 });
 
 test('how they were given to owners is written down, with a notice to copy', async () => {
@@ -224,9 +239,22 @@ test('the front page says when the disclosures are due and not given yet', async
   assert.equal((await boardSummary(db, withRecords(undefined), '2028-03-20')).needs.some((n) => /disclosures/.test(n.title)), false, 'the pages are off');
 });
 
+test('a late year stays on the front page after work on the next one begins', async () => {
+  const db = testDatabase();
+  const cards = async (on: string) => (await boardSummary(db, pack, on)).needs.filter((n) => /disclosures/.test(n.title)).map((n) => [n.href.slice(-4), n.tone]);
+  assert.deepEqual(await cards('2027-10-01'), [], "years before anything was written down here aren't chased");
+  await saveItem(db, 2027, 'budget', null, { state: 'ready', links: '', note: '' }, staff);
+  assert.equal(workingYear(list, '2027-10-01'), 2028);
+  assert.deepEqual(await cards('2027-10-01'), [['2027', 'late']]);
+  assert.deepEqual(await cards('2028-02-15'), [['2027', 'late'], ['2028', 'info']]);
+  assert.deepEqual(await cards('2028-10-01'), [['2027', 'late'], ['2028', 'late']], 'a year that nobody opened is late too');
+  await saveShare(db, list, 2027, null, { shared_on: '2027-04-10', way: 'mail', place: '', told_on: '', note: '' }, staff);
+  assert.deepEqual(await cards('2028-10-01'), [['2028', 'late']]);
+});
+
 const REQUEST = { asked_on: day(-20), who: 'Pat Example', what: 'The insurance policies', came: 'email', outcome: 'given', answered_on: day(-15), gave: 'Copies by email.' };
 
-test('a records request is written down, changed and archived', async () => {
+test('a records request is written down, changed, and taken off the log', async () => {
   const env = envWithDb();
   const made = await post(env, `${REQUESTS}/new`, REQUEST);
   assert.equal(made.headers.get('location'), `${REQUESTS}/1?saved=1`);
@@ -245,7 +273,9 @@ test('a records request is written down, changed and archived', async () => {
   assert.equal(await updateRecords(env.DB!, pack, row, { ...row, note: 'x' }, staff), false);
 
   await post(env, `${REQUESTS}/1`, { 'form-action': 'archive' });
-  assert.match(await text(env, REQUESTS), /Archived \(1\)/);
+  const without = await text(env, `${REQUESTS}?year=${REQUEST.asked_on.slice(0, 4)}`);
+  assert.match(without, /Taken off the log \(1\)/);
+  assert.match(without, /Not counted: 1 that was taken off the log/, 'the numbers say what they leave out');
   assert.equal((await recordsViews(env.DB!, pack, now)).length, 0);
   await post(env, `${REQUESTS}/1`, { 'form-action': 'restore' });
   assert.deepEqual((await changesFor(env.DB!, 'records', '1')).map((c) => c.what).filter((w) => w !== 'changed'), ['restored', 'archived', 'added']);
@@ -334,6 +364,13 @@ test('the records spreadsheet has the logged ones and the ones from the site', a
   const [heads, ...rows] = parseCsv(file);
   const cell = (r: string[], h: string) => r[heads.indexOf(h)];
   assert.deepEqual(rows.map((r) => [cell(r, 'Request'), cell(r, 'What they asked for'), cell(r, 'The answer'), cell(r, 'In time')]), [['D-0001', '=1+1', 'Not answered yet', ''], ['', 'The insurance policies', 'They got everything they asked for', 'Late']]);
+
+  await post(env, `${REQUESTS}/1`, { ...REQUEST, 'form-seen': '1', outcome: 'withdrawn', answered_on: day(-1) });
+  const [, ...after] = parseCsv(await text(env, `${REQUESTS}.csv`));
+  assert.equal(cell(after[1], 'In time'), '', 'one that was withdrawn has no answer to be in time');
+  const page = await text(env, `${REQUESTS}/1`);
+  assert.match(page, new RegExp(`Withdrawn</dt><dd>${dayLabel(day(-1))}`));
+  assert.doesNotMatch(page, /<dt>Answered/);
 });
 
 test('a viewer reads the pages without a form, and a pack without records has none of them', async () => {
