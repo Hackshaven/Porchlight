@@ -24,7 +24,7 @@ Bylaws rarely change. For things like that, one press says that last year's answ
 
 **Giving them to owners** records the day, how, and where. For a web page, owners also have to be told its address, so the page asks for the day that went out until someone writes it down. **Words for a notice to owners** lists what is ready, to copy into an email or a letter.
 
-The front page of the board room has a card from 60 days before the deadline until someone writes down that owners have them.
+The front page of the board room has a card from 60 days before the deadline until someone writes down that owners have them. A late year keeps its card after work on the next one begins. Years before the first one with something written down here get none, so a board that starts this year isn't chased about the past.
 
 ## Records requests
 
@@ -35,6 +35,8 @@ Requests sent [on the site](requests.md) show here by themselves, with the deadl
 When something was held back, the form offers the law pack's reasons: what the association has to hold back, and what it may. Name the records in the notes without saying what is in them.
 
 **The year in numbers** says how many requests came, how many had an answer in time, and why anything was held back, in a few sentences to read out at the annual meeting. It names nobody. A request that was closed on the desk with no answer written down here is counted apart, so the numbers don't claim more than they know.
+
+Finished requests stay on the log. **Take it off the log** is for one that was added by mistake, or twice: the numbers stop counting it, and the page says how many were left out that way.
 
 A request written down here gets a card on the front page two weeks before its answer is due. One from the site has a clock on the desk, which already has a card. Where the law sets a cost for leaving a certified letter unanswered, the card and the request say from which day.
 
@@ -94,6 +96,6 @@ Laws change. Before a new year's list is used, check the sections it cites, and 
 
 ## Where it's kept
 
-What the board writes down lives in the records database (`migrations/0023_records.sql`), never in the pack or in git: `disclosure_items` (one row for each thing and year), `disclosure_years` (how a year's were given to owners) and `records_requests`. Each has the same history and stop when two people save at once as projects have, with its changes in `board_changes`. A request can be archived, and nothing is deleted.
+What the board writes down lives in the records database (`migrations/0023_records.sql`), never in the pack or in git: `disclosure_items` (one row for each thing and year), `disclosure_years` (how a year's were given to owners) and `records_requests`. Each has the same history and stop when two people save at once as projects have, with its changes in `board_changes`. A request can be taken off the log (`archived`), and nothing is deleted.
 
 The reading and saving is in `src/disclosures.ts` and `src/records.ts`, and the pages in `src/pages-records.ts`. The demo's samples, in `demo/records.ts`, are made up.

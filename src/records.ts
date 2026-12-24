@@ -191,7 +191,7 @@ export async function updateRecords(db: Database, pack: Pack, was: RecordsRow, r
   return done[done.length - 1].results.length > 0;
 }
 
-/** Moves one off the list, or back. Nothing is deleted. */
+/** Takes one that was added by mistake off the log, so it isn't counted, or puts it back. Nothing is deleted. */
 export async function archiveRecords(db: Database, id: number, archived: boolean, actor: string, now = new Date()): Promise<void> {
   const at = stamp(now);
   const [to, from] = archived ? [1, 0] : [0, 1];
@@ -223,7 +223,7 @@ export interface RecordsView {
   /** 'closed' is one that was closed on the desk with no answer written down here. */
   outcome: Outcome | 'closed';
   answered: string | null;
-  /** How long the answer took, counted as the deadline is. */
+  /** How long the answer took, counted as the deadline is. Null for one that was withdrawn, which got none. */
   took: number | null;
   /** The answer came after the deadline, or it's past and there's none yet. */
   late: boolean;
@@ -243,17 +243,17 @@ function viewOf(pack: Pack, day: string, row: RecordsRow | null, request: SiteRe
   const outcome = row ? row.outcome : request!.status === 'closed' ? 'closed' : 'open';
   const answered = row?.answered_on || null;
   const clock = recordsClock(pack);
-  const took = answered === null ? null : clock?.dayKind === 'business' ? businessDays(asked, answered) : daysBetween(asked, answered);
-  const late = Boolean(due && (outcome === 'open' ? day > due : answered && outcome !== 'withdrawn' && answered > due));
+  const took = answered === null || outcome === 'withdrawn' ? null : clock?.dayKind === 'business' ? businessDays(asked, answered) : daysBetween(asked, answered);
+  const late = Boolean(due && (outcome === 'open' ? day > due : took !== null && answered! > due));
   return { row, request, asked, due, outcome, answered, took, late };
 }
 
-/** Every request there is, the newest first. */
+/** Every request on the log, the newest first. */
 export async function recordsViews(db: Database, pack: Pack, day: string): Promise<RecordsView[]> {
   const rows = (await db.prepare('SELECT * FROM records_requests').all<RecordsRow>()).results;
   const sent = (await db.prepare(SITE).all<SiteRequest>()).results;
   const logged = rows.filter((r) => !r.archived).map((r) => viewOf(pack, day, r, sent.find((s) => s.id === r.request_id) || null));
-  // One that was archived here stays off the list, wherever it came from.
+  // One that was taken off the log stays off, wherever it came from.
   const waiting = sent.filter((s) => !rows.some((r) => r.request_id === s.id)).map((s) => viewOf(pack, day, null, s));
   return [...logged, ...waiting].sort((a, b) => b.asked.localeCompare(a.asked) || (b.row?.id || 0) - (a.row?.id || 0));
 }
@@ -293,7 +293,7 @@ export interface RecordsYear {
 export function recordsYear(pack: Pack, views: RecordsView[], year: string): RecordsYear {
   const of = views.filter((v) => v.asked.startsWith(year));
   const n = (test: (v: RecordsView) => boolean) => of.filter(test).length;
-  const answered = (v: RecordsView) => Boolean(v.answered) && v.outcome !== 'withdrawn';
+  const answered = (v: RecordsView) => v.took !== null;
   const held = new Set(of.flatMap((v) => heldIds(v.row?.held || null)));
   return {
     year, asked: of.length, inTime: n((v) => answered(v) && !v.late), late: n((v) => answered(v) && v.late), open: n((v) => v.outcome === 'open'), closed: n((v) => v.outcome === 'closed'),
@@ -328,7 +328,7 @@ export function recordsCsv(pack: Pack, views: RecordsView[]): string {
       v.request?.id || v.row?.request_id || '',
       // Days stay as 2027-03-04, which spreadsheets read as dates.
       ...RECORDS_FIELDS.map(([key]) => (key.endsWith('_on') ? values[key] : key === 'outcome' && v.outcome === 'closed' ? 'Closed, with no answer written down' : shownRecords(pack, key, values[key]))),
-      v.due || '', v.answered && v.due ? (v.late ? 'Late' : 'In time') : '',
+      v.due || '', v.took !== null && v.due ? (v.late ? 'Late' : 'In time') : '',
     ];
   });
   return toCsv([['Request', ...RECORDS_FIELDS.map(([, label]) => label), 'Answer due', 'In time'], ...rows]);

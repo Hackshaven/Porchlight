@@ -8,7 +8,6 @@ import type { BoardContext } from './pages-board.ts';
 import { changesFor, isMeeting, listItems, STALE_EDIT } from './board.ts';
 import { dayOf } from './clocks.ts';
 import { listDocuments } from './library.ts';
-import { listMinutes } from './minutes.ts';
 import { timeZoneOf } from './requests.ts';
 import {
   canCarry, carried, DISCLOSURE, disclosureList, disclosuresCsv, itemValues, lastYearsMinutes, readItem, readShare, saveItem, saveShare, sharedIn, workingYear, yearsKept, yearView,
@@ -69,7 +68,7 @@ async function itemRoutes(form: FormData | null, url: URL, db: Database, pack: P
     const whole = url.searchParams.get('history') === 'all';
     const fresh = problems.length ? (await load()).items.find((v) => v.item.id === id)! : item;
     const meetings = item.item.from === 'minutes'
-      ? lastYearsMinutes(list, year, ctx.today, [...(await listItems(db, 'date')), ...(await listItems(db, 'date', true))].filter((d) => isMeeting(pack, d)), await listMinutes(db))
+      ? await lastYearsMinutes(db, list, year, ctx.today, [...(await listItems(db, 'date')), ...(await listItems(db, 'date', true))].filter((d) => isMeeting(pack, d)))
       : undefined;
     const changes = await changesFor(db, DISCLOSURE, `${year}/${id}`, whole ? 0 : undefined);
     return http.page(itemPage(pack, ctx, list, year, fresh, { docs: await listDocuments(db), changes, meetings, problems, values: values || itemValues(fresh.row), wholeHistory: whole }), status);
