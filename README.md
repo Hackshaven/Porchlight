@@ -21,6 +21,7 @@ The code is the same for every community. Everything that makes a site about one
 **For the board and the manager**
 
 - A [staff desk](docs/requests.md) for requests, with clocks for legal deadlines, and a sign-in for a manager that opens requests and nothing else.
+- [An AI's suggestions](docs/requests.md#an-ais-suggestions): how to sort a request, and a draft reply from the community's own documents. Nothing goes out until someone posts it.
 - A [review screen](docs/reviews.md) for exterior changes, from "is it complete?" to the decision letter, with the rules that apply and similar past decisions.
 - A [board room](docs/board.md) with projects, deadlines, meetings, decisions, vendor contracts and price history. It reads the [manager's monthly reports](docs/reports.md), puts a meeting's packet on one page, shows the [budget, reserves and insurance](docs/money.md), and keeps [what owners get each year and their requests to see records](docs/records.md).
 - [Minutes](docs/minutes.md) drafted from a transcript, each note beside the words that were said, and a private inbox for forwarded email and recordings.
