@@ -18,7 +18,7 @@ Two lists decide who gets in, and someone has to be on both:
 1. **The Access policy** says who may sign in: Zero Trust, **Access controls**, **Applications**, the site's application, its policy.
 2. **`STAFF_EMAILS`** (the whole desk) or **`REQUEST_STAFF_EMAILS`** (requests and nothing else) says what they can open: **Workers & Pages**, the Worker, **Settings**, **Variables and Secrets**. Cloudflare never shows the current value, so you type the whole list again.
 
-When someone leaves, take them off both. Taking them off the second closes the desk to them the next time they load a page. Then:
+When someone leaves, take them off both. The second closes the desk to them at once. Someone already signed in can still see pages outside the desk until that sign-in ends, unless you edit the application and choose **Revoke existing tokens**, which signs everyone out. Then:
 
 - Turn off any live calendar link they made, at `/desk/board/calendar/links`.
 - If AI agents are on, take them off that application's policy too ([agents.md](agents.md)).
