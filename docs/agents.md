@@ -65,7 +65,7 @@ Do these in order. Until the last step nothing answers.
 
 5. **Check it.** `curl -i -X POST https://agents.example.org/mcp` should answer 401 with a `WWW-Authenticate` header that names `resource_metadata`. A redirect to a sign-in page means Managed OAuth is off. Then connect one agent and look for it on the AI agents page.
 
-The hostname answers agents and nothing else: every other path is not found. The app checks the sign-in itself, so a mistake in the Access setup doesn't open it. It stays off if `AGENT_ACCESS_AUD` is missing or the same as `ACCESS_AUD`, or if there's no board room.
+The hostname answers agents and nothing else: every other path is not found, except the site's own pictures and scripts (`/art/` and the map viewer), which hold nothing private and sit behind the same sign-in. The app checks the sign-in itself, so a mistake in the Access setup doesn't open it. It stays off if `AGENT_ACCESS_AUD` is missing or the same as `ACCESS_AUD`, or if there's no board room.
 
 To turn it off, take `AGENT_HOST` and the route out and deploy, and delete the Access application. To stop one person's agent, take them off that application's policy and revoke their sessions there.
 
