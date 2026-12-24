@@ -3,3 +3,6 @@
 DEV_STAFF_EMAIL=manager@example.org
 # Put the same email here too to see the desk as someone who opens requests only (docs/requests.md).
 # REQUEST_STAFF_EMAILS=manager@example.org
+# Try the address for AI agents at http://127.0.0.1:8787/mcp, with the site at http://localhost:8787 (docs/agents.md).
+# AGENT_HOST=127.0.0.1
+# AGENT_ACCESS_AUD=local

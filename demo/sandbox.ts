@@ -210,6 +210,9 @@ export class DemoSandbox {
       AI_MODEL: this.env.AI_MODEL,
       FORM_LIMIT: this.env.FORM_LIMIT,
       ASK_LIMIT: this.env.ASK_LIMIT,
+      // Shows the page about agents. The demo never answers at this made-up hostname, so none can connect.
+      AGENT_HOST: 'agents.example.org',
+      AGENT_ACCESS_AUD: 'made-up',
     };
   }
 
@@ -269,6 +272,7 @@ export class DemoSandbox {
       return row ? SIDES.deskRequest(`/r/${row.token}`, Boolean(row.board_only)) : SIDES.desk;
     }
     if (path === '/desk') return SIDES.deskHome;
+    if (path === '/desk/board/agents') return SIDES.agents;
     return path.startsWith('/desk/') ? SIDES.desk : '';
   }
 }

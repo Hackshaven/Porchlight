@@ -7,9 +7,10 @@ import { bodyHtml, packAnswers, plainBody, saveVersions } from '../src/answers.t
 import { addItem } from '../src/board.ts';
 import { handle, type Env } from '../src/index.ts';
 import { addMinutes, minutesTopics, type MinutesDetails } from '../src/minutes.ts';
-import { renderMarkdown } from '../src/markdown.ts';
+import { messageHtml, messageText, renderMarkdown } from '../src/markdown.ts';
 import { addPacket, summaryBlocks } from '../src/packets.ts';
 import type { Pack } from '../src/types.ts';
+import { applyStaffAction, createRequest } from '../src/requests.ts';
 import { testDatabase } from './helpers/d1.ts';
 
 const pack = JSON.parse(readFileSync(new URL('../src/generated/pack.json', import.meta.url), 'utf8')) as Pack;
@@ -33,6 +34,18 @@ They come in *that night*.
 Write to office@example.org or see https://example.org/bins.
 `;
 
+const REPLY = `Hi Dana,
+Please send **two** things:
+- the roof layout
+- a photo of [the sign](/library/signs)
+
+3. Then we meet.
+4. Then we write back.
+
+| not | a table |
+# not a heading
+Questions? See https://example.org/help or write to [the office](mailto:office@example.org).`;
+
 const { nodes: n, marks: m } = KINDS.article.schema;
 const say = (text: string, ...looks: Array<keyof typeof m>) => KINDS.article.schema.text(text, looks.map((k) => m[k].create(k === 'link' ? { href: '/rules' } : null)));
 const article = (...blocks: any[]) => KINDS.article.write(n.doc.create(null, blocks));
@@ -44,6 +57,7 @@ test('opening a text and saving it changes nothing', () => {
   const texts: Array<[Format, string]> = [
     ['article', ANSWER], ['article', ''], ['article', '\n\n  Odd   spaces \r\n\r\n\r\n- a\n-  b\n'], ['article', 'A lone * and `tick, 5\\*3'],
     ['links', '[Rules 3](/library/rules/3)\n\nBoard policy  \n'],
+    ['message', REPLY], ['message', '# 5*3\r\n1. a\n1. b\n\n\n4. c\n  Thanks,\nCasey \n'],
     ['minutes', SAMPLE_MINUTES], ['minutes', '##Trees\n•  A bid came in.\n\n\n!Motion to wait.\nplain words\n'],
     ['summary', '# Trees\n- One bid (p. 3) [check: the price]\n! Pick a bid (p. 3)\n'],
     ...packAnswers(pack).answers.flatMap((a): Array<[Format, string]> => [['article', a.body], ['links', a.sources.join('\n')]]),
@@ -136,6 +150,50 @@ test('a typed address becomes one the pages will link to, or none', () => {
   for (const typed of ['', 'rules', 'http://example.org', 'javascript:alert(1)', ' JaVaScRiPt:alert(1)', 'data:text/html,x', '//example.org', 'https:///x']) assert.equal(linkTo(typed), null, typed);
 });
 
+// ---- Replies and notes on a request
+
+test('a reply keeps its lines and its numbers, and has no headings or tables', () => {
+  assert.equal(messageHtml(REPLY), [
+    '<p>Hi Dana,<br>Please send <strong>two</strong> things:</p>',
+    '<ul><li>the roof layout</li><li>a photo of <a href="/library/signs">the sign</a></li></ul>',
+    '<ol start="3"><li>Then we meet.</li><li>Then we write back.</li></ol>',
+    '<p>| not | a table |<br># not a heading<br>Questions? See <a href="https://example.org/help">https://example.org/help</a> or write to <a href="mailto:office@example.org">the office</a>.</p>',
+  ].join('\n'));
+  assert.equal(messageHtml('3. Fences\n7. Paint'), '<ol start="3"><li>Fences</li></ol>\n<ol start="7"><li>Paint</li></ol>', 'numbers stay as typed');
+  assert.equal(messageHtml('Hi\n9007199254740992. Page'), '<p>Hi<br>9007199254740992. Page</p>', 'a number too long to count from is text');
+  assert.equal(messageHtml('999999999. a\n1000000000. b'), '<ol start="999999999"><li>a</li></ol>\n<p>1000000000. b</p>');
+  assert.equal(messageHtml('<b>no</b> [x](javascript:alert(1)) 5\\*3\\*2'), '<p>&lt;b&gt;no&lt;/b&gt; x) 5*3*2</p>');
+});
+
+test('the editor shows a reply the way its page does', () => {
+  const same = (html: string) => html.replace(/<br>/g, '</p><p>').replace(/\n/g, '');
+  for (const text of [REPLY, '1. a\n1. b\n2. c', 'one\n\n\ntwo\n- *x*\n* y\nthree', '0. zero', '2026. A year']) {
+    assert.equal(KINDS.message.look(KINDS.message.read(text)).replace(/\n/g, ''), same(messageHtml(text)), text);
+  }
+  const s = KINDS.message.schema;
+  const list = s.nodes.ordered_list.create({ start: 3 }, ['a', 'b'].map((t) => s.nodes.list_item.create(null, s.nodes.paragraph.create(null, s.text(t)))));
+  const line = (t: string) => s.nodes.paragraph.create(null, s.text(t));
+  assert.equal(KINDS.message.write(s.topNodeType.create(null, [line('# 3 | 4'), list, line('5. five')])), '# 3 | 4\n\n3. a\n4. b\n\n5\\. five');
+});
+
+test('an email has the same reply, with whole addresses', () => {
+  const site = 'https://hoa.example.org';
+  assert.equal(messageText(REPLY, site), `Hi Dana,
+Please send two things:
+
+- the roof layout
+- a photo of the sign (https://hoa.example.org/library/signs)
+
+3. Then we meet.
+4. Then we write back.
+
+| not | a table |
+# not a heading
+Questions? See https://example.org/help or write to the office (office@example.org).`);
+  assert.equal(messageHtml('See [this](/faq/a?b=1&c=2), [that](#h) and [it](https://example.org/)', site), '<p>See <a href="https://hoa.example.org/faq/a?b=1&amp;c=2">this</a>, that and <a href="https://example.org/">it</a></p>');
+  assert.equal(messageText('AT&T says "<3" & [a **b**](tel:5550142)', site), 'AT&T says "<3" & a b (5550142)');
+});
+
 // ---- Minutes and summaries
 
 test('the minutes and summaries read the same in the editor as on their pages', () => {
@@ -184,15 +242,18 @@ test('only a staff page with a box for it runs the editor', async () => {
   const details = { time: '', place: '', present: 'Riley, President', absent: '', ended: '', next: '' } as MinutesDetails;
   await addMinutes(db, { meetingId: meeting!, details, text: SAMPLE_MINUTES, by: 'person' }, staff);
   await addPacket(db, { meetingId: meeting!, summary: '# Trees\n- One bid (p. 1)', docs: [], source: null, by: 'person' }, staff);
+  const { id: request, token } = await createRequest(db, pack, { kind: 'maintenance', title: 'Loose gutter', body: 'It *rattles*.', urgency: 'routine' } as Parameters<typeof createRequest>[2]);
+  await applyStaffAction(db, pack, request, staff, { action: 'reply', text: 'Thanks. **Tuesday** it is.' });
+  await applyStaffAction(db, pack, request, staff, { action: 'note', text: '- Ask for a ladder' });
   const look = async (path: string) => {
     const res = await handle(new Request(origin + path), env, pack);
     assert.equal(res.status, 200, path);
     const body = await res.text();
-    return { scripts: [...body.matchAll(/<script[^>]*>/g)].map((x) => x[0]), boxes: [...body.matchAll(/ data-editor="(\w+)"/g)].map((x) => x[1]), csp: res.headers.get('content-security-policy')! };
+    return { body, scripts: [...body.matchAll(/<script[^>]*>/g)].map((x) => x[0]), boxes: [...body.matchAll(/ data-editor="(\w+)"/g)].map((x) => x[1]), csp: res.headers.get('content-security-policy')! };
   };
   const pages: Record<string, string[]> = {
     '/desk/answers/new': ['article', 'links'], [`/desk/board/minutes/new?meeting=${meeting}&by=hand`]: ['minutes'], '/desk/board/minutes/1': ['minutes'],
-    [`/desk/board/packets/new?meeting=${meeting}&by=hand`]: ['summary'], '/desk/board/packets/1': ['summary'],
+    [`/desk/board/packets/new?meeting=${meeting}&by=hand`]: ['summary'], '/desk/board/packets/1': ['summary'], [`/desk/r/${request}`]: ['message'],
   };
   for (const [path, boxes] of Object.entries(pages)) {
     const page = await look(path);
@@ -201,9 +262,13 @@ test('only a staff page with a box for it runs the editor', async () => {
     assert.ok(page.scripts.includes(`<script type="module" src="/editor/${js}">`), path);
     assert.match(page.csp, /script-src 'self'/, path);
   }
-  for (const path of ['/desk/answers', '/desk/board', '/desk/board/minutes', '/faq', '/faq/suggest']) {
+  for (const path of ['/desk/answers', '/desk/board', '/desk/board/minutes', '/faq', '/faq/suggest', '/desk', `/r/${token}`]) {
     const page = await look(path);
     assert.deepEqual([page.boxes, page.scripts], [[], []], path);
     assert.match(page.csp, /script-src 'none'/, path);
   }
+  // Staff's words have their look on both pages. What the sender wrote stays as typed, and a note stays with staff.
+  const [theirs, desk] = [(await look(`/r/${token}`)).body, (await look(`/desk/r/${request}`)).body];
+  for (const page of [theirs, desk]) assert.ok(page.includes('<p>Thanks. <strong>Tuesday</strong> it is.</p>') && page.includes('It *rattles*.'));
+  assert.ok(desk.includes('<ul><li>Ask for a ladder</li></ul>') && !theirs.includes('ladder'));
 });

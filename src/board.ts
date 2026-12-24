@@ -5,6 +5,7 @@ import type { Database, Statement } from './db.ts';
 import type { BoardColumn, Pack } from './types.ts';
 import { dayOf, daysBetween, dueDate, wallTime } from './clocks.ts';
 import { CsvError, parseCsv, toCsv } from './csv.ts';
+import { contractLabel, contractViews, listContracts, type ContractView } from './contracts.ts';
 import type { CalendarEvent } from './ics.ts';
 import { dayLabel, listWords, monthLabel } from './findings.ts';
 import { openMinutes } from './minutes.ts';
@@ -439,9 +440,12 @@ export async function setArchived(db: Database, kind: ItemKind, id: string, arch
   ]);
 }
 
+/** What a change can be to: a project, a calendar date or a vendor contract (contracts.ts). */
+export type ChangeKind = ItemKind | 'contract';
+
 export interface ChangeRow {
   id: number;
-  kind: ItemKind;
+  kind: ChangeKind;
   item_id: string;
   at: string;
   actor: string;
@@ -453,7 +457,7 @@ export interface ChangeRow {
 }
 
 /** An item's changes, newest first: the latest `limit`, or all of them when `limit` is 0. */
-export async function changesFor(db: Database, kind: ItemKind, id: string, limit = HISTORY_SHOWN + 1): Promise<ChangeRow[]> {
+export async function changesFor(db: Database, kind: ChangeKind, id: string, limit = HISTORY_SHOWN + 1): Promise<ChangeRow[]> {
   const sql = `SELECT * FROM board_changes WHERE kind = ? AND item_id = ? ORDER BY at DESC, id DESC${limit ? ' LIMIT ?' : ''}`;
   const q = db.prepare(sql);
   return (await (limit ? q.bind(kind, id, limit) : q.bind(kind, id)).all<ChangeRow>()).results;
@@ -672,12 +676,20 @@ export async function addDecision(db: Database, d: Omit<DecisionRow, 'id' | 'cre
   return row!.id;
 }
 
-export async function listDecisions(db: Database, filter: { on?: string; project?: string } = {}): Promise<DecisionRow[]> {
+export async function listDecisions(db: Database, filter: { on?: string; from?: string; to?: string; project?: string } = {}): Promise<DecisionRow[]> {
   const where = ['removed_at IS NULL'];
   const binds: string[] = [];
   if (filter.on) {
     where.push('decided_on = ?');
     binds.push(filter.on);
+  }
+  if (filter.from) {
+    where.push('decided_on >= ?');
+    binds.push(filter.from);
+  }
+  if (filter.to) {
+    where.push('decided_on <= ?');
+    binds.push(filter.to);
   }
   if (filter.project) {
     where.push('project_id = ?');
@@ -872,6 +884,23 @@ function firstSentence(text: string, max = 160): string {
   return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
 }
 
+/** One card for the contracts to act on, however many there are: their own page has the rest. */
+function contractNeed(views: ContractView[]): Need | null {
+  const looks = views.filter((v) => v.look).sort((a, b) => a.look!.when.localeCompare(b.look!.when));
+  if (!looks.length) return null;
+  const [{ contract, look }] = looks;
+  const one = looks.length === 1;
+  return {
+    tone: looks.some((v) => v.look!.tone === 'late') ? 'late' : 'soon',
+    label: one ? look!.label : 'Contracts',
+    title: one ? `${contract.service} contract` : `${looks.length} contracts need a look`,
+    text: one ? `${contract.vendor}. ${look!.text}` : `${looks.slice(0, 4).map((v) => `${v.contract.service}: ${v.look!.label.charAt(0).toLowerCase()}${v.look!.label.slice(1)}`).join('. ')}.${looks.length > 4 ? ` ${looks.length - 4} more.` : ''}`,
+    href: one ? `/desk/board/contracts/${contract.id}` : '/desk/board/contracts',
+    action: one ? 'Open contract' : 'Open the contracts',
+    when: look!.when,
+  };
+}
+
 /** Everything the board room's front page shows, worked out from the records. */
 export async function boardSummary(db: Database, pack: Pack, day: string): Promise<BoardSummary> {
   const projects = (await listItems(db, 'project')).filter((p) => statusGroup(pack, p.status) !== 'done');
@@ -928,6 +957,8 @@ export async function boardSummary(db: Database, pack: Pack, day: string): Promi
       when: d.on_date,
     });
   }
+  const contracts = contractNeed(contractViews(await listContracts(db), day));
+  if (contracts) needs.push(contracts);
   const clocks = await db
     .prepare(`SELECT c.request_id, c.label, c.started_on, c.due_on, r.title FROM clocks c JOIN requests r ON r.id = c.request_id
       WHERE c.stopped_on IS NULL AND r.status <> 'closed' AND c.due_on <= ? ORDER BY c.due_on`)
@@ -1066,14 +1097,16 @@ export async function boardSummary(db: Database, pack: Pack, day: string): Promi
 export async function recentChanges(db: Database, pack: Pack, since: string): Promise<string[]> {
   const lines: Array<{ at: string; text: string }> = [];
   const changes = await db
-    .prepare(`SELECT kind, item_id, what, MAX(at) AS at, GROUP_CONCAT(field) AS fields, COUNT(*) AS n, MAX(via) AS via
+    .prepare(`SELECT kind, item_id, what, MAX(at) AS at, GROUP_CONCAT(field) AS fields, COUNT(*) AS n, MAX(via) AS via,
+        CASE kind WHEN 'contract' THEN (SELECT service FROM board_contracts WHERE id = CAST(item_id AS INTEGER)) END AS service
       FROM board_changes WHERE at >= ? GROUP BY kind, item_id, what ORDER BY at DESC LIMIT 12`)
     .bind(since)
-    .all<{ kind: ItemKind; item_id: string; what: ChangeRow['what']; at: string; fields: string | null; n: number; via: string | null }>();
+    .all<{ kind: ChangeKind; item_id: string; what: ChangeRow['what']; at: string; fields: string | null; n: number; via: string | null; service: string | null }>();
   for (const c of changes.results) {
-    const name = c.kind === 'project' ? c.item_id : 'A calendar date';
+    const name = c.kind === 'project' ? c.item_id : c.kind === 'contract' ? `The ${c.service} contract` : 'A calendar date';
+    const labelOf = (f: string) => (c.kind === 'contract' ? contractLabel(f) : columnLabel(pack, c.kind, f));
     const via = c.via === 'import' ? ' from the spreadsheet' : '';
-    const fields = [...new Set((c.fields || '').split(',').filter(Boolean))].map((f) => columnLabel(pack, c.kind, f).toLowerCase());
+    const fields = [...new Set((c.fields || '').split(',').filter(Boolean))].map((f) => labelOf(f).toLowerCase());
     const text =
       c.what === 'added' ? `${name} was added${via}.`
       : c.what === 'changed' ? `${name}: ${fields.slice(0, 3).join(', ')}${fields.length > 3 ? ' and more' : ''} changed${via}.`

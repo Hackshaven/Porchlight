@@ -23,14 +23,17 @@ import { fromMinutes, minutesRoutes } from './minutes-routes.ts';
 import { dayMarks } from './pages-weather.ts';
 import { notesIn, weatherBetween } from './weather.ts';
 import { weatherRoutes } from './weather-routes.ts';
+import { contractRoutes } from './contract-routes.ts';
 import { filedSection, INBOX } from './pages-intake.ts';
 import { RECORDING_STYLE, recordingSection } from './pages-recordings.ts';
 import { recordingRoutes } from './recording-routes.ts';
 import { recordingLeft, recordingOf, type RecordingRow } from './recordings.ts';
 import { capital, MINUTES, minutesHref, minutesSection } from './pages-minutes.ts';
+import { listReads } from './agents.ts';
+import { agentsPage } from './pages-agents.ts';
 import { createFeed, feedPath, listFeeds, turnOffFeed } from './feeds.ts';
 import {
-  boardHome, calendarPage, datePage, decisionsPage, feedbackPage, feedsPage, importPage, meetingPage, newItemPage, newMeetingPage, projectPage, projectsPage,
+  AGENTS, boardHome, calendarPage, datePage, decisionsPage, feedbackPage, feedsPage, importPage, meetingPage, newItemPage, newMeetingPage, projectPage, projectsPage,
   type BoardContext, type MeetingParts, type ProjectFilter,
 } from './pages-board.ts';
 
@@ -108,7 +111,7 @@ async function meetingParts(db: Database, pack: Pack, ctx: BoardContext, http: B
   };
 }
 
-export async function boardRoutes(request: Request, url: URL, path: string, db: Database, pack: Pack, user: DeskUser, http: BoardHttp, now = new Date(), feeds = false, ai: PacketAi = { log: () => {} }): Promise<Response> {
+export async function boardRoutes(request: Request, url: URL, path: string, db: Database, pack: Pack, user: DeskUser, http: BoardHttp, now = new Date(), feeds = false, ai: PacketAi = { log: () => {} }, agents: string | null = null): Promise<Response> {
   const isPost = request.method === 'POST';
   const staff = user.who;
   const ctx: BoardContext = {
@@ -120,6 +123,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     today: today(timeZoneOf(pack), now),
     feeds,
     inbox: user.canAct ? await countItems(db, staff) : 0,
+    agents,
   };
   const recording = await recordingRoutes(request, url, path, db, pack, ctx, http, now);
   if (recording) return recording;
@@ -138,8 +142,14 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
 
   const report = await reportRoutes(form, url, path, db, pack, ctx, http, ai, now);
   if (report) return report;
-  const own = (await intakeRoutes(form, url, path, db, pack, ctx, http, now)) || (await minutesRoutes(form, url, path, db, pack, ctx, http, ai, now)) || (await weatherRoutes(form, url, path, db, pack, ctx, http, now));
+  const own = (await intakeRoutes(form, url, path, db, pack, ctx, http, now)) || (await minutesRoutes(form, url, path, db, pack, ctx, http, ai, now)) || (await weatherRoutes(form, url, path, db, pack, ctx, http, now)) || (await contractRoutes(form, url, path, db, pack, ctx, http, now));
   if (own) return own;
+
+  if (path === AGENTS) {
+    if (!agents) return http.notFound();
+    if (isPost) return http.refused(405, 'Nothing to send here.');
+    return http.page(agentsPage(pack, ctx, agents, await listReads(db, pack, now)));
+  }
 
   if (path === '/desk/board/feedback') {
     if (isPost) {
@@ -272,7 +282,10 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
       const read = formValues(pack, kind, field, lists(pack, kind, await listItems(db, 'project'), await listItems(db, 'date')), item);
       values = read.values;
       const seen = field('form-seen');
-      problems = read.problems.length ? read.problems : await updateItem(db, kind, id, values, staff, now, seen === null ? undefined : String(seen));
+      // A form opened before someone else's save is said first: the page that comes back carries the
+      // latest version's time, so the next save would go over their changes without a word.
+      const stale = seen !== null && String(seen) !== item.updated_at;
+      problems = stale ? [STALE_EDIT, ...read.problems] : read.problems.length ? read.problems : await updateItem(db, kind, id, values, staff, now, seen === null ? undefined : String(seen));
       if (!problems.length) return http.redirect(`${here}?saved=1`);
     }
     const fresh = await getItem(db, kind, id);

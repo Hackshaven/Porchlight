@@ -408,10 +408,14 @@ export async function getMinutes(db: Database, id: number): Promise<MinutesRow |
   return row ? toMinutes(row) : null;
 }
 
-/** Every meeting's minutes, or one meeting's, newest first. */
-export async function listMinutes(db: Database, meetingId?: string): Promise<MinutesRow[]> {
-  const sql = `SELECT ${COLUMNS} FROM board_minutes WHERE removed_at IS NULL${meetingId === undefined ? '' : ' AND meeting_id = ?'} ORDER BY id DESC LIMIT 200`;
-  return (await db.prepare(sql).bind(...(meetingId === undefined ? [] : [meetingId])).all<Row>()).results.map(toMinutes);
+/** Every meeting's minutes, or one meeting's, newest first, and only those in these states when some are given. */
+export async function listMinutes(db: Database, meetingId?: string, states: Array<MinutesRow['status']> = []): Promise<MinutesRow[]> {
+  const sql = `SELECT ${COLUMNS} FROM board_minutes WHERE removed_at IS NULL${meetingId === undefined ? '' : ' AND meeting_id = ?'}${states.length ? ` AND status IN (${states.map(() => '?').join(', ')})` : ''} ORDER BY id DESC LIMIT 200`;
+  return (await db.prepare(sql).bind(...(meetingId === undefined ? [] : [meetingId]), ...states).all<Row>()).results.map(toMinutes);
+}
+
+export async function countDrafts(db: Database): Promise<number> {
+  return (await db.prepare("SELECT COUNT(*) AS n FROM board_minutes WHERE status = 'draft' AND removed_at IS NULL").first<{ n: number }>())!.n;
 }
 
 /** Minutes the board hasn't approved yet, oldest first. */

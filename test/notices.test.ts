@@ -121,7 +121,13 @@ test('replies, status changes and a started clock email the sender; notes do not
   assert.equal(mailer.sent.length, 1);
   assert.equal(mailer.sent[0].subject, 'Update on your request M-0001');
   assert.match(mailer.sent[0].text, /> Thanks\. The roofer comes Tuesday\.\n> Please move the car\./);
+  assert.match(mailer.sent[0].html, /<p>Thanks\. The roofer comes Tuesday\.<br>Please move the car\.<\/p><\/blockquote>/);
   assert.match(mailer.sent[0].text, /private link from your first email/);
+
+  await post(env, '/desk/r/M-0001', { action: 'reply', text: 'See **rule 5** in [the rules](/library/rules/2):\n\n- <i>white</i> gutters' });
+  const formatted = mailer.sent.pop()!;
+  assert.ok(formatted.html.includes(`<p>See <strong>rule 5</strong> in <a href="${origin}/library/rules/2">the rules</a>:</p>\n<ul><li>&lt;i&gt;white&lt;/i&gt; gutters</li></ul></blockquote>`), formatted.html);
+  assert.ok(formatted.text.includes(`> See rule 5 in the rules (${origin}/library/rules/2):\n> \n> - <i>white</i> gutters`), formatted.text);
 
   await post(env, '/desk/r/M-0001', { action: 'status', status: 'scheduled' });
   assert.equal(mailer.sent.length, 2);

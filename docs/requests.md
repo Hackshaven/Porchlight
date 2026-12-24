@@ -6,7 +6,7 @@ Phase 1 adds requests from owners and residents, a private tracking page for eac
 
 - **`/request`**: a form with no sign-in. The person picks what it's about (a repair, an exterior change, a records request, a question, a concern, or something else), describes it, and may leave a name, email and phone. When the pack has a photo from above, they can also [mark the spot](forms.md#marking-a-spot-on-a-photo) on it, which puts the request on the board's map. A hidden trap field and a same-site check turn away simple spam. A pack can give a kind of request a form of its own, with the right questions for it, such as a repair or an exterior change; see [forms.md](forms.md). Links that bring words with them, such as Ask's "send your question", still open `/request`.
 - **`/r/<link>`**: after sending, the person lands on a private page for that request. The link holds a random secret; the database stores only its SHA-256 hash. The page shows the status, deadlines, replies from staff and the person's own messages, and lets them add details. It never shows contact details or internal notes, is never cached, and sends no referrer.
-- **`/desk`**: open requests, soonest deadline first. Each request page shows everything, including contact details, and lets staff post a reply (shown to the requester), save an internal note, change the status, and start or stop clocks. Every action goes in the audit log with the staff member's email. When the pack has a [3D map](map.md), staff can also say where a request is, and see the open ones on it.
+- **`/desk`**: open requests, soonest deadline first. Each request page shows everything, including contact details, and lets staff post a reply (shown to the requester), save an internal note, change the status, and start or stop clocks. Replies and notes have [buttons](editor.md) for bold, links and lists. Every action goes in the audit log with the staff member's email. When the pack has a [3D map](map.md), staff can also say where a request is, and see the open ones on it.
 
 ## Requests-only sign-ins
 
@@ -94,7 +94,7 @@ With Cloudflare Email Service set up (the `EMAIL` binding and `EMAIL_FROM`, as f
 | New request | Staff | The id, title, kind, urgency and place, and a link to the desk |
 | New message from the sender | Staff | That a message came in, and a link to the desk |
 | Receipt | The sender | Their private tracking link |
-| Update | The sender | A staff reply (quoted), a new status, or a started decision clock |
+| Update | The sender | A staff reply (quoted, with its links and lists), a new status, or a started decision clock |
 
 - **Staff** are `NOTICE_EMAILS` if set, otherwise everyone on `STAFF_EMAILS` and `REQUEST_STAFF_EMAILS` (up to 10 addresses). For a request [only the board](#only-the-board) sees, they are the people who open the whole desk.
 - **The sender** is their account's address if they were signed in (signing in proved they get mail there), otherwise the email typed on the form. Internal notes never send an email.

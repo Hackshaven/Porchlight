@@ -242,3 +242,12 @@ export async function readPage(db: Database, documentId: string, page: number | 
   }
   return results.map((r) => ({ id: r.id, section: r.section, html: marked.has(r.id) ? markedHtml(marked.get(r.id)!) : escapeHtml(r.text) }));
 }
+
+/** The same passages as plain text. Empty when there are none. */
+export async function pageText(db: Database, documentId: string, page: number | null): Promise<string> {
+  const { results } = await db
+    .prepare(`SELECT text FROM library_passages WHERE document_id = ? AND ${page === null ? 'page IS NULL' : 'page = ?'} ORDER BY seq`)
+    .bind(...(page === null ? [documentId] : [documentId, page]))
+    .all<{ text: string }>();
+  return results.map((r) => r.text).join('\n\n');
+}

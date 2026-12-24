@@ -42,6 +42,7 @@ export const SIDES = {
   deskRequest: (link: string, boardOnly: boolean) => `<p>${boardOnly ? "This is what the board sees. The manager's sign-in can't open it." : 'This is what the board and the manager see.'} Post a reply or change the status, then look at the other side.</p><a href="${e(link)}">See what the resident sees</a>`,
   tracking: (id: string) => `<p>This is the private page a resident gets for a request.</p><a href="/desk/r/${e(id)}">Open it on the staff desk</a>`,
   me: '<p>This is what an owner sees after signing in.</p>',
+  agents: '<p>The address and the list here are made up, so no agent can connect to the demo.</p>',
   signin: '<p>On a real site this emails a code. Here you can sign in as a made-up owner, or type any address and read the code on the Emails page.</p><form method="post" action="/demo/signin"><button class="btn" type="submit">Sign in as Jordan Lee</button></form>',
   code: (code: string) => `<p>No email is really sent. The code in this one is <strong>${e(code)}</strong>.</p><a href="/demo/inbox">Read the email</a>`,
 } as const;
@@ -125,6 +126,7 @@ ${helper ? `<li><a href="/ask">Ask ${e(helper)}</a> how tall a fence can be, in 
 ${pack.pages['our-story'] ? '<li>Read <a href="/p/our-story">how the neighborhood got its name</a>, then find its one red tree on <a href="/map">the 3D map</a>.</li>' : ''}
 <li>Turn <a href="/map">the 3D map</a> around, then open <a href="/desk/map">the board's version</a>, which adds a tree bid and the condition of each fence.</li>
 ${pack.board ? '<li>Try <a href="/desk/board">the board room</a>, a prototype: get ready for <a href="/desk/board/meeting/next">the next meeting</a>, record a decision, and leave feedback.</li>' : ''}
+${pack.board ? '<li>See <a href="/desk/board/contracts">which vendor contracts end when</a>, how much notice each one takes, and what nobody has found yet.</li>' : ''}
 ${pack.board?.reports ? '<li>See what <a href="/desk/board/reports">the manager\'s monthly reports</a> say together: a month that never came, <a href="/desk/board/reports/money">the money month by month</a> and questions to ask. Then check <a href="/desk/board/packets/2">the AI\'s one-page draft</a> of the next meeting\'s packet. One line in it is wrong on purpose.</li>' : ''}
 ${pack.board ? '<li>Open <a href="/desk/board/inbox">your inbox</a>, where forwarded email and recordings wait until you file them, and watch an owner\'s name come out. Then check <a href="/desk/board/minutes/1">the AI\'s draft minutes</a> against <a href="/desk/board/filed/1">the recording</a>. One amount is wrong on purpose.</li>' : ''}
 ${pack.weather ? '<li>See how many <a href="/desk/board/climate">snow days a usual winter brings</a>, and what a different shovel depth would change. Then open a snow day on <a href="/desk/board/calendar?month=2026-03">the board calendar</a> and write down what was billed for it. The weather is made up too.</li>' : ''}
