@@ -4,11 +4,11 @@
 
 import { Schema, type Attrs, type Mark, type Node, type NodeSpec, type MarkSpec } from 'prosemirror-model';
 import { tableNodes } from 'prosemirror-tables';
-import { ADDRESS, blocksOf, escapeHtml, inline, linesOf, linkAddresses } from '../src/markdown.ts';
+import { ADDRESS, blocksOf, escapeHtml, inline, linesOf, linkAddresses, unescapeHtml } from '../src/markdown.ts';
 
-/** How a page's text is kept. `article` and `links` are Markdown; `minutes` and `summary` have one mark at the start of each line. */
-export type Format = 'article' | 'links' | 'minutes' | 'summary';
-export const FORMATS: Format[] = ['article', 'links', 'minutes', 'summary'];
+/** How a page's text is kept. `article`, `message` and `links` are Markdown; `minutes` and `summary` have one mark at the start of each line. */
+export type Format = 'article' | 'message' | 'links' | 'minutes' | 'summary';
+export const FORMATS: Format[] = ['article', 'message', 'links', 'minutes', 'summary'];
 
 export interface TextKind {
   schema: Schema;
@@ -118,7 +118,7 @@ const cut = (lines: string[], after: number, from: number, to: number) => ({
 });
 const oneLine = (text: string) => text.replace(/[\s\u00a0]+/g, ' ').trim();
 
-// ---- Markdown: answers, and the lines that say where one comes from
+// ---- Markdown: answers, the lines that say where one comes from, and replies on requests
 
 /** An address the pages will link to, or null. */
 export function linkTo(typed: string): string | null {
@@ -157,6 +157,11 @@ const table = tableNodes({ tableGroup: 'block', cellContent: 'paragraph+', cellA
 // The first row is always the heading row, so there's one kind of cell. Merged cells have no marks, so they come in as one.
 const cell: NodeSpec = { ...table.table_cell, parseDOM: [{ tag: 'td' }, { tag: 'th' }], toDOM: () => ['td', 0] };
 
+const lists: Record<string, NodeSpec> = {
+  bullet_list: { group: 'block', content: 'list_item+', parseDOM: [{ tag: 'ul' }], toDOM: () => ['ul', 0] },
+  ordered_list: { group: 'block', content: 'list_item+', parseDOM: [{ tag: 'ol' }], toDOM: () => ['ol', 0] },
+  list_item: { content: 'paragraph+', defining: true, parseDOM: [{ tag: 'li' }], toDOM: () => ['li', 0] },
+};
 const articleSchema = new Schema({
   nodes: {
     doc: { content: 'block+' },
@@ -168,9 +173,7 @@ const articleSchema = new Schema({
       parseDOM: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map((tag) => ({ tag, getAttrs: (h: any) => ({ level: Number(h.getAttribute('data-level')) || 4 }) })),
       toDOM: (n) => ['h4', { 'data-level': n.attrs.level }, 0],
     },
-    bullet_list: { group: 'block', content: 'list_item+', parseDOM: [{ tag: 'ul' }], toDOM: () => ['ul', 0] },
-    ordered_list: { group: 'block', content: 'list_item+', parseDOM: [{ tag: 'ol' }], toDOM: () => ['ol', 0] },
-    list_item: { content: 'paragraph+', defining: true, parseDOM: [{ tag: 'li' }], toDOM: () => ['li', 0] },
+    ...lists,
     table: table.table,
     table_row: { ...table.table_row, content: 'table_cell+' },
     table_cell: cell,
@@ -178,10 +181,23 @@ const articleSchema = new Schema({
   },
   marks,
 });
+// A message has no headings or tables, and a list in it can start at any number.
+const messageSchema = new Schema({
+  nodes: {
+    doc: { content: 'block+' },
+    paragraph,
+    ...lists,
+    ordered_list: {
+      ...lists.ordered_list,
+      attrs: { start: { default: 1 } },
+      parseDOM: [{ tag: 'ol', getAttrs: (ol: any) => ({ start: Math.max(0, parseInt(ol.getAttribute('start') ?? '1', 10) || 0) }) }],
+      toDOM: (n) => ['ol', n.attrs.start === 1 ? {} : { start: n.attrs.start }, 0],
+    },
+    text: { group: 'inline' },
+  },
+  marks,
+});
 const linksSchema = new Schema({ nodes: { doc: { content: 'paragraph+' }, paragraph, text: { group: 'inline' } }, marks });
-
-const ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
-const plain = (html: string) => html.replace(/&(?:amp|lt|gt|quot|#39);/g, (x) => ENTITIES[x]);
 
 /** Text with its bold, italic and links, read by the same rules as the page. */
 function inlineNodes(schema: Schema, text: string): Node[] {
@@ -190,9 +206,9 @@ function inlineNodes(schema: Schema, text: string): Node[] {
   // inline() writes only these tags, and escapes everything else.
   for (const [piece, close, tag, href] of inline(linkAddresses(text)).matchAll(/<(\/?)(code|strong|em|a)(?: href="([^"]*)")?>|[^<]+/g)) {
     const name = tag === 'a' ? 'link' : tag;
-    if (!tag) out.push(schema.text(plain(piece), [...on].map(([n, attrs]) => schema.mark(n, attrs))));
+    if (!tag) out.push(schema.text(unescapeHtml(piece), [...on].map(([n, attrs]) => schema.mark(n, attrs))));
     else if (close) on.delete(name);
-    else on.set(name, name === 'link' ? { href: plain(href) } : null);
+    else on.set(name, name === 'link' ? { href: unescapeHtml(href) } : null);
   }
   return out;
 }
@@ -273,7 +289,7 @@ function blockText(node: Node, careful: boolean): string {
       return text(node) && `${'#'.repeat(node.attrs.level)} ${text(node)}`;
     case 'bullet_list':
     case 'ordered_list':
-      return children(node).flatMap(children).map(text).filter(Boolean).map((t, i) => `${node.type.name === 'bullet_list' ? '-' : `${i + 1}.`} ${t}`).join('\n');
+      return children(node).flatMap(children).map(text).filter(Boolean).map((t, i) => `${node.type.name === 'bullet_list' ? '-' : `${(node.attrs.start ?? 1) + i}.`} ${t}`).join('\n');
     case 'table': {
       const rows = children(node).map((row) => children(row).map((c) => text(c).replace(/(?<!\\)\|/g, '\\|'))).filter((row) => row.some(Boolean));
       const line = (cells: string[]) => `| ${cells.join(' | ')} |`;
@@ -290,8 +306,11 @@ function blockLook(node: Node): string {
     case 'heading':
       return tag(`h${node.attrs.level}`, inlineLook(node));
     case 'bullet_list':
-    case 'ordered_list':
-      return tag(node.type.name === 'bullet_list' ? 'ul' : 'ol', children(node).flatMap(children).map((p) => tag('li', inlineLook(p))).join(''));
+    case 'ordered_list': {
+      const items = children(node).flatMap(children).map((p) => tag('li', inlineLook(p))).join('');
+      const list = node.type.name === 'bullet_list' ? 'ul' : 'ol';
+      return items && `<${list}${(node.attrs.start ?? 1) === 1 ? '' : ` start="${node.attrs.start}"`}>${items}</${list}>`;
+    }
     case 'table': {
       const rows = children(node).map((row) => children(row).map(inlineLook)).filter((row) => row.some(Boolean));
       return tag('table', rows.map((row) => `<tr>${row.map((c) => `<td>${c}</td>`).join('')}</tr>`).join(''));
@@ -329,6 +348,33 @@ const article: TextKind = textKind({
   schema: articleSchema,
   pieces: articlePieces,
   fresh: (node) => surely(node, blockLook, (careful) => blockText(node, careful), (t) => articlePieces(t).map((p) => blockLook(p.node)).join('\n')),
+  gap: () => '\n\n',
+  apart: (gap) => /\n[^\S\n]*\n/.test(gap),
+  look: blockLook,
+});
+
+function messagePieces(text: string): Piece[] {
+  const s = messageSchema;
+  const words = (t: string) => s.node('paragraph', null, inlineNodes(s, t));
+  const lines = linesOf(text);
+  let after = 0;
+  return blocksOf(lines, true).flatMap((b): Piece[] => {
+    // Each line of a paragraph is its own, as Enter makes them.
+    const nodes = b.kind === 'list' ? [s.node(b.ordered ? 'ordered_list' : 'bullet_list', b.ordered ? { start: b.start } : null, b.items.map((t) => s.node('list_item', null, words(t))))]
+      : b.kind === 'text' ? b.text.split('\n').map(words) : [];
+    return nodes.map((node, i) => {
+      const [from, to] = b.kind === 'list' ? [b.from, b.to] : [b.from + i, b.from + i + 1];
+      const piece = { node, ...cut(lines, after, from, to) };
+      after = to;
+      return piece;
+    });
+  });
+}
+
+const message: TextKind = textKind({
+  schema: messageSchema,
+  pieces: messagePieces,
+  fresh: (node) => surely(node, blockLook, (careful) => blockText(node, careful), (t) => messagePieces(t).map((p) => blockLook(p.node)).join('\n')),
   gap: () => '\n\n',
   apart: (gap) => /\n[^\S\n]*\n/.test(gap),
   look: blockLook,
@@ -418,6 +464,7 @@ function lineKind(names: string[], chips: RegExp): TextKind {
 
 export const KINDS: Record<Format, TextKind> = {
   article,
+  message,
   links,
   minutes: lineKind(['words', 'topic', 'point', 'decision', 'task'], new RegExp(`(${NOTE}|${PLACE})`)),
   // A summary has page numbers in it, not places in a recording.

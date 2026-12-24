@@ -9,7 +9,7 @@
 
 import type { Pack } from './types.ts';
 import type { Database } from './db.ts';
-import { escapeHtml as e } from './markdown.ts';
+import { escapeHtml as e, messageHtml, messageText } from './markdown.ts';
 import { staffList } from './access.ts';
 import { showDate } from './clocks.ts';
 import { KINDS, STATUSES, URGENCIES, type RequestRow, type Status } from './requests.ts';
@@ -101,16 +101,16 @@ function oneLine(text: string, max: number): string {
 type Block = string | { link: string; label: string } | { quote: string };
 
 /** Builds the plain-text and HTML versions of one email from the same blocks. */
-function compose(site: string, subject: string, blocks: Block[]): { subject: string; text: string; html: string } {
+function compose({ site, origin }: Notices, subject: string, blocks: Block[]): { subject: string; text: string; html: string } {
   const text = blocks
-    .map((b) => (typeof b === 'string' ? b : 'link' in b ? `${b.label}:\n${b.link}` : b.quote.split('\n').map((l) => `> ${l}`).join('\n')))
+    .map((b) => (typeof b === 'string' ? b : 'link' in b ? `${b.label}:\n${b.link}` : messageText(b.quote, origin).split('\n').map((l) => `> ${l}`).join('\n')))
     .join('\n\n');
   const parts = blocks.map((b) =>
     typeof b === 'string'
       ? `<p>${e(b).replace(/\n/g, '<br>')}</p>`
       : 'link' in b
         ? `<p><a href="${e(b.link)}">${e(b.label)}</a></p>`
-        : `<blockquote style="margin:0 0 16px;padding:8px 16px;border-left:4px solid #8a9a8f;white-space:pre-wrap">${e(b.quote)}</blockquote>`,
+        : `<blockquote style="margin:0 0 16px;padding:8px 16px;border-left:4px solid #8a9a8f">${messageHtml(b.quote, origin)}</blockquote>`,
   );
   const html = `<!doctype html><html lang="en"><body style="font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#22221f">
 ${parts.join('\n')}
@@ -184,7 +184,7 @@ export async function noticeNewRequest(db: Database, n: Notices, req: RequestRow
   const staff = staffFor(n, req);
   if (staff.length) {
     const urgent = req.urgency === 'urgent';
-    const mail = compose(n.site, oneLine(`${urgent ? 'Urgent' : 'New'} request ${req.id}: ${req.title}`, 120), [
+    const mail = compose(n, oneLine(`${urgent ? 'Urgent' : 'New'} request ${req.id}: ${req.title}`, 120), [
       `A new request came in on ${n.site}.`,
       [
         `${req.id}: ${oneLine(req.title, 140)}`,
@@ -203,7 +203,7 @@ export async function noticeNewRequest(db: Database, n: Notices, req: RequestRow
   if (n.requester) {
     const to = await requesterAddress(db, req);
     if (!to) return;
-    const mail = compose(n.site, `We got your request ${req.id}`, [
+    const mail = compose(n, `We got your request ${req.id}`, [
       `Thanks. ${n.site} got your request ${req.id}. ${req.board_only ? "Only the board can see it. The manager can't." : 'The board and the manager can see it now.'}`,
       { link: `${n.origin}/r/${token}`, label: 'Follow your request here' },
       'That link is private: anyone who has it can read the request. ' +
@@ -219,7 +219,7 @@ export async function noticeNewRequest(db: Database, n: Notices, req: RequestRow
 export async function noticeRequesterMessage(db: Database, n: Notices, req: RequestRow): Promise<void> {
   const staff = staffFor(n, req);
   if (!staff.length) return;
-  const mail = compose(n.site, oneLine(`New message on ${req.id}: ${req.title}`, 120), [
+  const mail = compose(n, oneLine(`New message on ${req.id}: ${req.title}`, 120), [
     `The person who sent request ${req.id} added a message.`,
     ...(req.board_only ? [boardOnlyLine] : []),
     { link: `${n.origin}/desk/r/${req.id}`, label: 'Read it on the staff desk' },
@@ -257,7 +257,7 @@ export async function noticeUpdate(db: Database, n: Notices, requestId: string, 
     noReplies,
   );
   const subject = change.kind === 'status' && change.status === 'closed' ? `Your request ${req.id} is closed` : `Update on your request ${req.id}`;
-  await deliver(db, n, req.id, 'update', [to], compose(n.site, subject, blocks));
+  await deliver(db, n, req.id, 'update', [to], compose(n, subject, blocks));
 }
 
 export interface EmailLogRow {

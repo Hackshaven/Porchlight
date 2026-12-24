@@ -110,9 +110,10 @@ fieldset{border:0;margin:0;padding:0;min-width:0}legend{font-weight:700;margin-b
 .problems{background:var(--warm);border-left:6px solid var(--accent);border-radius:6px;padding:16px 20px;margin-bottom:20px}
 .trap{position:absolute;left:-9999px}
 .pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.said{overflow-wrap:anywhere}.said>*{margin:0 0 10px}.said>:last-child{margin-bottom:0}.said ul{list-style:disc}.said li{margin:0 0 4px}
 .events{list-style:none;margin:0 0 28px;padding:0;display:grid;gap:12px}
-.events li{background:var(--raised);border:1px solid var(--line);border-radius:6px;padding:14px 16px}
-.events li.note{background:var(--warm)}
+.events>li{background:var(--raised);border:1px solid var(--line);border-radius:6px;padding:14px 16px}
+.events>li.note{background:var(--warm)}
 .events .meta{font-size:14px;color:var(--muted);margin:0 0 4px}
 .qa{margin:0;display:grid;gap:14px}.qa dt{font-weight:700;font-size:15px;color:var(--muted)}.qa dd{margin:2px 0 0}.qa ul{margin:0;padding-left:20px}
 .facts{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}.facts dt{font-weight:700}.facts dd{margin:0}

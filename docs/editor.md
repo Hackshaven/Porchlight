@@ -7,6 +7,7 @@ Staff boxes that take formatted text have an editor with buttons, so nobody has 
 | **Questions and answers** (`/desk/answers/<address>`) | Bold, italic, links, headings, bullets, numbers and tables. The sources box has links. |
 | **Minutes** (the whole text, and minutes written by hand) | A button for what each line is: a topic, a point, a decision, a task or plain text. |
 | **Packet summaries** | The same for a topic, a point, something to decide or plain text. |
+| **Replies and internal notes** on a request (`/desk/r/<id>`) | Bold, italic, links, bullets and numbers. |
 
 - **Edit as plain text** under the box switches to the marks and back. Someone who knows them can also type them in the editor: `**bold**`, `- ` for a list and `# ` for a heading turn into what they stand for.
 - **A note to check** in the minutes or a summary is one solid thing. Click it for a button that takes it out. It can't be cut in half by accident, and the count of what's left to check stays right.
@@ -16,9 +17,11 @@ Staff boxes that take formatted text have an editor with buttons, so nobody has 
 
 Forms that residents fill in have plain boxes: they work without a script, and what people write there is shown the way they typed it.
 
+A reply looks the same on the sender's page and in the email about it. The email also has a plain-text part, with each link's address after its words. In a reply or a note, each line stays a line and numbers stay as they were typed. Replies from before the editor are read the same way.
+
 ## What is saved
 
-The text is kept as it always was: Markdown for answers, and one mark at the start of each line for minutes and summaries ([answers.md](answers.md#the-file), [minutes.md](minutes.md#the-format)). There is no second copy and nothing to convert, so exports, search and the AI drafts work the same.
+The text is kept as it always was: Markdown for answers and replies, and one mark at the start of each line for minutes and summaries ([answers.md](answers.md#the-file), [minutes.md](minutes.md#the-format)). There is no second copy and nothing to convert, so exports, search and the AI drafts work the same.
 
 The box from the page stays in the form, out of sight, and always holds the text that will be saved. Each paragraph, list or line that nobody touched is written back character for character. Opening a text and saving it changes nothing, and the history shows only what someone changed.
 
@@ -36,4 +39,4 @@ Without a script, or if the editor can't start, the plain box is there with its 
 
 It's built on [ProseMirror](https://prosemirror.net/). `npm run pack` bundles it into the site's own files as `/editor/editor-<hash>.js`, about 90 KB over the wire and cached for good. Nothing comes from another site.
 
-To give a box the editor, add `data-editor` to its `<textarea>` with the kind of text: `article`, `links`, `minutes` or `summary`. Give the box a label and an `id`. Hints that explain the marks go beside it with `data-plain`, and hints for the buttons with `data-visual hidden`; the editor shows the right ones. A staff page with such a box gets the script and a content security policy that allows the site's own scripts (`staffHtml` in `src/index.ts`). Every other page keeps the policy it had.
+To give a box the editor, add `data-editor` to its `<textarea>` with the kind of text: `article`, `message`, `links`, `minutes` or `summary`. Give the box a label and an `id`. Hints that explain the marks go beside it with `data-plain`, and hints for the buttons with `data-visual hidden`; the editor shows the right ones. A staff page with such a box gets the script and a content security policy that allows the site's own scripts (`staffHtml` in `src/index.ts`). Every other page keeps the policy it had.

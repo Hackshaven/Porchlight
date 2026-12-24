@@ -1,8 +1,9 @@
 // Pages for requests: the form, the private tracking page, and the staff desk.
-// All text from people is escaped; descriptions keep their line breaks.
+// All text from people is escaped; descriptions keep their line breaks. Replies and notes from
+// staff can have bold, links and lists (docs/editor.md).
 
 import type { Pack } from './types.ts';
-import { escapeHtml as e, inline } from './markdown.ts';
+import { escapeHtml as e, inline, messageHtml } from './markdown.ts';
 import { layout } from './render.ts';
 import { dayOf, daysBetween, showDate, today } from './clocks.ts';
 import {
@@ -134,11 +135,11 @@ function eventText(ev: EventRow, forStaff: boolean): string {
     case 'status':
       return `Status changed to <strong>${e(STATUSES[ev.detail as keyof typeof STATUSES] || ev.detail || '')}</strong>.`;
     case 'reply':
-      return `<div class="pre">${e(ev.detail || '')}</div>`;
+      return `<div class="said">${messageHtml(ev.detail || '')}</div>`;
     case 'message':
       return ev.detail ? `<div class="pre">${e(ev.detail)}</div>` : '';
     case 'note':
-      return forStaff ? `<div class="pre">${e(ev.detail || '')}</div>` : '';
+      return forStaff ? `<div class="said">${messageHtml(ev.detail || '')}</div>` : '';
     case 'clock':
       return e(ev.detail || '');
   }
@@ -397,7 +398,7 @@ ${problem ? `<div class="problems" role="alert">${e(problem)}</div>` : ''}
 <section aria-labelledby="h-req"><h2 id="h-req" style="font-size:21px">Request</h2>${requestBody(pack, req)}${files.sent}</section>
 <section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(pack, events, true, files.forEvent)}</section>
 ${canAct ? `<section aria-labelledby="h-reply"><h2 id="h-reply" style="font-size:21px">Reply or note</h2>
-<form class="stack" method="post" action="/desk/r/${e(req.id)}"><div><label for="text">Message <span class="hint">A reply shows on the requester's tracking page. A note stays with staff${access.sharedNotes && !access.requestsOnly && !req.board_only ? ', including anyone whose sign-in opens requests only' : ''}.</span></label><textarea id="text" name="text" maxlength="5000" required></textarea></div>
+<form class="stack" method="post" action="/desk/r/${e(req.id)}"><div><label for="text">Message <span class="hint">A reply shows on the requester's tracking page. A note stays with staff${access.sharedNotes && !access.requestsOnly && !req.board_only ? ', including anyone whose sign-in opens requests only' : ''}.</span></label><textarea id="text" name="text" maxlength="5000" required data-editor="message"></textarea></div>
 <div class="inline-form"><button class="btn" type="submit" name="action" value="reply">Post reply to requester</button><button class="btn outline" type="submit" name="action" value="note">Save internal note</button></div></form></section>` : '<p class="card"><strong>Read-only view.</strong> This sign-in can look at requests but not reply, add notes or change anything.</p>'}
 </div><aside>
 <section class="card" aria-labelledby="h-facts"><h2 id="h-facts" style="font-size:21px">Details</h2><dl class="facts">
