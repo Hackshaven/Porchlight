@@ -4,7 +4,7 @@
 import type { Database } from './db.ts';
 import type { Pack } from './types.ts';
 import type { BoardHttp } from './board-routes.ts';
-import type { BoardContext } from './pages-board.ts';
+import { has, type BoardContext } from './pages-board.ts';
 import { changesFor, STALE_EDIT } from './board.ts';
 import { budgetCsv, budgetYear } from './budget.ts';
 import { contractViews, listContracts, readAmount } from './contracts.ts';
@@ -27,6 +27,8 @@ export async function moneyRoutes(form: FormData | null, url: URL, path: string,
   const whole = url.searchParams.get('history') === 'all';
   const history = (kind: MoneyKind, id: number) => changesFor(db, kind, String(id), whole ? 0 : undefined);
   const field = (key: string) => form!.get(key);
+  // What vendors charge is a part of its own, so a role without it gets the figures alone.
+  const vendors = has(ctx, 'contracts');
 
   /** Archives, restores or saves a record from its own page. `show` draws that page again, with what went wrong. */
   const change = async <K extends MoneyKind>(kind: K, row: MoneyRows[K], here: string, show: (fresh: MoneyRows[K], options: EditOptions) => Promise<string>): Promise<Response> => {
@@ -57,7 +59,7 @@ export async function moneyRoutes(form: FormData | null, url: URL, path: string,
     const until = asked && years.includes(asked) ? all.filter((r) => r.period.slice(0, 4) === asked) : all;
     const shown = until[until.length - 1];
     if (!shown) return path === MONEY ? http.page(budgetPage(pack, ctx, null)) : http.notFound();
-    const budget = budgetYear(yearOf(until.map((r) => r.data)), await listContracts(db));
+    const budget = budgetYear(yearOf(until.map((r) => r.data)), vendors ? await listContracts(db) : []);
     if (path !== MONEY) return http.download(budgetCsv(budget), `budget-${shown.period}.csv`, CSV);
     return http.page(budgetPage(pack, ctx, budget, { report: shown, years, late: shown === report ? late : [] }));
   }
@@ -100,8 +102,9 @@ export async function moneyRoutes(form: FormData | null, url: URL, path: string,
   // Insurance.
   if (path === INSURANCE) {
     if (form) return nothingToSend();
-    const policies = policiesIn(contractViews(await listContracts(db), ctx.today));
-    return http.page(insurancePage(pack, ctx, await listMoney(db, 'cover'), policies, report?.data, await listMoney(db, 'cover', true)));
+    // Everyone here hears that coverage was looked up before the policy began. Only the policies themselves are left out.
+    const views = contractViews(await listContracts(db), ctx.today);
+    return http.page(insurancePage(pack, ctx, await listMoney(db, 'cover'), vendors ? policiesIn(views) : null, policyBegan(views), report?.data, await listMoney(db, 'cover', true)));
   }
   if (path === `${INSURANCE}/new`) {
     const page = (values: MoneyValues, problems: string[] = []) => newMoneyPage(pack, ctx, 'insurance', 'Add coverage', { href: INSURANCE, name: 'Insurance' }, 'cover', values, path, problems);

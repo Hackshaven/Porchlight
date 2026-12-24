@@ -7,6 +7,10 @@ What each version of Porchlight changes, newest first, and whether there is anyt
 ## Unreleased
 
 - **Measuring on the 3D map**: tap two spots for a distance, how much higher one end is, and the slope. Tap three corners or more for an area, the length around it, and how much mulch or rock covers it. A tap on a roof gives its height ([docs/map.md](docs/map.md#getting-around)).
+- **The management company can do its part of the packet**: the board room is now five parts that a role can open one by one, so the Community manager role adds the monthly reports and the meeting packets and looks at the budget, reserves and insurance. The board's draft questions, contracts, minutes, projects and notes stay closed to it. Other roles open what they did before. If someone already has the Community manager role, it stays at requests until an administrator opens more ([docs/accounts.md](docs/accounts.md#roles)).
+- The arrow on lines that fold open is drawn right again on the reports, packet, minutes and review pages, where an older plus sign sat on top of it.
+
+Migration 0028 changes the roles and adds no table.
 
 **To do:** nothing.
 

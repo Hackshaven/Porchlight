@@ -41,9 +41,10 @@ export const SIDES = {
   deskNews: '<p>This is what staff see. Publish an announcement or add a date, then look at the home page.</p><a href="/">See what residents see</a>',
   desk: '<p>This is what staff see. On a real site, only people the board lets in can open it.</p>',
   deskHome: '<p>This is what staff see. On a real site, only people the board lets in can open it.</p><a href="/demo/desk?as=requests">See it with requests only</a>',
-  accounts: '<p>This is what an administrator sees. Change a role, then look at the desk the way someone with it does.</p><a href="/demo/desk?as=review">As the review committee</a><a href="/demo/desk?as=look">As someone who can only look</a>',
+  accounts: '<p>This is what an administrator sees. Change a role, then look at the desk the way someone with it does.</p><a href="/demo/desk?as=manager">As the management company</a><a href="/demo/desk?as=review">As the review committee</a><a href="/demo/desk?as=look">As someone who can only look</a>',
   seat: {
     requests: '<p>This is the desk for someone the board lets into requests and nothing else, such as a manager.</p><a href="/demo/desk">Open the whole desk</a>',
+    manager: '<p>This is the desk for Jamie Cole at the management company, who has the Community manager role.</p><a href="/demo/desk">Open the whole desk</a>',
     review: '<p>This is the desk for Ellis Grant, who has the Review committee role.</p><a href="/demo/desk">Open the whole desk</a>',
     look: '<p>This is the desk for Lee Novak, who has the Look only role.</p><a href="/demo/desk">Open the whole desk</a>',
   },
@@ -133,6 +134,7 @@ ${pack.forms ? '<li>Fill in <a href="/forms/exterior-change">an exterior change 
 <li>See <a href="/me">an owner's page</a> as Jordan Lee, with their paint colors and requests.</li>
 <li>Open <a href="/demo/desk?as=requests">the desk with requests only</a>, for a manager who shouldn't read the board's own work.</li>
 <li>Send <a href="/request?kind=concern&amp;to=board">a concern only the board sees</a>. It shows on the whole desk, and not on <a href="/demo/desk?as=requests">the manager's</a>.</li>
+<li>Open <a href="/demo/desk?as=manager">the desk as the management company</a>, who add the monthly reports and the meeting packets. The board's draft questions and contracts stay closed to them.</li>
 <li>Choose <a href="/desk/accounts">who gets in and what they can do</a>. Change the Review committee role, then <a href="/demo/desk?as=review">open the desk as one of them</a>.</li>
 <li><a href="/desk/people">Link a new owner to their home</a>, the way a manager would after checking the owner list.</li>
 ${pack.faq ? '<li>Search <a href="/faq?q=fense">the questions and answers</a>, misspelled on purpose. Then <a href="/desk/answers">edit one as staff</a>, publish it and see it change.</li>' : ''}

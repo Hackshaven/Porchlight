@@ -13,8 +13,6 @@ import { clock, type Turn } from './transcript.ts';
 export const CHECKS_STYLE = `
 .said{margin:4px 0 12px}
 .said summary{display:flex;align-items:center;min-height:44px;color:var(--accent);font-weight:700;cursor:pointer}
-.said summary::before,.checks>li>details>summary::before{content:"+";flex:none;width:1.2em;font-weight:700}
-.said[open] summary::before,.checks>li>details[open]>summary::before{content:"\\2212"}
 .said div{background:var(--surface);border-left:4px solid var(--line);padding:8px 14px}
 .said p{margin:0 0 8px}
 .said p:last-child{margin:0}

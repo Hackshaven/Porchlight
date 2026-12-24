@@ -4,7 +4,8 @@
 import type { Pack } from './types.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { showDate } from './clocks.ts';
-import { clip, problemsBox, projectHref, shell, statusBadge, type BoardContext } from './pages-board.ts';
+import { clip, forPart, has, problemsBox, projectHref, shell, statusBadge, type BoardContext } from './pages-board.ts';
+import { mayOpenDesk } from './roles.ts';
 import { sizeText, stampText } from './pages-requests.ts';
 import { FILE_ACCEPT } from './files.ts';
 import { FILES_HINT, type QuestionFile } from './question-files.ts';
@@ -36,9 +37,7 @@ export const REPORT_STYLE = `${CHART_STYLE}
 .finds{list-style:none;margin:0 0 20px;padding:0}
 .finds>li{border-bottom:1px solid var(--line)}
 .finds summary{min-height:44px;padding:10px 0;gap:10px}
-.finds summary::before{content:'+';flex:none;width:18px;font-weight:700;text-align:center}
-.finds details[open]>summary::before{content:'\\2212'}
-.finds p{margin:0 0 12px;padding-left:28px}
+.finds p{margin:0 0 12px;padding-left:18px}
 .ritems{list-style:none;margin:0 0 20px;padding:0}
 .ritems li{padding:10px 0;border-bottom:1px solid var(--line)}
 .ritems small{display:block;color:var(--muted)}
@@ -66,7 +65,7 @@ type Tab = 'latest' | 'money' | 'questions' | '';
 const TABS: Array<[Tab, string, string]> = [['latest', '/desk/board/reports', 'Latest'], ['money', '/desk/board/reports/money', 'Money by month'], ['questions', '/desk/board/reports/questions', 'Questions']];
 
 function page(pack: Pack, ctx: BoardContext, tab: Tab, title: string, inner: string, script = ''): string {
-  const tabs = `<nav class="subnav" aria-label="Reports"><ul class="seg">${TABS.map(([id, href, label]) => `<li><a href="${href}"${id === tab ? ' aria-current="page"' : ''}>${label}</a></li>`).join('')}</ul></nav>`;
+  const tabs = `<nav class="subnav" aria-label="Reports"><ul class="seg">${TABS.filter(([, href]) => !ctx.user || mayOpenDesk(ctx.user, href)).map(([id, href, label]) => `<li><a href="${href}"${id === tab ? ' aria-current="page"' : ''}>${label}</a></li>`).join('')}</ul></nav>`;
   return shell(pack, ctx, '/desk/board/reports', title, tabs + inner + script, REPORT_STYLE);
 }
 
@@ -121,6 +120,8 @@ export function reportsHome(pack: Pack, ctx: BoardContext, reports: Reports, fou
   const before = reports.financials[reports.financials.length - 2];
   const manager = reports.management[reports.management.length - 1];
   const add = ctx.canAct ? '<a class="btn" href="/desk/board/reports/add">Add a report</a>' : '';
+  // What stands out and what to ask are the board's, not for the manager who wrote the report.
+  const review = has(ctx, 'contracts');
   const ask = waiting
     ? `<section class="callout"><p style="margin-top:0"><strong>${waiting} suggested question${waiting === 1 ? '' : 's'} for the manager.</strong> ${e(capital(reviewer(pack)))} can change or leave out any of them. Nothing is sent from here.</p><a class="btn outline" href="/desk/board/reports/questions">Go through the questions</a></section>`
     : kept
@@ -128,12 +129,12 @@ export function reportsHome(pack: Pack, ctx: BoardContext, reports: Reports, fou
       : '';
   if (!money0 && !manager) {
     const inner = `<div class="titlebar"><h1>Reports</h1><div class="actions">${add}</div></div>${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}
-<p>Add the manager's monthly reports to see what changed, what has stalled and what to ask. The figures are read on your own computer, pages about owners are left out, and the files stay where they are.</p>
+<p>Add the manager's monthly reports to see what changed${review ? ', what has stalled and what to ask' : ' and what is still in process'}. The figures are read on your own computer, pages about owners are left out, and the files stay where they are.</p>
 ${found.late.length ? findings(found.late, true) : ''}`;
     return page(pack, ctx, 'latest', 'Reports', inner);
   }
   const fin = money0
-    ? `<section aria-labelledby="h-money"><div class="titlebar"><h2 id="h-money">Money, as of ${e(dayLabel(money0.as_of))}</h2><p><a href="${reportHref(money0.id)}">The whole report</a></p></div>${figureTiles(money0.data, before?.data)}${standsOut(found.money)}</section>`
+    ? `<section aria-labelledby="h-money"><div class="titlebar"><h2 id="h-money">Money, as of ${e(dayLabel(money0.as_of))}</h2><p><a href="${reportHref(money0.id)}">The whole report</a></p></div>${figureTiles(money0.data, before?.data)}${review ? standsOut(found.money) : ''}</section>`
     : '';
   let mgt = '';
   if (manager) {
@@ -142,7 +143,7 @@ ${found.late.length ? findings(found.late, true) : ''}`;
     const open = inProcess(all).length;
     const board = manager.data.items.filter((i) => i.section === 'board').length;
     mgt = `<section aria-labelledby="h-manager"><div class="titlebar"><h2 id="h-manager">The manager's report of ${e(dayLabel(manager.as_of))}</h2><p><a href="${reportHref(manager.id)}">The whole report</a></p></div>
-<p>${fresh} thing${fresh === 1 ? '' : 's'} done since the last one, ${open} still in process and ${board} for the board.</p>${standsOut(found.management)}</section>`;
+<p>${fresh} thing${fresh === 1 ? '' : 's'} done since the last one, ${open} still in process and ${board} for the board.</p>${review ? standsOut(found.management) : ''}</section>`;
   }
   const inner = `<div class="titlebar"><h1>Reports</h1><div class="actions">${add}</div></div>
 ${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}
@@ -199,7 +200,7 @@ function balanceTable(data: FinancialData, before?: FinancialData): string {
 function about(pack: Pack, ctx: BoardContext, r: Report, replaced: Report | undefined): string {
   const link = r.source ? ` <a href="${e(r.source)}" rel="noreferrer">Open the original</a>.` : '';
   const old = replaced ? `<p class="callout">A later version replaced this one: <a href="${reportHref(replaced.id)}">open it</a>.</p>` : '';
-  const remove = ctx.canAct ? `<details><summary>Take this report off the list</summary><form method="post" action="${reportHref(r.id)}"><input type="hidden" name="form-action" value="remove"><p>It stops counting in the checks and the charts. The original file isn't touched.</p><button class="btn outline" type="submit">Take it off</button></form></details>` : '';
+  const remove = ctx.canAct && has(ctx, 'board', 'change') ? `<details><summary>Take this report off the list</summary><form method="post" action="${reportHref(r.id)}"><input type="hidden" name="form-action" value="remove"><p>It stops counting in the checks and the charts. The original file isn't touched.</p><button class="btn outline" type="submit">Take it off</button></form></details>` : '';
   return `<p class="meta">Added ${e(stampText(pack, r.created_at))} by ${e(r.created_by)}.${link}</p>${old}<!--remove-->${remove}`;
 }
 
@@ -236,7 +237,8 @@ export function managementPage(pack: Pack, ctx: BoardContext, r: ManagementRepor
   const matches = matchProjects(r.data, live.map((p) => ({ id: p.id, title: p.title, vendor: p.fields.vendor })));
   const none = live.filter((p) => !matches.some((m) => m.id === p.id));
   const list = (items: ManagementItem[], extra?: (i: ManagementItem) => string) => (items.length ? `<ul class="ritems">${items.map((i) => itemLine(i, extra?.(i))).join('')}</ul>` : '<p>None.</p>');
-  const suggest = (p: BoardItem, i: ManagementItem) => (ctx.canAct ? ` · <a href="${projectHref(p.id)}?suggest=${r.id}.${r.data.items.indexOf(i)}#change">Add to ${e(p.id)}<span class="sr">: ${e(clip(i.text, 60))}</span></a>` : '');
+  const board = has(ctx, 'board');
+  const suggest = (p: BoardItem, i: ManagementItem) => (forPart(ctx, 'board').canAct ? ` · <a href="${projectHref(p.id)}?suggest=${r.id}.${r.data.items.indexOf(i)}#change">Add to ${e(p.id)}<span class="sr">: ${e(clip(i.text, 60))}</span></a>` : '');
   const matched = matches.length
     ? matches.map((m) => {
         const p = live.find((x) => x.id === m.id)!;
@@ -258,8 +260,8 @@ ${around(about(pack, ctx, r, replaced), `
 <section aria-labelledby="h-fresh"><h2 id="h-fresh">${all.length > 1 ? 'Finished since the last report' : 'Finished'}</h2>${list(fresh.filter((i) => !open.includes(i)))}
 ${routine.length ? `<details><summary>Also done, as in most reports (${routine.length})</summary>${list(routine)}</details>` : ''}</section>
 ${other.length ? `<section aria-labelledby="h-other"><h2 id="h-other">Also in the report</h2>${list(other)}</section>` : ''}
-<section aria-labelledby="h-projects"><h2 id="h-projects">Matched to the board's projects</h2><p class="meta">Matched by the words they share, so check each one. "Add" opens the project with the text filled in, and nothing changes until you save it.</p>${matched}
-${none.length ? `<h3>Open projects the report doesn't seem to mention</h3><ul>${none.map((p) => `<li><a href="${projectHref(p.id)}">${e(p.id)}: ${e(p.title)}</a></li>`).join('')}</ul>` : ''}</section>
+${board ? `<section aria-labelledby="h-projects"><h2 id="h-projects">Matched to the board's projects</h2><p class="meta">Matched by the words they share, so check each one. "Add" opens the project with the text filled in, and nothing changes until you save it.</p>${matched}
+${none.length ? `<h3>Open projects the report doesn't seem to mention</h3><ul>${none.map((p) => `<li><a href="${projectHref(p.id)}">${e(p.id)}: ${e(p.title)}</a></li>`).join('')}</ul>` : ''}</section>` : ''}
 <section aria-labelledby="h-contracts"><h2 id="h-contracts">Contracts</h2>${contracts}</section>`)}`;
   return page(pack, ctx, '', titleOf(r), inner);
 }

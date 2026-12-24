@@ -16,7 +16,7 @@ import { calendarFile } from './ics.ts';
 import { sharedFrom } from './news.ts';
 import { boardDateNote } from './pages-news.ts';
 import { QUESTIONS, questionsTooBig, reportRoutes, suggestedNext, TEXT_LIMIT, type PacketAi } from './report-routes.ts';
-import { packetsFor } from './packets.ts';
+import { packetsFor, packetStates } from './packets.ts';
 import { PACKET_STYLE, packetSection } from './pages-packets.ts';
 import { countItems, filedFor } from './intake.ts';
 import { intakeRoutes } from './intake-routes.ts';
@@ -37,7 +37,7 @@ import { listReads } from './agents.ts';
 import { agentsPage } from './pages-agents.ts';
 import { createFeed, feedPath, listFeeds, turnOffFeed } from './feeds.ts';
 import {
-  AGENTS, boardHome, calendarPage, datePage, decisionsPage, feedbackPage, feedsPage, importPage, meetingPage, newItemPage, newMeetingPage, projectPage, projectsPage,
+  AGENTS, boardHome, calendarPage, datePage, decisionsPage, feedbackPage, feedsPage, forPart, has, importPage, meetingPage, meetingsPage, newItemPage, newMeetingPage, projectPage, projectsPage,
   type BoardContext, type MeetingParts, type ProjectFilter,
 } from './pages-board.ts';
 
@@ -107,11 +107,16 @@ const meetingForm = (pack: Pack) => editableColumns(pack, 'date').some((c) => c.
 
 /** The meeting page's parts about its packet, its minutes, and what's filed with it. */
 async function meetingParts(db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, url: URL, meeting: BoardItem): Promise<MeetingParts> {
-  const recording = http.files && isMeeting(pack, meeting) ? recordingSection(pack, ctx, meeting, await recordingOf(db, meeting.id), await recordingLeft(db, meeting.id), url.searchParams.get('recording') || '') : '';
+  const top = has(ctx, 'meetings') ? packetSection(pack, forPart(ctx, 'meetings'), meeting, await packetsFor(db, meeting.id)) : '';
+  const style = PACKET_STYLE + RECORDING_STYLE;
+  // The minutes, the recording and filed email are the board's own.
+  if (!has(ctx, 'board')) return { top, end: '', style };
+  const board = forPart(ctx, 'board');
+  const recording = http.files && isMeeting(pack, meeting) ? recordingSection(pack, board, meeting, await recordingOf(db, meeting.id), await recordingLeft(db, meeting.id), url.searchParams.get('recording') || '') : '';
   return {
-    top: packetSection(pack, ctx, meeting, await packetsFor(db, meeting.id)) + minutesSection(pack, ctx, meeting, await listMinutes(db, meeting.id)),
-    end: recording + filedSection(pack, ctx, await filedFor(db, 'date', meeting.id)),
-    style: PACKET_STYLE + RECORDING_STYLE,
+    top: top + minutesSection(pack, board, meeting, await listMinutes(db, meeting.id)),
+    end: recording + filedSection(pack, board, await filedFor(db, 'date', meeting.id)),
+    style,
   };
 }
 
@@ -302,7 +307,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     const status = problems.length ? (problems.includes(STALE_EDIT) ? 409 : 422) : 200;
     if (kind === 'project') {
       // From a report's page: the next step with what the report said added, for a person to edit and save.
-      const ref = isPost || !pack.board?.reports || !user.canAct || !opens(user, 'money') ? null : url.searchParams.get('suggest');
+      const ref = isPost || !pack.board?.reports || !user.canAct || !opens(user, 'reports') ? null : url.searchParams.get('suggest');
       const suggested = ref && editableColumns(pack, 'project').some((c) => c.key === 'next') ? await suggestedNext(db, ref, fresh.fields.next || '') : null;
       if (suggested) values = { next: suggested.next };
       const task = !suggested && !isPost && user.canAct ? await fromMinutes(db, url.searchParams.get('minutes')) : null;
@@ -334,11 +339,19 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     return http.page(calendarPage(pack, ctx, dates, notice, undefined, { month, entries, weather }));
   }
 
+  if (path === '/desk/board/meetings') {
+    if (isPost) return http.refused(405, 'Nothing to send here.');
+    const meetings = (await listItems(db, 'date')).filter((d) => d.on_date && isMeeting(pack, d));
+    return http.page(meetingsPage(pack, ctx, meetings, await packetStates(db)));
+  }
+
   const meeting = /^\/desk\/board\/meeting\/(\d{4}-\d{2}-\d{2}|next)(?:\/([^/]+))?$/.exec(path);
   if (meeting) {
     if (isPost) return http.refused(405, 'Nothing to send here.');
-    const projects = await listItems(db, 'project');
-    const dates = await listItems(db, 'date');
+    // Without the board room, a meeting is its date and its packet.
+    const board = has(ctx, 'board');
+    const projects = board ? await listItems(db, 'project') : [];
+    const dates = (await listItems(db, 'date')).filter((d) => board || isMeeting(pack, d));
     const next = meeting[1] === 'next';
     let id: string | undefined;
     try {
@@ -348,8 +361,8 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     }
     const m = meetingOn(pack, projects, dates, next ? ctx.today : meeting[1], !next, id);
     if (!m) return http.notFound();
-    const choices = await decisionProjects(db, projects);
-    return http.page(meetingPage(pack, ctx, m, await listDecisions(db, { on: m.item.on_date! }), choices, dates.filter((d) => isMeeting(pack, d)), [], {}, await meetingParts(db, pack, ctx, http, url, m.item)));
+    const choices = board ? await decisionProjects(db, projects) : [];
+    return http.page(meetingPage(pack, ctx, m, board ? await listDecisions(db, { on: m.item.on_date! }) : [], choices, dates.filter((d) => isMeeting(pack, d)), [], {}, await meetingParts(db, pack, ctx, http, url, m.item)));
   }
 
   if (path === '/desk/board/decisions') {

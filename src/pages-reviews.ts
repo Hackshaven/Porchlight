@@ -39,7 +39,6 @@ const STYLE = `
 .limits{list-style:none;margin:0 0 16px;padding:0;display:grid;gap:10px}.limits li{background:var(--warm);border-radius:6px;padding:12px 16px;font-size:16px}.limits p{margin:0 0 4px}.limits p:last-child{margin:0}
 .past{list-style:none;margin:0 0 16px;padding:0;display:grid;gap:12px}.past>li{background:var(--raised);border:1px solid var(--line);border-radius:6px;padding:14px 16px;overflow-wrap:anywhere}.past p{margin:0 0 4px}.past p:last-child{margin:0}
 main section h2:not(:first-child){margin-top:32px}
-details>summary::before{content:'\\25B8' / '';margin-right:8px}details[open]>summary::before{content:'\\25BE' / ''}
 .ai{border-left:6px solid var(--line);margin-top:24px}.ai p,.ai li{font-size:16px}
 .letter{background:var(--raised);border:1px solid var(--line);border-radius:6px;padding:24px;overflow-wrap:anywhere}
 .boxes{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:0 16px}

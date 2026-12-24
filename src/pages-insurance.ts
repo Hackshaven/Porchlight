@@ -49,9 +49,8 @@ function policyCard(v: ContractView, latest: FinancialData | undefined): string 
   return `<li><h3><a href="${contractHref(c.id)}">${e(c.vendor)}</a></h3><strong class="big">${costWords(c) ? e(costWords(c)) : unknown}</strong><p>${e(when)}</p><p>On file: ${e(PAPER[c.paper].charAt(0).toLowerCase() + PAPER[c.paper].slice(1))}</p>${paid}${v.look ? `<p class="over">${e(v.look.label)}. ${e(v.look.text)}</p>` : ''}</li>`;
 }
 
-export function insurancePage(pack: Pack, ctx: BoardContext, covers: Cover[], policies: ContractView[], latest: FinancialData | undefined, archived: Cover[]): string {
+export function insurancePage(pack: Pack, ctx: BoardContext, covers: Cover[], policies: ContractView[] | null, began: string | null, latest: FinancialData | undefined, archived: Cover[]): string {
   const add = ctx.canAct ? `<a class="btn" href="${INSURANCE}/new">Add coverage</a>` : '';
-  const began = policyBegan(policies);
   const by = (state: Cover['state']) => covers.filter((c) => c.state === state);
   const recheck = (c: Cover) => (isOld(pack, c, began) ? under(`From before the policy that began ${dayLabel(began!)}. Check it.`) : '');
   const have = by('yes');
@@ -62,7 +61,7 @@ export function insurancePage(pack: Pack, ctx: BoardContext, covers: Cover[], po
     ? `<section class="card" aria-labelledby="${id}"><h2 id="${id}">${title}</h2><p>${say}</p><ul>${list.map((c) => `<li><a href="${coverHref(c.id)}">${e(c.name)}</a>${c.note ? `. ${e(firstLine(c.note))}` : ''}${recheck(c)}</li>`).join('')}</ul></section>`
     : '');
   const inner = `<div class="titlebar"><h1>Insurance</h1><div class="actions">${add}</div></div>
-<section aria-labelledby="h-pol" style="margin-top:0"><h2 id="h-pol">Policies</h2>${policies.length ? `<ul class="cards">${policies.map((v) => policyCard(v, latest)).join('')}</ul><p class="meta">Policies are kept with the <a href="/desk/board/contracts">contracts</a>, where <a href="${PRICES}">Price history</a> has what earlier ones cost. The budget figures come from the <a href="${MONEY}">latest financial report</a>.</p>` : '<p>No contract here is called insurance. <a href="/desk/board/contracts/new">Add the policy as a contract</a> to see its dates and price.</p>'}</section>
+${policies ? `<section aria-labelledby="h-pol" style="margin-top:0"><h2 id="h-pol">Policies</h2>${policies.length ? `<ul class="cards">${policies.map((v) => policyCard(v, latest)).join('')}</ul><p class="meta">Policies are kept with the <a href="/desk/board/contracts">contracts</a>, where <a href="${PRICES}">Price history</a> has what earlier ones cost. The budget figures come from the <a href="${MONEY}">latest financial report</a>.</p>` : '<p>No contract here is called insurance. <a href="/desk/board/contracts/new">Add the policy as a contract</a> to see its dates and price.</p>'}</section>` : ''}
 <section aria-labelledby="h-has"><h2 id="h-has">What is covered</h2>${table}</section>
 <div class="boardcols">${gap('h-not', "What isn't covered", 'The association would pay for these itself.', by('no'))}${gap('h-ask', 'What nobody has found out', "Ask the insurance agent, through the manager.", by('unknown'))}</div>
 ${archivedList(archived.map((c) => ({ name: c.name, href: coverHref(c.id) })))}`;

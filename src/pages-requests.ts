@@ -28,7 +28,7 @@ import { modelName } from './drafting.ts';
 import { gapIn, markGaps } from './gaps.ts';
 import { mayRead, promisesIn, type SuggestionRow } from './request-ai.ts';
 import { SPOT_STYLE, spotField, spotPicture, spotScript } from './pages-spot.ts';
-import { areaOf, AREAS, opens, type Area, type DeskUser, type Level } from './roles.ts';
+import { areaOf, AREAS, BOARD_AREAS, opens, type Area, type DeskUser, type Level } from './roles.ts';
 import { listWords } from './findings.ts';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
@@ -280,11 +280,16 @@ export function staffOnly(pack: Pack): string {
   return layout(pack, 'Staff only', '', main(`<h1>This page is for the board and the manager</h1><p>Sign in with an email on the staff list. If you should have access, ask the site's administrator.</p><p><a class="btn outline" href="/desk/sign-out">Sign in with another email</a></p>`));
 }
 
-/** The parts of the desk this person's role opens, besides requests. `short` is the name in the staff menu. */
+/** The parts of the desk this person's role opens, besides requests. `short` is the name in the staff menu. The board room's own parts are listed only for someone who can't open the board room itself. */
 export function deskParts(pack: Pack, user: DeskUser): Array<[href: string, name: string, area: Area, short: string]> {
+  const inside = !opens(user, 'board') && pack.board;
   const parts: Array<[string, string, Area, string, unknown]> = [
     ['/desk/reviews', 'Architectural reviews', 'reviews', 'Reviews', pack.reviews],
     ['/desk/board', 'Board room', 'board', 'Board room', pack.board],
+    ['/desk/board/meetings', AREAS.meetings.name, 'meetings', 'Meetings', inside],
+    ['/desk/board/reports', AREAS.reports.name, 'reports', 'Reports', inside && inside.reports],
+    ['/desk/board/money', AREAS.money.name, 'money', 'Money', inside && inside.reports],
+    ['/desk/board/contracts', AREAS.contracts.name, 'contracts', 'Contracts', inside],
     ['/desk/news', 'News and dates', 'news', 'News', true],
     ['/desk/answers', 'Questions and answers', 'answers', 'Questions', true],
     ['/desk/forms', 'Forms', 'forms', 'Forms', pack.forms],
@@ -300,8 +305,8 @@ export function staffMenu(pack: Pack, user: DeskUser, path: string): MenuItem[] 
   const at = areaOf(path);
   const parts: Array<[string, string, Area]> = deskParts(pack, user).map(([href, , area, short]) => [href, short, area]);
   if (opens(user, 'requests')) parts.unshift(['/desk', 'Requests', 'requests']);
-  // The money pages are inside the board room.
-  return parts.map(([href, name, area]) => [href, name, href === path ? 'page' : area === (at === 'money' ? 'board' : at) ? 'true' : '']);
+  const part = at && BOARD_AREAS.includes(at) && opens(user, 'board') ? 'board' : at;
+  return parts.map(([href, name, area]) => [href, name, href === path ? 'page' : area === part ? 'true' : '']);
 }
 
 /** For someone at a page their role doesn't open. It says what does open. */

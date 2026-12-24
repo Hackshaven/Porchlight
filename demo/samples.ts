@@ -75,6 +75,7 @@ export const ACCOUNTS: Array<{ name: string; email: string; role: string; roleNa
   { name: 'Priya Shah', email: 'priya.shah@example.org', role: 'board', roleName: 'Board member', notices: true, added: 120, seen: 3 },
   { name: 'Ellis Grant', email: 'ellis.grant@example.org', role: 'review', roleName: 'Review committee', notices: true, added: 60, seen: 6 },
   { name: 'Lee Novak', email: 'lee.novak@example.org', role: 'look', roleName: 'Look only', added: 2 },
+  { name: 'Jamie Cole', email: 'jamie.cole@example.org', role: 'manager', roleName: 'Community manager', added: 30, seen: 1 },
 ];
 
 export const PEOPLE: SamplePerson[] = [

@@ -4,7 +4,7 @@
 import { draftFacts, USUAL_WROTE, whoReads, type BoardAi } from './drafting.ts';
 import type { Database } from './db.ts';
 import type { Pack } from './types.ts';
-import type { BoardContext } from './pages-board.ts';
+import { has, meetingsHome, type BoardContext } from './pages-board.ts';
 import type { BoardHttp } from './board-routes.ts';
 import { getItem, isMeeting, listItems, meetingHref } from './board.ts';
 import { sortPages, splitPages, type ReportKind } from './report-text.ts';
@@ -101,7 +101,7 @@ async function reportPage(db: Database, pack: Pack, ctx: BoardContext, reports: 
     return financialPage(pack, ctx, r, before, first, replaced, notice);
   }
   const upTo: ManagementReport[] = [...reports.management.filter((x) => x.as_of < r.as_of), r];
-  return managementPage(pack, ctx, r, upTo, await listItems(db, 'project'), replaced, notice);
+  return managementPage(pack, ctx, r, upTo, has(ctx, 'board') ? await listItems(db, 'project') : [], replaced, notice);
 }
 
 const CHOOSE_AGAIN = 'Choose the files again too. Browsers let go of them when a form comes back with a problem.';
@@ -223,7 +223,7 @@ async function onePacket(form: FormData | null, url: URL, id: number, db: Databa
   const packet = await getPacket(db, id);
   if (!packet) return http.notFound();
   const meeting = await getItem(db, 'date', packet.meeting_id);
-  const back = meeting?.on_date ? meetingHref(meeting) : '/desk/board/calendar';
+  const back = meeting?.on_date ? meetingHref(meeting) : meetingsHome(ctx)[0];
   if (!form) return http.page(packetPage(pack, ctx, meeting?.on_date ? meeting : null, packet, [], undefined, url.searchParams.has('saved') ? 'Saved as a draft.' : url.searchParams.has('usual') ? USUAL_WROTE : ''));
   const action = field(form, 'form-action');
   if (action === 'remove') {
@@ -263,6 +263,8 @@ export async function reportRoutes(form: FormData | null, url: URL, path: string
     if (!r) return http.notFound();
     if (form) {
       if (field(form, 'form-action') !== 'remove') return http.refused(400, 'That form could not be read.');
+      // The board checks each month against the ones before, so only the board takes one away.
+      if (!has(ctx, 'board', 'change')) return http.refused(403, 'Only someone who can change the board room can take a report off the list.');
       await removeReport(db, r.id, ctx.staff, now);
       return http.redirect(`${REPORTS}?removed=1`);
     }
@@ -273,7 +275,7 @@ export async function reportRoutes(form: FormData | null, url: URL, path: string
   const reports = await listReports(db);
   if (path === `${REPORTS}/money`) return http.page(moneyPage(pack, ctx, reports));
   const found = reportFindings(pack, reports, ctx.today);
-  const counts = { suggested: (await suggestedQuestions(db, allFindings(found))).length, kept: (await listQuestions(db)).filter((q) => q.status === 'kept').length };
+  const counts = !has(ctx, 'contracts') ? { suggested: 0, kept: 0 } : { suggested: (await suggestedQuestions(db, allFindings(found))).length, kept: (await listQuestions(db)).filter((q) => q.status === 'kept').length };
   return http.page(reportsHome(pack, ctx, reports, found, counts, url.searchParams.has('removed') ? 'Taken off the list.' : ''));
 }
 

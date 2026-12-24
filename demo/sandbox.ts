@@ -72,7 +72,7 @@ export const GONE_HEADER = 'x-demo-gone';
 export const DESK_PATH = '/demo/desk';
 export const DESK_COOKIE = '__Host-demo-desk';
 /** The cookie's value for each choice, long enough to be read as one of the site's cookies. The last two sit in for the sample account with that role. */
-export const SEATS = { requests: 'this-browser-opens-requests-only', review: 'this-browser-opens-reviews-only', look: 'this-browser-can-only-look-around' } as const;
+export const SEATS = { requests: 'this-browser-opens-requests-only', manager: 'this-browser-opens-what-the-manager-does', review: 'this-browser-opens-reviews-only', look: 'this-browser-can-only-look-around' } as const;
 type Seat = keyof typeof SEATS;
 export const seatNamed = (name: string | null): Seat | null => (name && Object.hasOwn(SEATS, name) ? (name as Seat) : null);
 const seatOf = (request: Request): Seat | null => seatNamed(Object.entries(SEATS).find(([, value]) => value === readCookie(request, DESK_COOKIE))?.[0] ?? null);

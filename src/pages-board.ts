@@ -132,11 +132,13 @@ const REPORTS = '/desk/board/reports';
 const MONEY = '/desk/board/money';
 const CLIMATE = '/desk/board/climate';
 const RECORDS = '/desk/board/records';
+const MEETINGS = '/desk/board/meetings';
 export const AGENTS = '/desk/board/agents';
 const NAV: Array<[string, string]> = [
   ['/desk/board', 'Needs the board'],
   ['/desk/board/projects', 'Projects'],
   ['/desk/board/calendar', 'Calendar'],
+  [MEETINGS, 'Meetings'],
   ['/desk/board/contracts', 'Contracts'],
   [CLIMATE, 'Climate'],
   ['/desk/board/decisions', 'Decisions'],
@@ -150,7 +152,13 @@ const NAV: Array<[string, string]> = [
 ];
 
 /** Whether the person looking has this part of the desk. */
-const has = (ctx: BoardContext, area: Area, level?: Level) => !ctx.user || opens(ctx.user, area, level);
+export const has = (ctx: BoardContext, area: Area, level?: Level) => !ctx.user || opens(ctx.user, area, level);
+
+/** The same page for its pieces from another part of the desk: `canAct` says what the person may do in that part. */
+export const forPart = (ctx: BoardContext, area: Area): BoardContext => (ctx.user ? { ...ctx, canAct: has(ctx, area, 'change') } : ctx);
+
+/** Where the meetings are listed: the calendar, or a list of their own for someone who can't open it. */
+export const meetingsHome = (ctx: BoardContext): [href: string, name: string] => (has(ctx, 'board') ? ['/desk/board/calendar', 'Calendar'] : [MEETINGS, 'Meetings']);
 
 function feedbackForm(ctx: BoardContext, id: string, label: string, about = ''): string {
   return `<form method="post" action="/desk/board/feedback" class="stack"><input type="hidden" name="page" value="${e(ctx.path)}">${about ? `<input type="hidden" name="about" value="${e(about)}">` : ''}
@@ -169,7 +177,7 @@ function prototypeNote(pack: Pack, ctx: BoardContext): string {
 }
 
 export function shell(pack: Pack, ctx: BoardContext, active: string, title: string, inner: string, style = ''): string {
-  const nav = NAV.filter(([href]) => ((href !== REPORTS && href !== MONEY) || pack.board?.reports) && (href !== CLIMATE || pack.weather) && (href !== RECORDS || pack.board?.records) && (href !== AGENTS || ctx.agents) && (!ctx.user || mayOpenDesk(ctx.user, href))).map(([href, label]) => {
+  const nav = NAV.filter(([href]) => ((href !== REPORTS && href !== MONEY) || pack.board?.reports) && (href !== CLIMATE || pack.weather) && (href !== RECORDS || pack.board?.records) && (href !== AGENTS || ctx.agents) && (href !== MEETINGS || !has(ctx, 'board')) && (!ctx.user || mayOpenDesk(ctx.user, href))).map(([href, label]) => {
     const [n, what] = href === '/desk/board/feedback' ? [ctx.openFeedback, 'not done'] : href === '/desk/board/inbox' ? [ctx.inbox, 'waiting'] : [0, ''];
     const count = n ? ` <span class="count" aria-label="${n} ${what}">${n}</span>` : '';
     return `<a href="${href}"${href === active ? ' aria-current="page"' : ''}>${e(label)}${count}</a>`;
@@ -672,22 +680,39 @@ export function meetingPage(pack: Pack, ctx: BoardContext, m: Meeting, decisions
         .map((p) => `<li class="need"><p class="label">${e(p.id)}${p.owner ? ` · ${e(p.owner)}` : ''}</p><h3>${e(p.title)}</h3>${statusBadge(pack, p.status)}${p.fields.next ? `<p>${e(clip(p.fields.next, 280))}</p>` : ''}<a class="btn outline" href="${projectHref(p.id)}">Open project<span class="sr">: ${e(p.title)}</span></a></li>`)
         .join('')}</ul>`
     : `<p>No projects are due on this date. Set a project's ${e(columnLabel(pack, 'project', 'due').toLowerCase())} to a date such as "${e(showDate(date).replace(/^\w+, /, ''))}" to list it here.</p>`;
+  const board = has(ctx, 'board');
   const sameDay = m.sameDay.length ? `<section aria-labelledby="h-same"><h2 id="h-same">Also on the calendar that day</h2><ul class="dates">${m.sameDay.map((d) => dateLine(pack, d)).join('')}</ul></section>` : '';
   const note = m.item.fields.note ? `<section class="card" aria-labelledby="h-note"><h2 id="h-note">${e(columnLabel(pack, 'date', 'note'))}</h2><p style="white-space:pre-line;margin:0">${e(m.item.fields.note)}</p></section>` : '';
-  const record = ctx.canAct ? `<details${problems.length ? ' open' : ''}><summary>Record a decision from this meeting</summary>${decisionForm(ctx, projects, { decided_on: date, ...values }, problems, meetingHref(m.item))}</details>` : '';
+  const record = forPart(ctx, 'board').canAct ? `<details${problems.length ? ' open' : ''}><summary>Record a decision from this meeting</summary>${decisionForm(ctx, projects, { decided_on: date, ...values }, problems, meetingHref(m.item))}</details>` : '';
   const more = others.filter((o) => o !== m.item && o.id !== m.item.id).map((o) => `<a href="${meetingHref(o)}">${e(short(o.on_date!))}${o.on_date === date ? `: ${e(o.title)}` : ''}</a>`).join(' · ');
-  const inner = `<p class="label"><a href="/desk/board/calendar">Calendar</a></p>
+  const [home, homeName] = meetingsHome(ctx);
+  const inner = `<p class="label"><a href="${home}">${homeName}</a></p>
 <h1>${e(m.item.title)}</h1>
 <p class="meta">${e(showDate(date))}${m.item.fields.time ? `, ${e(m.item.fields.time)}` : ''}, ${e(when)}.${m.item.owner ? ` ${e(columnLabel(pack, 'date', 'owner'))}: ${e(m.item.owner)}.` : ''}</p>
 <div class="actions" style="margin-bottom:16px"><a class="btn outline" href="${dateHref(m.item.id)}.ics">Add to your calendar<span class="sr">: ${e(m.item.title)}</span></a></div>
-${note}
+${board ? note : ''}
 ${parts.top}
-<section aria-labelledby="h-agenda"><h2 id="h-agenda">Projects that come to this meeting (${m.projects.length})</h2>${cards}</section>
+${board ? `<section aria-labelledby="h-agenda"><h2 id="h-agenda">Projects that come to this meeting (${m.projects.length})</h2>${cards}</section>
 ${sameDay}
-<section aria-labelledby="h-dec"><h2 id="h-dec">Decisions recorded for this date</h2>${decisionList(decisions)}${record}</section>
+<section aria-labelledby="h-dec"><h2 id="h-dec">Decisions recorded for this date</h2>${decisionList(decisions)}${record}</section>` : ''}
 ${parts.end}
 ${more ? `<p>Other meetings: ${more}</p>` : ''}`;
-  return shell(pack, ctx, '/desk/board/calendar', m.item.title, inner, parts.style);
+  return shell(pack, ctx, home, m.item.title, inner, parts.style);
+}
+
+/** The board's meetings and how far each one's packet is, for someone whose role leaves out the calendar. */
+export function meetingsPage(pack: Pack, ctx: BoardContext, meetings: BoardItem[], packets: Array<{ meeting_id: string; status: 'draft' | 'checked' }>): string {
+  const state = (m: BoardItem) => {
+    const own = packets.filter((p) => p.meeting_id === m.id);
+    return own.some((p) => p.status === 'checked') ? 'The packet is summed up' : own.length ? 'A draft summary of the packet waits to be checked' : 'No packet yet';
+  };
+  const list = (items: BoardItem[]) => `<ul class="dates">${items.map((m) => `<li><time datetime="${m.on_date!}">${e(showDate(m.on_date!))}</time><div><a href="${meetingHref(m)}">${e(m.title)}</a><p class="meta">${m.fields.time ? `${e(m.fields.time)}. ` : ''}${state(m)}.</p></div></li>`).join('')}</ul>`;
+  const next = meetings.filter((m) => m.on_date! >= ctx.today);
+  const past = meetings.filter((m) => m.on_date! < ctx.today).reverse();
+  const inner = `<h1>Meetings</h1><p>Open a meeting to add its packet or read the summary.</p>
+${next.length ? list(next) : '<p class="card">No meeting is on the calendar yet.</p>'}
+${past.length ? `<details><summary>Earlier meetings (${past.length})</summary>${list(past)}</details>` : ''}`;
+  return shell(pack, ctx, MEETINGS, 'Meetings', inner);
 }
 
 export function decisionsPage(pack: Pack, ctx: BoardContext, decisions: DecisionRow[], projects: BoardItem[], problems: string[] = [], values: Record<string, string> = {}, notice = '', back = '/desk/board/decisions'): string {
