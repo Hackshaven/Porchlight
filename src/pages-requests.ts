@@ -25,7 +25,8 @@ import { FILE_ACCEPT, FILE_LIMITS, type FileRow } from './files.ts';
 import { answerText, formForKind, GENERAL_FORM, parseAnswers, type Answer } from './forms.ts';
 import { renderAnswer } from './ask.ts';
 import { modelName } from './drafting.ts';
-import { gapIn, markGaps, mayRead, promisesIn, type SuggestionRow } from './request-ai.ts';
+import { gapIn, markGaps } from './gaps.ts';
+import { mayRead, promisesIn, type SuggestionRow } from './request-ai.ts';
 import { SPOT_STYLE, spotField, spotPicture, spotScript } from './pages-spot.ts';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;

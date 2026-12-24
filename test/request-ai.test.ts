@@ -9,7 +9,8 @@ import { applyStaffAction } from '../src/requests.ts';
 import { saveDecision, sendLetter } from '../src/reviews.ts';
 import { dueDate, showDate, today } from '../src/clocks.ts';
 import { librarySql, loadDocument } from '../src/library-text.ts';
-import { forReplyBox, gapIn, promisesIn, readSorting, saveSuggestion, sortPrompt, suggestionFor } from '../src/request-ai.ts';
+import { gapIn } from '../src/gaps.ts';
+import { forReplyBox, promisesIn, readSorting, saveSuggestion, sortPrompt, suggestionFor } from '../src/request-ai.ts';
 import { testDatabase } from './helpers/d1.ts';
 
 const pack = JSON.parse(readFileSync(new URL('../src/generated/pack.json', import.meta.url), 'utf8')) as Pack;
@@ -197,6 +198,38 @@ test('a draft that finishes after someone replied is dropped, so an answered req
   assert.equal(await suggestionFor(db, id), null);
   assert.equal((await db.prepare("SELECT count(*) AS n FROM audit_log WHERE action = 'ai-suggest'").first<{ n: number }>())!.n, 0);
   assert.equal((await call(board, here, { action: 'suggest' })).status, 303, 'asking again reads the reply too');
+});
+
+test('the AI stops reading the moment a request is kept to the board', async () => {
+  for (const [after, calls] of [[1, 1], [0, 0]]) {
+    const { asked, ai } = fakeAi(REPAIR);
+    const { board, db } = desks({ AI: ai });
+    const { id, here } = await send(board);
+    // Kept to the board after the first answer, or before the first question.
+    const keep = () => db.exec("UPDATE requests SET board_only = 'board'");
+    const run = async (...args: Parameters<typeof ai.run>) => {
+      const answer = await ai.run(...args);
+      if (after) keep();
+      return answer;
+    };
+    // The published answers are read last, after the check on the request itself.
+    if (!after) board.DB = { ...db, prepare: (sql) => (sql.includes('FROM answers') && keep(), db.prepare(sql)) };
+    const res = await call({ ...board, AI: { run } as typeof ai }, here, { action: 'suggest' });
+    assert.equal(res.status, 422);
+    assert.match(res.body, /kept it to the board while the AI was reading/);
+    assert.equal(asked.length, calls);
+    assert.equal(await suggestionFor(db, id), null);
+  }
+});
+
+test('the review screen refuses a reply with a gap in it too', async () => {
+  const { board, sent } = desks();
+  const { id } = await send(board, { ...GUTTER, kind: 'architectural' });
+  sent.length = 0;
+  const res = await call(board, `/desk/reviews/${id}`, { action: 'ask', text: 'Please send the plan for [address removed].' });
+  assert.equal(res.status, 422);
+  assert.match(res.body, /The reply still has \[address removed\] in it/);
+  assert.equal(sent.length, 0);
 });
 
 test('a mark where something was taken out stays in the draft, for a person to fill in', async () => {

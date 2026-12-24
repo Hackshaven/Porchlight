@@ -5,6 +5,7 @@
 import type { Database, Statement } from './db.ts';
 import type { LawClock, Pack } from './types.ts';
 import { dayOf, dueDate, isDay, showDate, today } from './clocks.ts';
+import { gapIn } from './gaps.ts';
 
 export const KINDS = {
   maintenance: { prefix: 'M', label: 'Something needs fixing' },
@@ -341,6 +342,8 @@ export async function applyStaffAction(db: Database, pack: Pack, id: string, act
       const text = a.text.trim();
       if (!text) return 'Write something first.';
       if (text.length > 5000) return 'Keep it under 5,000 characters.';
+      const gap = a.action === 'reply' && gapIn(text);
+      if (gap) return `The reply still has ${gap} in it. Fill that in or take it out, then post it.`;
       const then = a.action === 'reply' && a.status && a.status !== req.status ? move(a.status) : [];
       return save(touch, event(a.action, a.action === 'reply', text), audit(a.action), ...(a.action === 'reply' ? [forget] : []), ...then);
     }

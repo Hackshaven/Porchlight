@@ -10,9 +10,9 @@ import type { HomeType, Pack } from './types.ts';
 import { DEFAULT_MODEL, gatherSources, neuronsOf, replyText, sourceLabel, withTimeout } from './ask.ts';
 import { showDate } from './clocks.ts';
 import { formForKind, GENERAL_FORM, parseAnswers } from './forms.ts';
-import { ADDRESS_REMOVED, CONTACT_REMOVED, NAME_REMOVED } from './private-text.ts';
+import { onlyGaps } from './gaps.ts';
 import { requestWords, withoutVerdict } from './review-ai.ts';
-import { KINDS, recordsDue, URGENCIES, type EventRow, type Kind, type RequestRow, type Urgency } from './requests.ts';
+import { findById, KINDS, recordsDue, URGENCIES, type EventRow, type Kind, type RequestRow, type Urgency } from './requests.ts';
 import { stamp } from './signin.ts';
 
 /** How the AI would sort a request. */
@@ -36,6 +36,8 @@ export interface Suggested {
   sources: Array<{ label: string; href: string }>;
   model: string;
   neurons: number;
+  /** The request was closed or kept to the board before the AI had read all it needed, so the rest wasn't sent. */
+  stopped?: boolean;
 }
 
 const ABOUT: Record<Kind, string> = {
@@ -159,6 +161,12 @@ export async function suggest(o: SuggestOptions, req: RequestRow, events: EventR
   const parts = pack.maintenance?.parts || [];
   const out: Suggested = { sorting: null, reply: '', sources: [], model, neurons: 0 };
   const ask = async (system: string, user: string, room: number, wait: number) => {
+    // Someone may have kept it to the board since the last time, and what's sent can't be taken back.
+    const now = await findById(o.db, req.id);
+    if (!now || !mayRead(now)) {
+      out.stopped = true;
+      throw new Error('The AI may not read this request any more.');
+    }
     const messages = [{ role: 'system', content: system }, { role: 'user', content: user }];
     const result = await withTimeout(o.ai.run(model, { messages, max_tokens: room, temperature: 0.2, chat_template_kwargs: { enable_thinking: false } }), wait);
     out.neurons += neuronsOf(result);
@@ -168,7 +176,7 @@ export async function suggest(o: SuggestOptions, req: RequestRow, events: EventR
   for (const wait of [15_000, 10_000]) {
     // The second try is usually quick.
     sorted = readSorting(await ask(sortPrompt(pack), `The request:\n${words}`, 250, wait).catch(() => ''), parts.map((p) => p.id));
-    if (sorted) break;
+    if (sorted || out.stopped) break;
   }
   if (!sorted) return out;
   const { words: search, ...sorting } = sorted;
@@ -189,17 +197,6 @@ export async function suggest(o: SuggestOptions, req: RequestRow, events: EventR
 
 /** The draft as it goes in the reply box: without its citations, which mean nothing to the sender. */
 export const forReplyBox = (reply: string) => reply.replace(/[ \t]*\[\d{1,2}(?:\s*[,;]\s*\d{1,2})*\]/g, '').replace(/^[•*]\s+/gm, '- ').trim();
-
-const REMOVED = [NAME_REMOVED, ADDRESS_REMOVED, CONTACT_REMOVED].map((mark) => mark.slice(1, -1)).join('|');
-const GAP = String.raw`\[(?:fill in\b[^\]]*|${REMOVED})\]`;
-/** The first gap still in a reply: something for staff to fill in, or a mark where a name was taken out. The editor may escape a bracket. */
-export const gapIn = (text: string): string | null => new RegExp(GAP, 'i').exec(text.replace(/\\(?=[[\]])/g, ''))?.[0] ?? null;
-/** The draft's HTML with its gaps marked, so they're easy to see. */
-export const markGaps = (html: string): string => html.replace(new RegExp(GAP, 'gi'), '<mark>$&</mark>');
-
-const STRAY = new RegExp(String.raw`[ \t]*\[(?!fill in\b|\d|(?:${REMOVED})\])[^\]]*\]`, 'gi');
-/** Leaves out links, and anything in square brackets that isn't a citation or a gap. */
-const onlyGaps = (reply: string) => reply.replace(/\[([^\]]+)\]\([^)\s]*\)/g, '$1').replace(STRAY, '');
 
 const PROMISE = /\b(?:we|the (?:board|manager|association|committee|crew))(?:['’]ll| will| are going to| is going to| plan to| plans to)\b/i;
 /** Sentences that say what someone will do. Only a person knows whether that's true. */
