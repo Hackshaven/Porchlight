@@ -268,6 +268,8 @@ const GONE = 'That request no longer exists.';
 /** Something else that has to be true of the request when the action is saved: SQL for its row in `requests`, and what to say when it isn't. */
 export interface Condition {
   sql: string;
+  /** For the question marks in `sql`. */
+  values?: unknown[];
   otherwise: string;
 }
 
@@ -284,14 +286,16 @@ export async function applyStaffAction(db: Database, pack: Pack, id: string, act
   const at = stamp(now);
   // Every statement looks for the request again. If the board kept it to itself since the line above, nothing is saved.
   const its = `FROM requests WHERE id = ?${requestsOnly ? ' AND board_only IS NULL' : ''}${only ? ` AND ${only.sql}` : ''}`;
+  // What `its` needs. It comes last in every statement.
+  const itself = [id, ...(only?.values ?? [])];
   const event = (kind: EventRow['kind'], isPublic: boolean, detail: string) =>
-    db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) SELECT id, ?, ?, ?, ?, ? ${its}`).bind(at, actor, kind, isPublic ? 1 : 0, detail, id);
-  const audit = (action: string) => db.prepare(`INSERT INTO audit_log (at, actor, action, target) SELECT ?, ?, ?, id ${its}`).bind(at, actor, action, id);
-  const touch = db.prepare(`UPDATE requests SET updated_at = ? WHERE id IN (SELECT id ${its}) RETURNING id`).bind(at, id);
+    db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) SELECT id, ?, ?, ?, ?, ? ${its}`).bind(at, actor, kind, isPublic ? 1 : 0, detail, ...itself);
+  const audit = (action: string) => db.prepare(`INSERT INTO audit_log (at, actor, action, target) SELECT ?, ?, ?, id ${its}`).bind(at, actor, action, ...itself);
+  const touch = db.prepare(`UPDATE requests SET updated_at = ? WHERE id IN (SELECT id ${its}) RETURNING id`).bind(at, ...itself);
   /** Saves them together. The first one gives the request's id back if it was still there. */
   const save = async (...statements: Statement[]) => ((await db.batch(statements))[0].results.length ? null : only?.otherwise ?? GONE);
   const move = (status: Status): Statement[] => [
-    db.prepare(`UPDATE requests SET status = ?, updated_at = ?, closed_at = ? WHERE id IN (SELECT id ${its}) RETURNING id`).bind(status, at, status === 'closed' ? at : null, id),
+    db.prepare(`UPDATE requests SET status = ?, updated_at = ?, closed_at = ? WHERE id IN (SELECT id ${its}) RETURNING id`).bind(status, at, status === 'closed' ? at : null, ...itself),
     event('status', true, status),
     audit(`status:${status}`),
   ];
@@ -324,7 +328,7 @@ export async function applyStaffAction(db: Database, pack: Pack, id: string, act
         touch,
         db
           .prepare(`INSERT INTO clocks (request_id, rule_id, label, citation, started_on, due_on) SELECT id, ?, ?, ?, ?, ? ${its}`)
-          .bind(DECISION_CLOCK, 'Architectural decision', `${days} days from a complete application`, start, due, id),
+          .bind(DECISION_CLOCK, 'Architectural decision', `${days} days from a complete application`, start, due, ...itself),
         event('clock', true, `${start === day ? 'Application marked complete.' : `Application complete as of ${showDate(start)}.`} Decision due by ${showDate(due)}.`),
         audit('clock:start'),
         // A complete application isn't waiting for its sender any more.
@@ -336,7 +340,7 @@ export async function applyStaffAction(db: Database, pack: Pack, id: string, act
       if (!clock) return 'That clock is not running.';
       return save(
         touch,
-        db.prepare(`UPDATE clocks SET stopped_on = ? WHERE id = ? AND request_id IN (SELECT id ${its})`).bind(today(timeZoneOf(pack), now), clock.id, id),
+        db.prepare(`UPDATE clocks SET stopped_on = ? WHERE id = ? AND request_id IN (SELECT id ${its})`).bind(today(timeZoneOf(pack), now), clock.id, ...itself),
         event('clock', false, `${clock.label} clock stopped.`),
         audit('clock:stop'),
       );

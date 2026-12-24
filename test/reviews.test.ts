@@ -222,6 +222,53 @@ test('the clock runs from the day the last piece came in', async () => {
   assert.equal((await call(priya, HERE, { action: 'complete', on: day(4) })).status, 422, 'once');
 });
 
+test("the clock doesn't start while something is marked missing, even in the same moment", async () => {
+  const { priya, sam, db, sent } = setup({ REQUEST_STAFF_EMAILS: 'manager@example.org' });
+  const manager = { ...priya, DEV_STAFF_EMAIL: 'manager@example.org' } as Env;
+  await send(priya);
+  await call(priya, HERE, FENCE);
+  const mark = (answer: string, was = '|') => call(sam, HERE, { action: 'checks', list: 'complete', 'c-drawing': answer, 'was-drawing': was });
+  /** Priya's page finds nothing missing, and then this happens before the clock is saved. */
+  const racing = (who: Env, then: () => Promise<unknown>): Env => {
+    let ready = true;
+    const batch: Db['batch'] = async (statements) => {
+      if (ready) {
+        ready = false;
+        await then();
+        sent.length = 0;
+      }
+      return db.batch(statements) as never;
+    };
+    return { ...who, DB: { prepare: (sql: string) => db.prepare(sql), batch } as Env['DB'] };
+  };
+  const nothingStarted = async () => {
+    assert.equal(await count(db, 'SELECT COUNT(*) AS n FROM clocks'), 0);
+    assert.equal(await count(db, "SELECT COUNT(*) AS n FROM request_events WHERE kind = 'clock'"), 0);
+    assert.equal(await count(db, "SELECT COUNT(*) AS n FROM audit_log WHERE action = 'clock:start'"), 0);
+    assert.equal(sent.length, 0);
+  };
+
+  let res = await call(racing(priya, () => mark('no')), HERE, { action: 'complete', on: day(3) });
+  assert.equal(res.status, 409);
+  assert.match(res.body, /someone marked a line missing/);
+  await nothingStarted();
+  // From the request page, where a requests-only sign-in can't see the checks.
+  res = await call(manager, '/desk/r/A-0001', { action: 'start-clock' });
+  assert.equal(res.status, 422);
+  assert.match(res.body, /A reviewer marked something missing/);
+  await nothingStarted();
+  await mark('yes', 'no|');
+  assert.equal((await call(racing(manager, () => mark('no', 'yes|')), '/desk/r/A-0001', { action: 'start-clock' })).status, 422);
+  await nothingStarted();
+  await mark('yes', 'no|');
+  // Another kind of change asks for other things, so the lines have to be looked at again.
+  const solar = { action: 'facts', changes: ['Solar panels'], home_type: 'house' };
+  assert.equal((await call(racing(priya, () => call(sam, HERE, solar)), HERE, { action: 'complete', on: day(3) })).status, 409);
+  await nothingStarted();
+  assert.equal((await call(priya, HERE, { action: 'complete', on: day(3) })).status, 303);
+  assert.equal(await count(db, 'SELECT COUNT(*) AS n FROM clocks'), 1);
+});
+
 test('views are for the other reviewers and decide nothing', async () => {
   const { priya, sam, db, sent } = setup();
   const link = await send(priya);
@@ -546,7 +593,7 @@ test('nothing is added to a review after its letter goes out, even by someone wh
       before = await now();
     }), HERE, fields);
     assert.equal(res.status, 409, String(fields.action));
-    assert.match(res.body, /someone sent the letter or closed the request, so nothing was saved/);
+    assert.match(res.body, fields.action === 'complete' ? /sent the letter or closed the request, so the clock didn(&#39;|')t start/ : /someone sent the letter or closed the request, so nothing was saved/);
     if (fields.text || fields.comment) assert.ok(res.body.includes(String(fields.text || fields.comment)), 'what they wrote is there to copy');
     assert.equal(await now(), before, String(fields.action));
     assert.equal(sent.length, 0);

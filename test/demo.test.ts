@@ -102,8 +102,12 @@ test('the desk starts with the made-up requests, with deadlines ahead', async ()
 test("a visitor's changes show on both sides and stay out of everyone else's demo", async () => {
   const { env } = setup();
   const v = visitor(env);
-  const first = await v.go('/desk/r/A-0002', { action: 'start-clock' });
+  // Two drawings are marked missing, so the clock can't start until they're in.
+  const missing = { 'c-roof-layout': 'yes', 'was-roof-layout': 'no|', 'c-attachment': 'yes', 'was-attachment': 'no|' };
+  const first = await v.go('/desk/reviews/A-0002', { action: 'checks', list: 'complete', ...missing });
   assert.equal(first.status, 303, first.body);
+  const started = await v.go('/desk/r/A-0002', { action: 'start-clock' });
+  assert.equal(started.status, 303, started.body);
   assert.ok(v.jar.has('__Host-demo'));
   await v.go('/desk/r/A-0002', { action: 'reply', text: 'The drawings are in.' });
   const desk = await v.go('/desk/r/A-0002');

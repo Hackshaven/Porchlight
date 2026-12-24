@@ -234,6 +234,27 @@ const UNTOLD = `${OPEN} AND NOT ${SENT}`;
 /** The same, for what the request page's own actions save. */
 export const BEFORE_LETTER: Condition = { sql: `status <> 'closed' AND NOT ${SENT}`, otherwise: 'While you had this open, someone sent the letter or closed the request, so nothing was saved or sent.' };
 
+/**
+ * What this application needs that a reviewer marked missing, and what has to hold for the decision clock to start:
+ * none of it is missing, the change is still the one these lines are for, and no letter has gone out.
+ */
+export async function readyForClock(db: Database, pack: Pack, req: RequestRow): Promise<{ missing: ReviewItem[]; only: Condition }> {
+  const review = await reviewOf(db, req.id);
+  const needed = itemsFor(pack.reviews?.complete || [], factsOf(pack, req, review));
+  const checks = await checksOf(db, req.id);
+  return {
+    missing: needed.filter((i) => checks.get(i.id)?.answer === 'no'),
+    only: {
+      sql: `${BEFORE_LETTER.sql}
+        AND NOT EXISTS (SELECT 1 FROM review_checks c WHERE c.request_id = requests.id AND c.answer = 'no' AND c.item_id IN (SELECT value FROM json_each(?)))
+        AND (SELECT v.changes FROM reviews v WHERE v.request_id = requests.id) IS ? AND (SELECT v.home_type FROM reviews v WHERE v.request_id = requests.id) IS ?
+        AND (SELECT h.home_type FROM homes h WHERE h.id = requests.home_id) IS ?`,
+      values: [JSON.stringify(needed.map((i) => i.id)), review?.changes ?? null, review?.home_type ?? null, review?.linked_type ?? null],
+      otherwise: "While you had this open, someone marked a line missing, changed what the request is about, sent the letter or closed the request, so the clock didn't start.",
+    },
+  };
+}
+
 const audit = (db: Database, at: string, actor: string, action: string, target: string) => db.prepare('INSERT INTO audit_log (at, actor, action, target) VALUES (?, ?, ?, ?)').bind(at, actor, `review:${action}`, target);
 /** The same, for something that's saved only while `holds` is true of the request. */
 const auditIf = (db: Database, at: string, actor: string, action: string, holds: string, ...values: unknown[]) => db.prepare(`INSERT INTO audit_log (at, actor, action, target) SELECT ?, ?, ?, id ${holds}`).bind(at, actor, `review:${action}`, ...values);

@@ -15,7 +15,7 @@ import { fieldOf, formForKind, generalSpot, SPOT_PROBLEM, waitingFor } from './f
 import { receiveEmail, type InboundMessage } from './intake-email.ts';
 import { boardCalendarFile, boardRoutes, ICS_TYPE, type BoardHttp } from './board-routes.ts';
 import { isReviewPath, reviewRoutes } from './review-routes.ts';
-import { BEFORE_LETTER, letterSent } from './reviews.ts';
+import { BEFORE_LETTER, letterSent, readyForClock } from './reviews.ts';
 import {
   addRequesterMessage,
   applyStaffAction,
@@ -986,7 +986,12 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
         else if ((action === 'board-only' || action === 'share') && !user.requestsOnly) a = { action };
         else if (action === 'stop-clock') a = { action, clockId: Number(form.get('clock')) };
         const before = a?.action === 'status' ? (await findById(env.DB, id, user.requestsOnly))?.status : undefined;
-        if (!problem) problem = a ? (await applyStaffAction(env.DB, pack, id, staff, a, new Date(), user.requestsOnly, a.action === 'start-clock' ? BEFORE_LETTER : undefined)) || '' : 'Unknown action.';
+        // The clock runs from a complete application, so what reviewers marked missing holds it here too.
+        const starting = !problem && a?.action === 'start-clock' ? await findById(env.DB, id, user.requestsOnly) : null;
+        const ready = starting && (await readyForClock(env.DB, pack, starting));
+        if (ready && (await letterSent(env.DB, id))) problem = BEFORE_LETTER.otherwise;
+        else if (ready?.missing.length) problem = "A reviewer marked something missing from this application, so the decision clock can't start yet.";
+        if (!problem) problem = a ? (await applyStaffAction(env.DB, pack, id, staff, a, new Date(), user.requestsOnly, ready?.only)) || '' : 'Unknown action.';
         if (!problem && a && notices?.requester) {
           // Tell the sender about what they can see: replies, status changes and a started clock.
           const change: Change | null =

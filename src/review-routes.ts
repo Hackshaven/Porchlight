@@ -12,7 +12,7 @@ import { noticeUpdate, requesterAddress, type Notices } from './notices.ts';
 import { applyStaffAction, clocksFor, eventsFor, findById, timeZoneOf } from './requests.ts';
 import { firstRead } from './review-ai.ts';
 import {
-  BEFORE_LETTER, changedChecks, changeOptions, checksOf, decisionsOf, decisionTable, draftLetter, earlierDecision, factsOf, itemsFor, lastFromSender, limitsFor, noteEmailed, othersAt, pastDecisions, readDecision, removeEarlier, reopenDecision,
+  BEFORE_LETTER, changedChecks, changeOptions, checksOf, decisionsOf, decisionTable, draftLetter, earlierDecision, factsOf, itemsFor, lastFromSender, limitsFor, noteEmailed, othersAt, pastDecisions, readDecision, readyForClock, removeEarlier, reopenDecision,
   REVIEW_MAX, reviewOf, reviewQueue, saveChecks, saveDecision, saveEarlier, saveFirstRead, saveLetter, saveView, searchDecisions, sendLetter, setFacts, setFinished, viewsOf, VIEWS, type ReviewRow, type View,
 } from './reviews.ts';
 import { DECISIONS, decisionsPage, DONE, earlierPage, letterPage, reviewHref, reviewPage, REVIEWS, reviewsPage, type DoneKey, type FirstReadView, type ReviewView, type StepId } from './pages-reviews.ts';
@@ -154,11 +154,10 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
     }
     case 'complete': {
       const on = text('on');
-      const checks = await checksOf(db, id);
-      const missing = itemsFor(pack.reviews!.complete, facts).filter((i) => checks.get(i.id)?.answer === 'no');
+      const { missing, only } = await readyForClock(db, pack, req);
       if (missing.length) return wrong('complete', [`${missing.length === 1 ? 'One line is' : `${missing.length} lines are`} marked missing. Ask for ${missing.length === 1 ? 'it' : 'them'}, or change the line if it doesn't apply.`], { on });
-      const problem = await applyStaffAction(db, pack, id, user.who, { action: 'start-clock', on }, now, false, BEFORE_LETTER);
-      if (problem === BEFORE_LETTER.otherwise) return late();
+      const problem = await applyStaffAction(db, pack, id, user.who, { action: 'start-clock', on }, now, false, only);
+      if (problem === only.otherwise) return wrong('complete', [problem], { on }, 409);
       if (problem) return wrong('complete', [problem], { on });
       if (tools.notices?.requester) await tools.later(noticeUpdate(db, tools.notices, id, { kind: 'clock' }));
       return saved('clock');

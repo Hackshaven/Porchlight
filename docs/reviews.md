@@ -16,7 +16,7 @@ Everyone on `STAFF_EMAILS` can work on reviews. A [requests-only sign-in](reques
 
 ## One review
 
-1. **Is it complete?** One line for each thing an application needs, with the owner's own answer beside it. Mark what's missing and the page drafts a message that asks for it. Someone reads it and sends it, and the request says "Waiting on you". When nothing is missing, someone gives the day the last piece came in, and the decision clock runs from that day, not from the day someone looked.
+1. **Is it complete?** One line for each thing an application needs, with the owner's own answer beside it. Mark what's missing and the page drafts a message that asks for it. Someone reads it and sends it, and the request says "Waiting on you". When nothing is missing, someone gives the day the last piece came in, and the decision clock runs from that day, not from the day someone looked. While a line is marked missing the clock can't start, from here or from the request's own page.
 2. **What the rules say.** The rules for this kind of change and this kind of home, each with a link to where it's written, and what state and federal law keeps an association from refusing. Anyone reviewing can mark a line and leave a note. Two people can work at once: saving changes only the lines you changed.
 3. **Earlier decisions.** What was decided at this home and on the same kind of change, with the conditions and reasons.
 4. **What reviewers think.** A note from each reviewer to the others, or that they're stepping aside. Views aren't votes. How a decision is made, at a meeting or in writing, comes from the governing documents, and `voting` in `reviews.json` is the place to say it.
