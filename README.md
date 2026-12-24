@@ -26,7 +26,7 @@ The code is the same for every community. Everything that makes a site about one
 - A [review screen](docs/reviews.md) for exterior changes, from "is it complete?" to the decision letter, with the rules that apply and similar past decisions.
 - A [board room](docs/board.md) with projects, deadlines, meetings, decisions, vendor contracts and price history. It reads the [manager's monthly reports](docs/reports.md), puts a meeting's packet on one page, shows the [budget, reserves and insurance](docs/money.md), and keeps [what owners get each year and their requests to see records](docs/records.md).
 - [Minutes](docs/minutes.md) drafted from a transcript, each note beside the words that were said, and a private inbox for forwarded email and recordings.
-- A [3D map](docs/map.md) with layers for everyone, residents or the board, and [snow days and a climate page](docs/climate.md) from public weather records.
+- A [3D map](docs/map.md) with layers for everyone, residents or the board, which people can also walk through at eye level, and [snow days and a climate page](docs/climate.md) from public weather records.
 - [A director's own AI agent](docs/agents.md) can read the board room by signing in, and change nothing.
 
 AI drafts, and people decide. Nothing it writes is sent, approved or recorded until a person presses the button. It runs on Cloudflare's free allowance, or on [a model the community pays for](docs/paid-ai.md).

@@ -3,10 +3,12 @@ import * as T from 'three';
 import { addedCard, leave, sectionTools } from './added.js';
 import { $, day, el, feet, money, since } from './dom.js';
 import { linesOf } from './fence.js';
-import { inside, local, onPolygon, singles, standsOn, toPath, toSegment } from './geo.js';
+import { footprint, inside, local, onPolygon, singles, standsOn, toPath, toSegment } from './geo.js';
+import { middle } from './labels.js';
 import { flagOf, here, valueOf } from './layers.js';
-import { aim, cam, canvas, distanceFor, draw, drawTwice, fly, makeRoom, marks, reshadow } from './scene.js';
+import { aim, cam, canvas, centered, distance, distanceFor, draw, drawTwice, fly, makeRoom, marks, nextSubject, reshadow } from './scene.js';
 import { area, layerOf, layers, map, now } from './state.js';
+import { go, standBy, walking } from './walk.js';
 import { LISTS_DISAGREE, compareKey, listById, nameOn } from './treelists.js';
 
 // ---------- the card
@@ -15,6 +17,7 @@ import { LISTS_DISAGREE, compareKey, listById, nameOn } from './treelists.js';
 function clearTrees(line, keep) {
   if (!line && !now.cleared) return;
   now.cleared = Boolean(line);
+  now.parted = null; // walk.js looks again at which crowns to leave out
   for (const m of now.wood) {
     const matrices = m.instanceMatrix.array;
     m.userData.all ??= matrices.slice();
@@ -36,6 +39,7 @@ const unpick = () => marks.querySelectorAll('.sel').forEach((m) => m.classList.r
 
 export function shut() {
   leave();
+  $('#stand').hidden = true;
   $('#card').hidden = true;
   $('#card-body').replaceChildren(); // the page is laid out differently while there is a form in the card
   makeRoom();
@@ -49,15 +53,53 @@ export function card(kind, title, rows = [], ...rest) {
   leave();
   clearTrees();
   light();
+  $('#stand').hidden = true;
   $('#card-kind').textContent = kind === title ? '' : kind;
   $('#card-title').textContent = title;
   const list = el('dl', { className: 'facts' });
   for (const [name, value] of rows) if (value != null && value !== '') list.append(el('dt', { textContent: name }), el('dd', { textContent: value }));
-  $('#card-body').replaceChildren(...(list.children.length ? [list] : []), ...rest.filter(Boolean).map((p) => (p instanceof Node ? p : el('p', { textContent: p }))));
+  const about = nextSubject();
+  const facts = list.children.length ? [list] : [];
+  const closeUp = about ? [ways(about)] : [];
+  // the board's own buttons are always in sight at the bottom, so there the facts come first
+  const board = rest.some((p) => p instanceof Node && p.matches('.inline-form'));
+  $('#card-body').replaceChildren(...(board ? [...facts, ...closeUp] : [...closeUp, ...facts]), ...rest.filter(Boolean).map((p) => (p instanceof Node ? p : el('p', { textContent: p }))));
   $('#card').hidden = false;
   $('#card').scrollTop = 0;
   makeRoom();
 }
+
+/** Two ways to see what the card is about up close. */
+function ways(about) {
+  const button = (text, onclick) => el('button', { type: 'button', className: 'btn outline', textContent: text, onclick });
+  return el('div', { className: 'ways' }, button('Zoom to it', () => closer(about)), button(walking() ? 'Walk up to it' : 'See it from the ground', () => {
+    shut(); // on a phone the card would cover half of what they came to see
+    standBy(about);
+  }));
+}
+
+/** Comes close enough for something to fill most of the picture. */
+export function closer({ x, y, r = 4, h = 0 }) {
+  centered();
+  return fly(x, y, Math.max(24, distanceFor(Math.max(r, h / 2) * 1.25)), undefined, h / 2);
+}
+
+/** What a home, a tree or a small structure measures, for zooming to it and standing in front of it. */
+const measures = new WeakMap();
+export function sizeOf(h) {
+  if (!measures.has(h)) {
+    const spots = footprint(h);
+    const [xs, ys] = [0, 1].map((k) => spots.map((s) => s[k]));
+    const [x0, x1, y0, y1] = [xs, ys].flatMap((v) => [v.reduce((a, b) => Math.min(a, b)), v.reduce((a, b) => Math.max(a, b))]);
+    measures.set(h, { x: (x0 + x1) / 2, y: (y0 + y1) / 2, r: Math.hypot(x1 - x0, y1 - y0) / 2, h: h.height });
+  }
+  return measures.get(h);
+}
+/** One address: its own part of a building that holds several. */
+export const unitOf = (h, name) => {
+  const a = area.addresses.find((q) => q.name === name);
+  return a && h.addresses.length > 1 ? { x: a.x, y: a.y, r: 10, h: h.height } : sizeOf(h);
+};
 
 /** The nearest address to a spot. */
 export const nearest = (x, y) => area.addresses.map((a) => [a, Math.hypot(a.x - x, a.y - y)]).sort((p, q) => p[1] - q[1])[0]?.[0];
@@ -95,6 +137,10 @@ export function section(f) {
   const flags = layers.find((l) => l.flags);
   const set = flagOf(flags, f);
   unpick();
+  if (!nextSubject()) {
+    const [x, y] = middle(f);
+    aim(null, { x, y, r: 6, h: 1.5 });
+  }
   const rows = [
     ['Condition', flags && valueOf(flags, f)],
     ['What they saw', set?.note],
@@ -166,6 +212,7 @@ export const treeAt = (spot) => now.crowns.flatMap((m) => m.userData.list).find(
 export function place(spot) {
   const named = treeAt(spot);
   const t = !named && now.solid.find((o) => o.userData.t?.title === spot.name)?.userData.t;
+  aim(null, named ? { x: named.x, y: named.y, r: named.r, h: named.h } : { x: spot.x, y: spot.y, r: 3, h: 3 });
   if (named) tree(named);
   else if (t) card('Small structure', t.title, t.rows, t.detail);
   // the card is open by now, so a tree can be fitted beside or above it
@@ -208,6 +255,7 @@ function hit(e) {
 
 /** The spot on the ground under a tap, in the area's own meters. A tree counts as where its trunk stands. */
 export function spotAt(e) {
+  touched = null; // this tap is for the spot, not for what stands there
   const h = hit(e);
   if (!h) return null;
   const { kind, list } = h.object.userData;
@@ -215,18 +263,38 @@ export function spotAt(e) {
   return [x, y];
 }
 
+/** The ground that was tapped last, for a second tap on it: by then a card may have moved the picture. */
+let touched = null;
+
 export function tap(e) {
   const h = hit(e);
+  touched = null;
   if (!h) return;
-  aim(h.point);
   const { x, y } = h.point;
   const { kind, l, f, t, h: building, list } = h.object.userData;
-  if (kind === 'around' || (kind === 'land' && !inside(now.ring, x, y))) return outside(x, y);
+  const name = kind === 'home' && (nearest(x, y)?.name || building.addresses[0]);
+  const about =
+    kind === 'home' ? unitOf(building, building.addresses.includes(name) ? name : '')
+    : kind === 'tree' ? { x: list[h.instanceId].x, y: list[h.instanceId].y, r: list[h.instanceId].r, h: list[h.instanceId].h }
+    : kind === 'thing' ? { x: t.at[0], y: t.at[1], r: 3, h: 3 }
+    : { x, y, r: 6, h: kind === 'fence' ? 1.5 : 0 };
+  touched = about;
+  const ground = !['home', 'tree', 'thing', 'fence', 'grass', 'path'].includes(kind);
+  if (walking() && ground) {
+    shut();
+    go(x, y);
+    return;
+  }
+  if (kind === 'around' || (kind === 'land' && !inside(now.ring, x, y))) {
+    aim(h.point);
+    return outside(x, y);
+  }
+  aim(h.point, about);
   if (kind === 'path') return show(l, f, [...marks.children].find((m) => m.f === f));
   if (kind === 'fence') return section(f);
   if (kind === 'grass') return grassBed(layerOf('grass'), f);
   if (kind === 'thing') return card('Small structure', t.title, t.rows, t.detail);
-  if (kind === 'home') return home(building, nearest(x, y)?.name || building.addresses[0]);
+  if (kind === 'home') return home(building, name);
   if (kind === 'tree') return tree(list[h.instanceId]);
 
   // The ground. Grass is thin, so a tap beside a clump counts; then whatever is painted here; then a fence close by.
@@ -240,7 +308,17 @@ export function tap(e) {
   const fences = layers.some((q) => q.on && (q.kind === 'fence' || q.kind === 'band')) ? layerOf('fence')?.geo?.features || [] : [];
   const closest = fences.filter(here).map((s) => [s, Math.min(...linesOf(s).map((line) => toPath(line, x, y)))]).sort((p, q) => p[1] - q[1])[0];
   if (closest && closest[1] < reach) return section(closest[0]);
+  aim(null);
   shut();
+}
+
+/** A second tap on the same spot: go there. A thing fills the picture; bare ground comes a good step closer each time. */
+export function tapTwice() {
+  if (!touched) return;
+  if (walking()) return standBy(touched);
+  if (touched.h) return closer(touched);
+  centered();
+  fly(touched.x, touched.y, Math.max(24, distance() * 0.45), undefined, 0);
 }
 
 function covers(f, x, y) {

@@ -28,7 +28,7 @@ Turn it on in the pack's `community.json`. `{}` is enough, and `intro` replaces 
 
 It is separate from [the board's own calendar](board.md), which stays with the board. A board meeting gets on the residents' calendar only when someone picks it on the desk, and residents see the words written there, never the board's title or notes. Other dates, such as a potluck, are added one at a time.
 
-When the board moves or cancels a meeting that residents can see, the desk and the meeting's own page say so. Residents keep seeing the old day until someone changes it.
+When the board moves a meeting that residents can see, gives it another time or cancels it, the desk and the meeting's own page say so. Residents keep seeing the old day until someone changes it. Change the date that is there instead of adding a new one, so it moves in people's calendar apps too.
 
 A link can fill in this form too, with the meetings already picked: `/desk/news?pick=D-2&pick=D-6&title=Board+meeting&place=Online#h-meet`.
 

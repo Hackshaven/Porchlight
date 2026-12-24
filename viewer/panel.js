@@ -6,7 +6,7 @@ import { firstPoint, local, shapeProblem, singles, startsIn } from './geo.js';
 import { grassBed, show, visitSection } from './details.js';
 import { flagged } from './labels.js';
 import { colorOf, here, modeOf, refresh, valueOf } from './layers.js';
-import { fly, marks } from './scene.js';
+import { aim, fly, marks } from './scene.js';
 import { area, layerOf, layers, map, now } from './state.js';
 import { open } from './app.js';
 
@@ -123,7 +123,9 @@ function pointItem(l, f, i) {
 export async function visitPoint(l, f) {
   const spot = await goTo(f);
   if (!spot) return;
-  fly(...spot, 110);
+  const [x, y] = spot;
+  fly(x, y, 110);
+  aim(null, { x, y, r: 6, h: 0 });
   show(l, f, [...marks.children].find((m) => m.f === f || m.f?.properties === f.properties));
 }
 

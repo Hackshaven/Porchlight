@@ -6,6 +6,24 @@ The code that draws it (`viewer/`) is the same for every community. Everything a
 
 The map page is a page of the site like any other: the same header, page title, banner and footer, and the community's own colors and fonts from `theme` on every button, tab, pin and label. On a phone the picture stays in view while the layers scroll below it. "Full screen" gives the map the whole window.
 
+## Getting around
+
+The map works like the ones on people's phones:
+
+| | Touch | Mouse | Keyboard, with the map selected |
+| --- | --- | --- | --- |
+| Move | Drag | Drag | Arrow keys |
+| Zoom | Pinch, or the + and − buttons | Scroll | + and − |
+| Turn | Twist two fingers | Drag with the right button, or with Shift or Ctrl held | Shift with the left or right arrow |
+| Tilt | Slide two fingers up or down | Drag up or down with the right button | Shift with the up or down arrow |
+| Go to a spot | Double-tap | Double-click | "Find a home" |
+
+Once something is picked, turning goes around it, and its card offers "Zoom to it" and "See it from the ground". The middle of the view always stays over the community, so the map can't be dragged out of sight. The buttons keep going while they are held down.
+
+**Walk** shows the map from eye level. Tap where to stand, or start in the middle. If something is picked, the walk starts in front of it. Drag to look around, tap the ground to go there, and use the arrow buttons (or the arrow keys, or W, A, S and D) to stroll. Homes are solid; fences and trees are not. "Back to the map", or Escape, rises above the same spot. On a phone a walk fills the screen. The view is only as good as the map: walls with nothing drawn on them look plain, and the ground is a photo from above, so it blurs close up.
+
+The gestures are in `viewer/moves.js`, the walk is in `viewer/walk.js`, and the camera itself is in `viewer/scene.js`.
+
 ## Who sees what
 
 The map as a whole has an `audience`, and so does every layer:

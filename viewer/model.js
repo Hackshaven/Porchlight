@@ -101,7 +101,9 @@ function addTerrain(b) {
     const n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1])));
     return Array.from({ length: n }, (_, s) => [p[0] + ((q[0] - p[0]) * s) / n, p[1] + ((q[1] - p[1]) * s) / n]);
   });
-  const floor = Math.min(...edge.map((p) => height(b, ...p))) - 5;
+  const lowest = Math.min(...edge.map((p) => height(b, ...p)));
+  b.floor = lowest - 0.3;
+  const floor = lowest - 5;
   const skirt = [];
   const sides = [];
   [...edge, edge[0]].forEach(([x, y], i) => {

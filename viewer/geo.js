@@ -30,7 +30,7 @@ export const inside = (ring, x, y) => {
 export const onPolygon = (area, rings, x, y) => rings.filter((ring) => inside(ring.map((p) => local(area, p)), x, y)).length % 2 === 1;
 
 /** Spots half a meter apart all over a building's footprint. Its mesh is triangles in centimeters. */
-function footprint({ mesh: { v } }) {
+export function footprint({ mesh: { v } }) {
   const spots = new Map();
   for (let i = 0; i < v.length; i += 9) {
     const triangle = [0, 3, 6].map((k) => [v[i + k] / 50, v[i + k + 1] / 50]);
@@ -61,6 +61,21 @@ export const toSegment = (x, y, [a, b], [c, d]) => {
 /** Distance from a point to a line of points. */
 export const toPath = (points, x, y) =>
   points.reduce((best, q, i) => Math.min(best, i ? toSegment(x, y, points[i - 1], q) : Math.hypot(x - q[0], y - q[1])), 1e9);
+
+/** The closest spot inside a ring: the spot itself if it is in there already, or else the nearest one on the edge. */
+export const keepInside = (ring, x, y) => {
+  if (inside(ring, x, y)) return [x, y];
+  let best = [x, y];
+  let least = Infinity;
+  ring.forEach(([c, d], i) => {
+    const [a, b] = ring[(i || ring.length) - 1];
+    const [u, v] = [c - a, d - b];
+    const t = Math.min(1, Math.max(0, ((x - a) * u + (y - b) * v) / (u * u + v * v || 1)));
+    const far = Math.hypot(x - a - u * t, y - b - v * t);
+    if (far < least) [least, best] = [far, [a + u * t, b + v * t]];
+  });
+  return best;
+};
 
 /** Ground height at a spot, blended from the four terrain points around it. `heights` has one point per meter. */
 export const groundAt = ([w, h], heights, x, y) => {
