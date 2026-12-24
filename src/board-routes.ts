@@ -51,6 +51,8 @@ export interface BoardHttp {
   readUpload(request: Request): Promise<{ form: FormData | null; tooBig: boolean }>;
   /** Where files are kept. Without it the forms take none. */
   files?: FileStore;
+  /** The name in calendar events' ids, when it isn't the address's own (address.ts). */
+  eventHost?: string;
   /** The address forwarded email comes in at. Each person's own address is made from it. Without it they can only add things by hand. */
   intake?: string;
   /** Sends a meeting's recording, or the stretch of it that a player asks for. */
@@ -64,11 +66,11 @@ export interface BoardHttp {
 export const ICS_TYPE = 'text/calendar; charset=utf-8';
 
 /** The board calendar as a calendar file: every date and open project due on a day with no meeting, or the meetings only. */
-export async function boardCalendarFile(db: Database, pack: Pack, origin: string, meetingsOnly: boolean, now = new Date(), refresh?: string): Promise<string> {
+export async function boardCalendarFile(db: Database, pack: Pack, origin: string, meetingsOnly: boolean, now = new Date(), refresh?: string, eventHost?: string): Promise<string> {
   let entries = calendarEntries(pack, await listItems(db, 'date'), await listItems(db, 'project'));
   if (meetingsOnly) entries = entries.filter((x) => x.meeting);
   const name = `${pack.community.name}: ${meetingsOnly ? 'board meetings' : 'board calendar'}`;
-  return calendarFile(name, calendarEvents(pack, entries, origin), now, refresh, timeZoneOf(pack));
+  return calendarFile(name, calendarEvents(pack, entries, origin, eventHost), now, refresh, timeZoneOf(pack));
 }
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -230,7 +232,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
   if (path === '/desk/board/calendar.ics') {
     if (isPost) return http.refused(405, 'Nothing to send here.');
     const meetingsOnly = url.searchParams.get('only') === 'meetings';
-    return http.download(await boardCalendarFile(db, pack, url.origin, meetingsOnly, now), `${meetingsOnly ? 'board-meetings' : 'board-calendar'}-${ctx.today}.ics`, ICS_TYPE, true);
+    return http.download(await boardCalendarFile(db, pack, url.origin, meetingsOnly, now, undefined, http.eventHost), `${meetingsOnly ? 'board-meetings' : 'board-calendar'}-${ctx.today}.ics`, ICS_TYPE, true);
   }
   // Live calendar links. Also before the item pages, whose pattern would take "links" as an ID.
   if (path === '/desk/board/calendar/links') {
@@ -262,7 +264,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     const item = await getItem(db, 'date', id);
     if (!item || !item.on_date || item.archived) return http.notFound();
     const entry = calendarEntries(pack, [item], await listItems(db, 'project')).find((x) => x.kind === 'date')!;
-    return http.download(calendarFile(`${pack.community.name}: ${item.title}`, calendarEvents(pack, [entry], url.origin), now, undefined, timeZoneOf(pack)), `${id}.ics`, ICS_TYPE, true);
+    return http.download(calendarFile(`${pack.community.name}: ${item.title}`, calendarEvents(pack, [entry], url.origin, http.eventHost), now, undefined, timeZoneOf(pack)), `${id}.ics`, ICS_TYPE, true);
   }
 
   const one = /^\/desk\/board\/(projects|calendar)\/([^/]+)$/.exec(path);

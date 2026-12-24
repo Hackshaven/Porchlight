@@ -46,6 +46,30 @@ Put the old version back in `porchlight.ref` and merge. That works because a new
 
 If the site is down and you can't wait for that, open the Worker in Cloudflare, go to **Deployments**, and choose **Rollback** beside an earlier one. It takes seconds. Change `porchlight.ref` afterwards too, or the next merge brings the new version back.
 
+## Moving to another address
+
+A site often starts at an address such as `app.example.org`, behind the sign-in, and moves to `example.org` when it opens to owners. The old address can stay and forward, so links in emails already sent keep working.
+
+In `wrangler.jsonc`, in one pull request:
+
+- `routes`: add the new address beside the old one. Keep the old one.
+- `SITE_URL`: the new address, such as `https://example.org`.
+- `OLD_HOSTS`: the old address, and any other that should forward, such as `app.example.org, www.example.org`. Put the address the site had first at the front, and keep it there if you move again. Calendar events carry that name in their ids, so calendar apps know them as the same dates.
+
+If your pack has the helper as a download, give `assistant.skill.version` a new day too, so people hear about the copy with the new address.
+
+Then, in this order:
+
+1. **See what the new address does today.** In Cloudflare, look under **DNS** and **Rules** for the domain. If something else is there, such as another website, make sure it can go: the deploy replaces that name's address records. Turn off any redirect rule for the new address, or visitors go around in circles. If that rule was a permanent one (301), change it to a temporary one (302) as early as you can. Browsers can remember a permanent one long after it's gone.
+2. **Put the sign-in in front of the whole new address.** Add it to the Access application you already have, so `ACCESS_AUD` stays right.
+3. **Add the new address to the Turnstile widget**, if you use one. Without it, every form at the new address says the check didn't finish.
+4. **Merge.** When the check is green, sign in at the new address and look around, and open an old link to see it forward.
+5. **Open it,** if this is the day. In the Access application, set the new address's **Path** to `desk`, and take the old address out. It only forwards now, so it needs no sign-in.
+
+To close it again, clear that path. The sign-in is back in front of the whole new address. The old address still gives anyone `/calendar.ics` and `/faq.md`, so calendars people follow keep working. If those have to close too, put the old address back in the application.
+
+The old address answers three things itself and forwards the rest: `/calendar.ics`, `/feed/board/` and `/faq.md`. Calendar apps and people's AI helpers fetch those on their own, and some don't follow a site that moves. A form someone left open at the old address isn't sent, and says where to go. Everyone signs in again at the new address. Keep the old address in `routes` and `OLD_HOSTS` for as long as anyone might have it.
+
 ## Backups
 
 The questions, requests, minutes and everything else people typed live in one database, and the photos and PDFs in one bucket. The settings repository has none of it.

@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { ACCOUNTS, loadSamples } from '../demo/samples.ts';
 import { handle, type Env } from '../src/index.ts';
+import { layout } from '../src/render.ts';
 import { accessWords, areaOf, AREA_IDS, AREAS, atPath, EVERYTHING, mayOpenDesk, openLinks, readAccess, ROLE_AREAS, type Access, type Area, type DeskUser } from '../src/roles.ts';
 import { reopenDecision, saveChecks, saveDecision, saveFirstRead, saveLetter, saveView, sendLetter, setFacts, setFinished } from '../src/reviews.ts';
 import { addRecords, archiveRecords, getRecords, readRecords, updateRecords } from '../src/records.ts';
@@ -182,8 +183,8 @@ test('every page of the desk has the staff menu, with only what the role opens',
 test("no page's own styles reach into the menu", async () => {
   const s = await site({}, true);
   const styleOf = (html: string) => /<style>([\s\S]*?)<\/style>/.exec(html)![1];
-  const shared = styleOf(await s.as(BOARD).text('/no-such-page'));
-  for (const path of [...LISTED, '/', '/faq', '/library', '/request', '/forms', '/paint', '/explorer', '/calendar']) {
+  const shared = styleOf(layout(pack, 'A page with no styles of its own', '', ''));
+  for (const path of [...LISTED, '/', '/faq', '/library', '/request', '/forms', '/paint', '/explorer', '/calendar', '/no-such-page']) {
     const html = await s.as(BOARD).text(path);
     const style = styleOf(html);
     assert.ok(style.startsWith(shared), path);

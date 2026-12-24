@@ -13,7 +13,7 @@ export const WHO_LABEL: Record<Who, string> = {
   ask: 'Ask the manager',
 };
 
-/** The header of a window too narrow for the whole menu: the name and one button. */
+/** The header of a window too narrow for the whole menu: the name and one button. The desk's ends at 999.98px, since zooming can make a window 999.5px wide. */
 const narrow = (when: string, on: string): string => `@media (${when}){${on}header.site .wrap{flex-wrap:nowrap;gap:12px;padding-top:10px;padding-bottom:10px}${on}.brandname{font-size:18px}${on}nav.main{flex:none;order:2;margin:0;padding:0;border:0}${on}nav.main .row,${on}header.site a.pill{display:none}${on}nav.main details{display:block}}`;
 
 function css(pack: Pack): string {
@@ -66,7 +66,7 @@ nav.side .foot{margin-top:4px;padding-top:10px;border-top:1px solid var(--line)}
 @media print{.desk .frame{display:block}nav.side{display:none}}
 header.site a.pill{order:2}
 header.site a.pill,.hero a.pill{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--tint);border-radius:999px;font-weight:400;font-size:15px}
-${narrow('max-width:820px', '')}${narrow('max-width:999px', '.desk ')}
+${narrow('max-width:820px', '')}${narrow('max-width:999.98px', '.desk ')}
 .hero{position:relative;overflow:hidden;background:var(--header);color:var(--on-brand);padding:48px 0 150px}
 .hero.plain{padding-bottom:64px}
 .hero h1{color:var(--on-brand)}.hero p{color:var(--tint);max-width:640px}
@@ -758,6 +758,29 @@ export function customPage(pack: Pack, slug: string): string | null {
   return layout(pack, ref.title, `/p/${slug}`, `<main id="content"><div class="wrap"><article class="prose page">${html}</article></div></main>`, { title: ref.title, ...(ref.intro ? { intro: e(ref.intro) } : {}), ...(said ? { id: slugify(first[1].trim()) } : {}) });
 }
 
+/** What someone sees at an address the site doesn't have: a search box and the pages people want most. */
 export function notFound(pack: Pack): string {
-  return layout(pack, 'Not found', '', `<main id="content"><div class="wrap"><h1>That page isn't here</h1><p><a href="/">Back to the home page</a></p></div></main>`);
+  const c = pack.community;
+  const pages: Array<[on: unknown, href: string, name: string, text: string, picture: IconName]> = [
+    [true, '/request', 'Send a request', 'A repair, a change or a question.', 'send'],
+    [hasFixes(pack), '/explorer', 'Who fixes this?', 'Who looks after each part of a home.', 'house'],
+    [true, '/faq', 'Questions and answers', 'Rules, meetings and dues in plain language.', 'question'],
+    [pack.library, '/library', 'Documents', 'The governing documents, page by page.', 'book'],
+    [c.calendar, '/calendar', 'Calendar', 'Board meetings and other dates.', 'calendar'],
+  ];
+  const tiles = pages
+    .filter(([on]) => on)
+    .map(([, href, name, text, i]) => `<li><a class="tile" href="${href}">${icon(i)}<strong>${e(name)}</strong><span>${e(text)}</span></a></li>`)
+    .join('');
+  const avatar = c.assistant?.avatar ? picture(pack, c.assistant.avatar, '', 'class="avatar"') : '';
+  const body = `<main id="content"><div class="wrap">
+<div class="lost">${avatar}<div><h2 id="h-lost">Search for it instead</h2>
+<form class="ask" action="/faq" method="get" role="search" aria-labelledby="h-lost"><label class="sr" for="q">Search the questions</label><input id="q" name="q" type="search" placeholder="Search rules, repairs, meetings or dues"><button class="btn" type="submit">Search</button></form></div></div>
+<h2>Or start here</h2>
+<ul class="tiles small">${tiles}</ul>
+<p><a class="btn outline" href="/">Go to the home page</a></p>
+</div></main>`;
+  const head = { title: "We can't find that page", intro: 'The address may have a typo, or the page may have moved.' };
+  const style = '.lost{display:flex;align-items:center;gap:28px;margin-bottom:44px}.lost>div{flex:1;min-width:0}.lost h2{margin:0}.lost .ask{margin-top:12px}.lost .ask input{border-color:var(--muted);min-width:0}.lost .avatar{width:132px;height:132px;flex:none}main .tiles.small{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}main .tiles+p{margin:28px 0 0}@media (max-width:620px){.lost{display:block}.lost .avatar{float:left;width:64px;height:64px;margin-right:16px}.lost h2{display:flex;align-items:center;min-height:64px;font-size:24px}.lost .ask{clear:both}.lost .ask input,.lost .btn{flex-basis:100%}}';
+  return layout(pack, 'Page not found', '', body, head, style);
 }

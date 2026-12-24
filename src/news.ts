@@ -202,9 +202,8 @@ export async function sharedFrom(db: Database, boardId: string): Promise<PublicD
 /** How far back the calendar file goes, so a calendar app keeps the past year. */
 export const fileFrom = (day: string) => dueDate(day, -365, 'calendar');
 
-/** The dates as events for a calendar file, each linking back to the calendar page. */
-export function dateEvents(pack: Pack, dates: PublicDate[], site: string): CalendarEvent[] {
-  const host = new URL(site).host;
+/** The dates as events for a calendar file, each linking back to the calendar page. `host` is the name in their ids. */
+export function dateEvents(pack: Pack, dates: PublicDate[], site: string, host = new URL(site).host): CalendarEvent[] {
   return dates.map((d) => {
     const times = d.time ? eventTimes(d.on_date, readTime(d.time), timeZoneOf(pack)) : null;
     return {
