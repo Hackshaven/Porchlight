@@ -90,12 +90,12 @@ test('the desk is for staff only', async () => {
   assert.equal((await get(env, '/desk', 'https://demo.example')).status, 403);
   assert.equal((await post({ ...env, DEV_STAFF_EMAIL: 'neighbor@example.org' }, '/desk/r/M-0001', { action: 'note', text: 'x' })).status, 403);
   const list = await (await get(env, '/desk')).text();
-  assert.match(list, /signed in as manager@example.org/);
+  assert.match(list, /Signed in as <span>manager@example.org/);
 });
 
 test('staff can sign out, and so can someone with the wrong email', async () => {
   const env = { ...envWithDb(), ACCESS_TEAM_DOMAIN: 'https://team.example' };
-  for (const path of ['/desk', '/desk/board', '/desk/forms', '/desk/answers']) assert.match(await (await get(env, path)).text(), /signed in as manager@example\.org · <a href="\/desk\/sign-out"/, path);
+  for (const path of ['/desk', '/desk/board', '/desk/forms', '/desk/answers']) assert.match(await (await get(env, path)).text(), /Signed in as <span>manager@example\.org<\/span><\/p><a href="\/desk\/sign-out"/, path);
   const wrong = await get({ ...env, DEV_STAFF_EMAIL: 'neighbor@example.org' }, '/desk');
   assert.equal(wrong.status, 403);
   assert.match(await wrong.text(), /href="\/desk\/sign-out">Sign in with another email/);

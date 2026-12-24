@@ -25,6 +25,7 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'explorer', title: 'Who fixes this?', path: '/explorer' },
   { name: 'explorer-part', title: 'Who fixes this? (gutters)', path: '/explorer?part=gutters' },
   { name: 'faq', title: 'Questions', path: '/faq' },
+  { name: 'menu', title: 'The menu, open', path: '/faq' },
   { name: 'faq-search', title: 'Questions (search)', path: '/faq?q=fense' },
   { name: 'faq-tag', title: 'Questions with a tag', path: '/faq?tag=approval' },
   { name: 'faq-answer', title: 'One answer', path: '/faq/can-i-put-up-a-fence-and-how-tall-can-it-be' },
@@ -55,6 +56,7 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'tracking-board', title: 'A request only the board sees, the resident\'s side', path: '/r/sample-link-for-request-C-0002' },
   { name: 'signin', title: 'Sign in', path: '/signin' },
   { name: 'desk', title: 'Staff desk', path: '/desk' },
+  { name: 'desk-menu', title: 'The staff menu, open', path: '/desk/board/projects' },
   { name: 'desk-request', title: 'A request on the desk', path: '/desk/r/A-0001' },
   { name: 'desk-request-board', title: 'A request only the board sees', path: '/desk/r/C-0002' },
   { name: 'desk-request-suggested', title: 'What the AI suggests for a request', path: '/desk/r/Q-0002' },
@@ -264,6 +266,8 @@ async function photograph(browser: Browser, url: string, check = false): Promise
         await page.evaluate(() => Promise.all([...document.images].map((img) => img.decode().catch(() => undefined))));
         await page.click('.spot-window');
       }
+      // Only a narrow window has the menu behind a button.
+      if (p.name.endsWith('menu') && (await page.isVisible('nav.main summary'))) await page.click('nav.main summary');
       // The 3D map draws after the page loads. Its message goes away when it is ready.
       if (await page.$('canvas#view')) await page.waitForSelector('#load', { state: 'hidden', timeout: 60_000 });
       if (p.name === 'map-home' && (await page.$('#find'))) {

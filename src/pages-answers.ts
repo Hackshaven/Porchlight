@@ -269,8 +269,8 @@ function noteItem(pack: Pack, n: NoteRow, answers: DeskAnswer[], canAct: boolean
 }
 
 /** /desk/answers: what needs someone, then every answer. `moved` is false while the site still reads the pack's file. */
-export function deskAnswersPage(pack: Pack, staff: string, all: DeskAnswer[], shown: DeskAnswer[], v: DeskView, o: { moved: boolean; inPack: number; notes: NoteRow[]; canAct: boolean; today: string; notice: string }): string {
-  const head = `<div class="titlebar"><div>${deskHead(staff, 'Questions and answers')}</div><p><a href="/faq">See the page residents see</a></p></div>${o.notice ? `<p class="card" role="status">${e(o.notice)}</p>` : ''}`;
+export function deskAnswersPage(pack: Pack, all: DeskAnswer[], shown: DeskAnswer[], v: DeskView, o: { moved: boolean; inPack: number; notes: NoteRow[]; canAct: boolean; today: string; notice: string }): string {
+  const head = `<div class="titlebar"><div>${deskHead('Questions and answers')}</div><p><a href="/faq">See the page residents see</a></p></div>${o.notice ? `<p class="card" role="status">${e(o.notice)}</p>` : ''}`;
   const notes = o.notes.length ? `<section aria-labelledby="notes" style="margin-top:32px"><h2 id="notes">From readers</h2><ul class="events">${o.notes.map((n) => noteItem(pack, n, all, o.canAct)).join('')}</ul></section>` : '';
   if (!o.moved) {
     const start = `<section class="callout" style="margin-top:20px;max-width:780px"><h2 style="font-size:22px;color:var(--ink)">${o.inPack ? 'Start editing here' : 'Start here'}</h2>
@@ -325,7 +325,6 @@ const FORMAT_HELP = `<details class="help" data-plain><summary>How to add links,
 <li>Start a line with <code>#### </code> for a small heading.</li></ul></details>`;
 
 export interface EditorParts {
-  staff: string;
   typed: Typed;
   /** Topics and tags already in use, to choose from. */
   topics: string[];
@@ -422,14 +421,14 @@ ${a.live ? `<p><a href="${answerHref(a.id)}">See it on the site</a></p>` : ''}${
     ? `<div id="h-past">${look(pack, `The text from ${dayOf(pack, p.past.at)}, ${p.past.actor}`, p.past)}${p.canAct && a ? `<form method="post" action="${action}" style="margin:-8px 0 24px"><input type="hidden" name="seen" value="${a.rev}"><input type="hidden" name="version" value="${p.past.version}"><button class="btn outline" type="submit" name="action" value="restore">Bring this text back as a draft</button></form>` : ''}</div>`
     : '';
   const live = p.liveText ? `<details><summary>What the site shows now</summary>${look(pack, 'On the site', p.liveText)}</details>` : '';
-  return deskPage(pack, a ? a.question : 'New answer', `${deskHead(p.staff, a ? 'Edit an answer' : 'Write a new answer', UP)}
+  return deskPage(pack, a ? a.question : 'New answer', `${deskHead(a ? 'Edit an answer' : 'Write a new answer', UP)}
 ${p.notice ? `<p class="card" role="status">${e(p.notice)}</p>` : ''}${problemsBox(p.problems)}${lead}
 ${p.preview ? look(pack, 'Preview. Nothing is saved yet', p.preview) : ''}${past}
 <div class="edit"><div>${form}${live}</div><div>${parts.join('')}</div></div>`);
 }
 
 /** Bringing in a file: paste it, see what it would change, then save. */
-export function importAnswersPage(pack: Pack, staff: string, o: { text: string; plan?: ImportPlan; stamp?: number; problems: string[]; packHasMore: number }): string {
+export function importAnswersPage(pack: Pack, o: { text: string; plan?: ImportPlan; stamp?: number; problems: string[]; packHasMore: number }): string {
   const { plan, text } = o;
   const n = plan ? plan.added.length + plan.changed.length : 0;
   const list = (title: string, items: string[]) => (items.length ? `<h3>${title} (${items.length})</h3><ul>${items.map((i) => `<li>${i}</li>`).join('')}</ul>` : '');
@@ -444,6 +443,6 @@ ${n ? `<form class="stack" method="post" action="/desk/answers/import"><input ty
   const more = o.packHasMore && !plan
     ? `<form class="card" method="post" action="/desk/answers/import"><p style="margin-top:0">The file in the settings repository has ${count(o.packHasMore, 'question')} that ${o.packHasMore === 1 ? "isn't" : "aren't"} here.</p><button class="btn outline" type="submit" name="action" value="from-pack">Compare with that file</button></form>`
     : '';
-  return deskPage(pack, 'Bring in a file', `${deskHead(staff, 'Bring in a file', UP)}${problemsBox(o.problems)}${preview}${more}
+  return deskPage(pack, 'Bring in a file', `${deskHead('Bring in a file', UP)}${problemsBox(o.problems)}${preview}${more}
 <form class="stack" method="post" action="/desk/answers/import" style="margin-top:24px"><div><label for="text">${plan ? 'Or paste another file' : 'The questions and answers'} <span class="hint">Paste the text of a file in the same format as <a href="/faq.md">the published answers</a>. You'll see what it changes before anything is saved.</span></label><textarea id="text" name="text" required style="min-height:260px">${plan ? '' : e(text)}</textarea></div><div><button class="btn${plan ? ' outline' : ''}" type="submit" name="action" value="preview">See what it changes</button></div></form>`);
 }

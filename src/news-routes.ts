@@ -99,7 +99,7 @@ export async function deskNewsRoutes(request: Request, url: URL, path: string, d
       }
     }
     const byId = new Map(board.map((b) => [b.id, b]));
-    return http.page(newsDesk(pack, user.who, {
+    return http.page(newsDesk(pack, {
       announcements: await allAnnouncements(db), dates, drift: new Map(withBoard ? dates.map((d) => [d.id, drift(d, byId.get(d.board_date || ''), showDate)]) : []), meetings, pick, problems, alerts: await alerts(), canAct: user.canAct, day, notice,
     }), problems.length ? 422 : 200);
   }
@@ -111,7 +111,7 @@ export async function deskNewsRoutes(request: Request, url: URL, path: string, d
     const from = d?.board_date && withBoard ? await getItem(db, 'date', d.board_date) : null;
     const off = d && withBoard ? drift(d, from, showDate) : '';
     const typed = isPost || !d ? readDate() : d;
-    const page = (problems: string[], status = 200) => http.page(datePageForAll(pack, user.who, d, typed, problems, user.canAct, off, from ? `/desk/board/calendar/${encodeURIComponent(from.id)}` : ''), status);
+    const page = (problems: string[], status = 200) => http.page(datePageForAll(pack, d, typed, problems, user.canAct, off, from ? `/desk/board/calendar/${encodeURIComponent(from.id)}` : ''), status);
     if (!isPost) return page([]);
     if (d && action === 'remove') return http.redirect(`${NEWS}?did=${(await removeDate(db, d.id, seen)) ? 'removed' : 'stale'}`);
     const problems = dateProblems(typed);
@@ -131,7 +131,7 @@ export async function deskNewsRoutes(request: Request, url: URL, path: string, d
   const typed: AnnouncementText = isPost || !a
     ? { title: line('title', NEWS_MAX.title), body: text('body', NEWS_MAX.body * 2).replace(/\r\n?/g, '\n').trim(), show_from: text('show_from', 10) || (isPost ? '' : day), show_until: text('show_until', 10) || (isPost ? '' : dueDate(day, SHOW_DAYS, 'calendar')) }
     : a;
-  const page = (problems: string[], status = 200) => http.page(announcementPage(pack, user.who, a, typed, problems, user.canAct, day, notice), status);
+  const page = (problems: string[], status = 200) => http.page(announcementPage(pack, a, typed, problems, user.canAct, day, notice), status);
   if (!isPost) return page([]);
   if (a && action === 'down') return http.redirect(`${here}?did=${(await takeDown(db, a.id, seen, by)) ? 'down' : 'stale'}`);
   if (a && action === 'delete') return (await deleteDraft(db, a.id, seen)) ? http.redirect(`${NEWS}?did=deleted`) : http.redirect(`${here}?did=stale`);

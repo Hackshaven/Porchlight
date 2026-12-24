@@ -6,9 +6,9 @@ Residents have [their own sign-in](signin.md) and aren't part of this.
 
 ## Getting to the desk
 
-- **Board and manager sign-in** is at the foot of every public page. Everyone sees it, and it opens only for people with access.
+- **Board and manager sign-in** is at the foot of every public page, and at the end of the menu on a phone. Everyone sees it, and it opens only for people with access.
 - **Your home** has an **Open the staff desk** button for someone whose email opens the desk. The desk still asks for its own sign-in.
-- **The staff menu** is at the top of every page of the desk, in place of the residents' menu: requests, reviews, the board room, news, questions, forms, people, the map and accounts. Each person sees only the parts their role opens. Someone who opens meetings, reports or money without the board room has those in the menu by name. On a phone it folds into one line that says where you are. **Main site** goes back.
+- **The staff menu** is one list with every page of the desk, the board room's pages included, in groups: owners, the board room, money, the website, the neighborhood and settings. Each person sees only the pages their role opens. A wide window has it down the side of every staff page. A phone has it behind **Menu** at the top, the same button residents use. Under the list are who is signed in, **Sign out** and **Main site**, which goes back.
 
 ## Who gets in
 
@@ -103,5 +103,5 @@ What the site does with it: it reads the list when an administrator opens the pa
 - `src/roles.ts` has the parts of the desk, which address belongs to which part, and what a role's levels mean. An address that belongs to none is closed to everyone who doesn't open everything. `src/index.ts` checks it before any staff page runs.
 - `src/accounts.ts` keeps `staff_accounts` and `staff_roles` in the database (migrations 0027 and 0028), and `signin_list_turn`, which lets one change to Cloudflare's list go at a time. `src/signin-list.ts` is the only code that talks to Cloudflare's API.
 - A new page on the desk needs a line in `DESK_PAGES` or `BOARD_PAGES`, and a place in `PAGES` in `scripts/screenshots.ts`. `test/accounts.test.ts` then opens it with every role, and fails if a page links to one the role can't open.
-- `asStaff` in `src/index.ts` puts the staff menu on every page of the desk, so a new page gets it without doing anything. A new part of the desk needs a line in `deskParts` in `src/pages-requests.ts`.
+- `asStaff` in `src/index.ts` puts the staff menu on every page of the desk, so a new page gets it without doing anything. To list a page in the menu, add a line to `groups` in `src/desk-menu.ts`. A new part of the desk also needs a line in `deskParts` in `src/pages-requests.ts`.
 - Hiding a link isn't enough. If a page shows something from another part, such as a request on the map, leave it out of the query for people who can't open that part.

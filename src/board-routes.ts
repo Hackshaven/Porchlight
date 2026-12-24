@@ -9,7 +9,7 @@ import { showDate, today } from './clocks.ts';
 import { timeZoneOf } from './requests.ts';
 import {
   addDecision, addFeedback, addItem, applyImport, changesFor, checkValues, columnLabel, editableColumns, formValues, getItem, itemsCsv, listDecisions, listFeedback, listItems, meetingOn,
-  openFeedbackCount, planImport, readCsv, readDecision, removeDecision, setArchived, setFeedbackDone, STALE_EDIT, statusGroup, updateItem,
+  planImport, readCsv, readDecision, removeDecision, setArchived, setFeedbackDone, STALE_EDIT, statusGroup, updateItem,
   boardSummary, calendarEntries, calendarEvents, isMeeting, valueOf, type BoardItem, type ItemKind,
 } from './board.ts';
 import { calendarFile } from './ics.ts';
@@ -18,7 +18,7 @@ import { boardDateNote } from './pages-news.ts';
 import { QUESTIONS, questionsTooBig, reportRoutes, suggestedNext, TEXT_LIMIT, type PacketAi } from './report-routes.ts';
 import { packetsFor, packetStates } from './packets.ts';
 import { PACKET_STYLE, packetSection } from './pages-packets.ts';
-import { countItems, filedFor } from './intake.ts';
+import { filedFor } from './intake.ts';
 import { intakeRoutes } from './intake-routes.ts';
 import { listMinutes, outcomeOf } from './minutes.ts';
 import { fromMinutes, minutesRoutes } from './minutes-routes.ts';
@@ -127,13 +127,10 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     staff,
     user,
     canAct: user.canAct,
-    openFeedback: await openFeedbackCount(db),
     path,
     thanks: url.searchParams.has('thanks'),
     today: today(timeZoneOf(pack), now),
     feeds,
-    inbox: user.canAct ? await countItems(db, staff) : 0,
-    agents,
   };
   const recording = await recordingRoutes(request, url, path, db, pack, ctx, http, now);
   if (recording) return recording;
