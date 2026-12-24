@@ -132,6 +132,8 @@ export interface ReviewView {
   ai: boolean;
   done?: DoneKey;
   problems?: { at: StepId; list: string[] };
+  /** The revision a form that came back was about. Without it, the forms are about the latest. */
+  seen?: number;
   /** What someone typed in a form that came back. */
   typed?: {
     decision?: DecisionValues;
@@ -300,7 +302,7 @@ export function reviewPage(pack: Pack, v: ReviewView): string {
   };
   const step = (id: StepId, n: number, title: string, inner: string) => `<section class="step" id="${id}" aria-labelledby="h-${id}"><h2 id="h-${id}">${n}. ${title}</h2>${news(id)}${inner}</section>`;
   const form = (action: string, at: StepId, inner: string, cls = 'stack') => `<form method="post" action="${here}#${at}" class="${cls}"><input type="hidden" name="action" value="${action}">${inner}</form>`;
-  const seen = `<input type="hidden" name="seen" value="${lastRevision(v.decisions)}">`;
+  const seen = `<input type="hidden" name="seen" value="${v.seen ?? lastRevision(v.decisions)}">`;
 
   // What kind of change it is.
   const kinds = `${facts.changes.length ? facts.changes.map((c) => `<span class="badge">${e(c)}</span>`).join(' ') : '<strong>The kind of change isn\'t set yet.</strong>'}${homeType ? ` <span class="badge ask">${e(homeType.label)}</span>` : ''}`;
@@ -453,10 +455,10 @@ ${found.length ? `<p class="meta">${found.length} of ${all.length}</p><ul class=
 }
 
 /** Adding an earlier decision, or changing one. */
-export function earlierPage(pack: Pack, staff: string, canAct: boolean, d: DecisionRow | null, values: DecisionValues | null, problems: string[] = [], notice = ''): string {
+export function earlierPage(pack: Pack, staff: string, canAct: boolean, d: DecisionRow | null, values: DecisionValues | null, problems: string[] = [], notice = '', seen = d?.revision ?? 0): string {
   const day = today(timeZoneOf(pack));
   const shown = values ?? (d ? valuesOf(d) : { outcome: '', about: '', place: '', decided_on: '', how: '', vote: '', conditions: '', reasons: '', variance: '', finish_by: '', source: '', changes: [] });
-  const form = `<form method="post" action="${d ? `${DECISIONS}/${d.id}` : `${DECISIONS}/new`}" class="stack"><input type="hidden" name="seen" value="${d?.revision ?? 0}">${checkboxes(changeOptions(pack), shown.changes, 'Kind of change')}${decisionFields(shown, day, true)}<div><button class="btn" type="submit">${d ? 'Save' : 'Add it'}</button></div></form>`;
+  const form = `<form method="post" action="${d ? `${DECISIONS}/${d.id}` : `${DECISIONS}/new`}" class="stack"><input type="hidden" name="seen" value="${seen}">${checkboxes(changeOptions(pack), shown.changes, 'Kind of change')}${decisionFields(shown, day, true)}<div><button class="btn" type="submit">${d ? 'Save' : 'Add it'}</button></div></form>`;
   const body = d
     ? `<div class="card">${decisionFacts(d)}<p class="meta" style="margin:12px 0 0">${listOf(d.changes).map((c) => `<span class="badge">${e(c)}</span>`).join(' ')} Added by ${e(d.created_by)}, ${e(stampText(pack, d.created_at))}.${d.revision > 1 ? ` Changed by ${e(d.updated_by)}, ${e(stampText(pack, d.updated_at))}.` : ''}</p></div>${
         canAct ? `<details${values ? ' open' : ''}><summary>Change it</summary>${form}</details><details><summary>Take it off the list</summary><form method="post" action="${DECISIONS}/${d.id}"><input type="hidden" name="action" value="remove"><button class="btn outline" type="submit">Take it off</button></form></details>` : ''

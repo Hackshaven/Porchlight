@@ -373,6 +373,42 @@ test('the page says so when the letter could not be emailed', async () => {
   assert.match((await call(none.priya, HERE)).body, /It wasn't emailed/);
 });
 
+test("a form that comes back to be corrected can't replace a newer decision", async () => {
+  const { priya, sam, db, sent } = setup();
+  await send(priya);
+  await call(priya, HERE, FENCE);
+  await call(priya, HERE, DECISION);
+  sent.length = 0;
+  const seenOn = (body: string) => [...body.matchAll(/name="seen" value="([^"]*)"/g)].map((m) => m[1]);
+  // Priya has the approval open. Sam changes it to a denial, and then Priya's forms come back to be corrected.
+  assert.equal((await call(sam, HERE, { ...DECISION, seen: '1', outcome: 'denied', reasons: 'Six feet is over the limit.' })).status, 303);
+  for (const [bad, good] of [
+    [{ action: 'send', seen: '1', text: 'x'.repeat(20_001) }, { action: 'send', text: 'Approved.' }],
+    [{ ...DECISION, seen: '1', about: '' }, DECISION],
+    [{ action: 'reopen', seen: '1', why: '' }, { action: 'reopen', why: 'A new plan' }],
+  ] as Array<[Fields, Fields]>) {
+    const back = await call(priya, HERE, bad);
+    assert.equal(back.status, 422, String(bad.action));
+    assert.deepEqual([...new Set(seenOn(back.body))], ['1'], String(bad.action));
+    const again = await call(priya, HERE, { ...good, seen: seenOn(back.body)[0] });
+    assert.equal(again.status, 409, String(bad.action));
+    assert.match(again.body, /Someone else changed this/);
+    assert.deepEqual([...new Set(seenOn(again.body))], ['2'], 'after saying so, the page is about the latest');
+  }
+  const now = (await row(db))!;
+  assert.deepEqual([now.outcome, now.revision, now.sent_at], ['denied', 2, null]);
+  assert.equal(sent.length, 0);
+
+  // The same for an earlier decision.
+  const old = { ...DECISION, changes: ['Fence or gate'], source: 'Minutes' };
+  const at = (await call(priya, '/desk/reviews/decisions/new', old)).to!.replace(/\?.*/, '');
+  assert.equal((await call(sam, at, { ...old, seen: '1', about: 'Cedar fence, five feet' })).status, 303);
+  const back = await call(priya, at, { ...old, seen: '1', about: '' });
+  assert.equal(back.status, 422);
+  assert.deepEqual(seenOn(back.body), ['1']);
+  assert.equal((await call(priya, at, { ...old, seen: '1' })).status, 409);
+});
+
 test('changing a decision before it goes out writes the letter again', async () => {
   const { priya, db } = setup();
   await send(priya);

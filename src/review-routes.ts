@@ -66,8 +66,9 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
       return http.redirect(`${DECISIONS}?done=removed`);
     }
     const { values, row, problems } = readDecision(form, changeOptions(pack), day);
-    if (!row) return http.page(earlierPage(pack, user.who, user.canAct, decision, values, problems), 422);
-    const id = await saveEarlier(db, row, decision ? { id: decision.id, seen: Number(form.get('seen')) } : null, user.who, now);
+    const seen = Number(form.get('seen'));
+    if (!row) return http.page(earlierPage(pack, user.who, user.canAct, decision, values, problems, '', seen), 422);
+    const id = await saveEarlier(db, row, decision ? { id: decision.id, seen } : null, user.who, now);
     if (id === null) return http.page(earlierPage(pack, user.who, user.canAct, await earlierDecision(db, Number(key)), values, [STALE]), 409);
     return http.redirect(`${DECISIONS}/${id}?done=saved`);
   }
@@ -81,7 +82,7 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
     return isPost || !decision?.sent_at || decision.replaced_at ? http.notFound() : http.page(letterPage(pack, req, decision));
   }
 
-  const show = async (more: Pick<ReviewView, 'done' | 'problems' | 'typed'> = {}, status = 200) => {
+  const show = async (more: Pick<ReviewView, 'done' | 'problems' | 'typed' | 'seen'> = {}, status = 200) => {
     const fresh = (await findById(db, id))!;
     const review = await reviewOf(db, id);
     const events = await eventsFor(db, id, false);
@@ -107,7 +108,8 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
   const text = (k: string) => String(form.get(k) ?? '').replace(/\r\n?/g, '\n').trim();
   const seen = Number(form.get('seen'));
   const saved = (done: DoneKey) => http.redirect(`${reviewHref(id)}?done=${done}#${DONE[done][0]}`);
-  const wrong = (at: StepId, list: string[], typed: ReviewView['typed'] = {}, status = 422) => show({ problems: { at, list }, typed }, status);
+  /** The page again, with what's wrong. A form sent back to be corrected (422) is still about the decision this person saw, so a newer one stays safe from it. */
+  const wrong = (at: StepId, list: string[], typed: ReviewView['typed'] = {}, status = 422) => show({ problems: { at, list }, typed, ...(status === 422 && form.has('seen') ? { seen } : {}) }, status);
 
   /** The letter went out, or the request closed, after this person opened the page. What they typed is shown again to copy. */
   const late = (words = '') => wrong('letter', [BEFORE_LETTER.otherwise], words ? { lost: words } : {}, 409);
