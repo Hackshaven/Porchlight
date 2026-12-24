@@ -9,7 +9,7 @@ import { changesFor, isMeeting, listItems, STALE_EDIT } from './board.ts';
 import { listDocuments } from './library.ts';
 import {
   canCarry, carried, DISCLOSURE, disclosureList, disclosuresCsv, itemValues, lastYearsMinutes, readItem, readShare, saveItem, saveShare, sharedIn, workingYear, yearsKept, yearView,
-  type DisclosureList, type ItemValues, type ShareValues,
+  type DisclosureList, type ItemValues, type ShareValues, type YearView,
 } from './disclosures.ts';
 import { addRecords, archivedRecords, archiveRecords, emptyRecords, getRecords, readRecords, recordsCsv, recordsValues, recordsView, recordsViews, RECORDS_FIELDS, sentValues, siteRequest, updateRecords, type RecordsRow, type RecordsValues, type SiteRequest } from './records.ts';
 import { itemAnchor, itemHref, itemPage, newRequestPage, noListPage, RECORDS, requestHref, requestPage, REQUESTS, requestsPage, yearHref, yearPage } from './pages-records.ts';
@@ -34,19 +34,19 @@ export async function recordsRoutes(form: FormData | null, url: URL, path: strin
   if (!form) return http.page(await showYear(db, pack, ctx, list, year, url));
   const was = await sharedIn(db, year);
   const { values, problems } = readShare(list, ctx.today, (key) => form.get(key));
-  const again = async (text: string[], status: number) => http.page(await showYear(db, pack, ctx, list, year, url, text, values), status);
-  // Said before what's wrong with the form: the page that comes back carries the latest revision, so
-  // the next save would go over the other person's changes without a word.
+  // A form sent back to be corrected (422) keeps the revision it was checked against. Only a page that
+  // says someone else changed it (409) carries the latest, or the next save would go over theirs without a word.
+  const again = async (text: string[], status: number) => http.page(await showYear(db, pack, ctx, list, year, url, text, values, status === 422 ? { shared: was } : {}), status);
   if (String(form.get('form-seen')) !== String(was?.revision || 0)) return again([STALE_EDIT, ...problems], 409);
   if (problems.length) return again(problems, 422);
   if (!(await saveShare(db, list, year, was, values, ctx.staff, now))) return again([STALE_EDIT], 409);
   return http.redirect(`${yearHref(year)}?saved=given#given`);
 }
 
-async function showYear(db: Database, pack: Pack, ctx: BoardContext, list: DisclosureList, year: number, url: URL, problems: string[] = [], values?: ShareValues): Promise<string> {
+async function showYear(db: Database, pack: Pack, ctx: BoardContext, list: DisclosureList, year: number, url: URL, problems: string[] = [], values?: ShareValues, checked: Partial<YearView> = {}): Promise<string> {
   const whole = url.searchParams.get('history') === 'all';
   const now = workingYear(list, ctx.today);
-  return yearPage(pack, ctx, list, await yearView(db, list, year), {
+  return yearPage(pack, ctx, list, { ...(await yearView(db, list, year)), ...checked }, {
     years: [...new Set([now, year, ...(await yearsKept(db))])].sort((a, b) => b - a),
     docs: await listDocuments(db),
     changes: await changesFor(db, DISCLOSURE, String(year), whole ? 0 : undefined),
@@ -64,7 +64,8 @@ async function itemRoutes(form: FormData | null, url: URL, db: Database, pack: P
   if (!item) return http.notFound();
   const show = async (problems: string[] = [], values?: ItemValues, status = 200) => {
     const whole = url.searchParams.get('history') === 'all';
-    const fresh = problems.length ? (await load()).items.find((v) => v.item.id === id)! : item;
+    // The latest only when the page says it changed. A form to correct stays with the one it was checked against.
+    const fresh = status === 409 ? (await load()).items.find((v) => v.item.id === id)! : item;
     const meetings = item.item.from === 'minutes'
       ? await lastYearsMinutes(db, list, year, ctx.today, [...(await listItems(db, 'date')), ...(await listItems(db, 'date', true))].filter((d) => isMeeting(pack, d)))
       : undefined;
@@ -97,9 +98,10 @@ async function requestRoutes(form: FormData | null, url: URL, path: string, db: 
     const year = /^(?:19|20)\d\d$/.exec(url.searchParams.get('year') || '')?.[0] || ctx.today.slice(0, 4);
     return http.page(requestsPage(pack, ctx, views, await archivedRecords(db), year));
   }
-  const show = async (id: number, problems: string[] = [], values?: RecordsValues, status = 200) => {
+  const show = async (id: number, problems: string[] = [], values?: RecordsValues, status = 200, checked?: RecordsRow) => {
     const whole = url.searchParams.get('history') === 'all';
-    const fresh = (await getRecords(db, id))!;
+    // A form to correct stays with the row it was checked against. The latest comes only when the page says it changed.
+    const fresh = checked || (await getRecords(db, id))!;
     return http.page(requestPage(pack, ctx, await recordsView(db, pack, ctx.today, fresh), values || recordsValues(fresh), await changesFor(db, 'records', String(id), whole ? 0 : undefined), { problems, saved: !problems.length && url.searchParams.has('saved'), wholeHistory: whole }), status);
   };
   const read = (f: FormData, sent: SiteRequest | null) => {
@@ -141,7 +143,7 @@ async function requestRoutes(form: FormData | null, url: URL, path: string, db: 
   }
   const { values, row: next, problems } = read(form, row.request_id ? await siteRequest(db, row.request_id) : null);
   if (String(form.get('form-seen')) !== String(row.revision)) return show(row.id, [STALE_EDIT, ...problems], values, 409);
-  if (!next) return show(row.id, problems, values, 422);
+  if (!next) return show(row.id, problems, values, 422, row);
   if (!(await updateRecords(db, pack, row, next, ctx.staff, now))) return show(row.id, [STALE_EDIT], values, 409);
   return http.redirect(`${requestHref(row.id)}?saved=1`);
 }

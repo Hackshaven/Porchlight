@@ -574,7 +574,7 @@ test('sentences about how to decide are dropped, and plain rules are kept', () =
 test('the AI never gets the name, address or contact details of who is asking, however they are typed', () => {
   const pat = { body: '', form_id: 'exterior-change', contact_name: 'Pat Q. Moss', where_text: '16 Maple Court' };
   const words = requestWords(pack, pat, [
-    { id: 'a', label: 'What is it?', type: 'long', value: 'A fence for Pat' },
+    { id: 'a', label: 'What is it?', type: 'paragraph', value: 'A fence for Pat' },
     { id: 'b', label: "Owner's signature", type: 'text', value: 'P. Q. Moss' },
   ]);
   assert.match(words, /A fence for/);

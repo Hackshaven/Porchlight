@@ -206,6 +206,39 @@ test('the minutes item lists last year\'s meetings and how far each one\'s minut
   assert.match(await text(env, `${RECORDS}/${y}/minutes`), /Meeting M-1[\s\S]*?Checked, not approved yet/, 'however many newer minutes there are');
 });
 
+test("a form to correct can't go over what someone else saved in the same moment", async () => {
+  const forms: Array<[path: string, table: string, bad: Record<string, string>, good: Record<string, string>]> = [
+    [`${RECORDS}/${year}/budget`, 'disclosure_items', { state: '' }, { state: 'ready' }],
+    [`${RECORDS}/${year}`, 'disclosure_years', { shared_on: day(-1), way: '' }, { shared_on: day(-1), way: 'mail' }],
+    [`${REQUESTS}/1`, 'records_requests', { ...REQUEST, what: '' }, REQUEST],
+  ];
+  for (const [path, table, bad, good] of forms) {
+    const env = envWithDb();
+    const db = env.DB!;
+    if (table === 'records_requests') await post(env, `${REQUESTS}/new`, REQUEST);
+    else assert.equal((await post(env, path, { 'form-seen': '0', ...good })).status, 303);
+    // The other person's save lands after this form was checked, just before the page is read again to show what's wrong.
+    let theirs = false;
+    const save = () => {
+      theirs = true;
+      return db.prepare(`UPDATE ${table} SET revision = revision + 1, note = 'Theirs'`).bind().run();
+    };
+    let reads = 0;
+    const prepare = (sql: string) => {
+      if (sql.startsWith(`SELECT * FROM ${table} WHERE`) && ++reads === 2) void save();
+      return db.prepare(sql);
+    };
+    const DB = { prepare, batch: (s: never[]) => db.batch(s) } as unknown as Env['DB'];
+    const back = await post({ ...env, DB }, path, { 'form-seen': '1', ...bad });
+    assert.equal(back.status, 422, table);
+    const seen = [...(await back.text()).matchAll(/name="form-seen" value="(\d+)"/g)].map((m) => m[1]);
+    assert.deepEqual(seen, ['1'], table);
+    if (!theirs) await save();
+    assert.equal((await post(env, path, { 'form-seen': seen[0], ...good })).status, 409, table);
+    assert.equal((await db.prepare(`SELECT note FROM ${table}`).bind().first<{ note: string }>())!.note, 'Theirs', table);
+  }
+});
+
 test('how they were given to owners is written down, with a notice to copy', async () => {
   const env = envWithDb();
   await post(env, `${RECORDS}/${year}/budget`, { 'form-seen': '0', state: 'ready' });
