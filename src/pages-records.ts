@@ -272,7 +272,8 @@ ${archived.length ? `<details><summary>Taken off the log (${archived.length})</s
   return recordsShell(pack, ctx, 'requests', 'Records requests', inner);
 }
 
-function requestForm(pack: Pack, values: RecordsValues, action: string, button: string, revision?: number, site = false): string {
+/** `site` is for one sent on the site, and `known` when the desk still says which day it came. */
+function requestForm(pack: Pack, values: RecordsValues, action: string, button: string, revision?: number, site = false, known = false): string {
   const id = (key: RecordsKey) => `r-${key.replace(/_/g, '-')}`;
   const label = (key: RecordsKey, hint = '') => `<label for="${id(key)}">${e(recordsLabel(key))}${hint ? `<span class="hint">${e(hint)}</span>` : ''}</label>`;
   const day = (key: RecordsKey, extra = '') => `<div>${label(key)}<input id="${id(key)}" name="${key}" type="date" value="${e(values[key])}"${extra}></div>`;
@@ -285,7 +286,7 @@ function requestForm(pack: Pack, values: RecordsValues, action: string, button: 
   const boxes = (title: string, list: HoldReason[] | undefined) => (list?.length ? `<p class="meta" style="margin-top:12px">${title}</p>${list.map((r) => `<label class="radio"><input type="checkbox" name="held" value="${e(r.id)}"${held.has(r.id) ? ' checked' : ''}><span>${e(shortReason(r))}</span></label>`).join('')}` : '');
   const came = Object.entries(CAME).filter(([v]) => site || v !== 'site');
   return `<form method="post" action="${e(action)}" class="stack"><input type="hidden" name="form-action" value="save">${revision === undefined ? '' : `<input type="hidden" name="form-seen" value="${revision}">`}
-<div class="two">${day('asked_on', ' required')}${menu('came', came, 'Unknown')}</div>
+${known ? '' : `<div class="two">${day('asked_on', ' required')}${menu('came', came, 'Unknown')}</div>`}
 ${line('who', 'Only people who can open the board room see this.')}
 ${long('what', '', ' required')}
 <div class="two">${menu('outcome', Object.entries(OUTCOMES), null)}${day('answered_on')}</div>
@@ -299,8 +300,8 @@ ${long('note')}
 }
 
 export function newRequestPage(pack: Pack, ctx: BoardContext, values: RecordsValues, from: { id: string; due_on: string | null } | null, problems: string[] = []): string {
-  const site = from ? `<p>It came in on this site as <a href="/desk/r/${e(from.id)}">${e(from.id)}</a>${from.due_on ? `, and an answer is due ${e(dayLabel(from.due_on))}` : ''}. Answer the owner there, then write down here what they got.</p>` : '';
-  const inner = `<p class="label"><a href="${REQUESTS}">Records requests</a></p><h1>${from ? 'Write down the answer' : 'Write down a records request'}</h1>${site}${problemsBox(problems)}${requestForm(pack, values, `${REQUESTS}/new${from ? `?from=${encodeURIComponent(from.id)}` : ''}`, 'Save', undefined, Boolean(from))}`;
+  const site = from ? `<p>It came in on this site on ${e(dayLabel(values.asked_on))} as <a href="/desk/r/${e(from.id)}">${e(from.id)}</a>${from.due_on ? `, and an answer is due ${e(dayLabel(from.due_on))}` : ''}. Answer the owner there, then write down here what they got.</p>` : '';
+  const inner = `<p class="label"><a href="${REQUESTS}">Records requests</a></p><h1>${from ? 'Write down the answer' : 'Write down a records request'}</h1>${site}${problemsBox(problems)}${requestForm(pack, values, `${REQUESTS}/new${from ? `?from=${encodeURIComponent(from.id)}` : ''}`, 'Save', undefined, Boolean(from), Boolean(from))}`;
   return recordsShell(pack, ctx, 'requests', from ? 'Write down the answer' : 'Write down a records request', inner);
 }
 
@@ -328,13 +329,13 @@ export function requestPage(pack: Pack, ctx: BoardContext, v: RecordsView, value
     fact('On the desk', v.request ? `<a href="/desk/r/${e(v.request.id)}">${e(v.request.id)}</a>` : ''),
   ].join('');
   const still = v.request && v.request.status !== 'closed' && v.outcome !== 'open' ? `<p class="callout"><a href="/desk/r/${e(v.request.id)}">${e(v.request.id)}</a> is still open on the desk. Close it there too, so its deadline stops.</p>` : '';
-  const form = ctx.canAct ? `<section aria-labelledby="h-edit"><h2 id="h-edit">Change this</h2>${problemsBox(o.problems || [])}${requestForm(pack, values, here, 'Save', r.revision, Boolean(r.request_id))}</section>` : '';
+  const form = ctx.canAct ? `<section aria-labelledby="h-edit"><h2 id="h-edit">Change this</h2>${problemsBox(o.problems || [])}${requestForm(pack, values, here, 'Save', r.revision, Boolean(r.request_id), Boolean(v.request))}</section>` : '';
   const archive = ctx.canAct ? `<section aria-labelledby="h-off"><h2 id="h-off">${r.archived ? 'Off the log' : 'Added by mistake?'}</h2><p>${r.archived ? "The year in numbers doesn't count it." : "Take it off the log, and the year in numbers won't count it. Its history stays, and you can bring it back. Leave a finished request where it is."}</p>
 <form method="post" action="${here}"><input type="hidden" name="form-action" value="${r.archived ? 'restore' : 'archive'}"><button class="btn outline" type="submit">${r.archived ? 'Bring back to the log' : 'Take it off the log'}</button></form></section>` : '';
   const inner = `<p class="label"><a href="${REQUESTS}">Records requests</a></p><h1>${e(clip(r.what, 120))}</h1>
 <p>${outcomeBadge(v)}${r.archived ? ' <span class="badge done">Off the log</span>' : ''}</p>
 ${o.saved ? '<p role="status" class="callout">Saved.</p>' : ''}${still}
-${claim ? `<p class="callout">It came by certified mail. Without an answer, the owner can claim money from ${e(dayLabel(claim))}.</p>` : ''}
+${claim ? `<p class="callout">It came by certified mail. Without an answer, an owner who paid any fee for it can claim money from ${e(dayLabel(claim))}.</p>` : ''}
 <dl class="facts">${facts}</dl>
 ${form}${archive}
 <section aria-labelledby="h-hist"><h2 id="h-hist">History</h2>${historyList(pack, changes, o.wholeHistory ? null : `${here}?history=all#h-hist`, recordsLabel)}</section>`;

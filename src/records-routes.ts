@@ -6,14 +6,12 @@ import type { Pack } from './types.ts';
 import type { BoardHttp } from './board-routes.ts';
 import type { BoardContext } from './pages-board.ts';
 import { changesFor, isMeeting, listItems, STALE_EDIT } from './board.ts';
-import { dayOf } from './clocks.ts';
 import { listDocuments } from './library.ts';
-import { timeZoneOf } from './requests.ts';
 import {
   canCarry, carried, DISCLOSURE, disclosureList, disclosuresCsv, itemValues, lastYearsMinutes, readItem, readShare, saveItem, saveShare, sharedIn, workingYear, yearsKept, yearView,
   type DisclosureList, type ItemValues, type ShareValues,
 } from './disclosures.ts';
-import { addRecords, archivedRecords, archiveRecords, emptyRecords, getRecords, readRecords, recordsCsv, recordsValues, recordsView, recordsViews, RECORDS_FIELDS, siteRequest, updateRecords, type RecordsRow, type RecordsValues } from './records.ts';
+import { addRecords, archivedRecords, archiveRecords, emptyRecords, getRecords, readRecords, recordsCsv, recordsValues, recordsView, recordsViews, RECORDS_FIELDS, sentValues, siteRequest, updateRecords, type RecordsRow, type RecordsValues, type SiteRequest } from './records.ts';
 import { itemAnchor, itemHref, itemPage, newRequestPage, noListPage, RECORDS, requestHref, requestPage, REQUESTS, requestsPage, yearHref, yearPage } from './pages-records.ts';
 
 const CSV = 'text/csv; charset=utf-8';
@@ -104,7 +102,10 @@ async function requestRoutes(form: FormData | null, url: URL, path: string, db: 
     const fresh = (await getRecords(db, id))!;
     return http.page(requestPage(pack, ctx, await recordsView(db, pack, ctx.today, fresh), values || recordsValues(fresh), await changesFor(db, 'records', String(id), whole ? 0 : undefined), { problems, saved: !problems.length && url.searchParams.has('saved'), wholeHistory: whole }), status);
   };
-  const read = (f: FormData) => readRecords(pack, ctx.today, (key) => f.get(key), (key) => f.getAll(key));
+  const read = (f: FormData, sent: SiteRequest | null) => {
+    const known: Partial<RecordsValues> = sent ? sentValues(pack, sent) : {};
+    return readRecords(pack, ctx.today, (key) => known[key as keyof RecordsValues] ?? f.get(key), (key) => f.getAll(key));
+  };
 
   if (path === `${REQUESTS}/new`) {
     const from = url.searchParams.get('from');
@@ -114,10 +115,10 @@ async function requestRoutes(form: FormData | null, url: URL, path: string, db: 
     const known = await logged();
     if (!form) {
       if (known) return http.redirect(requestHref(known.id));
-      const values: RecordsValues = sent ? { ...emptyRecords(), asked_on: dayOf(timeZoneOf(pack), sent.created_at), who: sent.contact_name || '', what: sent.title, came: 'site', outcome: 'given', answered_on: '' } : emptyRecords();
+      const values: RecordsValues = sent ? { ...emptyRecords(), ...sentValues(pack, sent), who: sent.contact_name || '', what: sent.title, outcome: 'given' } : emptyRecords();
       return http.page(newRequestPage(pack, ctx, values, sent));
     }
-    const { values, row, problems } = read(form);
+    const { values, row, problems } = read(form, sent);
     // Someone already wrote down the answer to this one. The same form sent twice is fine, and anything else they typed comes back.
     const already = (r: RecordsRow) => {
       const [kept, typed] = [recordsValues(r), row ? recordsValues({ ...r, ...row }) : values];
@@ -138,7 +139,7 @@ async function requestRoutes(form: FormData | null, url: URL, path: string, db: 
     await archiveRecords(db, row.id, step === 'archive', ctx.staff, now);
     return http.redirect(requestHref(row.id));
   }
-  const { values, row: next, problems } = read(form);
+  const { values, row: next, problems } = read(form, row.request_id ? await siteRequest(db, row.request_id) : null);
   if (String(form.get('form-seen')) !== String(row.revision)) return show(row.id, [STALE_EDIT, ...problems], values, 409);
   if (!next) return show(row.id, problems, values, 422);
   if (!(await updateRecords(db, pack, row, next, ctx.staff, now))) return show(row.id, [STALE_EDIT], values, 409);

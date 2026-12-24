@@ -12,7 +12,7 @@ Only staff can open these pages, a read-only viewer token sees them without the 
 
 ## For owners
 
-`/desk/board/records` lists everything owners have to get for a fiscal year: the budget, the financial statements, the insurance, the governing documents, the minutes and the written policies. It opens on the year to work on, which changes to the next one 100 days before that year starts. `/desk/board/records/2027` is one year, and `/desk/board/records/2027.csv` downloads it.
+`/desk/board/records` lists everything owners have to get for a fiscal year: the budget, the financial statements, the insurance, the governing documents, the minutes and the written policies. It opens on the year to work on, which changes to the next one 100 days before that year starts, or after this one's deadline if that's later. `/desk/board/records/2027` is one year, and `/desk/board/records/2027.csv` downloads it.
 
 Each thing is one of three: **Ready**, **Still needed**, or **Nothing to give**, which takes a note that says why. It can hold links to the documents and notes on who is working on it. Its page also shows the rule that asks for it, what was written down the year before, and what the rest of the board room knows:
 
@@ -24,13 +24,13 @@ Bylaws rarely change. For things like that, one press says that last year's answ
 
 **Giving them to owners** records the day, how, and where. For a web page, owners also have to be told its address, so the page asks for the day that went out until someone writes it down. **Words for a notice to owners** lists what is ready, to copy into an email or a letter.
 
-The front page of the board room has a card from 60 days before the deadline until someone writes down that owners have them. A late year keeps its card after work on the next one begins. Years before the first one with something written down here get none, so a board that starts this year isn't chased about the past.
+The front page of the board room has a card from 60 days before the deadline until someone writes down that owners have them and, for a web page, the day they were told its address. A late year keeps its card after work on the next one begins. Years before the first one with something written down here get none, so a board that starts this year isn't chased about the past.
 
 ## Records requests
 
 `/desk/board/records/requests` is a log of who asked to see what, by when they had to have an answer, what they got, and what was held back and why.
 
-Requests sent [on the site](requests.md) show here by themselves, with the deadline they have on the desk. Answer the owner there, then press **Write down the answer**. **Write one down** is for a request that came by email, by letter or in person. Its deadline is worked out from the day it came.
+Requests sent [on the site](requests.md) show here by themselves, with the deadline they have on the desk. Answer the owner there, then press **Write down the answer**. The day it came and its deadline stay the desk's. **Write one down** is for a request that came by email, by letter or in person. Its deadline is worked out from the day it came.
 
 When something was held back, the form offers the law pack's reasons: what the association has to hold back, and what it may. Name the records in the notes without saying what is in them.
 
@@ -38,7 +38,7 @@ When something was held back, the form offers the law pack's reasons: what the a
 
 Finished requests stay on the log. **Take it off the log** is for one that was added by mistake, or twice: the numbers stop counting it, and the page says how many were left out that way.
 
-A request written down here gets a card on the front page two weeks before its answer is due. One from the site has a clock on the desk, which already has a card. Where the law sets a cost for leaving a certified letter unanswered, the card and the request say from which day.
+A request written down here gets a card on the front page two weeks before its answer is due. One from the site gets its card from the clock on the desk while that runs. Where the law sets a cost for leaving a certified letter unanswered, the card and the request say from which day, and that any fee has to be paid first.
 
 Business days skip weekends but not holidays, as [the desk's clocks](requests.md) do.
 

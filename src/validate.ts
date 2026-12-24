@@ -202,6 +202,7 @@ export function validatePack(pack: Pack): string[] {
     const { disclosures, requests } = pack.law;
     if (disclosures) {
       if (!wholeDays(disclosures.days) || !str(disclosures.citation)) errors.push('the law pack\'s disclosures need days and a citation');
+      if (disclosures.about !== undefined && !str(disclosures.about)) errors.push('law disclosures: about must be text');
       errors.push(...itemProblems('law disclosures', disclosures.items, []), ...wayProblems('law disclosures', disclosures.ways));
     }
     if (requests) errors.push(...requestProblems(requests));
@@ -258,7 +259,7 @@ function requestProblems(r: RecordsRequestRules): string[] {
     const reasons: unknown = r[key] ?? [];
     if (!Array.isArray(reasons)) errors.push(`law records requests: ${key} must be a list of reasons`);
     else for (const x of reasons as Array<Partial<HoldReason> | null>) {
-      if (!x || !str(x.id) || !SLUG.test(x.id) || !str(x.label) || (x.short !== undefined && !str(x.short))) errors.push(`law records request reason "${x?.id}" needs an id and a label`);
+      if (!x || !str(x.id) || !SLUG.test(x.id) || !str(x.label) || [x.short, x.citation].some((t) => t !== undefined && !str(t))) errors.push(`law records request reason "${x?.id}" needs an id and a label, and any short label or citation has to be text`);
       else if (seen.has(x.id)) errors.push(`law records request reason "${x.id}" is listed twice`);
       else seen.add(x.id);
     }
@@ -272,7 +273,8 @@ export function recordsProblems(pack: Pack): string[] {
   if (!isGroup(own)) return ['board.records must be a group of settings, such as {}'];
   const errors: string[] = [];
   const law = pack.law?.disclosures;
-  const known = (law?.items || []).map((i) => i.id);
+  // A mistake in the law pack's own list is named where that list is checked.
+  const known = (Array.isArray(law?.items) ? law.items : []).map((i) => i?.id).filter(str);
   if (own.yearStarts !== undefined && !isDay(`2027-${own.yearStarts}`)) errors.push('board.records.yearStarts must be a month and day such as "07-01"');
   if (own.days !== undefined && !wholeDays(own.days)) errors.push('board.records.days must be a number of days');
   if (own.sources !== undefined && (!isGroup(own.sources) || !Object.entries(own.sources).every(([k, v]) => (k === 'disclosures' || k === 'requests') && str(v) && v.length <= 160))) errors.push('board.records.sources can have "disclosures" and "requests", each 160 characters or fewer');
