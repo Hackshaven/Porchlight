@@ -12,7 +12,7 @@ import { asideProblems } from './minutes-aside.ts';
 import { CHECK } from './packets.ts';
 import { clip, problemsBox, projectHref, shell, type BoardContext } from './pages-board.ts';
 import { stampText } from './pages-requests.ts';
-import { checkCards, CHECKS_STYLE, checkSpot, filedHref, lastStep, saidAbout, type Sources, type TypedCheck } from './pages-minutes-checks.ts';
+import { checkCards, CHECKS_STYLE, checkSpot, filedHref, lastStep, saidAbout, unsaved, type Sources, type TypedCheck } from './pages-minutes-checks.ts';
 import { RECORDING_STYLE, recordingSpot } from './pages-recordings.ts';
 import { mayName } from './private-text.ts';
 import { openChecks, type CheckStep } from './minutes-checks.ts';
@@ -316,7 +316,7 @@ ${textField('The minutes', `${FORMAT_HINT} The times in brackets don't show in t
     ? `<details class="noprint"><summary>Delete these minutes</summary><form method="post" action="${here}"><input type="hidden" name="form-action" value="remove"><button class="btn outline" type="submit">Delete them</button></form></details>`
     : '';
   const inner = `${v.meeting ? crumb(v.meeting) : `<p class="label"><a href="${MINUTES}">Minutes</a></p>`}<h1 class="noprint">Minutes ${badge(m)}</h1>${v.notice ? `<p role="status" class="callout noprint">${e(v.notice)}</p>` : ''}${problemsBox(v.problems || [])}
-${state}${names}${checking ? checkCards(m, v, v.done || null, v.typedCheck) : ''}${care}
+${state}${names}${unsaved(v.typedCheck)}${checking ? checkCards(m, v, v.done || null, v.typedCheck) : ''}${care}
 <article class="minutes">${minutesDocument(pack, v.meeting, m, m.status === 'draft', 2, v, checking)}</article>
 <p class="meta noprint">${draftedBy(m)} ${e(stampText(pack, m.created_at))} for ${e(m.created_by)}. Last changed ${e(stampText(pack, m.updated_at))} by ${e(m.updated_by)}.</p>
 ${checking ? lastStep(m) : ''}${files}${approve}${m.status === 'draft' ? '' : followUpSection(ctx, m, v.links)}${edit}${reopen}${remove}`;
