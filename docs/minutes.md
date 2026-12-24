@@ -77,7 +77,7 @@ A transcript doesn't always settle who said yes. With a [file bucket](requests.m
 
 - Nothing can be taken out of a recording here, so only people who can make changes in the board room can play it. A read-only viewer can't. Silence a closed session before you add it, because cutting it out would put the times after it off.
 - A meeting has one recording. Adding another replaces it.
-- Recording the board's approval deletes it, and so does **Delete the recording** at any time. The page says so before either one.
+- Recording the board's approval deletes it, and so does **Delete the recording** at any time. The page says so before either one. From then on nobody can play it. If the bucket is down at that moment, the meeting's page says that the file may still be in storage, with a button to try again, and the app also tries whenever anyone adds or deletes a recording.
 
 The file goes to the bucket as it arrives, inside the form that brought it, because a Worker is too small to take it apart. `src/recordings.ts` finds the sound in it and plays only that. Cloudflare's free plan turns away anything over 100 MB with a page of its own.
 

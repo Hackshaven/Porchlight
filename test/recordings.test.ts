@@ -26,24 +26,34 @@ const now = today(timeZoneOf(pack));
 /** A bucket that keeps what it's given, and can be told to fail. */
 function bucket() {
   const items = new Map<string, Uint8Array>();
-  const broken = { put: false, delete: false };
+  const broken = { put: false, get: false, delete: false };
+  /** What else happens while the bucket is busy, once. */
+  const during: { put?: () => Promise<unknown>; delete?: () => Promise<unknown> } = {};
+  const meanwhile = async (step: 'put' | 'delete') => {
+    const run = during[step];
+    delete during[step];
+    await run?.();
+  };
   const store: FileStore = {
     put: async (key, value) => {
       const bytes = value instanceof Uint8Array ? value : new Uint8Array(await new Response(value).arrayBuffer());
       if (broken.put) throw new Error('storage is down');
+      await meanwhile('put');
       items.set(key, bytes);
     },
     get: async (key, options) => {
+      if (broken.get) throw new Error('storage is down');
       const bytes = items.get(key);
       const { offset = 0, length = Infinity } = options?.range || {};
       return bytes ? { body: new Blob([bytes.slice(offset, offset + length)]).stream(), size: bytes.length } : null;
     },
     delete: async (key) => {
       if (broken.delete) throw new Error('storage is down');
+      await meanwhile('delete');
       items.delete(key);
     },
   };
-  return { items, broken, store };
+  return { items, broken, during, store };
 }
 
 async function room() {
@@ -53,7 +63,7 @@ async function room() {
   const date = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
   const { id } = await addItem(db, 'date', { date, title: 'Board meeting', category: 'Meeting' }, staff);
   const item = (await getItem(db, 'date', id!))!;
-  return { db, env, files, item, page: `/desk/board/meeting/${date}/${id}`, add: `/desk/board/recordings/new?meeting=${id}`, remove: `/desk/board/recordings/remove?meeting=${id}` };
+  return { db, env, files, item, page: `/desk/board/meeting/${date}/${id}`, add: `/desk/board/recordings/new?meeting=${id}`, remove: `/desk/board/recordings/remove?meeting=${id}`, clear: `/desk/board/recordings/clear?meeting=${id}` };
 }
 
 const get = (env: Env, path: string, headers: Record<string, string> = {}) => handle(new Request(origin + path, { headers }), env, pack);
@@ -153,6 +163,80 @@ test('nothing is kept of a file that is too big, is not sound, or did not arrive
   assert.deepEqual([...files.items.keys()], kept, 'the one it had stays');
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM board_recordings WHERE removed_at IS NULL').first<{ n: number }>())!.n, 1);
   for (const state of ['<b>', 'constructor']) assert.doesNotMatch(await read(env, `${page}?recording=${state}`), /<b>|Please fix|\[native code\]/, 'only its own words are shown');
+});
+
+test('of two recordings sent at once, one is kept', async () => {
+  const { env, files, page, add } = await room();
+  const both = await Promise.all([send(env, add, mp3(700)), send(env, add, mp3(900))]);
+  for (const res of both) assert.match(res.headers.get('location')!, /recording=added/);
+  assert.equal(files.items.size, 1);
+  assert.equal((await get(env, soundOf(await read(env, page)))).status, 200, 'and it is the one the page plays');
+});
+
+test('a recording that is deleted while it comes in is not left in the bucket', async () => {
+  const { env, files, page, add, remove } = await room();
+  // The sound arrives, and its row is finished, at the moment the deletion reaches the bucket.
+  let arrive = () => {};
+  const arrived = new Promise<void>((done) => { arrive = done; });
+  let upload: Promise<Response> | undefined;
+  await new Promise<void>((started) => {
+    files.during.put = () => { started(); return arrived; };
+    upload = send(env, add, mp3());
+  });
+  files.during.delete = async () => { arrive(); await upload; };
+  assert.match((await press(env, remove)).headers.get('location')!, /recording=removed/);
+  assert.match((await upload!).headers.get('location')!, /recording=failed/);
+  assert.equal(files.items.size, 0);
+  const html = await read(env, page);
+  assert.equal(soundOf(html), '');
+  assert.doesNotMatch(html, /may still be in storage/);
+});
+
+test('a recording that cannot be read back is not kept', async () => {
+  const { env, files, page, add, clear } = await room();
+  files.broken.get = true;
+  assert.match((await send(env, add, mp3())).headers.get('location')!, /recording=failed/);
+  assert.equal(files.items.size, 0);
+  // With the whole bucket in trouble, the page says that something is left and has a button for it.
+  files.broken.delete = true;
+  assert.match((await send(env, add, mp3())).headers.get('location')!, /recording=failed/);
+  assert.equal(files.items.size, 1);
+  assert.match(await read(env, page), /may still be in storage[\s\S]*recordings\/clear\?meeting=/);
+  files.broken.get = files.broken.delete = false;
+  assert.equal((await press(env, clear)).status, 303);
+  assert.equal(files.items.size, 0);
+  assert.doesNotMatch(await read(env, page), /may still be in storage/);
+});
+
+test('when the old recording cannot be deleted, the new one is kept and the page says what is left', async () => {
+  const { env, files, page, add, clear, remove } = await room();
+  await send(env, add, mp3(700));
+  const old = soundOf(await read(env, page));
+  files.broken.delete = true;
+  assert.equal((await send(env, add, mp3(900))).headers.get('location'), `${page}?recording=added#h-recording`);
+  let html = await read(env, `${page}?recording=added`);
+  assert.match(html, /The recording is added\./);
+  assert.match(html, /may still be in storage/);
+  const next = soundOf(html);
+  assert.notEqual(next, old);
+  assert.equal((await get(env, old)).status, 404, 'nobody can play the old one');
+  await press(env, clear);
+  assert.match(await read(env, page), /may still be in storage/, 'until it is really gone');
+  files.broken.delete = false;
+  await press(env, clear);
+  assert.deepEqual([...files.items.keys()], [`recordings/${next.split('/').pop()}`], 'the new one stays');
+
+  files.broken.delete = true;
+  await press(env, remove);
+  html = await read(env, `${page}?recording=removed`);
+  assert.doesNotMatch(html, /The recording is deleted\./, 'not yet');
+  assert.match(html, /may still be in storage/);
+  assert.equal((await get(env, next)).status, 404);
+  files.broken.delete = false;
+  // Whatever is left goes the next time anyone adds or deletes one, too.
+  await send(env, add, mp3(500));
+  assert.equal(files.items.size, 1);
+  assert.doesNotMatch(await read(env, page), /may still be in storage/);
 });
 
 test('only people who can change the board room can add or play a recording', async () => {

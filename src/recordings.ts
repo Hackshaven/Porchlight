@@ -82,18 +82,40 @@ export async function findRecording(db: Database, id: string): Promise<Recording
   return db.prepare(`SELECT ${COLUMNS} FROM board_recordings WHERE id = ? AND ready_at IS NOT NULL AND removed_at IS NULL`).bind(id).first<RecordingRow>();
 }
 
-/** Deletes the sound first. If that fails the row stays, so deleting it again finishes the job. */
-async function removeAll(db: Database, store: FileStore, ids: string[], actor: string, now: Date): Promise<void> {
-  for (const id of ids) {
-    await store.delete(recordingKey(id));
-    await db.prepare('UPDATE board_recordings SET removed_at = ?, removed_by = ? WHERE id = ? AND removed_at IS NULL').bind(stamp(now), actor, id).run();
+const DAY = 86_400_000;
+
+/** Whether the sound of a deleted recording may still be in the bucket. */
+export async function recordingLeft(db: Database, meetingId: string): Promise<boolean> {
+  return Boolean(await db.prepare('SELECT id FROM board_recordings WHERE meeting_id = ? AND removed_at IS NOT NULL AND gone_at IS NULL LIMIT 1').bind(meetingId).first());
+}
+
+/**
+ * Takes what was deleted out of the bucket, whichever meeting it's from. What fails stays on the list
+ * for the next time. So does one that may still be on its way in, because its sound could arrive after
+ * this. `saveRecording` takes that one out when it ends.
+ */
+export async function clearRecordings(db: Database, store: FileStore, now = new Date()): Promise<void> {
+  const rows = await db
+    .prepare('SELECT id, (ready_at IS NOT NULL OR failed_at IS NOT NULL OR created_at < ?) AS arrived FROM board_recordings WHERE removed_at IS NOT NULL AND gone_at IS NULL LIMIT 20')
+    .bind(stamp(new Date(now.getTime() - DAY)))
+    .all<{ id: string; arrived: number }>();
+  for (const { id, arrived } of rows.results) {
+    const gone = await store.delete(recordingKey(id)).then(() => true, () => false);
+    if (gone && arrived) await db.prepare('UPDATE board_recordings SET gone_at = ? WHERE id = ?').bind(stamp(now), id).run();
   }
 }
 
-/** Deletes everything kept of a meeting's recording, one that never arrived whole included. */
+/** Deletes everything kept of a meeting's recording, one that's still on its way in included. Nobody can play it from here on, even if the bucket fails. */
 export async function removeRecording(db: Database, store: FileStore, meetingId: string, actor: string, now = new Date()): Promise<void> {
-  const rows = await db.prepare('SELECT id FROM board_recordings WHERE meeting_id = ? AND removed_at IS NULL').bind(meetingId).all<{ id: string }>();
-  await removeAll(db, store, rows.results.map((r) => r.id), actor, now);
+  await db.prepare('UPDATE board_recordings SET removed_at = ?, removed_by = ? WHERE meeting_id = ? AND removed_at IS NULL').bind(stamp(now), actor, meetingId).run();
+  await clearRecordings(db, store, now);
+}
+
+/** Gives up on a recording once nothing more of it can arrive. */
+async function giveUp(db: Database, store: FileStore, id: string, actor: string, now: Date): Promise<void> {
+  const at = stamp(now);
+  await db.prepare('UPDATE board_recordings SET failed_at = ?, removed_at = COALESCE(removed_at, ?), removed_by = COALESCE(removed_by, ?) WHERE id = ?').bind(at, at, actor, id).run();
+  await clearRecordings(db, store, now);
 }
 
 /** Keeps the recording a form brings, in place of the one the meeting had. */
@@ -109,26 +131,28 @@ export async function saveRecording(db: Database, store: FileStore, meetingId: s
   await db.prepare('INSERT INTO board_recordings (id, meeting_id, created_at, created_by) VALUES (?, ?, ?, ?)').bind(id, meetingId, stamp(now), actor).run();
   const found = await store
     .put(key, request.body, { httpMetadata: { contentType: 'application/octet-stream' } })
-    .then(() => soundIn(store, key, size, boundary), () => 'failed' as const);
+    .then(() => soundIn(store, key, size, boundary))
+    .catch(() => 'failed' as const);
   if (typeof found === 'string') {
-    await removeAll(db, store, [id], actor, now);
+    await giveUp(db, store, id, actor, now);
     return found;
   }
-  const kept = await db
-    .prepare('UPDATE board_recordings SET content_type = ?, start = ?, bytes = ?, ready_at = ? WHERE id = ? AND removed_at IS NULL RETURNING id')
-    .bind(found.type, found.start, found.bytes, stamp(now), id)
-    .first<{ id: string }>();
-  if (!kept) {
+  // In one step it becomes the meeting's recording and the one before it stops being that, so two that
+  // come in at once can't each delete the other. One that stopped halfway a day ago or more goes too.
+  const at = stamp(now);
+  const [kept] = await db.batch<{ id: string }>([
+    db.prepare('UPDATE board_recordings SET content_type = ?, start = ?, bytes = ?, ready_at = ? WHERE id = ? AND removed_at IS NULL RETURNING id').bind(found.type, found.start, found.bytes, at, id),
+    db
+      .prepare('UPDATE board_recordings SET removed_at = ?, removed_by = ? WHERE meeting_id = ? AND id <> ? AND ready_at IS NOT NULL AND removed_at IS NULL AND EXISTS (SELECT 1 FROM board_recordings WHERE id = ? AND removed_at IS NULL)')
+      .bind(at, actor, meetingId, id, id),
+    db.prepare('UPDATE board_recordings SET removed_at = ?, removed_by = ? WHERE ready_at IS NULL AND removed_at IS NULL AND created_at < ?').bind(at, actor, stamp(new Date(now.getTime() - DAY))),
+  ]);
+  if (!kept.results.length) {
     // Someone deleted the meeting's recording, or the board's approval was recorded, while this one came in.
-    await store.delete(key);
+    await giveUp(db, store, id, actor, now);
     return 'failed';
   }
-  // The one before it goes, and so does any that stopped halfway a day ago or more.
-  const old = await db
-    .prepare('SELECT id FROM board_recordings WHERE removed_at IS NULL AND id <> ? AND ((meeting_id = ? AND ready_at IS NOT NULL) OR (ready_at IS NULL AND created_at < ?))')
-    .bind(id, meetingId, stamp(new Date(now.getTime() - 86_400_000)))
-    .all<{ id: string }>();
-  await removeAll(db, store, old.results.map((r) => r.id), actor, now);
+  await clearRecordings(db, store, now);
   return null;
 }
 

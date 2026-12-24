@@ -279,6 +279,8 @@ export interface MinutesView extends Sources {
   again?: boolean;
   /** It may name an owner, or give an address. */
   names: boolean;
+  /** The sound of a deleted recording may still be in storage. */
+  left: boolean;
   /** The meeting can take a recording, which people play from its page and from here. */
   takesRecording?: boolean;
   /** Who wrote what's typed in the form, when a save was turned down. */
@@ -318,7 +320,7 @@ export function minutesPage(pack: Pack, ctx: BoardContext, m: MinutesRow, v: Min
     ? `<p class="callout noprint"><strong>${m.drafted_by === 'ai' ? 'An AI wrote this draft, and it can be wrong.' : 'This is a draft.'}</strong> ${howToCheck(ctx, m, v)}</p>`
     : m.status === 'checked'
       ? `<p class="callout noprint"${news}>Checked by ${e(m.checked_by || '')} ${e(stampText(pack, m.checked_at || m.updated_at))}. The board can approve them now.</p>`
-      : `<p class="callout noprint"${news}>Approved by the board on ${e(showDate(m.approved_on!))}. Recorded by ${e(m.approved_by || '')} ${e(stampText(pack, m.approved_at!))}.${v.words && ctx.canAct ? ` The transcript is still filed with the meeting. If the board doesn\'t keep transcripts once minutes are approved, <a href="${filedHref(v.words.id)}">open it to take it off</a>.` : ''}${v.recording && v.meeting ? ` The recording is still kept too: <a href="${recordingSpot(v.meeting)}">delete it on the meeting's page</a>.` : ''}</p>`;
+      : `<p class="callout noprint"${news}>Approved by the board on ${e(showDate(m.approved_on!))}. Recorded by ${e(m.approved_by || '')} ${e(stampText(pack, m.approved_at!))}.${v.words && ctx.canAct ? ` The transcript is still filed with the meeting. If the board doesn\'t keep transcripts once minutes are approved, <a href="${filedHref(v.words.id)}">open it to take it off</a>.` : ''}${(v.recording || v.left) && v.meeting ? ` The recording is still kept too: <a href="${recordingSpot(v.meeting)}">delete it on the meeting's page</a>.` : ''}</p>`;
   const names = v.names && m.status !== 'approved' ? '<p class="callout noprint"><strong>This may name an owner, or give an address.</strong> Minutes usually say "an owner" and leave the address out.</p>' : '';
   const { votes, closed } = m.status === 'approved' ? { votes: [], closed: false } : asideProblems(minutesTopics(m.text), pack.board?.minutes?.namedVotes);
   const care = `${votes.length ? `<p class="callout noprint"><strong>${votes.length === 1 ? 'One decision needs' : `${votes.length} decisions need`} each director's vote by name</strong> (${e(pack.board!.minutes!.namedVotes!.source)}). Add who voted after the result, such as "Voting yes: Riley and Morgan. Voting no: Casey." ${votes.length === 1 ? 'It is' : 'They are'}: ${votes.map((t) => `"${e(clip(withoutPlaces(t).replace(CHECK, '').trim(), 120))}"`).join('; ')}</p>` : ''}${closed ? '<p class="callout noprint"><strong>The closed session may say too much.</strong> Minutes usually say only that it was held and its general subject. What was said there stays out.</p>' : ''}`;

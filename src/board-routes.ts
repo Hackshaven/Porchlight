@@ -26,7 +26,7 @@ import { weatherRoutes } from './weather-routes.ts';
 import { filedSection, INBOX } from './pages-intake.ts';
 import { RECORDING_STYLE, recordingSection } from './pages-recordings.ts';
 import { recordingRoutes } from './recording-routes.ts';
-import { recordingOf, type RecordingRow } from './recordings.ts';
+import { recordingLeft, recordingOf, type RecordingRow } from './recordings.ts';
 import { capital, MINUTES, minutesHref, minutesSection } from './pages-minutes.ts';
 import { createFeed, feedPath, listFeeds, turnOffFeed } from './feeds.ts';
 import {
@@ -100,7 +100,7 @@ const meetingForm = (pack: Pack) => editableColumns(pack, 'date').some((c) => c.
 
 /** The meeting page's parts about its packet, its minutes, and what's filed with it. */
 async function meetingParts(db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, url: URL, meeting: BoardItem): Promise<MeetingParts> {
-  const recording = http.files && isMeeting(pack, meeting) ? recordingSection(pack, ctx, meeting, await recordingOf(db, meeting.id), url.searchParams.get('recording') || '') : '';
+  const recording = http.files && isMeeting(pack, meeting) ? recordingSection(pack, ctx, meeting, await recordingOf(db, meeting.id), await recordingLeft(db, meeting.id), url.searchParams.get('recording') || '') : '';
   return {
     top: packetSection(pack, ctx, meeting, await packetsFor(db, meeting.id)) + minutesSection(pack, ctx, meeting, await listMinutes(db, meeting.id)),
     end: recording + filedSection(pack, ctx, await filedFor(db, 'date', meeting.id)),

@@ -6,7 +6,7 @@ import { getItem, isMeeting, meetingHref } from './board.ts';
 import type { Database } from './db.ts';
 import type { BoardContext } from './pages-board.ts';
 import { RECORDINGS } from './pages-recordings.ts';
-import { findRecording, removeRecording, saveRecording } from './recordings.ts';
+import { clearRecordings, findRecording, removeRecording, saveRecording } from './recordings.ts';
 import type { Pack } from './types.ts';
 
 /** Answers a recording's address. Null when the path isn't one. */
@@ -26,6 +26,10 @@ export async function recordingRoutes(request: Request, url: URL, path: string, 
   if (what === 'remove') {
     await removeRecording(db, http.files, meeting.id, ctx.staff, now);
     return back('removed');
+  }
+  if (what === 'clear') {
+    await clearRecordings(db, http.files, now);
+    return back('cleared');
   }
   return http.notFound();
 }

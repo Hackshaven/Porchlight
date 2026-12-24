@@ -21,7 +21,7 @@ import {
 } from './pages-minutes.ts';
 import { cleanTexts, mayName } from './private-text.ts';
 import { field, type PacketAi } from './report-routes.ts';
-import { recordingOf, removeRecording } from './recordings.ts';
+import { recordingLeft, recordingOf, removeRecording } from './recordings.ts';
 import { partsOf, readTranscript, withoutTimes } from './transcript.ts';
 
 const readDetails = (form: FormData): MinutesDetails =>
@@ -160,9 +160,10 @@ async function oneMinutes(form: FormData | null, url: URL, id: number, db: Datab
   const words = filed && { id: filed.id, turns: turns?.some((t) => t.at !== null) ? turns : null };
   const takesRecording = Boolean(http.files && ctx.canAct);
   const recording = takesRecording ? await recordingOf(db, m.meeting_id) : null;
+  const left = takesRecording && (await recordingLeft(db, m.meeting_id));
   const show = async (v: Partial<MinutesView> = {}, status = 200) => {
     const names = cleanTexts([withoutPlaces(m.text)], { known })[0].removed > 0 || mayName(m.text, known);
-    return http.page(minutesPage(pack, ctx, m, { meeting, links: await followUpLinks(db, m, meeting), again: canDraftAgain(ctx, await listMinutes(db, m.meeting_id)), names, words, recording, takesRecording, ...v }), status);
+    return http.page(minutesPage(pack, ctx, m, { meeting, links: await followUpLinks(db, m, meeting), again: canDraftAgain(ctx, await listMinutes(db, m.meeting_id)), names, words, recording, left, takesRecording, ...v }), status);
   };
   const problem = (text: string, status: number, typed?: MinutesView['typed']) => show({ problems: [text], typed }, status);
   if (!form) {
@@ -184,7 +185,7 @@ async function oneMinutes(form: FormData | null, url: URL, id: number, db: Datab
     const on = readDate(field(form, 'on'));
     if (!on || on > ctx.today || (meeting && on < meeting.on_date!)) return problem('Choose the day the board approved them. It has to be between the meeting itself and today.', 422);
     if (!(await approveMinutes(db, id, on, seen, ctx.staff, now))) return problem(`${stale} Read them again before you record the approval.`, 409);
-    // If this fails the approval still stands, and the page says the recording is still kept.
+    // If this fails the approval still stands, and the page says the recording may still be kept.
     if (http.files) await removeRecording(db, http.files, m.meeting_id, ctx.staff, now).catch(() => {});
     return http.redirect(`${minutesHref(id)}?approved=1`);
   }
