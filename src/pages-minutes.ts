@@ -151,9 +151,9 @@ ${whole ? `${short('ended', 'When it ended', '')}${short('next', 'Next meeting',
 
 const hiddenDetails = (d: MinutesDetails) => Object.entries(d).map(([k, v]) => `<textarea name="${k}" hidden aria-hidden="true">\n${e(v)}</textarea>`).join('');
 
-const FORMAT_HINT = 'Start a topic with #, a motion or decision with !, a point with a dash, and an action item with &gt; and who has it, such as "&gt; Riley: get a second bid". Of a closed session, say only that it was held and its general subject.';
+const FORMAT_HINT = '<span data-plain>Start a topic with #, a motion or decision with !, a point with a dash, and an action item with &gt; and who has it, such as "&gt; Riley: get a second bid".</span><span data-visual hidden>Use the buttons to say what each line is. Start a task with who has it, such as "Riley: get a second bid".</span> Of a closed session, say only that it was held and its general subject.';
 
-const textField = (label: string, hint: string, text: string) => `<div><label for="m-text">${label}<span class="hint">${hint}</span></label><textarea id="m-text" name="text" maxlength="${MINUTES_MAX}" required style="min-height:460px">\n${e(text)}</textarea></div>`;
+const textField = (label: string, hint: string, text: string) => `<div><label for="m-text">${label}<span class="hint">${hint}</span></label><textarea id="m-text" name="text" maxlength="${MINUTES_MAX}" required data-editor="minutes" style="min-height:460px">\n${e(text)}</textarea></div>`;
 
 export interface NewMinutes {
   details: MinutesDetails;
@@ -303,7 +303,7 @@ export function minutesPage(pack: Pack, ctx: BoardContext, m: MinutesRow, v: Min
   const edit = ctx.canAct && m.status !== 'approved'
     ? `<details class="noprint" id="h-edit"${v.typed ? ' open' : ''}><summary>${checking ? 'Change who was there, or edit the whole text' : 'Change the minutes'}</summary><form method="post" action="${here}" enctype="multipart/form-data" class="stack">${seen}
 ${detailFields(now.details, true)}
-${textField('The minutes', `${FORMAT_HINT} The times in brackets don't show in the finished minutes.${checking ? ' A [check: …] note gets a card at the top of the page.' : ''}`, now.text)}
+${textField('The minutes', `${FORMAT_HINT} The times in brackets don't show in the finished minutes.${checking ? ' A <span data-plain>[check: …]</span><span data-visual hidden>"check"</span> note gets a card at the top of the page.' : ''}`, now.text)}
 <div class="actions">${checking ? '<button class="btn" type="submit" name="form-action" value="save">Save the draft</button>' : `<button class="btn" type="submit" name="form-action" value="check">Save, still checked</button><button class="btn outline" type="submit" name="form-action" value="save">Save as a draft</button>`}</div></form></details>`
     : '';
   const approve = ctx.canAct && m.status === 'checked'

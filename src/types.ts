@@ -522,6 +522,8 @@ export interface Pack {
   art?: Record<string, ArtFile>;
   /** The script that reads report PDFs in the browser, when the board room takes reports. */
   reader?: { js: string; worker: string };
+  /** The script that turns the staff desk's boxes for formatted text into an editor (docs/editor.md). */
+  editor?: { js: string };
   /** The 3D map, when the pack has a map/map.json (docs/map.md). */
   map?: BuiltMap;
 }

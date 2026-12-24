@@ -1,8 +1,9 @@
 // Pages for the knowledge base: the questions and answers people read, and the desk where staff
-// write them. Pages run no script: searching, filtering, previewing and saving are links and forms.
+// write them. Searching, filtering, previewing and saving are links and forms. Only the desk's form
+// runs a script, for the editor (docs/editor.md).
 
 import type { Pack } from './types.ts';
-import { escapeHtml as e, inline, renderMarkdown, slugify } from './markdown.ts';
+import { escapeHtml as e, inline, linkAddresses, renderMarkdown, slugify } from './markdown.ts';
 import { layout } from './render.ts';
 import { showDate, today } from './clocks.ts';
 import { deskHead } from './pages-forms.ts';
@@ -13,7 +14,7 @@ import { assistantName } from './pages-ask.ts';
 import type { LibraryHit } from './library.ts';
 import type { AnswerDraft } from './ask.ts';
 import {
-  ANSWER_MAX, bodyHtml, byTopic, linkAddresses, plainBody, relatedTo, tagCounts,
+  ANSWER_MAX, bodyHtml, byTopic, plainBody, relatedTo, tagCounts,
   type Answer, type AnswerResults, type AnswerText, type DeskAnswer, type ImportPlan, type LogRow, type NoteRow, type VersionHow, type VersionRow,
 } from './answers.ts';
 
@@ -316,7 +317,8 @@ export function typedFor(a: AnswerText & { checkOn?: string | null }): Typed {
   return { question: a.question, topic: a.topic, body: a.body, tags: a.tags.join(', '), words: a.words.join(', '), sources: a.sources.join('\n'), homes: a.homes, check_on: a.checkOn || '' };
 }
 
-const FORMAT_HELP = `<details class="help"><summary>How to add links, lists and bold</summary><ul>
+/** For the plain box. The editor with buttons hides it (docs/editor.md). */
+const FORMAT_HELP = `<details class="help" data-plain><summary>How to add links, lists and bold</summary><ul>
 <li><code>**bold**</code> makes <strong>bold</strong>.</li>
 <li>Start a line with <code>- </code> for a bullet, or <code>1. </code> for a numbered list. Leave an empty line between paragraphs.</li>
 <li><code>[the rules](/library/rules)</code> links those words to a page here or to an <code>https://</code> address. A web address on its own becomes a link too.</li>
@@ -379,13 +381,12 @@ export function editorPage(pack: Pack, p: EditorParts): string {
   const action = a ? deskHref(a.id) : '/desk/answers/new';
   const form = `<form class="stack" method="post" action="${action}">${a ? `<input type="hidden" name="seen" value="${a.rev}">` : ''}${p.helper ? '<input type="hidden" name="helper" value="1">' : ''}${p.note ? `<input type="hidden" name="note" value="${p.note.id}">` : ''}
 <div><label for="question">Question <span class="hint">The way a neighbor would ask it.</span></label><input id="question" name="question" type="text" maxlength="${ANSWER_MAX.question}" required value="${e(t.question)}"></div>
-<div><label for="body">Answer <span class="hint">Put the short answer first, then the details.</span></label><textarea id="body" name="body" maxlength="${ANSWER_MAX.body}" required>${e(t.body)}</textarea></div>
-${FORMAT_HELP}
+<div><label for="body">Answer <span class="hint">Put the short answer first, then the details.</span></label><textarea id="body" name="body" maxlength="${ANSWER_MAX.body}" required data-editor="article">${e(t.body)}</textarea>${FORMAT_HELP}</div>
 <div class="pair"><div><label for="topic">Topic <span class="hint">Pick one or type a new one.</span></label><input id="topic" name="topic" type="text" list="topics" maxlength="${ANSWER_MAX.topic}" required value="${e(t.topic)}"><datalist id="topics">${p.topics.map((x) => `<option value="${e(x)}"></option>`).join('')}</datalist></div>
 <div><label for="tags">Tags <span class="hint">Separate with commas.</span></label><input id="tags" name="tags" type="text" value="${e(t.tags)}"></div></div>
 ${p.tags.length ? `<p class="meta" style="margin:-10px 0 0">Tags in use: ${e(p.tags.join(', '))}</p>` : ''}
 <div><label for="words">Search words <span class="hint">Other words people might type, separated with commas, such as “garbage” for trash. Readers don't see them, but the search and ${e(helperName)} use them.</span></label><textarea class="short" id="words" name="words">${e(t.words)}</textarea></div>
-<div><label for="sources">Sources <span class="hint">One on each line, such as “Rules 5” or [Rules 5](/library/rules/2).</span></label><textarea class="short" id="sources" name="sources">${e(t.sources)}</textarea></div>
+<div><label for="sources">Sources <span class="hint">One on each line, such as <span data-plain>“Rules 5” or [Rules 5](/library/rules/2).</span><span data-visual hidden>“Rules 5”. To lead people to the page, select the words and press Link.</span></span></label><textarea class="short" id="sources" name="sources" data-editor="links">${e(t.sources)}</textarea></div>
 ${types.length > 1 ? `<fieldset><legend>Who it's for</legend><p class="meta" style="margin:0">Leave these empty when it's for every home.</p>${types.map((h) => `<label class="radio"><input type="checkbox" name="homes" value="${e(h.id)}"${t.homes.includes(h.id) ? ' checked' : ''}> ${e(h.label)}</label>`).join('')}</fieldset>` : ''}
 <div><label for="check_on">Check again on <span class="hint">Optional. The desk reminds you, and after this day the page says the answer is due for a check.</span></label><input id="check_on" name="check_on" type="date" value="${e(t.check_on)}"></div>
 ${p.canAct ? `<div class="press"><button class="btn" type="submit" name="action" value="publish">Publish</button><button class="btn outline" type="submit" name="action" value="draft">Save as a draft</button><button class="btn outline" type="submit" name="action" value="preview">Preview</button></div>` : ''}</form>`;

@@ -217,11 +217,27 @@ const MAP_HEADERS: Record<string, string> = {
   'content-security-policy': SECURITY_HEADERS['content-security-policy'].replace("script-src 'none'", "script-src 'self'; connect-src 'self'"),
 };
 
+// A page with the editor runs the site's own script, which fetches nothing.
+const OWN_SCRIPT: Record<string, string> = {
+  'content-security-policy': SECURITY_HEADERS['content-security-policy'].replace("script-src 'none'", "script-src 'self'"),
+};
+
 // The pages that take a report or a packet run the site's own script (reader/), which reads a PDF
 // in the browser with a worker from this site.
 const READER_HEADERS: Record<string, string> = {
   'content-security-policy': SECURITY_HEADERS['content-security-policy'].replace("script-src 'none'", "script-src 'self'; worker-src 'self'; connect-src 'self'"),
 };
+
+// A box for formatted text says so with this attribute, and the site's own script (editor/) turns it
+// into an editor. Text is always escaped, so nothing someone typed can look like it.
+const EDITOR_BOX = ' data-editor="';
+
+/** A staff page, with the editor's script when it has a box for it, and leave to run that script. */
+function staffHtml(pack: Pack, body: string, status = 200, extra: Record<string, string> = {}): Response {
+  if (!pack.editor || !body.includes(EDITOR_BOX)) return html(body, status, { ...PRIVATE_HEADERS, ...extra });
+  const script = `<script type="module" src="/editor/${pack.editor.js}"></script>`;
+  return html(body.replace('</body>', () => `${script}\n</body>`), status, { ...PRIVATE_HEADERS, ...OWN_SCRIPT, ...extra });
+}
 
 function privateHtml(body: string, status = 200, needs: PageNeeds = {}): Response {
   return html(body, status, { ...PRIVATE_HEADERS, ...scriptHeaders(needs) });
@@ -419,7 +435,7 @@ function accessSettings(env: Env): AccessSettings {
 /** What the board room's pages need from this file to answer. */
 function boardHttp(pack: Pack, env: Env): BoardHttp {
   return {
-    page: (body, status = 200, reader = false) => html(body, status, { ...PRIVATE_HEADERS, ...(reader && pack.reader ? READER_HEADERS : {}) }),
+    page: (body, status = 200, reader = false) => staffHtml(pack, body, status, reader && pack.reader ? READER_HEADERS : {}),
     redirect: (location) => redirect(location),
     refused,
     readForm,
@@ -639,7 +655,7 @@ function answerHttp(pack: Pack): AnswerHttp {
   return {
     // Browsers ask again each time, so an answer staff just changed is never an old copy.
     open: (body, status = 200) => html(body, status, { 'cache-control': 'public, no-cache' }),
-    page: (body, status, check) => privateHtml(body, status, { check }),
+    page: (body, status, check) => (check ? privateHtml(body, status, { check }) : staffHtml(pack, body, status)),
     text: (body) => new Response(body, { headers: { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'public, no-cache', 'x-robots-tag': 'noindex', ...SECURITY_HEADERS } }),
     redirect: (location) => redirect(location),
     refused,

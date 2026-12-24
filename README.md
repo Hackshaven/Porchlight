@@ -41,7 +41,9 @@ Cloudflare D1 and R2        records: owners, requests, votes, files (never in an
 | --- | --- |
 | `src/` | The Worker: routing, pages, safe Markdown, pack validation |
 | `demo/` | The public demo: sample records, a private copy for each visitor and a page about the package |
-| `viewer/` | The 3D map's browser script, built on three.js (the only script a page runs) |
+| `viewer/` | The 3D map's browser script, built on three.js |
+| `reader/` | The script that reads PDF reports in the browser, built on pdf.js |
+| `editor/` | The editor with buttons for staff boxes that take formatted text, built on ProseMirror ([docs/editor.md](docs/editor.md)) |
 | `packs/demo/` | Maple Commons, a made-up community used for development and tests |
 | `packs/law/` | Clocks and notes from public law, shared by every community in a state (CC BY 4.0) |
 | `migrations/` | The D1 records schema |

@@ -98,7 +98,7 @@ A draft that came from somewhere else, such as an assistant that a director or t
 
 ### How they're written
 
-Minutes are plain text with a mark at the start of a line, and people edit them that way:
+Minutes are kept as plain text with a mark at the start of a line. People edit them with [buttons](editor.md) and can switch to the marks:
 
 ```
 # Pond fountain pump

@@ -66,7 +66,7 @@ On a meeting's page, **Summarize the packet**:
 1. Choose the packet's PDF files. They are read in the browser, and pages about owners are dropped there.
 2. Look at the pages. Names, addresses and contact details have been taken out where the rules found them, in the files' names too, and a badge marks pages that may still name someone. Pages of the manager's monthly report have a badge and start unticked. Untick a page or change its text. Balance sheets and budgets are set aside, because the AI doesn't read those.
 3. **Write the draft** sends the ticked pages to the AI (`src/packets.ts` has its instructions). It lists what the board has to decide, then a few topics, and names the page each line came from.
-4. Check the draft against the packet. A line that names no page, or has an amount or a date that isn't on the page it names, has a `[check: …]` note, and the summary can't be marked checked until those notes are gone. The notes catch some mistakes, not all.
+4. Check the draft against the packet, in [an editor with buttons](editor.md). A line that names no page, or has an amount or a date that isn't on the page it names, has a `[check: …]` note, and the summary can't be marked checked until those notes are gone. The notes catch some mistakes, not all.
 5. **I've checked it** puts the summary on the meeting's page, with who checked it.
 
 Someone can also write the summary by hand. Without an AI binding, that is the only way, and the rest still works.
@@ -96,7 +96,7 @@ Add `reports` to the pack's `board.json`. An empty group is enough:
 
 Packet summaries work on any meeting's page, with or without `reports`. Drafting needs the Workers AI binding that [the Ask page](ask.md) uses, and the same `AI_MODEL`. A draft of a five-page packet took about 6 to 9 seconds and 20 neurons, of the 10,000 a day that Workers AI gives for free. Cloudflare says it doesn't keep or train on what is sent ([Workers AI data usage](https://developers.cloudflare.com/workers-ai/platform/data-usage/)). A community can pay for a better one: see [paid-ai.md](paid-ai.md).
 
-`npm run pack` builds the script that reads PDFs (`reader/`, with Mozilla's [pdf.js](https://mozilla.github.io/pdf.js/)) into the site's own files. The two pages that use it are the only board room pages that may run a script. Without it, the text box takes pasted text.
+`npm run pack` builds the script that reads PDFs (`reader/`, with Mozilla's [pdf.js](https://mozilla.github.io/pdf.js/)) into the site's own files. Only the two pages that use it may run it. Without it, the text box takes pasted text.
 
 ## Records
 
