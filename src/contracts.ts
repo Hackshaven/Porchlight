@@ -360,14 +360,16 @@ export function contractGaps(views: ContractView[]): Array<{ what: string; names
   ].filter((g) => g.names.length);
 }
 
-/** About what a contract costs in a year, in cents. Null when it varies, isn't known, or covers more than a year at one price. */
+/** About what a contract costs in a year, in cents. One price for a whole job that has only a year is that year's. Null when it varies, isn't known, or covers more than a year at one price. */
 export function yearlyCents(c: VendorContract): number | null {
   if (c.cost_cents === null) return null;
   switch (c.cost_per) {
     case 'month': return c.cost_cents * 12;
     case 'quarter': return c.cost_cents * 4;
     case 'year': return c.cost_cents;
-    case 'term': return c.starts_on && c.ends_on && daysBetween(c.starts_on, c.ends_on) <= 366 ? c.cost_cents : null;
+    case 'term':
+      if (c.starts_on && c.ends_on) return daysBetween(c.starts_on, c.ends_on) <= 366 ? c.cost_cents : null;
+      return c.price_year ? c.cost_cents : null;
     default: return null;
   }
 }
@@ -408,9 +410,6 @@ function whenWords(c: VendorContract): string {
   return year ? String(year) : '';
 }
 
-/** One price for the whole of a job that has only a year counts as that year's. */
-const comparable = (c: VendorContract) => yearlyCents(c) ?? (c.cost_per === 'term' && c.price_year && !(c.starts_on && c.ends_on) ? c.cost_cents : null);
-
 /** The prices of each thing in order, oldest first, and how each differs from the one before. */
 export function priceHistory(views: ContractView[]): PriceHistory[] {
   return byService(views).map(({ service, views: list }) => {
@@ -418,7 +417,7 @@ export function priceHistory(views: ContractView[]): PriceHistory[] {
     // Nobody knows when one with no date held, so it goes last and nothing is measured against it.
     const dated = (v: ContractView) => orderOf(v.contract) !== '';
     const points = [...list.filter(dated), ...list.filter((v) => !dated(v))].map((view): PricePoint => {
-      const yearly = comparable(view.contract);
+      const yearly = yearlyCents(view.contract);
       const change = before?.yearly && yearly !== null && dated(view) ? { cents: yearly - before.yearly, percent: percentUp(before.yearly, yearly), from: before } : null;
       const point = { view, when: whenWords(view.contract), yearly, change };
       if (yearly !== null) before = point;

@@ -170,6 +170,19 @@ test('the price history page lists every service with more than one contract', a
   assert.equal((await post(env, prices, {})).status, 405);
 });
 
+test('one price for a whole job counts toward the year it is for, and not after', async () => {
+  const env = envWithDb();
+  const year = Number(day(0).slice(0, 4));
+  await addContract(env.DB!, { service: 'Landscaping', vendor: 'Green Row Grounds', ...NOTHING, cost_cents: 100_00, cost_per: 'month' }, staff);
+  await addContract(env.DB!, { service: 'Trees', vendor: 'Tall Oaks', ...NOTHING, price_year: year, cost_cents: 3000_00, cost_per: 'term' }, staff);
+  assert.match(await text(env, page), /come to about \$4,200 a year\.<\/p>/);
+  await addContract(env.DB!, { service: 'Gutters', vendor: 'Dry Eaves', ...NOTHING, price_year: year - 2, cost_cents: 900_00, cost_per: 'term' }, staff);
+  assert.match(await text(env, page), /come to about \$4,200 a year\. 1 more varies or has no yearly price here\./);
+  // A price by the year goes on until a newer one.
+  await addContract(env.DB!, { service: 'Pond', vendor: 'Stillwater', ...NOTHING, price_year: year - 2, cost_cents: 50_00, cost_per: 'year' }, staff);
+  assert.match(await text(env, page), /come to about \$4,250 a year\./);
+});
+
 test('a contract with only a year is followed by one for the next year', async () => {
   const env = envWithDb();
   const year = Number(day(0).slice(0, 4)) + 4;

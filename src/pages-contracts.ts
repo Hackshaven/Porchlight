@@ -209,9 +209,11 @@ function table(views: ContractView[], today: string, caption: string): string {
 }
 
 /** What the running contracts come to in a year, and how many that leaves out. */
-function yearLine(views: ContractView[]): string {
+function yearLine(views: ContractView[], today: string): string {
   const live = views.filter((v) => v.phase === 'current');
-  const known = live.map((v) => yearlyCents(v.contract)).filter((n): n is number => n !== null);
+  // A whole job's price from an earlier year is the last one known, not something being paid now.
+  const past = (c: VendorContract) => c.cost_per === 'term' && !c.ends_on && c.price_year !== null && c.price_year < Number(today.slice(0, 4));
+  const known = live.map((v) => (past(v.contract) ? null : yearlyCents(v.contract))).filter((n): n is number => n !== null);
   if (!known.length) return '';
   const left = live.length - known.length;
   // The work may be going on without a contract, so the total says that it isn't in there.
@@ -237,7 +239,7 @@ export function contractsPage(pack: Pack, ctx: BoardContext, views: ContractView
   const earlier = ordered.filter((v) => !live.includes(v));
   const gaps = contractGaps(ordered);
   const inner = `${actions}
-<p>${live.length} contract${live.length === 1 ? '' : 's'}${earlier.length ? `, and ${earlier.length} earlier one${earlier.length === 1 ? '' : 's'}` : ''}.${e(yearLine(views))}</p>
+<p>${live.length} contract${live.length === 1 ? '' : 's'}${earlier.length ? `, and ${earlier.length} earlier one${earlier.length === 1 ? '' : 's'}` : ''}.${e(yearLine(views, ctx.today))}</p>
 ${cards}
 <section aria-labelledby="h-when"><h2 id="h-when">What ends when</h2>${timeline(groups, ctx.today)}</section>
 <section aria-labelledby="h-all"><h2 id="h-all">Each contract</h2>${table(live, ctx.today, 'Contracts, the soonest date to act on first')}
