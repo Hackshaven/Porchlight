@@ -21,7 +21,7 @@ function css(pack: Pack): string {
 --display:${f.display};--body:${f.body}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--surface);color:var(--ink);font:17px/1.55 var(--body)}
-a{color:var(--accent)}a:hover{color:var(--ink)}
+a{color:var(--accent)}a:hover{color:var(--ink)}a[href^="tel:"]{white-space:nowrap}
 h1,h2,h3{font-family:var(--display);color:var(--brand);line-height:1.2;margin:0 0 .5em}
 h1{font-size:clamp(32px,5vw,48px)}h2{font-size:28px}h3{font-size:21px}
 .wrap{max-width:1160px;margin:0 auto;padding:0 24px}

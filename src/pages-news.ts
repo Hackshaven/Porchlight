@@ -42,7 +42,7 @@ export const NEWS_STYLE = `
 .newslist p{margin:0 0 8px}
 .newslist .label{margin:0 0 6px}
 .newslist .more{margin:0}.newslist .more a{display:inline-flex;align-items:center;min-height:44px;font-weight:700}
-.newslist .soon ul{list-style:none;margin:0;padding:0}
+.newslist .soon ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:0 32px}
 .newslist .soon li{padding:8px 0;border-bottom:1px solid var(--line)}
 .newslist .soon strong,.newslist .soon time{display:block}
 .newslist .soon time{color:var(--muted);font-size:15px}
