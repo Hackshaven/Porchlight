@@ -71,6 +71,11 @@ export function withoutVerdict(text: string): string {
     .trim();
 }
 
+/** Models also bracket a section's number or the word "request". Neither is one of the passages, so they lose the brackets that would make them look like a citation. */
+export function plainMarks(text: string): string {
+  return text.replace(/[ \t]*\[(?:the )?request\]/gi, '').replace(/\[((?:section )?\d+(?:\.\d+)+)\]/gi, '$1');
+}
+
 export function firstReadPrompt(communityName: string): string {
   return `You help the volunteers who review requests to change the outside of a home at ${communityName}, a homeowners association. You read one request against the numbered passages, which are from the association's own documents and from state and federal law. The volunteers decide. You don't.
 
@@ -81,7 +86,7 @@ Write three short parts, each starting with its name in bold on a line of its ow
 
 Rules:
 - Use only the request and the passages. Don't add outside knowledge, and don't guess. If the request doesn't say something, write "the request doesn't say".
-- After each point that uses a passage, cite it by number in square brackets, like [2] or [1][3].
+- After each point that uses a passage, cite it by number in square brackets, like [2] or [1][3]. Put nothing else in square brackets: no section numbers, and no citation for the request itself.
 - Never say or hint whether to approve or deny it, and never give advice on the decision.
 - You can't see the photos, drawings or files that came with the request. If one of them may answer a question, say to check the files.
 - Skip rules about other kinds of changes or other kinds of homes.
@@ -133,7 +138,7 @@ export async function firstRead(o: { db: Database; ai: AiBinding; model?: string
       }),
       30_000,
     );
-    const text = withoutVerdict(replyText(result));
+    const text = plainMarks(withoutVerdict(replyText(result)));
     return { status: text ? 'done' : 'unavailable', text, sources, model, neurons: neuronsOf(result) };
   } catch {
     return { status: 'unavailable', text: '', sources, model, neurons: 0 };

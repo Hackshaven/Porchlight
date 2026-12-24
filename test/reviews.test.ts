@@ -6,7 +6,7 @@ import { handle, type Env } from '../src/index.ts';
 import type { OutgoingEmail } from '../src/signin.ts';
 import type { LibraryManifest, Pack } from '../src/types.ts';
 import { dueDate, showDate, today } from '../src/clocks.ts';
-import { requestWords, withoutVerdict } from '../src/review-ai.ts';
+import { plainMarks, requestWords, withoutVerdict } from '../src/review-ai.ts';
 import { draftLetter, itemsFor, limitsFor, sameHome, searchDecisions, stageOf, type DecisionRow } from '../src/reviews.ts';
 import { validatePack } from '../src/validate.ts';
 import { librarySql, loadDocument } from '../src/library-text.ts';
@@ -427,6 +427,8 @@ test('sentences about how to decide are dropped, and plain rules are kept', () =
   assert.equal(withoutVerdict(kept.join('\n')), kept.join('\n'));
   for (const s of ['We recommend approval.', 'This request should be denied.', 'You can approve the request.', 'The application looks acceptable.', 'It should not be approved.']) assert.equal(withoutVerdict(s), '', s);
   assert.equal(withoutVerdict('- Panels need a layout [1]. This should be approved.'), '- Panels need a layout [1].');
+  // Only a passage's number stays in brackets, where the page turns it into a link.
+  assert.equal(plainMarks('* [3.1] Fences need approval [1][2]. The fence is five feet tall [Request].'), '* 3.1 Fences need approval [1][2]. The fence is five feet tall.');
   const words = requestWords(pack, { body: '', contact_name: 'Pat Moss', where_text: '16 Maple Court' }, [
     { id: 'a', label: 'What is it?', type: 'long', value: 'A fence for Pat' },
     { id: 'b', label: "Owner's signature", type: 'text', value: 'P. Q. Moss' },
