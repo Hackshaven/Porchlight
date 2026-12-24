@@ -23,6 +23,8 @@ export const CALENDAR_PATH = /^\/calendar(?:(\.ics)|\/(\d{1,9})\.ics)?$/;
 export interface NewsHttp extends AnswerHttp {
   /** A calendar file, which a phone opens in its calendar. */
   calendar(body: string, filename: string): Response;
+  /** The name in calendar events' ids, when it isn't the address's own (address.ts). */
+  eventHost?: string;
 }
 
 /** What the home page shows now. */
@@ -37,10 +39,10 @@ export async function calendarRoutes(path: string, db: Database | undefined, pac
   const [, all, one] = CALENDAR_PATH.exec(path)!;
   const day = today(timeZoneOf(pack), now);
   const name = `${pack.community.shortName} calendar`;
-  if (all) return http.calendar(calendarFile(name, dateEvents(pack, db ? await datesFrom(db, fileFrom(day)) : [], site), now, 'PT12H', timeZoneOf(pack)), 'calendar.ics');
+  if (all) return http.calendar(calendarFile(name, dateEvents(pack, db ? await datesFrom(db, fileFrom(day)) : [], site, http.eventHost), now, 'PT12H', timeZoneOf(pack)), 'calendar.ics');
   if (one) {
     const d = db ? await publicDate(db, Number(one)) : null;
-    return d ? http.calendar(calendarFile(d.title, dateEvents(pack, [d], site), now, undefined, timeZoneOf(pack)), `date-${d.id}.ics`) : http.notFound();
+    return d ? http.calendar(calendarFile(d.title, dateEvents(pack, [d], site, http.eventHost), now, undefined, timeZoneOf(pack)), `date-${d.id}.ics`) : http.notFound();
   }
   return http.open(calendarForAll(pack, db ? await datesFrom(db, day) : [], site));
 }
