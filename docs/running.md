@@ -54,7 +54,7 @@ In `wrangler.jsonc`, in one pull request:
 
 - `routes`: add the new address beside the old one. Keep the old one.
 - `SITE_URL`: the new address, such as `https://example.org`.
-- `OLD_HOSTS`: the old address, and any other that should forward, such as `app.example.org, www.example.org`.
+- `OLD_HOSTS`: the old address, and any other that should forward, such as `app.example.org, www.example.org`. Put the address the site had first at the front, and keep it there if you move again. Calendar events carry that name in their ids, so calendar apps know them as the same dates.
 
 If your pack has the helper as a download, give `assistant.skill.version` a new day too, so people hear about the copy with the new address.
 
@@ -66,7 +66,7 @@ Then, in this order:
 4. **Merge.** When the check is green, sign in at the new address and look around, and open an old link to see it forward.
 5. **Open it,** if this is the day. In the Access application, set the new address's **Path** to `desk`, and take the old address out. It only forwards now, so it needs no sign-in.
 
-To close it again, clear that path. The sign-in is back in front of everything, and no address changes.
+To close it again, clear that path. The sign-in is back in front of the whole new address. The old address still gives anyone `/calendar.ics` and `/faq.md`, so calendars people follow keep working. If those have to close too, put the old address back in the application.
 
 The old address answers three things itself and forwards the rest: `/calendar.ics`, `/feed/board/` and `/faq.md`. Calendar apps and people's AI helpers fetch those on their own, and some don't follow a site that moves. A form someone left open at the old address isn't sent, and says where to go. Everyone signs in again at the new address. Keep the old address in `routes` and `OLD_HOSTS` for as long as anyone might have it.
 

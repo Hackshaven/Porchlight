@@ -90,7 +90,7 @@ import {
 } from './homes.ts';
 import { SIGNIN_NOTICES, SIGNIN_PROBLEMS, codePage, homePage, linkPage, signinOff, signinPage } from './pages-signin.ts';
 import { waitingForms } from './pages-forms.ts';
-import { moved } from './address.ts';
+import { eventHost, moved } from './address.ts';
 import { agentAddress, agentDoor, isAgentHost } from './agents.ts';
 import { peopleList, personPage } from './pages-people.ts';
 import { manifestFor, mayFetch, mayOpen, sameForAll, type BuiltMap, type MapAudience } from './map.ts';
@@ -500,6 +500,7 @@ function boardHttp(pack: Pack, env: Env): BoardHttp {
     readForm,
     readUpload: readUploadForm,
     files: env.FILES,
+    eventHost: eventHost(env),
     // A plus sign starts the part that says whose inbox it is, so the address itself can't have one.
     intake: /^[^\s@+]+@[^\s@+]+$/.test(env.INTAKE_ADDRESS || '') ? env.INTAKE_ADDRESS : undefined,
     async sendFile(key, file, name) {
@@ -729,9 +730,10 @@ function answerHttp(pack: Pack): AnswerHttp {
   };
 }
 
-function newsHttp(pack: Pack): NewsHttp {
+function newsHttp(pack: Pack, env: Env): NewsHttp {
   return {
     ...answerHttp(pack),
+    eventHost: eventHost(env),
     calendar: (body, filename) => new Response(body, { headers: { 'content-type': ICS_TYPE, 'content-disposition': `inline; filename="${filename}"`, 'cache-control': 'public, no-cache', 'x-robots-tag': 'noindex', ...SECURITY_HEADERS } }),
   };
 }
@@ -864,7 +866,7 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
   }
   if (pack.forms && (path === '/desk/forms' || path.startsWith('/desk/forms/'))) return deskFormRoutes(request, url, path, env.DB, pack, user, formHttp(pack, env));
   if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return deskAnswerRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), { ai: env.AI, model: env.AI_MODEL, log });
-  if (path === '/desk/news' || path.startsWith('/desk/news/')) return deskNewsRoutes(request, url, path, env.DB, pack, user, newsHttp(pack), () => weatherAlerts(pack, new Date(), env.WEATHER_ALERTS, log));
+  if (path === '/desk/news' || path.startsWith('/desk/news/')) return deskNewsRoutes(request, url, path, env.DB, pack, user, newsHttp(pack, env), () => weatherAlerts(pack, new Date(), env.WEATHER_ALERTS, log));
   if (pack.reviews && isReviewPath(path)) return reviewRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), { ai: env.AI, model: env.AI_MODEL, notices, later, log });
   if (isAccountsPath(path)) return staffAccountRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), accessSettings(env, pack), signInList(env, log));
   if (path === '/desk' && !isPost) {
@@ -1009,7 +1011,8 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
  */
 export async function handle(request: Request, env: Env = {}, pack: Pack = builtPack, waitUntil?: (work: Promise<unknown>) => void, demoStaff?: DeskUser): Promise<Response> {
   const asked = new URL(request.url);
-  const move = moved(env, asked);
+  // The agents' own hostname never moves with the site, even if it's on the list of old ones.
+  const move = isAgentHost(env, asked.hostname) ? null : moved(env, asked);
   // A file an old address answers for itself is the new address's file, links and all.
   const url = move?.inPlace ? new URL(move.to) : asked;
   const method = request.method;
@@ -1153,7 +1156,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       return new Response('This calendar link is turned off or was never made.', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS, ...PRIVATE_HEADERS } });
     }
     log({ event: 'feed', step: 'served', meetings: Boolean(row.only_meetings) });
-    const body = await boardCalendarFile(env.DB, pack, url.origin, Boolean(row.only_meetings), new Date(), 'PT1H');
+    const body = await boardCalendarFile(env.DB, pack, url.origin, Boolean(row.only_meetings), new Date(), 'PT1H', eventHost(env));
     return new Response(body, { headers: { 'content-type': ICS_TYPE, 'content-disposition': 'inline; filename="board-calendar.ics"', ...SECURITY_HEADERS, ...PRIVATE_HEADERS } });
   }
 
@@ -1181,7 +1184,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
   // The residents' calendar. Calendar apps follow /calendar.ics, so it answers without a sign-in of its own.
   if (pack.community.calendar && CALENDAR_PATH.test(path)) {
     if (isPost) return refused(405, 'Nothing to send here.');
-    return calendarRoutes(path, env.DB, pack, (env.SITE_URL || url.origin).replace(/\/+$/, ''), newsHttp(pack));
+    return calendarRoutes(path, env.DB, pack, (env.SITE_URL || url.origin).replace(/\/+$/, ''), newsHttp(pack, env));
   }
 
   // The helper as a download for people's own AI apps, put together now so its answers are today's.
