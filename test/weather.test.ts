@@ -309,11 +309,11 @@ test('snow and hail days show on the calendar, and stay out of calendar files', 
   const page = await (await get(env, '/desk/board/calendar?month=2026-03')).text();
   for (const d of snow) assert.ok(page.includes(`href="/desk/board/calendar/weather/${d.day}"`), d.day);
   assert.match(page, /class="w deep">[\d.]+ in snow<small>(shovel|plow) depth/);
-  assert.match(page, /class="count w deep">[\d.]+ in</);
+  assert.match(page, /class="count w deep">[\d.]+ in<span/);
   assert.doesNotMatch(await (await get(env, '/desk/board/calendar?month=2026-07')).text(), /in snow/);
   assert.match(await (await get(env, '/desk/board/calendar?month=2017-05')).text(), /class="w deep">Hail, 2 in/);
   assert.doesNotMatch(await (await get(env, '/desk/board/calendar.ics')).text(), /snow|hail/i);
-  assert.match(await (await get(env, '/desk/board/calendar?month=2026-01')).text(), /aria-label="[^"]*inches of snow, (below )?(shovel|plow) depth"/);
+  assert.match(await (await get(env, '/desk/board/calendar?month=2026-01')).text(), /class="count w[^"]*">[\d.]+ in<span class="sr">: [^<]*inches of snow, (below )?(shovel|plow) depth</);
 });
 
 test('without weather.json there is no weather anywhere', async () => {

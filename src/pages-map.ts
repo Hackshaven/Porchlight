@@ -34,7 +34,7 @@ export function mapPage(pack: Pack, map: BuiltMap, level: MapAudience, base: Map
 <div id="areas" class="seg" role="group" aria-label="Choose an area"></div>
 <div class="mapview">
 <div id="stage">
-<canvas id="view" tabindex="0" role="application" aria-label="3D model of the neighborhood. Arrow keys move it, Shift with left or right turns it, plus and minus zoom. The plain list has the same information in words."></canvas>
+<canvas id="view" tabindex="0" role="application" aria-label="3D model of the neighborhood. Arrow keys move it, Shift with them turns and tilts it, plus and minus zoom. The plain list has the same information in words."></canvas>
 <div id="marks"></div>
 <p id="load" role="status">Loading the map…<noscript> It needs JavaScript. <a href="${base}/list">The plain list</a> has the same information.</noscript></p>
 <p id="hint" aria-hidden="true" hidden>Click the map first, then scroll to zoom</p>
@@ -62,7 +62,7 @@ ${tool('back', 'Walk back', icon('down', 22), 'foot')}
 ${tool('left', 'Turn left', icon('turnLeft', 22))}
 ${tool('right', 'Turn right', icon('turnRight', 22))}
 ${tool('top', 'Look from above', 'Above', 'over')}
-${tool('home', 'Show the whole area again', 'Reset', 'over')}
+${tool('home', 'Reset: show the whole area again', 'Reset', 'over')}
 ${tool('walk', 'Walk around at ground level', 'Walk', 'over')}
 ${tool('leave', 'Back to the map from above', 'Back to the map', 'foot')}
 <button type="button" id="full" aria-pressed="false" title="Fill the screen">${icon('expand', 22)}<span>Full screen</span></button>

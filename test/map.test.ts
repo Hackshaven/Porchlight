@@ -4,7 +4,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
 import { linkHome } from '../src/homes.ts';
 import { buildMap } from '../src/map-build.ts';
-import { inkOn, onPolygon, shapeProblem, standsOn } from '../viewer/geo.js';
+import { inkOn, keepInside, onPolygon, shapeProblem, standsOn } from '../viewer/geo.js';
 import { mayFetch, sameForAll, type BuiltMap, type MapAudience, type MapManifest } from '../src/map.ts';
 import type { OutgoingEmail } from '../src/signin.ts';
 import type { Pack } from '../src/types.ts';
@@ -331,4 +331,12 @@ test('the sign on a pin can be read on any color', () => {
     const gray = `#${v.toString(16).padStart(2, '0').repeat(3)}`;
     assert.ok(contrast(gray, inkOn(gray)) >= 4.5, gray);
   }
+});
+
+test('the middle of the view stays over the community', () => {
+  const ell = [[0, 0], [10, 0], [10, 4], [4, 4], [4, 10], [0, 10]];
+  assert.deepEqual(keepInside(ell, 2, 8), [2, 8], 'a spot inside stays put');
+  assert.deepEqual(keepInside(ell, -5, 3), [0, 3], 'one outside comes back to the nearest edge');
+  assert.deepEqual(keepInside(ell, 20, 20), [10, 4], 'or to a corner');
+  assert.deepEqual(keepInside(ell, 5, 9), [4, 9], 'the empty part of an L is outside too');
 });

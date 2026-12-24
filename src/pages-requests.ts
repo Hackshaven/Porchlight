@@ -8,6 +8,7 @@ import { layout } from './render.ts';
 import { dayOf, daysBetween, showDate, today } from './clocks.ts';
 import {
   KINDS,
+  recordsDue,
   STATUSES,
   URGENCIES,
   timeZoneOf,
@@ -22,6 +23,10 @@ import { addressChoice, addressChoices, nearWords, spotOn, type PlaceRow } from 
 import type { EmailLogRow, NoticeKind } from './notices.ts';
 import { FILE_ACCEPT, FILE_LIMITS, type FileRow } from './files.ts';
 import { answerText, formForKind, GENERAL_FORM, parseAnswers, type Answer } from './forms.ts';
+import { renderAnswer } from './ask.ts';
+import { modelName } from './drafting.ts';
+import { gapIn, markGaps } from './gaps.ts';
+import { mayRead, promisesIn, type SuggestionRow } from './request-ai.ts';
 import { SPOT_STYLE, spotField, spotPicture, spotScript } from './pages-spot.ts';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
@@ -36,6 +41,9 @@ export function emergencyNote(pack: Pack): string {
   return `<div class="callout"><p class="label">Emergency</p><p style="margin:0"><strong>Fire, gas or injury? Call 911 first.</strong> ${e(pack.community.contacts.emergency)} This form is not watched around the clock.</p></div>`;
 }
 
+/** On every form that sends a request, when the site has an AI that staff can ask about one. */
+export const AI_HELPS = "The board and the manager can ask this site's AI to suggest how to sort a request and to draft a reply. The site first takes out the names, addresses and contact details it finds, and a person decides what to send.";
+
 export function notSetUp(pack: Pack): string {
   const m = pack.community.contacts.manager;
   const contact = m?.email ? ` For now, email <a href="mailto:${e(m.email)}">${e(m.name || m.email)}</a>.` : '';
@@ -48,7 +56,7 @@ export function fileField(label = 'Photos or PDFs', hint = 'Optional.'): string 
   return `<div><label for="files">${e(label)} <span class="hint">${inline(hint)} <span class="noprint">Up to ${FILE_LIMITS.perSend} files, ${FILE_LIMITS.eachBytes / 1_000_000} MB each: photos (JPEG, PNG or WebP) or PDFs. Before a photo is saved, the hidden details phones add to it, such as the camera and where it was taken, are removed. If a photo has a location, the board and manager can see it, to help find the spot.</span></span></label><input class="noprint" id="files" name="files" type="file" multiple accept="${FILE_ACCEPT}"></div>`;
 }
 
-export function requestForm(pack: Pack, values: Record<string, string>, problems: string[] = [], signedInAs = '', emailsSender = false, check = '', uploads = false, offerBoardOnly = false): string {
+export function requestForm(pack: Pack, values: Record<string, string>, problems: string[] = [], signedInAs = '', emailsSender = false, check = '', uploads = false, offerBoardOnly = false, aiHelps = false): string {
   const v = (k: string) => e(values[k] || '');
   const kindChoice = (values.kind || '') as Kind | '';
   // A kind with a form of its own is asked about there. A link that filled this page in may still pick it.
@@ -102,6 +110,7 @@ ${uploads ? fileField() : ''}
 <div><label for="phone">Phone <span class="hint">Optional. ${seen}</span></label><input id="phone" name="phone" type="tel" maxlength="40" value="${v('phone')}" autocomplete="tel"></div>
 <div class="trap" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
 ${check}
+${aiHelps ? `<p class="noprint" style="margin:0"><small>${AI_HELPS}${offerBoardOnly ? ' It never gets a request that only the board sees.' : ''}</small></p>` : ''}
 <div><button class="btn" type="submit">Send the request</button></div>
 </form>${spot && spotScript(pack)}` : ''}`);
   return layout(pack, 'Send a request', '/request', body, {
@@ -374,7 +383,71 @@ export interface DeskAccess {
   told?: boolean;
 }
 
-export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: EventRow[], clocks: ClockRow[], problem = '', canAct = true, requester: Requester | null = null, emails: EmailLogRow[] = [], fileRows: FileRow[] = [], onMap: OnMap | null = null, access: DeskAccess = {}): string {
+/** The AI's part of a request's page, and what is in the reply box. */
+export interface DeskHelp {
+  /** Whether there's an AI to ask. */
+  ai?: boolean;
+  suggestion?: SuggestionRow | null;
+  /** What's in the box: words that came back with a problem, or the AI's draft. */
+  text?: string;
+  drafted?: boolean;
+}
+
+/** What it's about, how soon and which part, to change and save. `id` keeps two of these on one page apart. */
+function sortForm(pack: Pack, req: RequestRow, pick: { kind: string; urgency: string; part: string }, id: string): string {
+  const select = (name: string, label: string, options: Array<[string, string]>, picked: string) =>
+    `<div><label for="${id}-${name}">${label}</label><select id="${id}-${name}" name="${name}">${options.map(([value, text]) => `<option value="${e(value)}"${value === picked ? ' selected' : ''}>${e(text)}</option>`).join('')}</select></div>`;
+  const parts = (pack.maintenance?.parts || []).map((p): [string, string] => [p.id, p.label]);
+  // A part that left the pack since stays on the list, so saving something else doesn't drop it.
+  if (pick.part && !parts.some(([p]) => p === pick.part)) parts.push([pick.part, pick.part]);
+  return `<form class="stack" method="post" action="/desk/r/${e(req.id)}"><input type="hidden" name="action" value="sort">
+<div style="display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));align-items:end">${select('kind', "What it's about", Object.entries(KINDS).map(([k, { label }]) => [k, label]), pick.kind)}
+${select('urgency', 'How soon', Object.entries(URGENCIES), pick.urgency)}
+${parts.length ? select('part', 'Part of the house', [['', 'None'], ...parts], pick.part) : ''}</div>
+<div><button class="btn outline" type="submit">Save the sorting</button></div></form>`;
+}
+
+/** The button that asks the AI, or what it suggested. It never reads a request only the board sees. */
+function aiCard(pack: Pack, req: RequestRow, events: EventRow[], { ai, suggestion: s }: DeskHelp, canAct: boolean): string {
+  if (!mayRead(req)) return '';
+  const button = (action: string, label: string) => `<form method="post" action="/desk/r/${e(req.id)}"><input type="hidden" name="action" value="${action}"><button class="btn outline" type="submit">${label}</button></form>`;
+  if (!s) {
+    return ai && canAct
+      ? `<section class="card" aria-labelledby="h-ai" style="margin-top:24px"><h2 id="h-ai" style="font-size:21px">Ask an AI for a first draft</h2><p>It suggests how to sort this request and drafts a reply. Nothing changes and nothing is sent until you press a button for it.</p><p>It reads the request and what was said since, after the site takes out the names, addresses and contact details it finds. It doesn't get internal notes, photos or files. It takes up to a minute.</p>${button('suggest', 'Suggest and draft')}</section>`
+      : '';
+  }
+  let sources: Array<{ label: string; href: string }> = [];
+  try {
+    sources = JSON.parse(s.sources);
+  } catch {
+    // Shown without its sources.
+  }
+  const reply = s.reply || '';
+  const html = markGaps(renderAnswer(reply, sources.length).html);
+  const since = events.some((ev) => ev.public && ev.id > s.read_to && (ev.kind === 'message' || ev.kind === 'reply'));
+  const same = s.kind === req.kind && s.urgency === req.urgency && (s.part_id || '') === (req.part_id || '');
+  const due = s.kind === 'records' && req.kind !== 'records' ? recordsDue(pack, req.created_at) : null;
+  const promises = promisesIn(reply);
+  return `<section class="card" aria-labelledby="h-ai" style="margin-top:24px"><h2 id="h-ai" style="font-size:21px">What the AI suggests</h2>
+<p class="meta">Written by ${e(modelName(s.model))} on ${e(stampText(pack, s.at))}, for ${e(s.actor)}. It can be wrong. It didn't get photos, files or internal notes.</p>
+${since ? '<p><strong>More has been said since, so ask again before you use this.</strong></p>' : ''}
+${s.danger ? '<p class="callout"><strong>This may be a danger right now.</strong> If it is, call instead of writing back.</p>' : ''}
+<h3 style="margin-top:20px">How to sort it</h3>
+${s.why ? `<p>${e(s.why)}</p>` : ''}
+${same ? '<p>It would sort it the way it is now.</p>' : canAct ? `${due ? `<p>As a records request it gets a deadline, counted from the day it came in: ${e(showDate(due.due))} (${e(due.rule.citation)}).</p>` : ''}${sortForm(pack, req, { kind: s.kind, urgency: s.urgency, part: s.part_id || '' }, 'ai')}` : `<p>${e([KINDS[s.kind].label, URGENCIES[s.urgency]].join('. '))}.</p>`}
+<h3 style="margin-top:24px">A draft reply</h3>
+${s.language ? `<p>The request is in ${e(s.language)}. The draft is in English, so you can check it first.</p>` : ''}
+${reply ? `<div class="said" style="border-left:4px solid var(--line);padding-left:16px">${html}</div>` : "<p>The AI didn't write one this time. Ask again, or write your own below.</p>"}
+${gapIn(reply) ? '<p>The marked parts are for you to fill in. A reply with one left in it can\'t be posted.</p>' : ''}
+${promises.length ? `<p><strong>Check what it says someone will do:</strong> ${promises.map((p) => `"${e(p)}"`).join(' ')}</p>` : ''}
+${reply && sources.length ? `<details><summary>What it read (${sources.length})</summary><ol>${sources.map((x, i) => `<li id="source-${i + 1}"><a href="${e(x.href)}">${e(x.label)}</a></li>`).join('')}</ol></details>` : ''}
+${canAct ? `<div class="inline-form" style="margin-top:12px">${reply ? `<a class="btn" href="/desk/r/${e(req.id)}?draft=1#h-reply">Put it in the reply box</a>` : ''}${ai ? button('suggest', 'Ask again') : ''}${button('clear-suggestion', 'Clear this')}</div>` : ''}</section>`;
+}
+
+/** Whether this person works on the request on the review screen (docs/reviews.md) instead of its own page. */
+export const reviewedElsewhere = (pack: Pack, req: Pick<RequestRow, 'kind'>, who: { requestsOnly?: boolean }) => Boolean(pack.reviews) && req.kind === 'architectural' && !who.requestsOnly;
+
+export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: EventRow[], clocks: ClockRow[], problem = '', canAct = true, requester: Requester | null = null, emails: EmailLogRow[] = [], fileRows: FileRow[] = [], onMap: OnMap | null = null, access: DeskAccess = {}, help: DeskHelp = {}): string {
   const files = fileGroups(pack, fileRows, events, `/desk/r/${req.id}/f/`, { requestId: req.id, canAct });
   const part = req.part_id ? pack.maintenance?.parts.find((p) => p.id === req.part_id) : undefined;
   // Each piece is already safe HTML: the name escaped, the links built from escaped values.
@@ -388,8 +461,8 @@ export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: 
   const statusOptions = (Object.keys(STATUSES) as Array<keyof typeof STATUSES>)
     .map((s) => `<option value="${s}"${s === req.status ? ' selected' : ''}>${e(STATUSES[s])}</option>`)
     .join('');
-  // The review screen asks what's missing and when the last piece came in before the clock starts.
-  const reviewed = Boolean(pack.reviews) && req.kind === 'architectural' && !access.requestsOnly;
+  // The review screen asks what's missing and when the last piece came in before the clock starts. It has an AI first read of its own.
+  const reviewed = reviewedElsewhere(pack, req, access);
   const canStart = !reviewed && !access.told && canAct && req.kind === 'architectural' && pack.community.clocks?.architecturalDecisionDays && !clocks.some((c) => c.rule_id === 'architectural-decision' && !c.stopped_on);
   const stopButtons = clocks
     .filter((c) => canAct && !c.stopped_on)
@@ -401,8 +474,10 @@ ${problem ? `<div class="problems" role="alert">${e(problem)}</div>` : ''}
 <div class="cols" style="margin-top:16px"><div>
 <section aria-labelledby="h-req"><h2 id="h-req" style="font-size:21px">Request</h2>${requestBody(pack, req)}${files.sent}</section>
 <section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(pack, events, true, files.forEvent)}</section>
+${reviewed ? '' : aiCard(pack, req, events, help, canAct)}
 ${canAct ? `<section aria-labelledby="h-reply"><h2 id="h-reply" style="font-size:21px">Reply or note</h2>
-<form class="stack" method="post" action="/desk/r/${e(req.id)}"><div><label for="text">Message <span class="hint">A reply shows on the requester's tracking page. A note stays with staff${access.sharedNotes && !access.requestsOnly && !req.board_only ? ', including anyone whose sign-in opens requests only' : ''}.</span></label><textarea id="text" name="text" maxlength="5000" required data-editor="message"></textarea></div>
+${help.drafted ? '<p class="callout">This is the AI\'s draft. Check each line, fill in what\'s in [square brackets], and change anything that isn\'t right. The sender sees only what you post.</p>' : ''}
+<form class="stack" method="post" action="/desk/r/${e(req.id)}"><div><label for="text">Message <span class="hint">A reply shows on the requester's tracking page. A note stays with staff${access.sharedNotes && !access.requestsOnly && !req.board_only ? ', including anyone whose sign-in opens requests only' : ''}.</span></label><textarea id="text" name="text" maxlength="5000" required data-editor="message">${e(help.text || '')}</textarea></div>
 <div class="inline-form"><button class="btn" type="submit" name="action" value="reply">Post reply to requester</button><button class="btn outline" type="submit" name="action" value="note">Save internal note</button></div></form></section>` : '<p class="card"><strong>Read-only view.</strong> This sign-in can look at requests but not reply, add notes or change anything.</p>'}
 </div><aside>
 ${reviewed ? `<section class="card" aria-labelledby="h-review"><h2 id="h-review" style="font-size:21px">Review</h2><p>Check that it's complete, read the rules and past decisions, then record the decision and send the letter.</p><a class="btn" href="/desk/reviews/${e(req.id)}">Open the review</a></section>` : ''}
@@ -415,6 +490,7 @@ ${part ? `<dt>Part</dt><dd><a href="/explorer?part=${e(part.id)}">${e(part.label
 <dt>Contact</dt><dd>${contact || '<small>None given</small>'}</dd>
 ${requester ? `<dt>Signed in</dt><dd>${access.requestsOnly ? e(requester.email) : `<a href="/desk/people/${e(requester.id)}">${e(requester.email)}</a>`}<br><small>${requester.homes.length ? requester.homes.map(e).join('<br>') : 'Not linked to a home'}</small></dd>` : ''}</dl>
 ${canAct ? `<form method="post" action="/desk/r/${e(req.id)}" class="inline-form" style="margin-top:16px"><input type="hidden" name="action" value="status"><label for="status" class="sr">Status</label><select id="status" name="status">${statusOptions}</select><button class="btn outline" type="submit">Set status</button></form>` : ''}
+${canAct && req.status !== 'closed' ? `<details><summary>Change how it's sorted</summary><p class="hint">The sender sees what it's about on their page. The number stays the same.</p>${sortForm(pack, req, { kind: req.kind, urgency: req.urgency, part: req.part_id || '' }, 'sort')}</details>` : ''}
 </section>
 ${audienceCard(req, canAct, access)}
 <section class="card" aria-labelledby="h-clocks"><h2 id="h-clocks" style="font-size:21px">Deadlines</h2>${clockList(pack, clocks) || '<p>No deadlines running.</p>'}

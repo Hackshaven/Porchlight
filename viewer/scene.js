@@ -385,4 +385,6 @@ export function slide(right, up) {
   shift(by.x, by.y);
 }
 export const spin = (angle) => turnAt(pivot(), angle);
+/** Looks from higher up, or from lower down with a number below 0. */
+export const tip = (angle) => turnAt(pivot(), 0, angle);
 export const zoom = (k) => zoomAt(ctl.target.clone(), k);

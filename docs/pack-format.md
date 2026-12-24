@@ -1,6 +1,6 @@
 # Community pack format
 
-A community pack is a folder of plain files. `scripts/build-pack.ts` validates it and bundles it into the Worker. `packs/demo/` is a complete example.
+A community pack is a folder of plain files. `scripts/build-pack.ts` validates it and bundles it into the Worker. `packs/demo/` is a complete example, and `npm run new-community` starts a new one ([setup.md](setup.md)).
 
 | File | Required | What it holds |
 | --- | --- | --- |
@@ -54,7 +54,7 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 
 `signIn` is optional. It turns on resident sign-in by emailed code and the "Your home" page (`/me`), and adds a **Your home** link to the header. `{}` is enough; `intro` replaces the first paragraph of the sign-in page (400 characters at most). It needs the records database and an email binding; see [signin.md](signin.md).
 
-`lawPack` names a folder under `packs/law/`, which supplies legal clocks such as records-request deadlines, and what owners have to get each year ([records.md](records.md#law-packs)).
+`lawPack` is optional. It names a folder under `packs/law/`, which supplies legal clocks such as records-request deadlines, what owners have to get each year ([records.md](records.md#law-packs)), and what an association can't refuse ([reviews.md](reviews.md)). Leave it out if there isn't one for your state: [setup.md](setup.md#9-if-your-state-isnt-there-yet) says what works without it.
 
 ## theme.json
 
@@ -188,7 +188,7 @@ Pages are Markdown. The page's `title` from `community.json` is its heading, so 
 
 A picture goes on a line of its own, with alt text and an optional caption: `![What it shows](art/mill.png "The mill in 1952.")`. The file must be in the pack ([Pictures](#pictures)). One more than three times as wide as it is tall gets the full width of the page and scrolls sideways on phones.
 
-A line holding only `{{timeline}}` inserts the timeline block. More blocks (gallery, people, document list) come in later phases. A block a community needs that others don't can live in its settings repo until it is general enough to add here.
+A line holding only `{{timeline}}` inserts the timeline block. It is the only block so far.
 
 ## Pictures
 
@@ -198,11 +198,17 @@ Pictures live in the pack folder, usually under `art/`, and can be PNG, JPEG, We
 - `timeline.picture` (`file`, `alt`, `caption`): shown beside the timeline on the home page.
 - `timeline.panorama`: a wide picture under the timeline, such as a labeled view. It scrolls sideways on phones.
 
-`npm run pack` checks each picture, reads its size from the file, and copies it to `src/generated/public/art/` with a content hash in its name, so a changed picture gets a new address and browsers can keep the old one for a year. The Worker serves that folder as [static assets](https://developers.cloudflare.com/workers/static-assets/), so a deployment's `wrangler.jsonc` needs the same block as this repo's (with the path from that file):
+`npm run pack` checks each picture, reads its size from the file, and copies it to `src/generated/public/art/` with a content hash in its name, so a changed picture gets a new address and browsers can keep the old one for a year. The Worker serves that folder as [static assets](https://developers.cloudflare.com/workers/static-assets/), so a deployment's `wrangler.jsonc` needs this block, with the path from that file:
 
 ```jsonc
-"assets": { "directory": "./src/generated/public" }
+"assets": {
+  "directory": "./src/generated/public",
+  "binding": "ASSETS",
+  "run_worker_first": ["/map/*", "/desk/*", "!/map/viewer/*"]
+}
 ```
+
+Keep `run_worker_first`. Without it, files meant only for the board, such as the 3D map's board layers, would go to anyone who knows their address, because static assets are served before the Worker gets to check who is asking.
 
 The build also writes a `_headers` file there: pictures are sent with `nosniff`, a long cache time and a sandbox policy, so an SVG can't run script even when opened directly. SVG pictures get the same checks as `logo.svg`. Give every picture that shows something an `alt` text; leave it out only for decoration.
 

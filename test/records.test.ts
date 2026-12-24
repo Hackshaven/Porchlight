@@ -9,7 +9,7 @@ import { dayLabel } from '../src/findings.ts';
 import { DISCLOSURE, disclosureList, dueOn, itemLabel, itemValues, noticeText, saveItem, saveShare, shareValues, workingYear, yearLabel, yearView } from '../src/disclosures.ts';
 import { addRecords, businessDays, getRecords, readRecords, recordsViews, recordsYear, updateRecords, yearWords } from '../src/records.ts';
 import { addMinutes, getMinutes, saveMinutes } from '../src/minutes.ts';
-import { timeZoneOf } from '../src/requests.ts';
+import { applyStaffAction, createRequest, timeZoneOf, type Kind } from '../src/requests.ts';
 import { validatePack } from '../src/validate.ts';
 import type { DeskUser } from '../src/access.ts';
 import type { BoardRecordsPack, Pack } from '../src/types.ts';
@@ -324,6 +324,30 @@ test('a records request is written down, changed, and taken off the log', async 
   assert.equal((await recordsViews(env.DB!, pack, now)).length, 0);
   await post(env, `${REQUESTS}/1`, { 'form-action': 'restore' });
   assert.deepEqual((await changesFor(env.DB!, 'records', '1')).map((c) => c.what).filter((w) => w !== 'changed'), ['restored', 'archived', 'added']);
+});
+
+test('a request sorted as something else stays off the log', async () => {
+  const env = envWithDb();
+  const db = env.DB!;
+  const { id } = await createRequest(db, pack, { kind: 'records', title: 'Insurance policies', body: 'May I see them?', urgency: 'routine' });
+  const sortAs = (kind: Kind) => applyStaffAction(db, pack, id, staff, { action: 'sort', kind, urgency: 'routine', partId: '' });
+  const row = readRecords(pack, now, (k) => REQUEST[k as keyof typeof REQUEST], () => []).row!;
+  assert.equal(await sortAs('question'), null);
+  assert.equal(await addRecords(db, row, id, staff), null, 'sorted while someone was writing the answer down');
+  assert.equal((await recordsViews(db, pack, now)).length, 0);
+
+  await sortAs('records');
+  const line = (await addRecords(db, row, id, staff))!;
+  assert.match((await sortAs('question'))!, /on the records log/);
+  await post(env, `${REQUESTS}/${line}`, { 'form-action': 'archive' });
+  assert.equal(await sortAs('question'), null, 'it was on the log by mistake');
+  const back = await post(env, `${REQUESTS}/${line}`, { 'form-action': 'restore' });
+  assert.equal(back.status, 409);
+  assert.match(await back.text(), /sorted as something else now/);
+  assert.equal((await getRecords(db, line))!.archived, 1);
+  await sortAs('records');
+  assert.equal((await post(env, `${REQUESTS}/${line}`, { 'form-action': 'restore' })).status, 303);
+  assert.equal((await getRecords(db, line))!.archived, 0);
 });
 
 test('a request form with something wrong says what, and keeps what was typed', () => {

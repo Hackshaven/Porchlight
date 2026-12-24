@@ -2,7 +2,7 @@
 
 The app drafts minutes and packet summaries with the same free AI that [the Ask page](ask.md) uses. A board that wants better drafts can pay for Claude, an AI made by Anthropic, for those two jobs only. The community pays Cloudflare for what it uses, so nobody needs an account or a key anywhere else, and one setup covers everyone who opens the board room.
 
-It is off until someone sets it up. Residents' questions, and drafts of published answers, always use the free AI.
+It is off until someone sets it up. Residents' questions, drafts of published answers and [suggestions for requests](requests.md#an-ais-suggestions) always use the free AI.
 
 ## What changes when it's on
 

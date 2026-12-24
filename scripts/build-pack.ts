@@ -6,7 +6,7 @@
 // Law packs come from packs/law/<community.lawPack>.
 
 import { createHash } from 'node:crypto';
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildSync } from 'esbuild';
@@ -52,8 +52,14 @@ for (const ref of community.pages || []) {
   if (text !== undefined) pages[ref.slug] = text;
 }
 
-const lawDir = join(root, 'packs', 'law', community.lawPack || '');
-const lawFile = (name: string) => (existsSync(join(lawDir, name)) ? JSON.parse(readFileSync(join(lawDir, name), 'utf8')) : undefined);
+const lawRoot = join(root, 'packs', 'law');
+const lawPacks = readdirSync(lawRoot, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+const lawFile = (name: string) => {
+  const path = join(lawRoot, community.lawPack || '', name);
+  return lawPacks.includes(community.lawPack || '') && existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : undefined;
+};
+// A name nobody has written a pack for would leave the state's deadlines out without a word.
+const lawErrors = community.lawPack && !lawPacks.includes(community.lawPack) ? [`community.lawPack "${community.lawPack}" isn't in packs/law (${lawPacks.join(', ')}); leave it out until there is one for your state`] : [];
 const limits = lawFile('limits.json') as { checked: string; limits: LawLimit[] } | undefined;
 const clocks = lawFile('clocks.json') as Pack['law'];
 // records.json: what owners get each year, and the rules for asking to see records.
@@ -105,6 +111,7 @@ const pack: Pack = {
   faq: readText(packDir, 'faq.md'),
   pages,
   law,
+  version: (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string }).version,
   library: library && Array.isArray(library.documents) ? { documents: library.documents.length } : undefined,
   assets: logo || hero ? { logo, hero } : undefined,
 };
@@ -214,7 +221,7 @@ function bundleViewer(spot: boolean): { js: string; css: string; spot?: string }
   return { js: bundle('main.js', 'js'), css: bundle('viewer.css', 'css'), ...(spot ? { spot: bundle('spot.js', 'js', 'spot') } : {}) };
 }
 
-const errors = [...artErrors, ...mapErrors, ...validatePack(pack), ...formErrors, ...recordsErrors, ...libraryErrors];
+const errors = [...lawErrors, ...artErrors, ...mapErrors, ...validatePack(pack), ...formErrors, ...recordsErrors, ...libraryErrors];
 if (errors.length) {
   console.error(`The pack in ${packDir} has ${errors.length} problem(s):`);
   for (const e of errors) console.error(`  - ${e}`);

@@ -1,0 +1,9 @@
+# The public app is checked out here by scripts/preview.sh and the workflow.
+app/
+node_modules/
+.wrangler/
+.dev.vars
+.env
+# A backup holds people's names, addresses and requests. It never goes in git.
+backups/
+*.sql

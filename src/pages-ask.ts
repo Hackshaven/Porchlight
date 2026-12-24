@@ -5,7 +5,7 @@ import { TURNSTILE_PROBLEM } from './guard.ts';
 import type { Pack } from './types.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { showDate } from './clocks.ts';
-import { layout } from './render.ts';
+import { hasFixes, layout } from './render.ts';
 import { citation } from './pages-library.ts';
 import { QUESTION_MAX, type AskResult, type Source } from './ask.ts';
 
@@ -94,7 +94,7 @@ export function askPage(pack: Pack, question: string, result: AskResult | null, 
       ? ''
       : `<form class="stack" method="post" action="/ask" style="margin-top:20px"><div><label for="aq">Your question <span class="hint">Please leave out names, addresses and account details.</span></label><textarea id="aq" name="q" maxlength="${QUESTION_MAX}" required style="min-height:96px">${e(question)}</textarea></div>${check}<div><button class="btn" type="submit">Ask ${name}</button></div></form>`;
   const lead = intro ? e(intro) : `Ask a question about the neighborhood's rules and documents. ${name} writes a short answer from the published answers and documents and shows where each point comes from.`;
-  const body = `<p class="meta" style="max-width:720px">${name} is an AI helper. It answers only from the <a href="/faq">published answers</a>${pack.maintenance ? ', <a href="/explorer">Who fixes this?</a>' : ''} and <a href="/library">public documents</a>, can be wrong, and doesn't make decisions for the board. Questions aren't saved.</p>
+  const body = `<p class="meta" style="max-width:720px">${name} is an AI helper. It answers only from the <a href="/faq">published answers</a>${hasFixes(pack) ? ', <a href="/explorer">Who fixes this?</a>' : ''} and <a href="/library">public documents</a>, can be wrong, and doesn't make decisions for the board. Questions aren't saved.</p>
 ${problem ? `<div class="problems" role="alert"><p style="margin:0">${PROBLEMS[problem](name)}</p></div>` : ''}
 ${form}
 ${result ? `<div style="margin-top:32px">${resultBlock(pack, question, result)}</div>` : ''}

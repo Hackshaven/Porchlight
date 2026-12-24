@@ -328,6 +328,13 @@ test('a recorded decision tells nobody until a person sends the letter, and it g
   assert.doesNotMatch(page.body.slice(page.body.indexOf('id="letter-text"')).split('</textarea>')[0], /3 to 0/, 'the vote stays out of the letter');
   assert.deepEqual(JSON.parse((await row(db))!.changes), ['Fence or gate']);
 
+  const unfinished = await call(priya, HERE, { action: 'send', seen: '1', text: 'My words. [fill in: when to start]' });
+  assert.equal(unfinished.status, 422);
+  assert.match(unfinished.body, /The letter still has \[fill in: when to start\] in it/);
+  assert.match(unfinished.body, /My words\. \[fill in: when to start\]<\/textarea>/, 'and keeps what was typed');
+  assert.equal((await row(db))!.sent_at, null);
+  assert.equal(sent.length, 0);
+
   assert.equal((await call(sam, HERE, { action: 'send', seen: '1', text: 'Saved **words**', step: 'save' })).status, 303);
   const stale = await call(priya, HERE, { action: 'send', seen: '1', text: 'My own words' });
   assert.equal(stale.status, 409);

@@ -36,9 +36,10 @@ export function validatePack(pack: Pack): string[] {
   const c = pack.community as Pack['community'] | undefined;
   if (!c) return ['community.json is missing'];
 
-  for (const key of ['id', 'name', 'shortName', 'place', 'lawPack', 'disclaimer'] as const) {
+  for (const key of ['id', 'name', 'shortName', 'place', 'disclaimer'] as const) {
     if (!str(c[key])) errors.push(`community.${key} is required`);
   }
+  if (c.lawPack !== undefined && (typeof c.lawPack !== 'string' || !SLUG.test(c.lawPack))) errors.push('community.lawPack must be the name of a folder in packs/law, such as us-co, or left out');
   if (str(c.id) && !SLUG.test(c.id)) errors.push('community.id must be lower case letters, digits and dashes');
   if (!Array.isArray(c.homeTypes) || c.homeTypes.length === 0) errors.push('community.homeTypes needs at least one home type');
   if (!c.contacts || !str(c.contacts.emergency)) errors.push('community.contacts.emergency is required');

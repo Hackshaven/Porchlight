@@ -35,7 +35,7 @@ Requests sent while signed in are tied to the person (and to their home, if they
 
 - Three emails per address per 15 minutes.
 - `SIGNIN_HOURLY_LIMIT` emails per hour for the whole site (40 if not set), so a script can't spend the email allowance.
-- A hidden form field turns away simple bots. Add Cloudflare Turnstile before the site is open to everyone.
+- A hidden form field turns away simple bots. Turn on [Turnstile](requests.md#spam-guards) before the site is open to everyone.
 
 ## Privacy
 
@@ -65,6 +65,6 @@ On the Workers Free plan, Email Sending delivers only to verified destination ad
 
 ## Not yet
 
-- Passkeys. They need a script on the page, and Porchlight pages run none today.
+- Passkeys. They need a script on the sign-in page, which has none of its own.
 - Changing your email. For now, sign in with the new address and ask the manager to move the home link.
 - Meeting materials, lease registration and digest settings on the home page.

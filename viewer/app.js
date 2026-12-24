@@ -10,7 +10,7 @@ import { build, discard } from './model.js';
 import { askedFor, openFile, panel } from './panel.js';
 import { startsIn } from './geo.js';
 import { holdable, listen } from './moves.js';
-import { aim, cam, canvas, ctl, draw, fly, frame, glide, height, hold, marks, reshadow, scene, slide, spin, subject, sun, zoom } from './scene.js';
+import { aim, cam, canvas, ctl, draw, fly, frame, glide, height, hold, marks, reshadow, scene, slide, spin, subject, sun, tip, zoom } from './scene.js';
 import { area, layerOf, layers, map, now, setArea, setMap, setNow } from './state.js';
 import { look, rise, standBy, stride, strides, walk, walking } from './walk.js';
 
@@ -215,7 +215,7 @@ function connect() {
       return;
     }
     const way = slides[e.key];
-    const act = (asking() && choosing[e.key]) || (keys[e.key] && moves[keys[e.key]][0]) || (way && (e.shiftKey && way[0] ? () => ease(way[0] * -0.45, spin) : () => slide(way[0] * 2, way[1] * 2)));
+    const act = (asking() && choosing[e.key]) || (keys[e.key] && moves[keys[e.key]][0]) || (way && (e.shiftKey ? () => (way[0] ? ease(way[0] * -0.45, spin) : ease(way[1] * 0.2, tip)) : () => slide(way[0] * 2, way[1] * 2)));
     if (!act || (walking() && e.key !== 'Enter')) return;
     e.preventDefault();
     act();

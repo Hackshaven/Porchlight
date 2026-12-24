@@ -36,3 +36,15 @@ test('validation refuses unsafe artwork, odd links and unknown drawing spots', (
   assert.ok(errors.some((e) => e.includes('unknown home type "castle"') && e.includes('look')));
   assert.ok(errors.some((e) => e.includes('look.castle.body')));
 });
+
+test('a pack can leave out the law pack, for a state that has none yet', () => {
+  const pack = structuredClone(built);
+  delete pack.community.lawPack;
+  delete pack.law;
+  // The demo's yearly list and review screen lean on Colorado's.
+  delete pack.board!.records;
+  delete pack.reviews!.law;
+  assert.deepEqual(validatePack(pack), []);
+  pack.community.lawPack = '../us-co';
+  assert.match(validatePack(pack).join('\n'), /lawPack must be the name of a folder/);
+});

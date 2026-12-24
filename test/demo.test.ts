@@ -304,7 +304,7 @@ test('the board room starts with made-up projects and a meeting coming up', asyn
   assert.match(home.body, /class="demobar"/);
   assert.match(home.body, /3 projects come to the Quarterly board meeting/);
   assert.match(home.body, /Was due/, 'a late project is first');
-  assert.match(home.body, /Prototype/);
+  assert.match(home.body, /Trying it out/);
   const meeting = await v.go('/desk/board/meeting/next');
   for (const id of ['G-1', 'E-1', 'R-1']) assert.match(meeting.body, new RegExp(`>${id} ·`), id);
   assert.match((await v.go('/desk/board/projects/G-2')).body, /Approved the winter tree pruning/);

@@ -1,0 +1,27 @@
+# Changes
+
+What each version of Porchlight changes, newest first, and whether there is anything to do by hand. [docs/running.md](docs/running.md#updating-porchlight) says how to update a site and how to go back.
+
+**How versions are numbered.** The last number goes up for fixes. The middle one goes up for new features, which may add tables to the database: an update adds them by itself, and older code still runs with them there. The first goes up only when a community has something to do by hand, such as changing its pack or a setting. That version's notes start with **To do**.
+
+## [1.0.0]
+
+The first release. Everything the [README](README.md#what-it-does) lists is in it.
+
+New since the last commit before it, for anyone already running Porchlight from `main`:
+
+- **A setup guide and a running guide**: [docs/setup.md](docs/setup.md) goes from nothing to a working site, and [docs/running.md](docs/running.md) covers updates, backups, people coming and going, and what to do when something breaks. `npm run new-community` makes a community's private settings folder.
+- **An AI's suggestions for a request**: on the desk, staff can ask the AI how to sort a request and for a draft reply with its sources. A person saves the sorting and posts the reply. It needs Workers AI, and the forms that send a request then say that staff can ask an AI about it ([docs/requests.md](docs/requests.md#an-ais-suggestions)).
+- **Sorting**: staff can change what a request is about, how soon it needs attention and which part of the house it concerns, with or without an AI. A request sorted as something else can't go on the records log.
+- **Backups**: `npm run backup` copies the records, photos and PDFs to your own computer.
+- **Any state**: `lawPack` in `community.json` can be left out, so a community in a state with no law pack can run Porchlight. A `lawPack` that isn't in `packs/law` now stops the build instead of being passed over.
+- **No "Who fixes this?" without `maintenance.json`**: the page, its menu item and its tile on the home page are gone when there is nothing to show.
+- **Accessibility**: every page in the demo is checked against WCAG 2.2 A and AA on every pull request, at two screen sizes. Fixed what that found: tables that scroll can be reached from the keyboard, the menu, calendar and map are named for screen readers, and links in the demo's package list are bigger.
+- **The version** a site runs is at the foot of every staff page.
+- Browsers are told to use only `https` for the site (`Strict-Transport-Security`, one year).
+
+Migration 0025 adds one table, for the suggestions.
+
+**To do:** nothing, if your pack has a `lawPack` that exists.
+
+[1.0.0]: https://github.com/hackshaven/porchlight/releases/tag/v1.0.0

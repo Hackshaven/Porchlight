@@ -3,7 +3,7 @@
 
 import type { Pack } from './types.ts';
 import { escapeHtml as e } from './markdown.ts';
-import { layout, swatch, WHO_LABEL } from './render.ts';
+import { hasFixes, layout, swatch, WHO_LABEL } from './render.ts';
 import { KINDS, type DeskRow } from './requests.ts';
 import { boardOnlyBadge, dueText, stampText, statusBadge } from './pages-requests.ts';
 import { HOME_ROLES, type HomeRow } from './homes.ts';
@@ -121,7 +121,7 @@ ${h2(`h-home-${i}`, home.label)}
 <dt>Kind of home</dt><dd>${e(type?.label || home.home_type)}</dd>
 ${pack.paint ? `<dt>Paint scheme</dt><dd>${paintLine(pack, home.paint_group, home.home_type)}</dd>` : ''}
 </dl>
-${pack.maintenance ? `<p style="margin:16px 0 0"><a href="/explorer?type=${e(home.home_type)}">See your kind of home in Who fixes this?</a></p>${whoTable(pack, home.home_type)}` : ''}
+${hasFixes(pack) ? `<p style="margin:16px 0 0"><a href="/explorer?type=${e(home.home_type)}">See your kind of home in Who fixes this?</a></p>${whoTable(pack, home.home_type)}` : ''}
 </section>`;
 }
 

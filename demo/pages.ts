@@ -19,6 +19,7 @@ const STYLE = `<style>
 .demobar .side .btn{min-height:44px}
 .demobar form{margin:4px 0}
 .pkg td:first-child,.pkg th[scope=row]{white-space:nowrap}
+.pkg td a,.pkg th a{display:flex;align-items:center;min-height:44px}
 @media (max-width:820px){.demobar{font-size:14px}.demobar p{margin:4px 0;line-height:1.4}.demobar .wrap{padding-top:4px;padding-bottom:0}.demobar .side .wrap{padding-bottom:4px}}
 @media (max-width:820px){.pkg td:first-child,.pkg th[scope=row]{white-space:normal}.pkg table{min-width:680px}}
 </style>`;
@@ -106,8 +107,8 @@ export function aboutPage(pack: Pack, packFiles: string[]): string {
   const rows = PACKAGE.filter((p) => packFiles.some((f) => p.match.test(f)))
     .map((p) => {
       const own = packFiles.filter((f) => p.match.test(f));
-      const links = own.map((f) => `<a href="${e(files(f))}">${e(f)}</a>`).join('<br>');
-      return `<tr><th scope="row">${links}${p.required ? '<br><span class="badge">Required</span>' : ''}</th><td>${e(p.does)}</td><td>${e(p.gather)}</td><td>${p.see.map(([label, href]) => `<a href="${e(href)}">${e(label)}</a>`).join('<br>')}</td></tr>`;
+      const links = own.map((f) => `<a href="${e(files(f))}">${e(f)}</a>`).join('');
+      return `<tr><th scope="row">${links}${p.required ? '<span class="badge">Required</span>' : ''}</th><td>${e(p.does)}</td><td>${e(p.gather)}</td><td>${p.see.map(([label, href]) => `<a href="${e(href)}">${e(label)}</a>`).join('')}</td></tr>`;
     })
     .join('');
   const others = packFiles.filter((f) => !PACKAGE.some((p) => p.match.test(f)));
@@ -119,6 +120,7 @@ ${pack.map?.manifest.flat ? '<li>Open <a href="/forms/repair">the repair form</a
 <li>Open <a href="${pack.reviews ? '/desk/reviews/A-0002' : '/desk/r/A-0002'}">a solar panel application</a> and mark it complete. That starts the board's ${pack.community.clocks.architecturalDecisionDays ?? 45}-day clock.</li>
 ${pack.reviews ? '<li>Work through <a href="/desk/reviews/A-0001">a fence request</a>: read the rules and what was decided before, record the decision, then send the letter and see <a href="/r/sample-link-for-request-A-0001">what the owner sees</a>.</li>' : ''}
 ${pack.forms ? '<li>Fill in <a href="/forms/exterior-change">an exterior change request</a>: pick a fence or solar panels and the form asks about them. Then <a href="/desk/forms">start an RSVP or a straw poll</a> from a template and watch the totals.</li>' : ''}
+<li>Someone sent <a href="/desk/r/Q-0002">a repair as a question</a>. See how the AI would sort it and the reply it drafted, then fix the draft and post it yourself.</li>
 <li>See <a href="/me">an owner's page</a> as Jordan Lee, with their paint colors and requests.</li>
 <li>Open <a href="/demo/desk?as=requests">the desk with requests only</a>, for a manager who shouldn't read the board's own work.</li>
 <li>Send <a href="/request?kind=concern&amp;to=board">a concern only the board sees</a>. It shows on the whole desk, and not on <a href="/demo/desk?as=requests">the manager's</a>.</li>
@@ -127,7 +129,7 @@ ${pack.faq ? '<li>Search <a href="/faq?q=fense">the questions and answers</a>, m
 ${helper ? `<li><a href="/ask">Ask ${e(helper)}</a> how tall a fence can be, in any language. The answer shows where it comes from.</li>` : ''}
 ${pack.pages['our-story'] ? '<li>Read <a href="/p/our-story">how the neighborhood got its name</a>, then find its one red tree on <a href="/map">the 3D map</a>.</li>' : ''}
 <li>Turn <a href="/map">the 3D map</a> around, then open <a href="/desk/map">the board's version</a>, which adds a tree bid and the condition of each fence.</li>
-${pack.board ? '<li>Try <a href="/desk/board">the board room</a>, a prototype: get ready for <a href="/desk/board/meeting/next">the next meeting</a>, record a decision, and leave feedback.</li>' : ''}
+${pack.board ? '<li>Try <a href="/desk/board">the board room</a>: get ready for <a href="/desk/board/meeting/next">the next meeting</a>, record a decision, and leave feedback.</li>' : ''}
 ${pack.board ? '<li>See <a href="/desk/board/contracts">which vendor contracts end when</a>, how much notice each one takes, and what nobody has found yet.</li>' : ''}
 ${pack.board?.reports ? '<li>See what <a href="/desk/board/reports">the manager\'s monthly reports</a> say together: a month that never came, <a href="/desk/board/reports/money">the money month by month</a> and questions to ask. Then check <a href="/desk/board/packets/2">the AI\'s one-page draft</a> of the next meeting\'s packet. One line in it is wrong on purpose.</li>' : ''}
 ${pack.board?.reports ? '<li>Follow <a href="/desk/board/money">the money</a>: each budget line against what was spent, <a href="/desk/board/money/reserves/1">when the roofs would empty the reserves</a> and what more a year would do, and <a href="/desk/board/money/insurance">what the insurance leaves out</a>.</li>' : ''}
