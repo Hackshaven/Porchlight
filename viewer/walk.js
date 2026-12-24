@@ -1,5 +1,6 @@
 // Walking: the map from eye level. Drag to look around, tap the ground to go there, and hold
-// the arrow buttons to stroll. Homes are solid, and the community's edge is where the walk ends.
+// the arrow buttons to stroll. Homes are solid. A walk can go out on the streets drawn around the
+// community, because that is where many homes are seen from, but not onto the neighbor's lot.
 import * as T from 'three';
 import { $ } from './dom.js';
 import { footprint, inside } from './geo.js';
@@ -39,7 +40,9 @@ const solid = (x, y) => {
   const [i, j] = [Math.round(x * 2), Math.round(y * 2)];
   return i >= 0 && j >= 0 && i < w && j < h ? taken[j * w + i] : 0;
 };
-const open = (x, y) => inside(now.rim, x, y) && !solid(x, y);
+/** The neighbor's land, drawn only so people can get their bearings. */
+const theirs = (x, y) => Boolean(now.a.around?.lot) && inside(now.a.around.lot, x, y) && !inside(now.ring, x, y);
+const open = (x, y) => inside(now.rim, x, y) && !theirs(x, y) && !solid(x, y);
 
 /**
  * Whether nothing stands between two spots. The last `slack` meters don't count, because that is the

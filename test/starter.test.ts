@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { problems, slugOf, start } from '../scripts/new-community.ts';
@@ -54,6 +54,9 @@ test('a new folder says what is wrong before it makes anything', inTemp((dir) =>
   assert.match(problems(target, { ...maple, timeZone: 'Mountain' }, ['us-co'])[0], /isn't a time zone/);
   for (const name of ['my-settings', '..settings', 'packs/mine', '.']) assert.match(problems(join(root, name), maple, ['us-co'])[0], /inside this public repository/, name);
   assert.deepEqual(problems(join(root, '..', 'no-such-settings'), maple, ['us-co']), []);
+
+  symlinkSync(root, join(dir, 'link'), 'dir');
+  for (const name of ['link', 'link/my-settings', 'link/packs/mine/pack']) assert.match(problems(join(dir, name), maple, ['us-co'])[0], /inside this public repository/, name);
 
   mkdirSync(join(target, '.git'), { recursive: true });
   assert.deepEqual(problems(target, maple, ['us-co']), [], 'a new repository is a fine place');

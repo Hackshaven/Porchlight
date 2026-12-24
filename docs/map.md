@@ -20,7 +20,7 @@ The map works like the ones on people's phones:
 
 Once something is picked, turning goes around it, and its card offers "Zoom to it" and "See it from the ground". The middle of the view always stays over the community, so the map can't be dragged out of sight. The buttons keep going while they are held down.
 
-**Walk** shows the map from eye level. Tap where to stand, or start in the middle. If something is picked, the walk starts in front of it. Drag to look around, tap the ground to go there, and use the arrow buttons (or the arrow keys, or W, A, S and D) to stroll. Homes are solid; fences and trees are not. "Back to the map", or Escape, rises above the same spot. On a phone a walk fills the screen. The view is only as good as the map: walls with nothing drawn on them look plain, and the ground is a photo from above, so it blurs close up.
+**Walk** shows the map from eye level. Tap where to stand, or start in the middle. If something is picked, the walk starts in front of it. Drag to look around, tap the ground to go there, and use the arrow buttons (or the arrow keys, or W, A, S and D) to stroll. Homes are solid; fences and trees are not. A walk can go out on the streets drawn around the community, where many homes are seen from, but not onto a neighbor's `lot`. "Back to the map", or Escape, rises above the same spot. On a phone a walk fills the screen. The view is only as good as the map: walls with nothing drawn on them look plain, and the ground is a photo from above, so it blurs close up.
 
 The gestures are in `viewer/moves.js`, the walk is in `viewer/walk.js`, and the camera itself is in `viewer/scene.js`.
 
