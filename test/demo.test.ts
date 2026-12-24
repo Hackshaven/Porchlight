@@ -318,6 +318,10 @@ test('the sample reports, questions and packets are there to try', async () => {
   assert.match(reports.body, /financial reports? for .* (?:isn|aren)(?:'|&#39;)t here/, 'one month never came');
   assert.match(reports.body, /has been in process since/);
   assert.match((await go('/desk/board/reports/money')).body, /<svg/);
+  assert.match((await go('/desk/board/money')).body, /Tree Care:<\/strong> [^<]* over/);
+  assert.match((await go('/desk/board/money/reserves')).body, /Runs short in \d{4}, by.*Lasts through \d{4}/s, 'one fund lasts and one does not');
+  assert.match((await go('/desk/board/money/insurance')).body, /What nobody has found out/);
+  assert.match((await go('/desk/board/money/accounts')).body, /Within the \$250,000 limit/);
   const questions = await go('/desk/board/reports/questions');
   assert.match(questions.body, /name="keep-0"/);
   assert.match(questions.body, /The crew is sending photos/);

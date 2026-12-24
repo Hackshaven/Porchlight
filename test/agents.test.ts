@@ -102,6 +102,13 @@ async function filled(): Promise<TestEnv> {
 
   // It ends soon, so the desk's front page shows it.
   db.exec(`INSERT INTO board_contracts (service, vendor, ends_on, at_end, note, created_at, created_by, updated_at, updated_by) VALUES ('CONTRACTSERVICE', 'CONTRACTVENDOR', '${day(9)}', 'ends', 'CONTRACTNOTE', '2026-01-01T00:00:00Z', '${staff}', '2026-01-01T00:00:00Z', '${staff}')`);
+  // So does a CD that comes due soon. The rest of the money pages stay in the board room with it.
+  const by = `'2026-01-01T00:00:00Z', '${staff}', '2026-01-01T00:00:00Z', '${staff}'`;
+  db.exec(`INSERT INTO money_accounts (code, bank, matures_on, note, created_at, created_by, updated_at, updated_by) VALUES ('ACCOUNTCODE', 'ACCOUNTBANK', '${day(9)}', 'ACCOUNTNOTE', ${by});
+    INSERT INTO money_funds (name, note, created_at, created_by, updated_at, updated_by) VALUES ('FUNDNAME', 'FUNDNOTE', ${by});
+    INSERT INTO money_work (fund_id, name, note, next_year, created_at, created_by, updated_at, updated_by) VALUES (1, 'WORKNAME', 'WORKNOTE', 2026, ${by});
+    INSERT INTO money_cover (name, state, note, created_at, created_by, updated_at, updated_by) VALUES ('COVERNAME', 'no', 'COVERNOTE', ${by});
+    INSERT INTO board_changes (kind, item_id, at, actor, what) VALUES ('fund', '1', '${now.toISOString()}', '${staff}', 'added');`);
   await addToInbox(db, staff, { kind: 'email', title: 'INBOXTITLE', text: 'INBOXTEXT', via: 'added', sender: null, sentOn: null });
   db.exec(`INSERT INTO board_filed (kind, title, text, about_kind, about_id, filed_at, filed_by) VALUES ('email', 'FILEDTITLE', 'FILEDTEXT', 'project', 'G-1', '2026-01-01T00:00:00Z', '${staff}');
     INSERT INTO board_filed (kind, title, text, about_kind, about_id, filed_at, filed_by) VALUES ('recording', 'TRANSCRIPTTITLE', 'TRANSCRIPTTEXT', 'date', '${last}', '2026-01-01T00:00:00Z', '${staff}');
@@ -345,13 +352,13 @@ test('nothing private comes back from any tool', async () => {
     ['list_decisions', {}],
     ['list_minutes', {}],
     ...ids.map((id): [string, Record<string, unknown>] => ['get_minutes', { id }]),
-    ...['INBOXTEXT', 'FILEDTEXT', 'TRANSCRIPTTEXT', 'CONTRACTNOTE', 'REQUESTBODY', 'DRAFTMINUTES', 'SECRETADVICE'].map((query): [string, Record<string, unknown>] => ['search_documents', { query }]),
+    ...['INBOXTEXT', 'FILEDTEXT', 'TRANSCRIPTTEXT', 'CONTRACTNOTE', 'ACCOUNTNOTE', 'FUNDNOTE', 'WORKNOTE', 'COVERNOTE', 'REQUESTBODY', 'DRAFTMINUTES', 'SECRETADVICE'].map((query): [string, Record<string, unknown>] => ['search_documents', { query }]),
     ['read_answer', { id: 'solar-panels' }],
     ['read_document', { document: 'declaration', page: 2 }],
   ];
   assert.deepEqual([...new Set(calls.map(([name]) => name))].sort(), AGENT_TOOLS.map((t) => t.name).sort(), 'a new tool needs a line here');
   const all = (await Promise.all(calls.map(([name, args]) => call(env, name, args)))).map((r) => r.text).join('\n');
-  for (const word of ['INBOX', 'FILED', 'TRANSCRIPT', 'FEEDBACK', 'QUESTIONTEXT', 'CONTRACT', 'REQUEST', 'DRAFTMINUTES', 'DRAFTSUMMARY', 'ARCHIVED', 'FIRSTWORDS', 'SECRETADVICE', 'pat@', 'bids@', ' 555-0142 ', '555-0142 by phone', staff]) {
+  for (const word of ['INBOX', 'FILED', 'TRANSCRIPT', 'FEEDBACK', 'QUESTIONTEXT', 'CONTRACT', 'ACCOUNTCODE', 'ACCOUNTBANK', 'ACCOUNTNOTE', 'FUNDN', 'WORKN', 'COVERN', 'REQUEST', 'DRAFTMINUTES', 'DRAFTSUMMARY', 'ARCHIVED', 'FIRSTWORDS', 'SECRETADVICE', 'pat@', 'bids@', ' 555-0142 ', '555-0142 by phone', staff]) {
     assert.ok(!all.includes(word), `${word} came back`);
   }
   assert.ok(all.includes(LEFT_OUT));

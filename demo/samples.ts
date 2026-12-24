@@ -17,6 +17,7 @@ import { readManagement } from '../src/management.ts';
 import { sortPages, splitPages } from '../src/report-text.ts';
 import { lonlat } from '../viewer/geo.js';
 import { SAMPLE_DETAILS, SAMPLE_EMAIL, SAMPLE_FILED_EMAIL, SAMPLE_MINUTES, SAMPLE_TRANSCRIPT, SAMPLE_WALK, SAMPLE_WALK_TITLE } from './minutes.ts';
+import { SAMPLE_ACCOUNTS, SAMPLE_COVER, SAMPLE_FUNDS } from './money.ts';
 import type { DemoWeather } from './weather.ts';
 import { SAMPLE_CHECKED, SAMPLE_CHECKED_DOCS, SAMPLE_PACKET_DOCS, SAMPLE_SUMMARY, sampleFinancials, sampleManagement } from './reports.ts';
 
@@ -240,6 +241,7 @@ export async function loadSamples(db: Database, pack: Pack, staff: string, manag
   if (pack.board) boardSamples(add, at, day, staff);
   if (pack.board) contractSamples(add, at, day, staff);
   if (pack.board?.reports) reportSamples(add, at, day, staff, pack.board.reports.known || []);
+  if (pack.board?.reports) moneySamples(add, at, day, staff);
   if (pack.weather && weather) weatherSamples(add, at, day, staff, weather);
   await db.batch(run);
   if (pack.faq) await answerSamples(db, at, day, pack, staff);
@@ -376,6 +378,28 @@ const SAMPLE_DATES: Array<{ id: string; title: string; ago: number; time?: strin
   { id: 'D-5', title: 'Reserve study update due', ago: -60, category: 'Finance', owner: 'Morgan', note: 'Ask two firms for a price on an update with a site visit.', source: 'Reserve policy' },
   { id: 'D-6', title: 'Quarterly board meeting', ago: NEXT_MEETING - 91, time: '6 to 7:30 PM', category: 'Meeting', owner: 'Riley', note: 'Online.', source: 'Bylaws' },
 ];
+
+function moneySamples(add: Add, at: (ago: number, minutes?: number) => string, day: (ago: number) => string, staff: string): void {
+  const year = Number(day(0).slice(0, 4));
+  let minutes = 0;
+  const save = (kind: string, table: string, id: number, row: Record<string, unknown>) => {
+    const when = at(35, minutes++);
+    const columns = { ...row, created_at: when, created_by: staff, updated_at: when, updated_by: staff };
+    const names = Object.keys(columns);
+    add(`INSERT INTO ${table} (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`, ...Object.values(columns));
+    add("INSERT INTO board_changes (kind, item_id, at, actor, what) VALUES (?, ?, ?, ?, 'added')", kind, String(id), when, staff);
+  };
+  let works = 0;
+  SAMPLE_FUNDS.forEach(({ fund, studyAgo, work }, i) => {
+    save('fund', 'money_funds', i + 1, { ...fund, study_on: `${year - studyAgo}-05-14`, ...(fund.plan_cents ? { plan_year: year + 1 } : {}) });
+    for (const { next, priced = studyAgo, ...w } of work) {
+      save('work', 'money_work', ++works, { fund_id: i + 1, ...w, ...(w.cost_cents ? { cost_year: year - priced } : {}), ...(next === undefined ? {} : { next_year: year + next }) });
+    }
+  });
+  SAMPLE_COVER.forEach((c, i) => save('cover', 'money_cover', i + 1, c));
+  SAMPLE_ACCOUNTS.forEach((a, i) => save('account', 'money_accounts', i + 1, a));
+  add("INSERT INTO board_changes (kind, item_id, at, actor, what, field, old, new) VALUES ('work', '4', ?, ?, 'changed', 'note', NULL, 'Put off last year.')", at(4), staff);
+}
 
 type Add = (sql: string, ...values: unknown[]) => void;
 
