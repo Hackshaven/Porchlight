@@ -43,7 +43,7 @@ const STYLE = `
 .tl .notice{position:absolute;width:12px;height:12px;margin:6px 0 0 -6px;background:var(--accent);box-shadow:0 0 0 2px var(--raised);transform:rotate(45deg)}
 .tl-track .now{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--ink)}
 .tl-axis .now{color:var(--ink);font-weight:700;top:0;bottom:auto;padding:0;transform:translateX(-50%)}
-@media (max-width:640px){.tl{padding:12px}.tl-row{grid-template-columns:minmax(0,1fr)}.tl-name{padding:8px 0 2px}.tl-name small{display:inline;margin-left:6px}.tl-row.head .tl-name{display:none}.tl-axis .minor,.tl-track .tight{visibility:hidden}.tl-track{margin-bottom:8px}}
+@media (max-width:640px){.tl{padding:12px}.tl-row{grid-template-columns:minmax(0,1fr)}.tl-name{padding:8px 0 2px}.tl-name small{display:inline;margin-left:6px}.tl-row.head .tl-name{display:none}.tl-axis .minor,.tl-track .tight{visibility:hidden}.tl-axis .minor b{visibility:visible}.tl-track{margin-bottom:8px}}
 .board-main table .contract a{font-weight:700}
 .board-main table small{display:block;color:var(--muted)}
 .board-main table .badge{white-space:nowrap}
@@ -76,6 +76,7 @@ function place(first: string, day: string, end = false): number {
   return (((y - y0) * 12 + m - m0 + (d - (end ? 0 : 1)) / inMonth) / MONTHS) * 100;
 }
 
+const shortDay = (day: string) => dayLabel(day).replace(/^(\w{3})\w*/, '$1');
 const pct = (n: number) => `${n.toFixed(2)}%`;
 const LANE = 30;
 
@@ -96,7 +97,7 @@ function barOf(v: ContractView, first: string): Bar | null {
   const stop = c.ends_on ? place(first, c.ends_on, true) : v.next?.starts_on ? place(first, v.next.starts_on) : 100;
   if (stop <= 0 || from >= 100) return null;
   const isUnknown = !c.ends_on && !open;
-  const label = c.ends_on ? `${v.phase === 'ended' ? 'Ended' : 'Ends'} ${dayLabel(c.ends_on).replace(/^(\w{3})\w*/, '$1')}` : open ? 'No end date' : 'End not known';
+  const label = c.ends_on ? `${v.phase === 'ended' ? 'Ended' : 'Ends'} ${shortDay(c.ends_on)}` : open ? 'No end date' : 'End not known';
   const classes = [open ? 'open' : '', from < 0 || !c.starts_on ? 'before' : '', stop > 100 ? 'after' : ''].filter(Boolean);
   return { view: v, from: Math.max(0, from), to: Math.min(100, stop), kind: isUnknown ? 'unknown' : v.phase, classes, label };
 }
@@ -116,9 +117,16 @@ function timeline(groups: ContractGroup[], today: string): string {
   const first = addMonths(today, -MONTHS_BACK);
   const now = place(first, today);
   const kinds = new Set<string>();
+  const row = (service: string, vendor: string, drawn: string, lanes: number) =>
+    `<div class="tl-row"><div class="tl-name"><strong>${e(service)}</strong><small>${e(vendor)}</small></div><div class="tl-track" style="min-height:${14 + lanes * LANE}px"><span class="now" style="left:${pct(now)}"></span>${drawn}</div></div>`;
   const rows = groups.map((g) => {
     const bars = g.views.map((v) => barOf(v, first)).filter((b): b is Bar => b !== null);
-    if (!bars.length) return '';
+    if (!bars.length) {
+      // Too far back or ahead to draw, so the row says when instead.
+      const c = g.views[g.views.length - 1].contract;
+      const when = c.ends_on && c.ends_on < today ? `<span class="beside off" style="left:0;top:10px">← Ended ${e(shortDay(c.ends_on))}</span>` : `<span class="beside off" style="right:0;top:10px">Starts ${e(shortDay(c.starts_on!))} →</span>`;
+      return row(g.service, c.vendor, when, 1);
+    }
     // Two that run at the same time go one under the other.
     const lanes: number[] = [];
     const drawn = bars.map((b, i) => {
@@ -141,9 +149,8 @@ function timeline(groups: ContractGroup[], today: string): string {
       return bar + beside + notice;
     }).join('');
     const vendors = [...new Set(bars.map((b) => b.view.contract.vendor))].join(', then ');
-    return `<div class="tl-row"><div class="tl-name"><strong>${e(g.service)}</strong><small>${e(vendors)}</small></div><div class="tl-track" style="min-height:${14 + lanes.length * LANE}px"><span class="now" style="left:${pct(now)}"></span>${drawn}</div></div>`;
+    return row(g.service, vendors, drawn, lanes.length);
   }).join('');
-  if (!rows) return '';
   const months = Array.from({ length: MONTHS }, (_, i) => {
     const m = addMonths(first, i);
     const year = i === 0 || m.endsWith('-01') ? `<b>${m.slice(0, 4)}</b>` : '';
@@ -201,7 +208,9 @@ function yearLine(views: ContractView[]): string {
   const known = live.map((v) => yearlyCents(v.contract)).filter((n): n is number => n !== null);
   if (!known.length) return '';
   const left = live.length - known.length;
-  return ` The ones running now that have a set price come to about ${dollars(known.reduce((s, n) => s + n, 0))} a year.${left ? ` ${left} more ${left === 1 ? 'varies or has' : 'vary or have'} no yearly price here.` : ''}`;
+  // The work may be going on without a contract, so the total says that it isn't in there.
+  const over = views.filter((v) => v.phase === 'ended' && v.look).length;
+  return ` The ones running now that have a set price come to about ${dollars(known.reduce((s, n) => s + n, 0))} a year.${left ? ` ${left} more ${left === 1 ? 'varies or has' : 'vary or have'} no yearly price here.` : ''}${over ? ` ${over} that ended with nothing newer ${over === 1 ? "isn't" : "aren't"} counted.` : ''}`;
 }
 
 export function contractsPage(pack: Pack, ctx: BoardContext, views: ContractView[]): string {

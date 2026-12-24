@@ -191,6 +191,13 @@ test('the page shows unknown for what no document says, and the spreadsheet leav
   assert.match(list, /End not known/);
   assert.match(list, /about \$16,800 a year\. 1 more varies or has no yearly price here\./);
   assert.doesNotMatch(list, /<script(?! type="application)/, 'the page runs no script');
+  // One that ended before the timeline starts still has its row, and stays out of the total.
+  await addContract(env.DB!, { service: 'Management', vendor: 'Juniper', ...NOTHING, ends_on: day(-200), at_end: 'ends', cost_cents: 90000, cost_per: 'month' }, staff);
+  const withOld = await text(env, page);
+  assert.match(withOld, /<strong>Management<\/strong>.*?← Ended /);
+  assert.match(withOld, /about \$16,800 a year\. 1 more varies or has no yearly price here\. 1 that ended with nothing newer isn(?:'|&#39;)t counted\./);
+  await post(env, `${page}/3`, { 'form-action': 'archive' });
+
   const csv = await get(env, `${page}.csv`);
   assert.match(csv.headers.get('content-disposition') || '', /contracts-\d{4}-\d{2}-\d{2}\.csv/);
   const raw = await csv.text();
