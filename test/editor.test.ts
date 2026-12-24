@@ -160,6 +160,8 @@ test('a reply keeps its lines and its numbers, and has no headings or tables', (
     '<p>| not | a table |<br># not a heading<br>Questions? See <a href="https://example.org/help">https://example.org/help</a> or write to <a href="mailto:office@example.org">the office</a>.</p>',
   ].join('\n'));
   assert.equal(messageHtml('3. Fences\n7. Paint'), '<ol start="3"><li>Fences</li></ol>\n<ol start="7"><li>Paint</li></ol>', 'numbers stay as typed');
+  assert.equal(messageHtml('Hi\n9007199254740992. Page'), '<p>Hi<br>9007199254740992. Page</p>', 'a number too long to count from is text');
+  assert.equal(messageHtml('999999999. a\n1000000000. b'), '<ol start="999999999"><li>a</li></ol>\n<p>1000000000. b</p>');
   assert.equal(messageHtml('<b>no</b> [x](javascript:alert(1)) 5\\*3\\*2'), '<p>&lt;b&gt;no&lt;/b&gt; x) 5*3*2</p>');
 });
 

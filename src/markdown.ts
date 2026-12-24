@@ -66,6 +66,11 @@ export const linesOf = (md: string) => md.replace(/\r\n?/g, '\n').split('\n');
 const BULLET = /^\s*[-*]\s+/;
 const NUMBER = /^\s*\d+\.\s+/;
 const ROW = /^\s*\|/;
+/** What goes on with a paragraph: a line that starts nothing else. */
+const TEXT = /^(?!#{1,4}\s|\s*[-*]\s|\s*\d+\.\s|\s*\||\s*$)/;
+// A message shows the numbers people typed. A browser can't count from a longer one, so that's just text.
+const MESSAGE_NUMBER = /^\s*\d{1,9}\.\s+/;
+const MESSAGE_TEXT = /^(?!\s*[-*]\s|\s*\d{1,9}\.\s|\s*$)/;
 
 /**
  * Reads a document's lines as headings, lists, tables and paragraphs. A message has only lists and
@@ -74,24 +79,24 @@ const ROW = /^\s*\|/;
 export function blocksOf(lines: string[], message = false): Block[] {
   const out: Block[] = [];
   let i = 0;
-  /** The lines from here on that match. */
-  const run = (test: RegExp) => {
-    const from = i;
-    while (i < lines.length && test.test(lines[i])) i++;
+  /** This line, and the ones after it that match. It always takes this one, so the reading never stands still. */
+  const run = (goesOn: (line: string, n: number) => boolean) => {
+    const from = i++;
+    while (i < lines.length && goesOn(lines[i], i - from)) i++;
     return { from, to: i, found: lines.slice(from, i) };
   };
+  const number = message ? MESSAGE_NUMBER : NUMBER;
   while (i < lines.length) {
-    const heading = message ? null : /^(#{1,4})\s+(.*)$/.exec(lines[i]);
+    const heading = message ? null : /^(#{1,4})\s+(.*)$/s.exec(lines[i]);
     if (heading) {
       out.push({ kind: 'heading', level: heading[1].length, text: heading[2].trim(), from: i, to: ++i });
-    } else if (BULLET.test(lines[i]) || NUMBER.test(lines[i])) {
-      const mark = BULLET.test(lines[i]) ? BULLET : NUMBER;
-      const from = i;
-      const start = message && mark === NUMBER ? parseInt(lines[i], 10) : undefined;
-      while (i < lines.length && mark.test(lines[i]) && (start === undefined || parseInt(lines[i], 10) === start + i - from)) i++;
-      out.push({ kind: 'list', ordered: mark === NUMBER, items: lines.slice(from, i).map((l) => l.replace(mark, '')), from, to: i, ...(start === undefined ? {} : { start }) });
+    } else if (BULLET.test(lines[i]) || number.test(lines[i])) {
+      const mark = BULLET.test(lines[i]) ? BULLET : number;
+      const start = message && mark === number ? parseInt(lines[i], 10) : undefined;
+      const { from, to, found } = run((l, n) => mark.test(l) && (start === undefined || parseInt(l, 10) === start + n));
+      out.push({ kind: 'list', ordered: mark === number, items: found.map((l) => l.replace(mark, '')), from, to, ...(start === undefined ? {} : { start }) });
     } else if (!message && ROW.test(lines[i])) {
-      const { from, to, found } = run(ROW);
+      const { from, to, found } = run((l) => ROW.test(l));
       const rows = found
         .map((l) => l.trim().replace(/^\||(?<!\\)\|$/g, '').split(/(?<!\\)\|/).map((c) => c.trim()))
         .filter((cells) => !cells.every((c) => /^:?-{2,}:?$/.test(c)));
@@ -99,7 +104,7 @@ export function blocksOf(lines: string[], message = false): Block[] {
     } else if (lines[i].trim() === '') {
       i++;
     } else {
-      const { from, to, found } = run(message ? /^(?!\s*[-*]\s|\s*\d+\.\s|\s*$)/ : /^(?!#{1,4}\s|\s*[-*]\s|\s*\d+\.\s|\s*\||\s*$)/);
+      const { from, to, found } = run((l) => (message ? MESSAGE_TEXT : TEXT).test(l));
       out.push({ kind: 'text', text: found.map((l) => l.trim()).join(message ? '\n' : ' '), from, to });
     }
   }
@@ -113,7 +118,7 @@ function messageBlock(b: Block, site: string): string {
   const html = b.kind === 'list'
     ? `<${b.ordered ? `ol${b.start === 1 ? '' : ` start="${b.start}"`}` : 'ul'}>${b.items.map((t) => `<li>${linked(t)}</li>`).join('')}</${b.ordered ? 'ol' : 'ul'}>`
     : b.kind === 'text' ? `<p>${b.text.split('\n').map(linked).join('<br>')}</p>` : '';
-  return site ? html.replace(/<a href="#[^"]*">(.*?)<\/a>/g, '$1').replace(/<a href="\//g, `<a href="${escapeHtml(site)}/`) : html;
+  return site ? html.replace(/<a href="#[^"]*">(.*?)<\/a>/gs, '$1').replace(/<a href="\//g, `<a href="${escapeHtml(site)}/`) : html;
 }
 
 /** A reply or a note as HTML, with typed-out addresses as links. */
@@ -126,12 +131,12 @@ export const unescapeHtml = (html: string) => html.replace(/&(?:amp|lt|gt|quot|#
 /** The same message as plain text, for the part of an email without HTML. A link's address goes after its words. */
 export function messageText(md: string, site: string): string {
   const words = (html: string) => unescapeHtml(html
-    .replace(/<a href="(?:mailto:|tel:)?([^"]*)">(.*?)<\/a>/g, (_, to: string, label: string) => (label === to ? to : `${label} (${to})`))
+    .replace(/<a href="(?:mailto:|tel:)?([^"]*)">(.*?)<\/a>/gs, (_, to: string, label: string) => (label === to ? to : `${label} (${to})`))
     .replace(/<br>/g, '\n')
     .replace(/<[^>]+>/g, ''));
   return blocksOf(linesOf(md), true).map((b) => {
     const html = messageBlock(b, site);
-    return b.kind === 'list' ? [...html.matchAll(/<li>(.*?)<\/li>/g)].map(([, item], i) => `${b.ordered ? `${b.start! + i}.` : '-'} ${words(item)}`).join('\n') : words(html);
+    return b.kind === 'list' ? [...html.matchAll(/<li>(.*?)<\/li>/gs)].map(([, item], i) => `${b.ordered ? `${b.start! + i}.` : '-'} ${words(item)}`).join('\n') : words(html);
   }).join('\n\n');
 }
 
