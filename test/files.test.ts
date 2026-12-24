@@ -223,6 +223,17 @@ test('without a file store the forms take no files', async () => {
   const body = await (await get({ DB: testDatabase() }, '/request')).text();
   assert.doesNotMatch(body, /type="file"/);
   assert.match(body, /<form class="stack" method="post" action="\/request">/);
+  assert.match(await (await get({ DB: testDatabase() }, '/forms/repair')).text(), /The manager will tell you where to send these/);
+});
+
+test('a note without a file store shows the box switched off, and a file store wins over the note', async () => {
+  const note = 'Not on this site.';
+  const off = await (await get({ DB: testDatabase(), FILES_OFF_NOTE: note }, '/request')).text();
+  assert.match(off, /<input [^>]*type="file"[^>]* disabled aria-describedby="files-off"><p [^>]*id="files-off"[^>]*><strong>Not on this site\.<\/strong><\/p>/);
+  assert.match(off, /<form class="stack" method="post" action="\/request">/, 'the form itself still sends no files');
+  const on = await (await get({ ...envWithFiles(), FILES_OFF_NOTE: note }, '/request')).text();
+  assert.match(on, /type="file"/);
+  assert.doesNotMatch(on, /type="file"[^>]*disabled|files-off|Not on this site/);
 });
 
 test('a request can bring photos and a PDF; the sender sees them, cleaned', async () => {

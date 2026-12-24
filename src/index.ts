@@ -167,6 +167,11 @@ export interface Env {
   TURNSTILE_SECRET?: string;
   /** A private R2 bucket for photos and PDFs sent with requests. Without it the forms take no files. */
   FILES?: FileStore;
+  /**
+   * Without FILES, shows the box for files on those forms anyway, switched off, with this note under it.
+   * The public demo sets it. Leave it out on a real site: a box nobody can use only gets in the way.
+   */
+  FILES_OFF_NOTE?: string;
   /** Most files the site takes in a day. Defaults to DEFAULT_DAILY_FILES in files.ts. */
   UPLOAD_DAILY_LIMIT?: string;
   /**
@@ -365,6 +370,11 @@ async function readUploadForm(request: Request): Promise<{ form: FormData | null
   } catch {
     return { form: null, tooBig: false };
   }
+}
+
+/** The note beside a box for files that is switched off, or '' where the box works or isn't shown. */
+function filesOff(env: Env): string {
+  return env.FILES ? '' : env.FILES_OFF_NOTE || '';
 }
 
 function dailyFiles(env: Env): number {
@@ -603,7 +613,7 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
     : url.searchParams.has('slow')
       ? "You've sent several messages in the last minute. Please wait a minute, then send yours again."
       : '';
-  const attach = { files: await filesFor(db, req.id), base: `${action}/f/`, uploads: Boolean(env.FILES), problems };
+  const attach = { files: await filesFor(db, req.id), base: `${action}/f/`, uploads: Boolean(env.FILES), filesOff: filesOff(env), problems };
   const page = trackingPage(pack, action, req, await eventsFor(db, req.id, true), await clocksFor(db, req.id), notice, '<p><a href="/me">Back to your home page</a></p>', attach);
   return privateHtml(page, problems.length ? 422 : 200);
 }
@@ -620,6 +630,7 @@ async function sending(request: Request, env: Env, db: Database, pack: Pack, sig
     person,
     check,
     uploads,
+    filesOff: filesOff(env),
     emailsSender: Boolean(notices?.requester),
     aiHelps: Boolean(env.AI),
     tooBigProblems: [TOO_BIG_PROBLEM, 'Please fill in the form again.'],
@@ -799,7 +810,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     const s = await sending(request, env, env.DB, pack, signinOn, notices, later);
     const offerBoardOnly = canKeepToBoard(accessSettings(env), pack.community.contacts.manager?.email);
     const formPage = (values: Record<string, string>, problems: string[], status = 200) =>
-      privateHtml(requestForm(pack, values, problems, s.person?.email, s.emailsSender, s.check, s.uploads, offerBoardOnly, s.aiHelps), status, { check: Boolean(s.check), spot: hasPhotos(pack.map) });
+      privateHtml(requestForm(pack, values, problems, s.person?.email, s.emailsSender, s.check, s.uploads, offerBoardOnly, s.aiHelps, s.filesOff), status, { check: Boolean(s.check), spot: hasPhotos(pack.map) });
     if (!isPost) {
       // A kind of request with a form of its own is asked for there, unless the link brings words to fill in here.
       const own = formForKind(pack, url.searchParams.get('kind') || '');
@@ -886,7 +897,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
             ? ''
             : `<form class="card" method="post" action="/r/${token}"><input type="hidden" name="action" value="claim"><p style="margin-top:0">You're signed in. Add this request to your home page to find it there without this link.</p><button class="btn outline" type="submit">Add to my home page</button></form>`
         : '<p><small><a href="/signin">Sign in</a> to keep your requests together on one page.</small></p>';
-    const attach = { files: await filesFor(env.DB, req.id), base: `/r/${token}/f/`, uploads: Boolean(env.FILES), problems };
+    const attach = { files: await filesFor(env.DB, req.id), base: `/r/${token}/f/`, uploads: Boolean(env.FILES), filesOff: filesOff(env), problems };
     const page = trackingPage(pack, `/r/${token}`, req, await eventsFor(env.DB, req.id, true), await clocksFor(env.DB, req.id), notice, extra, attach);
     return privateHtml(page, problems.length ? 422 : 200);
   }

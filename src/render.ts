@@ -119,6 +119,7 @@ fieldset{border:0;margin:0;padding:0;min-width:0}legend{font-weight:700;margin-b
 .facts{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}.facts dt{font-weight:700}.facts dd{margin:0}
 .due{font-weight:700}.due.late{color:var(--accent)}
 input[type=file]{width:100%;min-height:48px;padding:10px 12px;border:1px dashed var(--muted);border-radius:6px;background:var(--raised);color:var(--ink);font:16px/1.4 var(--body)}
+input[type=file]:disabled{background:none;color:var(--muted);cursor:not-allowed}
 .files{list-style:none;margin:8px 0 24px;padding:0;display:flex;flex-wrap:wrap;gap:12px}
 @media (max-width:520px){.files li{width:calc(50% - 6px)}}
 .files li{width:220px;max-width:100%;font-size:14px}.files li.pdf,.files li.removed{width:auto}

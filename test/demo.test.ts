@@ -132,6 +132,28 @@ test('a new request goes from the form to the desk, and its emails to the preten
   assert.match(inbox.body, /To manager@example\.org/);
 });
 
+test('forms show the box for photos switched off, and a file sent anyway is not kept', async () => {
+  const { env } = setup();
+  const v = visitor(env);
+  const tracking = /href="(\/r\/[^"]+)">See what the resident sees/.exec((await v.go('/desk/r/M-0002')).body)![1];
+  for (const path of ['/request', '/forms/repair', '/forms/exterior-change', tracking]) {
+    const { body } = await v.go(path);
+    assert.match(body, /<input [^>]*type="file"[^>]* disabled /, path);
+    assert.match(body, /Switched off in this demo/, path);
+    assert.doesNotMatch(body, /multipart\/form-data/, path);
+  }
+
+  const form = new FormData();
+  for (const [k, value] of Object.entries({ kind: 'maintenance', title: 'Loose gutter', body: 'It is loose.', urgency: 'routine' })) form.append(k, value);
+  form.append('files', new File(['%PDF-1.4 made up'], 'plan.pdf', { type: 'application/pdf' }));
+  const sent = await demo(new Request(`${origin}/request`, { method: 'POST', headers: { origin }, body: form }), env);
+  assert.match(sent.headers.get('location') || '', /^\/r\/[\w-]+\?new=1$/, 'the words arrive');
+  const cookie = sent.headers.getSetCookie()[0].split(';')[0];
+  const own = await (await demo(new Request(origin + sent.headers.get('location'), { headers: { cookie } }), env)).text();
+  assert.match(own, /Loose gutter/);
+  assert.doesNotMatch(own, /class="files"/, 'the file does not');
+});
+
 test('sign in as the made-up owner, or with a code from the pretend inbox', async () => {
   const { env } = setup();
   const v = visitor(env);

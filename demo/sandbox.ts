@@ -210,6 +210,8 @@ export class DemoSandbox {
       AI_MODEL: this.env.AI_MODEL,
       FORM_LIMIT: this.env.FORM_LIMIT,
       ASK_LIMIT: this.env.ASK_LIMIT,
+      // No FILES, so nobody can leave a file here. The forms show where files would go.
+      FILES_OFF_NOTE: 'Switched off in this demo. On a real site, people can add photos and PDFs here.',
       // Shows the page about agents. The demo never answers at this made-up hostname, so none can connect.
       AGENT_HOST: 'agents.example.org',
       AGENT_ACCESS_AUD: 'made-up',
