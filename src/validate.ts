@@ -239,6 +239,7 @@ function itemProblems(where: string, items: unknown, known: string[]): string[] 
 function wayProblems(where: string, ways: unknown): string[] {
   if (!Array.isArray(ways) || ways.length > 8) return [`${where}: ways must be a list of up to 8`];
   const errors = (ways as Array<DisclosureWay | null>).filter((w) => !w || !str(w.id) || !SLUG.test(w.id) || !str(w.label) || w.label.length > 120 || (w.about !== undefined && !str(w.about))).map((w) => `${where}: way "${w?.id}" needs an id and a label of 120 characters or fewer`);
+  for (const w of ways as Array<DisclosureWay | null>) if (w?.tell !== undefined && typeof w.tell !== 'boolean') errors.push(`${where}: way "${w.id}" tell must be true or false`);
   if (new Set((ways as DisclosureWay[]).map((w) => w?.id)).size < ways.length) errors.push(`${where}: two ways have the same id`);
   return errors;
 }
