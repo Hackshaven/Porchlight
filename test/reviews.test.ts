@@ -313,6 +313,11 @@ test('the page says so when the letter could not be emailed', async () => {
   await call(failed.priya, HERE, { action: 'send', seen: '1', text: 'Approved.' });
   assert.match((await call(failed.priya, HERE)).body, /The email didn't go out/);
 
+  // Another email that went out in the same moment says nothing about the letter.
+  await failed.db.prepare("INSERT INTO email_log (at, request_id, kind, ok) SELECT sent_at, request_id, 'update', 1 FROM review_decisions").run();
+  await failed.db.prepare("UPDATE email_log SET id = -id WHERE ok = 1").run();
+  assert.match((await call(failed.priya, HERE)).body, /The email didn't go out/);
+
   const none = setup();
   await send(none.priya, { ...REQUEST, email: '', phone: '555-0100' });
   await call(none.priya, HERE, DECISION);
@@ -364,12 +369,46 @@ test('approved work stays on the list until someone marks it finished, even afte
   const closed = await call(priya, HERE);
   assert.match(closed.body, /This request is closed/);
   assert.equal((await call(priya, HERE, { action: 'reopen', seen: '2', why: 'x' })).status, 409);
-  assert.equal((await call(priya, HERE, { action: 'finish', day: day(-2) })).status, 422);
-  assert.equal((await call(priya, HERE, { action: 'finish', day: day() })).status, 303);
+  assert.equal((await call(priya, HERE, { action: 'finish', seen: '2', day: day(-2) })).status, 422);
+  assert.equal((await call(priya, HERE, { action: 'finish', seen: '2', day: day() })).status, 303);
+  assert.equal((await call(priya, HERE, { action: 'finish', seen: '2', day: '' })).status, 409, 'a page from before that is out of date');
   assert.equal((await row(db))!.finished_on, day());
   assert.doesNotMatch((await call(priya, '/desk/reviews')).body, /A-0001/);
-  await call(priya, HERE, { action: 'finish', day: '' });
+  await call(priya, HERE, { action: 'finish', seen: '3', day: '' });
   assert.equal((await row(db))!.finished_on, null);
+});
+
+test("a form for an old approval can't mark the one that replaced it finished", async () => {
+  const { priya, sam, db } = setup();
+  await send(priya);
+  await call(priya, HERE, DECISION);
+  await call(priya, HERE, { action: 'send', seen: '1', text: 'Approved.' });
+  await call(priya, HERE, { action: 'reopen', seen: '2', why: 'A new plan' });
+  await call(priya, HERE, { ...DECISION, seen: '3' });
+  await call(priya, HERE, { action: 'send', seen: '4', text: 'Approved again.' });
+  const audits = await count(db, 'SELECT COUNT(*) AS n FROM audit_log');
+  assert.equal((await call(sam, HERE, { action: 'finish', seen: '2', day: day() })).status, 409);
+  assert.equal((await row(db))!.finished_on, null);
+  assert.equal(await count(db, 'SELECT COUNT(*) AS n FROM audit_log'), audits, 'and nothing says it was');
+  assert.match((await call(priya, '/desk/reviews')).body, /Approved, work under way/);
+});
+
+test("the clock can't start again on the request page after the letter went out", async () => {
+  const { priya, db, sent } = setup({ REQUEST_STAFF_EMAILS: 'manager@example.org' });
+  const manager = { ...priya, DEV_STAFF_EMAIL: 'manager@example.org' } as Env;
+  await send(priya);
+  await call(priya, HERE, DECISION);
+  assert.match((await call(manager, '/desk/r/A-0001')).body, /Application is complete/);
+  await call(priya, HERE, { action: 'send', seen: '1', text: 'Approved.' });
+  sent.length = 0;
+  assert.doesNotMatch((await call(manager, '/desk/r/A-0001')).body, /Application is complete/);
+  const late = await call(manager, '/desk/r/A-0001', { action: 'start-clock' });
+  assert.equal(late.status, 422);
+  assert.match(late.body, /someone sent the letter/);
+  assert.equal(await count(db, 'SELECT COUNT(*) AS n FROM clocks'), 0);
+  assert.equal(sent.length, 0);
+  await call(priya, HERE, { action: 'reopen', seen: '2', why: 'A new plan' });
+  assert.equal((await call(manager, '/desk/r/A-0001', { action: 'start-clock' })).status, 303);
 });
 
 test('earlier decisions can be added, found, changed, downloaded and taken off', async () => {
@@ -420,6 +459,18 @@ test('the AI reads the request without its sender, cites rules, and never says h
   assert.doesNotMatch(body, /recommend approving/);
   assert.doesNotMatch(body, /<b>Bold/);
   assert.doesNotMatch((await call(priya, link)).body, /first read/);
+
+  // What the owner adds later is read, too. A note from staff isn't.
+  await call(priya, link, { message: 'Pat again, 555 010 0123. It will be four feet tall, not five.' });
+  await call(priya, '/desk/r/A-0001', { action: 'note', text: 'Staff only words' });
+  await db.prepare("UPDATE request_events SET at = '2999-01-01T00:00:00Z' WHERE kind = 'message'").run();
+  assert.match((await call(priya, HERE)).body, /The owner has written since/);
+  await call(priya, HERE, { action: 'read' });
+  const again = asked[1].messages[1].content;
+  assert.match(again, /added later, newest last:\n\[name removed\] again, \[contact removed\]\. It will be four feet tall, not five\./);
+  assert.doesNotMatch(again, /Staff only words/);
+  assert.match(again, /because of a disability/, 'the limits on every decision');
+  assert.match(asked[1].messages[0].content, /Never suggest asking anyone whether they have one/);
 
   const down = { ...priya, AI: { run: async () => Promise.reject(new Error('down')) } } as unknown as Env;
   const res = await call(down, HERE, { action: 'read' });

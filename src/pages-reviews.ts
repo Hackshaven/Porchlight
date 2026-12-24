@@ -127,8 +127,6 @@ export interface ReviewView {
   lastPiece: string;
   /** Where the letter would be emailed: an address, or why it wouldn't be. */
   mail: { to: string } | { none: 'off' | 'no-address' };
-  /** How the last email to the sender since the letter went, when there was one. */
-  mailed: boolean | null;
   read: FirstReadView | null;
   /** Whether there's an AI to ask. */
   ai: boolean;
@@ -227,7 +225,8 @@ function firstReadCard(pack: Pack, v: ReviewView, canEdit: boolean): string {
   }
   const { read } = v;
   const { html } = renderAnswer(read.text, read.sources.length);
-  return `<section class="card ai" aria-labelledby="h-ai"><h3 id="h-ai">An AI's first read</h3><p class="meta">Written by ${e(modelName(read.model))} on ${e(stampText(pack, read.at))}, for ${e(read.by)}. It can be wrong, and it can't see photos or files. Check each point against the rule.</p>${html}
+  const since = v.events.some((ev) => ev.actor === 'requester' && ev.kind === 'message' && ev.at > read.at);
+  return `<section class="card ai" aria-labelledby="h-ai"><h3 id="h-ai">An AI's first read</h3><p class="meta">Written by ${e(modelName(read.model))} on ${e(stampText(pack, read.at))}, for ${e(read.by)}. It can be wrong, and it can't see photos or files. Check each point against the rule.</p>${since ? `<p><strong>The owner has written since, so it doesn't cover everything.</strong></p>` : ''}${html}
 <details><summary>What it read (${read.sources.length})</summary><ol>${read.sources.map((s, i) => `<li id="source-${i + 1}"><a href="${e(s.href)}">${e(s.label)}</a></li>`).join('')}</ol></details>${ask ? button('Read it again') : ''}</section>`;
 }
 
@@ -367,11 +366,11 @@ ${replaced.length ? `<h3>Replaced</h3><ul class="past">${replaced.map((d) => `<l
     : v.mail.none === 'off'
       ? "This site doesn't email owners, so the letter shows only on their request page. Print it and mail it too."
       : 'The owner gave no email address, so the letter shows only on their request page. Print it and mail it too.';
-  const mailed = v.mailed === false ? '<p class="problems"><strong>The email didn\'t go out.</strong> Print the letter and mail it, so the owner has it in writing.</p>' : v.mailed === null && sent ? `<p>${'to' in v.mail ? 'No email about it is on record.' : 'It wasn\'t emailed.'} Print it and mail it if you haven't.</p>` : sent ? '<p>The email went out.</p>' : '';
+  const mailed = sent && decision!.emailed === 0 ? '<p class="problems"><strong>The email didn\'t go out.</strong> Print the letter and mail it, so the owner has it in writing.</p>' : sent && decision!.emailed === null ? `<p>${'to' in v.mail ? 'No email about it is on record.' : 'It wasn\'t emailed.'} Print it and mail it if you haven't.</p>` : sent ? '<p>The email went out.</p>' : '';
   const finish = sent && decision!.outcome !== 'denied' && v.canAct
     ? decision!.finished_on
-      ? form('finish', 'letter', `<input type="hidden" name="day" value=""><p style="margin:0">The work was finished ${e(showDate(decision!.finished_on))}.</p><button class="btn outline" type="submit">It isn't finished</button>`, 'inline-form')
-      : `<h3>When the work is done</h3>${form('finish', 'letter', `<div><label for="day">The work was finished on</label><input type="date" id="day" name="day" required max="${day}" min="${e(decision!.decided_on)}" value="${day}"></div><div><button class="btn outline" type="submit">Mark it finished</button></div>`)}`
+      ? form('finish', 'letter', `${seen}<input type="hidden" name="day" value=""><p style="margin:0">The work was finished ${e(showDate(decision!.finished_on))}.</p><button class="btn outline" type="submit">It isn't finished</button>`, 'inline-form')
+      : `<h3>When the work is done</h3>${form('finish', 'letter', `${seen}<div><label for="day">The work was finished on</label><input type="date" id="day" name="day" required max="${day}" min="${e(decision!.decided_on)}" value="${day}"></div><div><button class="btn outline" type="submit">Mark it finished</button></div>`)}`
     : '';
   const letterText = v.typed?.text !== undefined && v.problems?.at === 'letter' ? v.typed.text : decision ? decision.letter ?? draftLetter(pack, req, decision, day) : '';
   const lost = v.typed?.lost ? `<details open><summary>What you had written</summary><p class="card pre">${e(v.typed.lost)}</p></details>` : '';

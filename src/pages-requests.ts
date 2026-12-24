@@ -370,6 +370,8 @@ export interface DeskAccess {
   requestsOnly?: boolean;
   /** Someone else can, so an internal note reaches further than the board. */
   sharedNotes?: boolean;
+  /** A decision stands and its letter went out, so the clock can't start again until someone takes the request up again. */
+  told?: boolean;
 }
 
 export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: EventRow[], clocks: ClockRow[], problem = '', canAct = true, requester: Requester | null = null, emails: EmailLogRow[] = [], fileRows: FileRow[] = [], onMap: OnMap | null = null, access: DeskAccess = {}): string {
@@ -388,7 +390,7 @@ export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: 
     .join('');
   // The review screen asks what's missing and when the last piece came in before the clock starts.
   const reviewed = Boolean(pack.reviews) && req.kind === 'architectural' && !access.requestsOnly;
-  const canStart = !reviewed && canAct && req.kind === 'architectural' && pack.community.clocks?.architecturalDecisionDays && !clocks.some((c) => c.rule_id === 'architectural-decision' && !c.stopped_on);
+  const canStart = !reviewed && !access.told && canAct && req.kind === 'architectural' && pack.community.clocks?.architecturalDecisionDays && !clocks.some((c) => c.rule_id === 'architectural-decision' && !c.stopped_on);
   const stopButtons = clocks
     .filter((c) => canAct && !c.stopped_on)
     .map((c) => `<form method="post" action="/desk/r/${e(req.id)}" class="inline-form"><input type="hidden" name="action" value="stop-clock"><input type="hidden" name="clock" value="${c.id}"><button class="btn outline" type="submit">Stop the ${e(c.label.toLowerCase())} clock</button></form>`)

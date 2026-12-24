@@ -35,8 +35,9 @@ A request's status, its replies and its files stay on the request's own page, `/
 
 When the site has Workers AI, a reviewer can ask for a first read: what looks missing, which rules apply and what to ask, with a citation for each point. It runs only when someone presses the button, and it's labeled as an AI's.
 
-- It reads the document pages that the checklist lines link to and the law limits for this change. When no line links to a page of the library, it searches the documents.
-- It gets the owner's answers without names, addresses, phone numbers, emails or signatures. It can't see photos or files.
+- It reads the document pages that the checklist lines link to and the law's limits, for this change and for every decision. When no line links to a page of the library, it searches the documents.
+- It gets the owner's answers, and what they wrote later, without names, addresses, phone numbers, emails or signatures. When the owner writes again after a read, the page says so. It can't see photos or files.
+- It's told never to bring up a disability the request doesn't mention, or to suggest asking about one.
 - It's told not to say how to decide, and a sentence that does so anyway is taken out before anyone sees it.
 - The latest one is kept with the review, for staff only. Logs hold counts, never words.
 

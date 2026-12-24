@@ -60,6 +60,8 @@ CREATE TABLE review_decisions (
   letter TEXT,
   sent_at TEXT,
   sent_by TEXT,
+  -- Whether the letter's email went out, 1 or 0. Empty when none was tried.
+  emailed INTEGER,
   finished_on TEXT,
   -- Goes up with every change, and never repeats among one request's decisions, so an old form can't act on a new one.
   revision INTEGER NOT NULL DEFAULT 1,

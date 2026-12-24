@@ -317,6 +317,7 @@ function reviewSamples(add: Add, at: (ago: number, minutes?: number) => string, 
   add("INSERT INTO request_events (request_id, at, actor, kind, public, detail) VALUES ('A-0003', ?, ?, 'clock', 0, 'Architectural decision clock stopped.')", at(20), staff);
   add("UPDATE clocks SET stopped_on = ? WHERE request_id = 'A-0003'", day(20));
   add("INSERT INTO email_log (at, request_id, kind, ok) VALUES (?, 'A-0003', 'update', 1)", at(20));
+  add("UPDATE review_decisions SET emailed = 1 WHERE request_id = 'A-0003'");
   EARLIER_DECISIONS.forEach((d, i) => decision(null, d, {}, at(15, i)));
 }
 

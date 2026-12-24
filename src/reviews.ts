@@ -69,6 +69,8 @@ export interface DecisionRow {
   letter: string | null;
   sent_at: string | null;
   sent_by: string | null;
+  /** Whether the letter's email went out, 1 or 0. Null when none was tried. */
+  emailed: number | null;
   finished_on: string | null;
   revision: number;
   created_at: string;
@@ -189,8 +191,7 @@ export async function reviewQueue(db: Database): Promise<QueueRow[]> {
       (SELECT COUNT(*) FROM review_views v WHERE v.request_id = r.id) AS views
     FROM requests r LEFT JOIN review_decisions d ON d.request_id = r.id AND d.replaced_at IS NULL
     WHERE r.kind = 'architectural' AND (r.status <> 'closed' OR (d.sent_at IS NOT NULL AND d.finished_on IS NULL AND d.outcome <> 'denied'))
-    ORDER BY due_on IS NULL, due_on, r.created_at, r.id
-    LIMIT 300`;
+    ORDER BY due_on IS NULL, due_on, r.created_at, r.id`;
   return (await db.prepare(sql).all<QueueRow>()).results;
 }
 
@@ -461,9 +462,10 @@ export async function saveLetter(db: Database, requestId: string, letter: string
 
 /**
  * Sends the letter: it becomes a reply the owner can read, the request says "Decision made" and the
- * decision clock stops, all together or not at all. False when someone changed or sent it first.
+ * decision clock stops, all together or not at all. Returns the decision's id, or null when someone
+ * changed or sent it first.
  */
-export async function sendLetter(db: Database, pack: Pack, requestId: string, letter: string, seen: number, actor: string, now: Date): Promise<boolean> {
+export async function sendLetter(db: Database, pack: Pack, requestId: string, letter: string, seen: number, actor: string, now: Date): Promise<number | null> {
   const at = stamp(now);
   const day = dayOf(timeZoneOf(pack), at);
   // Every line looks for the decision as this person saw it, not yet sent. The last one marks it sent.
@@ -479,8 +481,18 @@ export async function sendLetter(db: Database, pack: Pack, requestId: string, le
     db.prepare(`UPDATE review_decisions SET letter = ?, sent_at = ?, sent_by = ?, revision = revision + 1, updated_at = ?, updated_by = ?
       WHERE replaced_at IS NULL AND request_id IN (SELECT id ${UNSENT}) RETURNING id`).bind(letter, at, actor, at, actor, requestId, seen),
   ];
-  const results = await db.batch(statements);
-  return results[results.length - 1].results.length > 0;
+  const results = await db.batch<{ id: number }>(statements);
+  return results[results.length - 1].results[0]?.id ?? null;
+}
+
+/** Notes on the decision itself whether its letter's email went out, so the page never takes another email for it. */
+export async function noteEmailed(db: Database, id: number, ok: boolean): Promise<void> {
+  await db.prepare('UPDATE review_decisions SET emailed = ? WHERE id = ?').bind(ok ? 1 : 0, id).run();
+}
+
+/** Whether the letter for the decision that stands has gone out. */
+export async function letterSent(db: Database, requestId: string): Promise<boolean> {
+  return Boolean(await db.prepare('SELECT 1 AS yes FROM review_decisions WHERE request_id = ? AND replaced_at IS NULL AND sent_at IS NOT NULL').bind(requestId).first());
 }
 
 /** Takes a request up again. The old decision stays on the record as replaced, and a new one can be written. */
@@ -496,13 +508,15 @@ export async function reopenDecision(db: Database, requestId: string, why: strin
   return results[results.length - 1].results.length > 0;
 }
 
-/** The day the approved work was finished, or null to take it back. Works after the request is closed too. False when no approval stands. */
-export async function setFinished(db: Database, requestId: string, day: string | null, actor: string, now: Date): Promise<boolean> {
+/** The day the approved work was finished, or null to take it back. Works after the request is closed too. False when the approval isn't the one this person was looking at. */
+export async function setFinished(db: Database, requestId: string, day: string | null, seen: number, actor: string, now: Date): Promise<boolean> {
   const at = stamp(now);
-  return savedAll(db, [
-    db.prepare("UPDATE review_decisions SET finished_on = ?, updated_at = ?, updated_by = ? WHERE request_id = ? AND replaced_at IS NULL AND sent_at IS NOT NULL AND outcome <> 'denied' RETURNING id").bind(day, at, actor, requestId),
-    auditIf(db, at, actor, day ? 'finished' : 'not-finished', `FROM requests WHERE id = ? AND ${SENT}`, requestId),
+  const approval = "request_id = ? AND replaced_at IS NULL AND sent_at IS NOT NULL AND outcome <> 'denied' AND revision = ?";
+  const [, { results }] = await db.batch([
+    auditIf(db, at, actor, day ? 'finished' : 'not-finished', `FROM requests WHERE id IN (SELECT request_id FROM review_decisions WHERE ${approval})`, requestId, seen),
+    db.prepare(`UPDATE review_decisions SET finished_on = ?, revision = revision + 1, updated_at = ?, updated_by = ? WHERE ${approval} RETURNING id`).bind(day, at, actor, requestId, seen),
   ]);
+  return results.length > 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -510,7 +524,7 @@ export async function setFinished(db: Database, requestId: string, day: string |
 
 /** Decisions that stand and that owners were told about, with the ones entered from old papers, newest first. */
 export async function pastDecisions(db: Database): Promise<DecisionRow[]> {
-  return (await db.prepare('SELECT * FROM review_decisions WHERE replaced_at IS NULL AND (request_id IS NULL OR sent_at IS NOT NULL) ORDER BY decided_on DESC, id DESC LIMIT 1000').all<DecisionRow>()).results;
+  return (await db.prepare('SELECT * FROM review_decisions WHERE replaced_at IS NULL AND (request_id IS NULL OR sent_at IS NOT NULL) ORDER BY decided_on DESC, id DESC').all<DecisionRow>()).results;
 }
 
 /** A decision entered from old papers. One that came from a request is on the request's review. */
@@ -567,7 +581,7 @@ export function sameHome(a: string | null, b: string | null): boolean {
 /** Other architectural requests from the same home. */
 export async function othersAt(db: Database, req: Pick<RequestRow, 'id' | 'where_text'>): Promise<Array<Pick<RequestRow, 'id' | 'title' | 'status' | 'created_at' | 'where_text'>>> {
   if (!req.where_text || !homeKey(req.where_text)) return [];
-  const { results } = await db.prepare("SELECT id, title, status, created_at, where_text FROM requests WHERE kind = 'architectural' AND id <> ? AND where_text IS NOT NULL ORDER BY created_at DESC LIMIT 1000").bind(req.id).all<Pick<RequestRow, 'id' | 'title' | 'status' | 'created_at' | 'where_text'>>();
+  const { results } = await db.prepare("SELECT id, title, status, created_at, where_text FROM requests WHERE kind = 'architectural' AND id <> ? AND where_text IS NOT NULL ORDER BY created_at DESC").bind(req.id).all<Pick<RequestRow, 'id' | 'title' | 'status' | 'created_at' | 'where_text'>>();
   return results.filter((r) => sameHome(r.where_text, req.where_text));
 }
 

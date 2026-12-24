@@ -8,11 +8,11 @@ import type { Pack } from './types.ts';
 import { dayOf, isDay, today } from './clocks.ts';
 import { toCsv } from './csv.ts';
 import { filesFor } from './files.ts';
-import { emailsFor, noticeUpdate, requesterAddress, type Notices } from './notices.ts';
+import { noticeUpdate, requesterAddress, type Notices } from './notices.ts';
 import { applyStaffAction, clocksFor, eventsFor, findById, timeZoneOf } from './requests.ts';
 import { firstRead } from './review-ai.ts';
 import {
-  BEFORE_LETTER, changedChecks, changeOptions, checksOf, decisionsOf, decisionTable, draftLetter, earlierDecision, factsOf, itemsFor, lastFromSender, limitsFor, othersAt, pastDecisions, readDecision, removeEarlier, reopenDecision,
+  BEFORE_LETTER, changedChecks, changeOptions, checksOf, decisionsOf, decisionTable, draftLetter, earlierDecision, factsOf, itemsFor, lastFromSender, limitsFor, noteEmailed, othersAt, pastDecisions, readDecision, removeEarlier, reopenDecision,
   REVIEW_MAX, reviewOf, reviewQueue, saveChecks, saveDecision, saveEarlier, saveFirstRead, saveLetter, saveView, searchDecisions, sendLetter, setFacts, setFinished, viewsOf, VIEWS, type ReviewRow, type View,
 } from './reviews.ts';
 import { DECISIONS, decisionsPage, DONE, earlierPage, letterPage, reviewHref, reviewPage, REVIEWS, reviewsPage, type DoneKey, type FirstReadView, type ReviewView, type StepId } from './pages-reviews.ts';
@@ -86,14 +86,12 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
     const review = await reviewOf(db, id);
     const events = await eventsFor(db, id, false);
     const decisions = await decisionsOf(db, id);
-    const sentAt = decisions[0]?.replaced_at ? null : decisions[0]?.sent_at;
     const to = tools.notices?.requester ? await requesterAddress(db, fresh) : null;
-    const since = sentAt ? (await emailsFor(db, id)).filter((r) => r.kind === 'update' && r.at >= sentAt) : [];
     return http.page(
       reviewPage(pack, {
         staff: user.who, canAct: user.canAct, req: fresh, events, clocks: await clocksFor(db, id), files: await filesFor(db, id), facts: factsOf(pack, fresh, review), review,
         checks: await checksOf(db, id), views: await viewsOf(db, id), decisions, past: await pastDecisions(db), others: await othersAt(db, fresh), lastPiece: lastFromSender(pack, fresh, events),
-        mail: to ? { to } : { none: tools.notices?.requester ? 'no-address' : 'off' }, mailed: since.length ? Boolean(since[0].ok) : null, read: readOf(review), ai: Boolean(tools.ai), ...more,
+        mail: to ? { to } : { none: tools.notices?.requester ? 'no-address' : 'off' }, read: readOf(review), ai: Boolean(tools.ai), ...more,
       }),
       status,
     );
@@ -117,7 +115,7 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
   if (action === 'finish') {
     const on = text('day');
     if (on && (!isDay(on) || on > day)) return wrong('letter', ["Give the day the work was finished. It can't be in the future."]);
-    return (await setFinished(db, id, on || null, user.who, now)) ? saved('finished') : wrong('letter', [STALE], {}, 409);
+    return (await setFinished(db, id, on || null, seen, user.who, now)) ? saved('finished') : wrong('letter', [STALE], {}, 409);
   }
   if (req.status === 'closed') return wrong('about', ['This request is closed, so nothing was saved. Open it again on its request page first.'], {}, 409);
   const facts = factsOf(pack, req, await reviewOf(db, id));
@@ -168,7 +166,8 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
     case 'read': {
       if (!tools.ai) return wrong('rules', ["The AI isn't turned on for this site."], {}, 503);
       const items = [...itemsFor(pack.reviews!.rules, facts), ...itemsFor(pack.reviews!.complete, facts)];
-      const read = await firstRead({ db, ai: tools.ai, model: tools.model, pack }, req, facts, items, limitsFor(pack, facts.changes));
+      const later = (await eventsFor(db, id, false)).filter((ev) => ev.actor === 'requester' && ev.kind === 'message').map((ev) => ev.detail || '');
+      const read = await firstRead({ db, ai: tools.ai, model: tools.model, pack }, { req, facts, later, items, limits: limitsFor(pack, facts.changes) });
       // Counts only: never the request or what came back.
       tools.log({ event: 'review-read', status: read.status, sources: read.sources.length, neurons: Math.round(read.neurons * 10) / 10 });
       if (read.status === 'no-rules') return wrong('rules', ['No rules were found for it to read. Say what kind of change it is, or check that the documents are loaded.']);
@@ -197,9 +196,11 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
       if (!words) return wrong('letter', ['The letter is empty.'], { text: draftLetter(pack, req, standing, day) });
       if (words.length > REVIEW_MAX.letter) return wrong('letter', [`Keep the letter under ${REVIEW_MAX.letter.toLocaleString('en-US')} characters.`], { text: words });
       if (form.get('step') === 'save') return (await saveLetter(db, id, words, seen, user.who, now)) ? saved('letter') : wrong('letter', [STALE], { lost: words }, 409);
-      if (!(await sendLetter(db, pack, id, words, seen, user.who, now))) return wrong('letter', [STALE], { lost: words }, 409);
+      const told = await sendLetter(db, pack, id, words, seen, user.who, now);
+      if (told === null) return wrong('letter', [STALE], { lost: words }, 409);
       // Waited for, so the page can say whether the owner has it by email or needs it on paper.
-      if (tools.notices?.requester) await noticeUpdate(db, tools.notices, id, { kind: 'decision', text: words });
+      const emailed = tools.notices?.requester ? await noticeUpdate(db, tools.notices, id, { kind: 'decision', text: words }) : null;
+      if (emailed !== null) await noteEmailed(db, told, emailed);
       return saved('sent');
     }
     default:

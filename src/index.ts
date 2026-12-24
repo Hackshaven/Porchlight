@@ -15,6 +15,7 @@ import { fieldOf, formForKind, generalSpot, SPOT_PROBLEM, waitingFor } from './f
 import { receiveEmail, type InboundMessage } from './intake-email.ts';
 import { boardCalendarFile, boardRoutes, ICS_TYPE, type BoardHttp } from './board-routes.ts';
 import { isReviewPath, reviewRoutes } from './review-routes.ts';
+import { BEFORE_LETTER, letterSent } from './reviews.ts';
 import {
   addRequesterMessage,
   applyStaffAction,
@@ -985,7 +986,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
         else if ((action === 'board-only' || action === 'share') && !user.requestsOnly) a = { action };
         else if (action === 'stop-clock') a = { action, clockId: Number(form.get('clock')) };
         const before = a?.action === 'status' ? (await findById(env.DB, id, user.requestsOnly))?.status : undefined;
-        if (!problem) problem = a ? (await applyStaffAction(env.DB, pack, id, staff, a, new Date(), user.requestsOnly)) || '' : 'Unknown action.';
+        if (!problem) problem = a ? (await applyStaffAction(env.DB, pack, id, staff, a, new Date(), user.requestsOnly, a.action === 'start-clock' ? BEFORE_LETTER : undefined)) || '' : 'Unknown action.';
         if (!problem && a && notices?.requester) {
           // Tell the sender about what they can see: replies, status changes and a started clock.
           const change: Change | null =
@@ -1006,7 +1007,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       const req = await findById(env.DB, id, user.requestsOnly);
       if (!req) return privateHtml(notFound(pack), 404);
       const requester = req.opened_by ? await requesterSummary(env.DB, req.opened_by) : null;
-      return staffHtml(pack, deskRequest(pack, staff, req, events, clocks, problem, user.canAct, requester, emails, files, place, { requestsOnly: user.requestsOnly, sharedNotes: Boolean(env.REQUEST_STAFF_EMAILS?.trim()) }), problem ? 422 : 200);
+      return staffHtml(pack, deskRequest(pack, staff, req, events, clocks, problem, user.canAct, requester, emails, files, place, { requestsOnly: user.requestsOnly, sharedNotes: Boolean(env.REQUEST_STAFF_EMAILS?.trim()), told: await letterSent(env.DB, id) }), problem ? 422 : 200);
     }
     return privateHtml(notFound(pack), 404);
   }
