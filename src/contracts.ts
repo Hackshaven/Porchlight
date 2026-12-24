@@ -242,7 +242,8 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 function comesAfter(c: VendorContract, all: VendorContract[]): VendorContract | null {
   const later = all.filter((o) => {
     if (o.id === c.id || !same(o.service, c.service)) return false;
-    if (!c.ends_on) return Boolean(o.starts_on && c.starts_on && o.starts_on > c.starts_on);
+    // With no end known, only the same vendor's newer one replaces it. Two vendors may both be at work.
+    if (!c.ends_on) return Boolean(same(o.vendor, c.vendor) && o.starts_on && c.starts_on && o.starts_on > c.starts_on);
     if (o.starts_on) return o.starts_on >= dueDate(c.ends_on, -OVERLAP, 'calendar') && o.starts_on > (c.starts_on || '');
     return Boolean(o.ends_on && o.ends_on > c.ends_on);
   });

@@ -75,6 +75,7 @@ test('contracts for the same thing follow each other, and overlapping ones do no
   const old = contract({ service: 'Pond', starts_on: '2024-01-01' });
   const newer = contract({ service: 'Pond', starts_on: '2026-01-01' });
   assert.deepEqual(contractViews([old, newer], '2026-06-01').map((v) => v.phase), ['ended', 'current']);
+  assert.deepEqual(contractViews([old, { ...newer, vendor: 'Meadow Crew' }], '2026-06-01').map((v) => v.phase), ['current', 'current'], 'another vendor may work beside it');
   const groups = contractGroups(contractViews([nextWinter, old, winter, newer], '2026-06-01'), '2026-06-01');
   assert.deepEqual(groups.map((g) => g.views.map((v) => v.contract.id)), [[winter.id, nextWinter.id], [old.id, newer.id]]);
 });
