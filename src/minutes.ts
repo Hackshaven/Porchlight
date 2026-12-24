@@ -159,7 +159,7 @@ const cite = (named: number[], parts: Part[]) => {
   return `[${runs.map(partName).join(', ')}]`;
 };
 /** Where a line came from in the recording, for the person checking it. Finished minutes leave these out. */
-const PLACE = /\s*\[(?:From )?(?:\d{1,3}(?::\d\d){1,2}|Part \d+)[^\]]*\]/gi;
+export const PLACE = /\s*\[(?:From )?(?:\d{1,3}(?::\d\d){1,2}|Part \d+)[^\]]*\]/gi;
 export const withoutPlaces = (text: string) => text.replace(PLACE, '').replace(/[ \t]+([.,;:])/g, '$1');
 
 /** Minutes call an owner "an owner", so a mark for something taken out doesn't belong in them. */

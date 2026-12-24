@@ -14,6 +14,7 @@ import {
   addMinutes, approveMinutes, cleanParts, DETAIL_KEYS, draftMinutes, followUps, getMinutes, listMinutes, meetingFor, minutesOutline, minutesTopics, MINUTES_MAX, namesIn, nameSpeakers, removeMinutes, reopenMinutes, saveMinutes, unnamedSpeakers, withoutPlaces,
   type FollowUp, type MinutesDetails, type MinutesRow,
 } from './minutes.ts';
+import { CHECK_STEPS, clearCheck, openChecks, type CheckStep } from './minutes-checks.ts';
 import { CHECK, PACKET_MAX } from './packets.ts';
 import type { BoardContext } from './pages-board.ts';
 import {
@@ -149,7 +150,7 @@ async function followUpLinks(db: Database, m: MinutesRow, meeting: BoardItem | n
   });
 }
 
-async function oneMinutes(form: FormData | null, url: URL, id: number, db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, now: Date): Promise<Response> {
+async function oneMinutes(form: FormData | null, url: URL, id: number, db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, now: Date, tries = 3): Promise<Response> {
   const m = await getMinutes(db, id);
   if (!m) return http.notFound();
   const item = await getItem(db, 'date', m.meeting_id);
@@ -168,7 +169,7 @@ async function oneMinutes(form: FormData | null, url: URL, id: number, db: Datab
   const problem = (text: string, status: number, typed?: MinutesView['typed']) => show({ problems: [text], typed }, status);
   if (!form) {
     const has = (k: string) => url.searchParams.has(k);
-    return show({ fresh: has('checked') || has('approved'), notice: has('saved') ? 'Saved as a draft.' : has('open') ? 'Open for a correction.' : has('usual') ? USUAL_WROTE : '' });
+    return show({ fresh: has('checked') || has('approved'), done: CHECK_STEPS.find((s) => s === url.searchParams.get('done')), notice: has('saved') ? 'Saved as a draft.' : has('open') ? 'Open for a correction.' : has('usual') ? USUAL_WROTE : '' });
   }
   const seen = Number(field(form, 'seen'));
   const action = field(form, 'form-action');
@@ -189,11 +190,31 @@ async function oneMinutes(form: FormData | null, url: URL, id: number, db: Datab
     if (http.files) await removeRecording(db, http.files, m.meeting_id, ctx.staff, now).catch(() => {});
     return http.redirect(`${minutesHref(id)}?approved=1`);
   }
+  if (CHECK_STEPS.includes(action as CheckStep)) {
+    const step = action as CheckStep;
+    const typed = { words: field(form, 'words').slice(0, 4000), who: field(form, 'who'), kind: field(form, 'kind') };
+    // What someone typed comes back with every answer that didn't save it, in its card or beside the draft.
+    const not = (text: string, status: number, at: number | null) => show({ problems: [text], typedCheck: { ...typed, at, step } }, status);
+    if (m.status !== 'draft') return not('Someone already marked these minutes checked, so nothing was changed.', 409, null);
+    const line = { at: Number(field(form, 'at')), raw: field(form, 'was'), topic: field(form, 'under'), twin: field(form, 'twin') === '1' };
+    const next = clearCheck(m.text, line, seen === m.revision, step, typed);
+    if ('problem' in next) return not(next.problem, next.at === null ? 409 : 422, next.at);
+    if (!hasLines(next.text)) return not('That would leave the minutes with no lines. Delete them instead, or add a line first.', 422, line.at);
+    if (next.text !== m.text && !(await saveMinutes(db, id, { details: m.details, text: next.text }, false, m.revision, ctx.staff, now))) {
+      // Someone saved in the moment between. The choice is about one line, so try it on their version.
+      return tries > 1 ? oneMinutes(form, url, id, db, pack, ctx, http, now, tries - 1) : not(`${stale} Try again.`, 409, null);
+    }
+    return http.redirect(`${minutesHref(id)}?done=${step}#h-checks`);
+  }
   if (action !== 'save' && action !== 'check') return http.refused(400, 'That form could not be read.');
-  const typed = { details: readDetails(form), text: field(form, 'text').trim().slice(0, MINUTES_MAX) };
+  // The last step sends no text: it's about the minutes as they are.
+  const typed = form.has('text') ? { details: readDetails(form), text: field(form, 'text').trim().slice(0, MINUTES_MAX) } : { details: m.details, text: m.text };
   if (!hasLines(typed.text)) return problem('Write at least one line.', 422, typed);
   const notes = typed.text.match(CHECK)?.length || 0;
-  if (action === 'check' && notes) return problem(`${notes} [check: …] note${notes === 1 ? ' is' : 's are'} still in the text. Check ${notes === 1 ? 'that part' : 'those parts'} in the transcript or the recording, fix the line if it's wrong, and take the note out.`, 422, typed);
+  if (action === 'check' && notes) {
+    const lines = openChecks(typed.text).length;
+    return problem(`${lines} line${lines === 1 ? ' still has' : 's still have'} something to check. Go through ${lines === 1 ? 'it' : 'them'} first.`, 422, form.has('text') ? typed : undefined);
+  }
   if (!(await saveMinutes(db, id, typed, action === 'check', seen, ctx.staff, now))) return problem(`${stale} Your wording is still in the box below: compare it with theirs above, then save again.`, 409, typed);
   return http.redirect(`${minutesHref(id)}?${action === 'check' ? 'checked' : 'saved'}=1`);
 }
