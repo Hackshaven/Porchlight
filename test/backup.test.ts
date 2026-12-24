@@ -49,7 +49,7 @@ test('a backup keeps every table, except what fills itself again', async () => {
   const db = testDatabase();
   const seen: string[] = [];
   await backup(async (statements) => {
-    seen.push(...statements.flatMap((s) => /COUNT\(\*\).*FROM "(.+)"/.exec(s)?.[1] ?? []));
+    seen.push(...statements.flatMap((s) => /MAX\(rowid\).*FROM "(.+)"/.exec(s)?.[1] ?? []));
     return ask(db)(statements);
   });
   const all = (await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>()).results.map((t) => t.name);
@@ -58,17 +58,38 @@ test('a backup keeps every table, except what fills itself again', async () => {
   assert.deepEqual(left.sort(), ['sessions', 'signin_attempts', 'weather_days', 'weather_facts']);
 });
 
-test('a table longer than one page is read to its end, and what comes in meanwhile is left out whole', async () => {
+test('a table longer than one page is read to its end', async () => {
   const db = testDatabase();
   for (let i = 0; i < 620; i++) await db.prepare("INSERT INTO people (id, email) VALUES (?, ?)").bind(`p${i}`, `p${i}@example.org`).run();
-  let calls = 0;
+  assert.equal((await backup(ask(db))).rows.people, 620);
+});
+
+test('a save in the middle of a copy is in it whole, never in part', async () => {
+  const db = testDatabase();
+  db.exec("INSERT INTO answers (id, created_at, updated_at) VALUES ('gate', '2026-12-01', '2026-12-01')");
+  let saved = false;
   const copy = await backup(async (statements) => {
     const answer = await ask(db)(statements);
-    if (statements.some((s) => s.includes('COUNT(*)')) && !calls++) await db.prepare("INSERT INTO people (id, email) VALUES ('late', 'late@example.org')").run();
+    // Right after the size of each table is read, staff publish a new version of an answer.
+    if (!saved && statements.some((s) => s.includes('MAX(rowid)'))) {
+      saved = true;
+      db.exec(`INSERT INTO answer_versions (id, answer_id, save_id, question, topic, body, how, at, actor) VALUES (9, 'gate', 's', 'Who opens the gate?', 'Home', 'The manager.', 'typed', '2026-12-02', 'desk@example.org');
+        UPDATE answers SET live_version = 9 WHERE id = 'gate'`);
+    }
     return answer;
   });
-  assert.equal(copy.rows.people, 620);
-  assert.doesNotMatch(copy.sql, /late@example\.org/);
+  assert.match(copy.sql, /INSERT INTO "answers" .* 'gate', 9,/);
+  assert.equal(copy.rows.answer_versions, 1, 'the version the answer points at is there too');
+});
+
+test('records that never hold still are not saved as a copy', async () => {
+  const db = testDatabase();
+  let n = 0;
+  const busy = backup(async (statements) => {
+    db.exec(`INSERT INTO people (id, email) VALUES ('p${++n}', 'p${n}@example.org')`);
+    return ask(db)(statements);
+  });
+  await assert.rejects(busy, /kept changing/);
 });
 
 test('no statement in a backup is longer than D1 takes', () => {

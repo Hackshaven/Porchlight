@@ -7,7 +7,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(import.meta.dirname, '..');
@@ -46,7 +46,9 @@ export function problems(target: string, c: Partial<NewCommunity>, laws: string[
     }
   }
   const inside = relative(root, target);
-  if (!inside.startsWith('..')) out.push(`${target} is inside this public repository. Put it beside it, such as ../my-settings`);
+  // Another drive on Windows gives a whole path back. A folder can also be named "..settings".
+  const outside = inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside);
+  if (!outside) out.push(`${target} is inside this public repository. Put it beside it, such as ../my-settings`);
   // A new repository cloned from GitHub has only a .git folder and is a fine place.
   else if (existsSync(target) && (!statSync(target).isDirectory() || readdirSync(target).some((f) => f !== '.git'))) out.push(`${target} already has something in it`);
   return out;

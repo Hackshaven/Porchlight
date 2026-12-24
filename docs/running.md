@@ -118,6 +118,7 @@ The app's log says what happened and never who: no names, addresses or text.
 
 ## Turning it off
 
+- **Right now:** open the Worker in Cloudflare and remove the address from its domains. Everything closes at once, calendar links and other public paths included, and the records stay. The next merge puts the address back.
 - **For a while:** take `routes` out of `wrangler.jsonc` and merge, then open the Worker in Cloudflare and remove the address from its domains if it's still there. The records stay.
 - **For good:** make a backup, give the board its records, then delete the Worker, the database and the bucket in Cloudflare. A deleted database can't be brought back after a week. Keep what your records policy says to keep.
 

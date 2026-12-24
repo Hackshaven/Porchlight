@@ -73,8 +73,22 @@ export interface Backup {
   files: string[];
 }
 
-/** Reads every record. `now` goes in the first line of the file. */
+// Someone can save something between two reads, such as an answer after its versions were read. A copy
+// counts only once the next one is the same, so it's how the records stood at one moment.
+const TRIES = 5;
+
+/** Reads every record, until two reads in a row agree. `now` goes in the first line of the file. */
 export async function backup(query: Query, now = new Date()): Promise<Backup> {
+  let before = await readAll(query, now);
+  for (let i = 1; i < TRIES; i++) {
+    const again = await readAll(query, now);
+    if (again.sql === before.sql) return again;
+    before = again;
+  }
+  throw new Error("The records kept changing while they were being copied, so nothing was saved. Try again when the site is quieter.");
+}
+
+async function readAll(query: Query, now: Date): Promise<Backup> {
   const [tables, applied] = await query([
     "SELECT name FROM sqlite_master WHERE type = 'table' AND sql NOT LIKE 'CREATE VIRTUAL%' ORDER BY rowid",
     "SELECT name FROM sqlite_master WHERE name = 'd1_migrations'",
@@ -82,8 +96,7 @@ export async function backup(query: Query, now = new Date()): Promise<Backup> {
   const last = applied.length ? (await query(['SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1']))[0][0]?.name : undefined;
   const names = tables.map((t) => String(t.name)).filter((t) => !SKIP.test(t));
 
-  // Counted all at once, so a request that comes in halfway is left out whole.
-  const sizes = await query(names.map((t) => `SELECT COUNT(*) AS n, MAX(rowid) AS top FROM ${name(t)}`));
+  const sizes = await query(names.map((t) => `SELECT MAX(rowid) AS top FROM ${name(t)}`));
   const page = (t: string, after: number, top: number) => `SELECT rowid AS rowid, * FROM ${name(t)} WHERE rowid > ${after} AND rowid <= ${top} ORDER BY rowid LIMIT ${PAGE}`;
   const found = new Map<string, Row[]>(names.map((t) => [t, []]));
   let left = names.map((t, i) => ({ t, after: -1, top: Number(sizes[i][0].top ?? -1) })).filter((x) => x.top >= 0);

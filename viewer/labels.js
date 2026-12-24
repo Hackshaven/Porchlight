@@ -14,13 +14,15 @@ import { area, isOn, layers, now } from './state.js';
 
 /** A numbered pin, with a thin line from it down to the ground at (x, y). */
 export function pin(at, x, y, { color = '#555555', text, label, f, open }) {
+  // A map file can hold a number where a name goes.
+  const words = String(label);
   const dot = el('i');
   dot.style.background = color;
   const sign = el('span', { textContent: text });
   sign.style.color = inkOn(color);
   const m = el('button', { className: 'dot', type: 'button' }, dot, sign);
   // The number on the pin is part of its name, so someone can say what they see.
-  m.setAttribute('aria-label', label.startsWith(`${text}.`) ? label : `${text}. ${label}`);
+  m.setAttribute('aria-label', words.startsWith(`${text}.`) ? words : `${text}. ${words}`);
   m.at = at;
   m.f = f;
   m.onclick = () => {

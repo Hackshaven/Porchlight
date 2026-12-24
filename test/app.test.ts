@@ -143,6 +143,11 @@ test('a pack with nothing on who fixes what has no page, menu item or tile for i
   const home = await (await get('/', bare)).text();
   assert.doesNotMatch(home, /Who fixes this/);
   assert.match(home, /href="\/faq"/);
+  // An empty list is as good as no file.
+  const empty = { ...built, maintenance: { ...built.maintenance!, parts: [] } };
+  assert.equal((await get('/explorer', empty)).status, 404);
+  assert.doesNotMatch(await (await get('/ask', empty)).text(), /href="\/explorer/);
+  assert.match(await (await get('/ask')).text(), /href="\/explorer/);
   assert.equal((await get('/explorer')).status, 200);
 });
 

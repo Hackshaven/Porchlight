@@ -19,9 +19,9 @@ const STYLE = `<style>
 .demobar .side .btn{min-height:44px}
 .demobar form{margin:4px 0}
 .pkg td:first-child,.pkg th[scope=row]{white-space:nowrap}
-.pkg td a,.pkg th a{display:flex;align-items:center;min-height:28px}
+.pkg td a,.pkg th a{display:flex;align-items:center;min-height:44px}
 @media (max-width:820px){.demobar{font-size:14px}.demobar p{margin:4px 0;line-height:1.4}.demobar .wrap{padding-top:4px;padding-bottom:0}.demobar .side .wrap{padding-bottom:4px}}
-@media (max-width:820px){.pkg td:first-child,.pkg th[scope=row]{white-space:normal}.pkg td a,.pkg th a{min-height:44px}.pkg table{min-width:680px}}
+@media (max-width:820px){.pkg td:first-child,.pkg th[scope=row]{white-space:normal}.pkg table{min-width:680px}}
 </style>`;
 
 /** Puts the demo bar at the top of a page. `side` is safe HTML about this page, if there is something to say. */

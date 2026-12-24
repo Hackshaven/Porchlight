@@ -52,7 +52,8 @@ test('a new folder says what is wrong before it makes anything', inTemp((dir) =>
   assert.equal(problems(target, {}, ['us-co']).length, 3);
   assert.match(problems(target, { ...maple, law: 'us-zz' }, ['us-co'])[0], /isn't in packs\/law \(us-co\)/);
   assert.match(problems(target, { ...maple, timeZone: 'Mountain' }, ['us-co'])[0], /isn't a time zone/);
-  assert.match(problems(join(root, 'my-settings'), maple, ['us-co'])[0], /inside this public repository/);
+  for (const name of ['my-settings', '..settings', 'packs/mine', '.']) assert.match(problems(join(root, name), maple, ['us-co'])[0], /inside this public repository/, name);
+  assert.deepEqual(problems(join(root, '..', 'no-such-settings'), maple, ['us-co']), []);
 
   mkdirSync(join(target, '.git'), { recursive: true });
   assert.deepEqual(problems(target, maple, ['us-co']), [], 'a new repository is a fine place');
