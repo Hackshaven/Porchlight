@@ -228,9 +228,9 @@ export async function noticeRequesterMessage(db: Database, n: Notices, req: Requ
   await deliver(db, n, req.id, 'staff-message', staff, mail);
 }
 
-export type Change = { kind: 'reply'; text: string } | { kind: 'status'; status: Status } | { kind: 'clock' };
+export type Change = { kind: 'reply'; text: string } | { kind: 'decision'; text: string } | { kind: 'status'; status: Status } | { kind: 'clock' };
 
-/** Staff replied, changed the status or started the decision clock: tell the sender. */
+/** Staff replied, sent a decision, changed the status or started the decision clock: tell the sender. */
 export async function noticeUpdate(db: Database, n: Notices, requestId: string, change: Change): Promise<void> {
   if (!n.requester) return;
   const req = await db.prepare('SELECT * FROM requests WHERE id = ?').bind(requestId).first<RequestRow>();
@@ -240,6 +240,8 @@ export async function noticeUpdate(db: Database, n: Notices, requestId: string, 
   const blocks: Block[] = [];
   if (change.kind === 'reply') {
     blocks.push(`${n.site} replied to your request ${req.id}:`, { quote: change.text });
+  } else if (change.kind === 'decision') {
+    blocks.push(`There is a decision on your request ${req.id}:`, { quote: change.text });
   } else if (change.kind === 'status') {
     blocks.push(`Your request ${req.id} is now: ${STATUSES[change.status]}.`);
   } else {
@@ -256,7 +258,7 @@ export async function noticeUpdate(db: Database, n: Notices, requestId: string, 
       : 'To see the whole request or answer, open the private link from your first email about it.',
     noReplies,
   );
-  const subject = change.kind === 'status' && change.status === 'closed' ? `Your request ${req.id} is closed` : `Update on your request ${req.id}`;
+  const subject = change.kind === 'decision' ? `The decision on your request ${req.id}` : change.kind === 'status' && change.status === 'closed' ? `Your request ${req.id} is closed` : `Update on your request ${req.id}`;
   await deliver(db, n, req.id, 'update', [to], compose(n, subject, blocks));
 }
 

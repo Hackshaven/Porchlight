@@ -14,6 +14,7 @@ import { deskFormRoutes, FORM_PATH, formRoutes, type FormHttp, type Sending } fr
 import { fieldOf, formForKind, generalSpot, SPOT_PROBLEM, waitingFor } from './forms.ts';
 import { receiveEmail, type InboundMessage } from './intake-email.ts';
 import { boardCalendarFile, boardRoutes, ICS_TYPE, type BoardHttp } from './board-routes.ts';
+import { isReviewPath, reviewRoutes } from './review-routes.ts';
 import {
   addRequesterMessage,
   applyStaffAction,
@@ -901,6 +902,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     }
     if (pack.forms && (path === '/desk/forms' || path.startsWith('/desk/forms/'))) return deskFormRoutes(request, url, path, env.DB, pack, user, formHttp(pack, env));
     if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return deskAnswerRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), { ai: env.AI, model: env.AI_MODEL, log });
+    if (pack.reviews && isReviewPath(path)) return reviewRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), { ai: env.AI, model: env.AI_MODEL, notices, later, log });
     if (path === '/desk' && !isPost) {
       const show = url.searchParams.get('show') === 'closed' ? 'closed' : 'open';
       return privateHtml(desk(pack, staff, await listForDesk(env.DB, show, user.requestsOnly), show, Boolean(pack.community.signIn), user.requestsOnly));

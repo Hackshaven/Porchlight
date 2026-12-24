@@ -266,6 +266,20 @@ export interface LawPack {
   asOf: string;
   clocks: LawClock[];
   notes?: string[];
+  /** What the law keeps an association from refusing, from limits.json. Shown on the review screen (docs/reviews.md). */
+  limits?: LawLimit[];
+  /** The day the limits were last checked at the source. */
+  limitsChecked?: string;
+}
+
+/** One limit in a law pack, in plain words, with where to read it. */
+export interface LawLimit {
+  /** What it's about, such as "ev". A community's reviews.json says which kinds of change that is. "any" is for every request. */
+  topic: string;
+  label: string;
+  text: string;
+  citation: string;
+  url: string;
 }
 
 /** What a library document is, for grouping on the Documents page. */
@@ -492,10 +506,46 @@ export interface FormsPack {
   forms: FormDef[];
 }
 
+/** One line of a reviewer's checklist. */
+export interface ReviewItem {
+  id: string;
+  /** What to check, as something that's true or not: "It's no taller than five feet". */
+  label: string;
+  hint?: string;
+  /** The kinds of change it's for: answers from the request form's subject question. Leave out for every request. */
+  for?: string[];
+  /** The kinds of home it's for, by home type id. Leave out for all. */
+  homes?: string[];
+  /** Where the rule is written. */
+  source?: { label: string; href?: string };
+  /** A question on the request form whose answer helps with this. It's shown beside the line. */
+  field?: string;
+}
+
+/** reviews.json: the review screen for architectural requests. */
+export interface ReviewsPack {
+  /** Who decides, as a letter names them: "the Architectural Committee". */
+  reviewer: string;
+  /** What a reviewer should know first. May hold links. */
+  note?: string;
+  /** How a decision is made: the vote it takes, and what an email vote needs. May hold links. */
+  voting?: string;
+  /** What a complete application has. */
+  complete: ReviewItem[];
+  /** What the rules ask of the change itself. */
+  rules: ReviewItem[];
+  /** Which kinds of change each topic in the law pack's limits is about. */
+  law?: Record<string, string[]>;
+  /** Paragraphs for the end of a decision letter. May hold links. */
+  letter?: { approved?: string; denied?: string };
+}
+
 export interface Pack {
   community: Community;
   /** The community's forms, when the pack has a forms.json (docs/forms.md). */
   forms?: FormDef[];
+  /** The architectural review screen, when the pack has a reviews.json (docs/reviews.md). */
+  reviews?: ReviewsPack;
   /** The board room, when the pack has a board.json. */
   board?: BoardPack;
   /** Weather in the board room, when the pack has a weather.json. */

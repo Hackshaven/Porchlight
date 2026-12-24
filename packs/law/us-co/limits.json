@@ -1,0 +1,61 @@
+{
+  "checked": "2026-12-23",
+  "limits": [
+    {
+      "topic": "any",
+      "label": "Every decision",
+      "text": "A decision on an owner's application must follow the standards and steps written in the declaration, rules or bylaws, and it can't be arbitrary or capricious.",
+      "citation": "C.R.S. 38-33.3-302(3)(b)",
+      "url": "https://colorado.public.law/statutes/crs_38-33.3-302"
+    },
+    {
+      "topic": "any",
+      "label": "Changes someone needs because of a disability",
+      "text": "An association can't refuse a reasonable modification a person with a disability needs to use their home fully. The federal Fair Housing Act applies too. Ask the association's attorney before saying no.",
+      "citation": "C.R.S. 38-33.3-106.5(1)(g)",
+      "url": "https://colorado.public.law/statutes/crs_38-33.3-106.5"
+    },
+    {
+      "topic": "energy-devices",
+      "label": "Solar panels, wind turbines, geothermal systems and heat pumps",
+      "text": "An association can set reasonable rules for size, place and look, but not ones that raise the cost by more than 10 percent, cut the output or efficiency by more than 10 percent, or make the review last more than 60 days after the application. One that isn't denied or sent back for changes within 60 days counts as approved. A denial has to give its reasons in reasonable detail.",
+      "citation": "C.R.S. 38-30-168",
+      "url": "https://colorado.public.law/statutes/crs_38-30-168"
+    },
+    {
+      "topic": "energy-saving",
+      "label": "Awnings, shutters and other shade, attic and garage fans, evaporative coolers, energy-efficient outdoor lights, retractable clotheslines and heat pumps",
+      "text": "An association can't effectively prohibit these. It can set reasonable rules for size, place and look, after weighing what they do to the price, the running costs and how well the thing works.",
+      "citation": "C.R.S. 38-33.3-106.7",
+      "url": "https://colorado.public.law/statutes/crs_38-33.3-106.7"
+    },
+    {
+      "topic": "landscaping",
+      "label": "Yards that need less water",
+      "text": "An association can't prohibit xeriscape or drought-tolerant plants in a yard the owner looks after. It can have design rules. Detached houses have more protection, for vegetable gardens and for turf that isn't grass in back yards.",
+      "citation": "C.R.S. 38-33.3-106.5(1)(i) and (i.5)",
+      "url": "https://colorado.public.law/statutes/crs_38-33.3-106.5"
+    },
+    {
+      "topic": "fire",
+      "label": "Fire-hardened building materials",
+      "text": "An association can't prohibit them on an owner's property. For fire-hardened fencing it can set reasonable design rules, but not ones that raise the cost by more than 10 percent over other fire-hardened fencing, or a review of more than 60 days. A fence application that isn't denied or sent back within 60 days counts as approved.",
+      "citation": "C.R.S. 38-33.3-106.5(3), from House Bill 24-1091",
+      "url": "https://content.leg.colorado.gov/sites/default/files/2024a_1091_signed.pdf"
+    },
+    {
+      "topic": "ev",
+      "label": "Electric vehicle chargers",
+      "text": "An association can't prohibit a level 1 or level 2 charger an owner pays for in their own home or assigned parking space. It can ask for safety rules that match the building code, and reasonable rules for size, place and look.",
+      "citation": "C.R.S. 38-33.3-106.8",
+      "url": "https://colorado.public.law/statutes/crs_38-33.3-106.8"
+    },
+    {
+      "topic": "antennas",
+      "label": "Satellite dishes up to one meter, and TV antennas",
+      "text": "Federal rules bar an association from delaying, preventing or adding unreasonable cost to one on property the owner alone uses or controls. Clear safety rules are allowed.",
+      "citation": "47 CFR 1.4000",
+      "url": "https://www.law.cornell.edu/cfr/text/47/1.4000"
+    }
+  ]
+}

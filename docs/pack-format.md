@@ -13,6 +13,7 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 | `pages/*.md` | no | Custom pages listed in `community.json` |
 | `library.json` | no | Public documents for the Documents page and its cited search (text goes to the records database, see below) |
 | `forms.json` | no | Forms people fill in online, such as an exterior change request, an RSVP or a poll (see [forms.md](forms.md)) |
+| `reviews.json` | no | Turns on the review screen for architectural requests: what an application needs, the rules to check for each kind of change, and what every decision letter says (see [reviews.md](reviews.md)) |
 | `logo.svg` | no | Square mark shown beside the name in the header (served at `/logo.svg`) |
 | `hero.svg` | no | Wide artwork along the bottom of the home page banner (served at `/hero.svg`) |
 | `art/` | no | Pictures named in `theme.json`, `maintenance.json`, `timeline.json`, `community.json` or a custom page (see [Pictures](#pictures)) |

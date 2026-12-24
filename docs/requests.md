@@ -36,7 +36,7 @@ Someone with a concern about the manager needs a way to raise it that doesn't go
 A clock starts on the event its rule names.
 
 - **Records requests** start the law pack's `records-request` clock when the request arrives (Colorado: 10 business days, C.R.S. 38-33.3-317). Business days skip weekends but not holidays, so the due date can come out early, never late.
-- **Architectural requests** start a decision clock of `community.clocks.architecturalDecisionDays` calendar days only when staff press "Application is complete", because the clock runs from a complete application.
+- **Architectural requests** start a decision clock of `community.clocks.architecturalDecisionDays` calendar days only when staff say the application is complete, because the clock runs from a complete application. With a `reviews.json` in the pack, that happens on the [review screen](reviews.md), which asks what's missing first and lets staff give the day the last piece came in. Without one, or for a requests-only sign-in, the button "Application is complete" is on the request's page and the clock runs from today. Either way, a new or waiting request becomes "Being reviewed".
 
 Deadlines are calendar days in `community.timeZone` (default UTC).
 

@@ -112,6 +112,13 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'me', title: 'Your home', path: '/me', signedIn: true },
   { name: 'form-poll', title: 'A straw poll, signed in', path: '/forms/poll/new-mailbox-kiosks', signedIn: true },
   { name: 'inbox', title: "The demo's emails", path: '/demo/inbox', signedIn: true },
+  { name: 'reviews', title: 'Architectural reviews', path: '/desk/reviews' },
+  { name: 'review', title: 'A review that is ready to decide', path: '/desk/reviews/A-0001' },
+  { name: 'review-missing', title: 'A review with pieces missing', path: '/desk/reviews/A-0002' },
+  { name: 'review-sent', title: 'A review whose letter went out', path: '/desk/reviews/A-0003' },
+  { name: 'review-letter', title: 'A decision letter to print', path: '/desk/reviews/A-0003/letter' },
+  { name: 'review-decisions', title: 'Past architectural decisions', path: '/desk/reviews/decisions' },
+  { name: 'review-earlier', title: 'Add an earlier decision', path: '/desk/reviews/decisions/new' },
 ];
 
 const SIZES = [

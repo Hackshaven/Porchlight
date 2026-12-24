@@ -10,7 +10,7 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSy
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildSync } from 'esbuild';
-import type { FormsPack, LibraryManifest, Pack } from '../src/types.ts';
+import type { FormsPack, LawLimit, LibraryManifest, Pack } from '../src/types.ts';
 import { MAP_HEADERS, type MapManifest } from '../src/map.ts';
 import { buildMap } from '../src/map-build.ts';
 import { svgProblems, validateLibrary, validatePack } from '../src/validate.ts';
@@ -53,9 +53,10 @@ for (const ref of community.pages || []) {
 }
 
 const lawDir = join(root, 'packs', 'law', community.lawPack || '');
-const law = existsSync(join(lawDir, 'clocks.json'))
-  ? (JSON.parse(readFileSync(join(lawDir, 'clocks.json'), 'utf8')) as Pack['law'])
-  : undefined;
+const lawFile = <T>(file: string): T | undefined => (existsSync(join(lawDir, file)) ? (JSON.parse(readFileSync(join(lawDir, file), 'utf8')) as T) : undefined);
+const law = lawFile<NonNullable<Pack['law']>>('clocks.json');
+const limits = lawFile<{ checked: string; limits: LawLimit[] }>('limits.json');
+if (law && limits) Object.assign(law, { limits: limits.limits, limitsChecked: limits.checked });
 
 // Optional artwork. Editors often leave comments, an XML header or a large metadata
 // block in an SVG; none of it is needed to draw, so it is dropped here.
@@ -93,6 +94,7 @@ const pack: Pack = {
   board: readJson('board.json'),
   weather: readJson('weather.json'),
   forms,
+  reviews: readJson('reviews.json'),
   faq: readText(packDir, 'faq.md'),
   pages,
   law,

@@ -188,7 +188,12 @@ export function validatePack(pack: Pack): string[] {
   }
   if (pack.forms !== undefined) errors.push(...formProblems(pack));
 
+  if (pack.reviews !== undefined) errors.push(...reviewProblems(pack));
+
   if (pack.law) {
+    for (const l of pack.law.limits || []) {
+      if (!str(l?.topic) || !str(l.label) || !str(l.text) || !str(l.citation) || !/^https:\/\//.test(String(l.url))) errors.push(`law limit "${l?.label}" needs a topic, a label, text, a citation and an https url`);
+    }
     for (const clock of pack.law.clocks || []) {
       if (!(clock.days > 0) || !str(clock.citation)) errors.push(`law clock "${clock.id}" needs days and a citation`);
     }
@@ -360,6 +365,62 @@ export function formProblems(pack: Pack): string[] {
       continue;
     }
     fieldProblems(f, bad, { parts: Boolean(pack.maintenance?.parts?.length), photos: Boolean(pack.map?.manifest.flat) });
+  }
+  return errors;
+}
+
+/** Checks reviews.json. */
+export function reviewProblems(pack: Pack): string[] {
+  const r = pack.reviews!;
+  if (!isGroup(r)) return ['reviews.json must be a group of settings'];
+  const errors: string[] = [];
+  const words = (name: string, value: unknown, max: number, required = false) => {
+    if (value === undefined && !required) return;
+    if (!str(value) || value.length > max) return void errors.push(`${name} must be words, ${max} characters or fewer`);
+    for (const [, href] of value.matchAll(LINKS)) if (!linkOk(href) && !/^(mailto|tel):/.test(href)) errors.push(`${name} links to "${href}"; use an address on this site such as /library, or https`);
+  };
+  words('reviews.reviewer', r.reviewer, 80, true);
+  words('reviews.note', r.note, 600);
+  words('reviews.voting', r.voting, 600);
+  words('reviews.letter.approved', r.letter?.approved, 1500);
+  words('reviews.letter.denied', r.letter?.denied, 1500);
+  const form = (Array.isArray(pack.forms) ? pack.forms : []).find((f) => f?.kind === 'architectural' && f.becomes === 'request');
+  const questions = (Array.isArray(form?.sections) ? form.sections : []).flatMap((s) => (Array.isArray(s?.fields) ? s.fields : []));
+  const changes = questions.find((q) => q.id === form?.subject)?.options;
+  const types = (pack.community.homeTypes || []).map((t) => t.id);
+  const kinds = (name: string, list: unknown) => {
+    if (!Array.isArray(list) || !list.length || !list.every(str)) errors.push(`${name} must be a list of kinds of change`);
+    else if (!changes) errors.push(`${name} names kinds of change, so forms.json needs an architectural request form whose subject is a choice question`);
+    else for (const c of list) if (!changes.includes(c)) errors.push(`${name} has "${c}", which isn't an answer to "${form!.subject}" on the "${form!.id}" form`);
+  };
+  const seen = new Set<string>();
+  for (const which of ['complete', 'rules'] as const) {
+    const items = r[which];
+    if (!Array.isArray(items) || !items.length) {
+      errors.push(`reviews.${which} must be a list with at least one line`);
+      continue;
+    }
+    for (const i of items) {
+      const name = `reviews.${which} "${i?.id}"`;
+      if (!str(i?.id) || !SLUG.test(i.id)) {
+        errors.push(`${name} needs an id of lower case letters, digits and dashes`);
+        continue;
+      }
+      if (seen.has(i.id)) errors.push(`${name} is listed twice`);
+      seen.add(i.id);
+      words(`${name} label`, i.label, 300, true);
+      words(`${name} hint`, i.hint, 400);
+      if (i.for !== undefined) kinds(`${name} "for"`, i.for);
+      if (i.homes !== undefined && (!Array.isArray(i.homes) || !i.homes.length || !i.homes.every((h) => types.includes(h)))) errors.push(`${name} "homes" must be ids from community.homeTypes`);
+      if (i.source !== undefined && (!str(i.source?.label) || i.source.label.length > 80 || (i.source.href !== undefined && !linkOk(String(i.source.href))))) errors.push(`${name} "source" needs a label of 80 characters or fewer, and any href must be an address on this site or https`);
+      if (i.field !== undefined && !questions.some((q) => q.id === i.field)) errors.push(`${name} has field "${i.field}", which isn't a question on the architectural request form`);
+    }
+  }
+  if (r.law !== undefined && !isGroup(r.law)) errors.push('reviews.law must be a group: a topic from the law pack, and the kinds of change it is about');
+  const topics = new Set((pack.law?.limits || []).map((l) => l.topic));
+  for (const [topic, list] of Object.entries(isGroup(r.law) ? r.law! : {})) {
+    if (topic === 'any' || !topics.has(topic)) errors.push(`reviews.law has "${topic}", which isn't a topic in the law pack's limits${topic === 'any' ? '; those show on every request' : ''}`);
+    else kinds(`reviews.law.${topic}`, list);
   }
   return errors;
 }

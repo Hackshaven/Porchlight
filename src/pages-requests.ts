@@ -280,7 +280,7 @@ export function desk(pack: Pack, staff: string, rows: DeskRow[], show: 'open' | 
         )
         .join('')}</tbody></table></div>`
     : `<p>No ${show} requests.</p>`;
-  const links = [pack.board ? '<a href="/desk/board">Board room</a>' : '', withPeople ? '<a href="/desk/people">People and homes</a>' : '', pack.forms ? '<a href="/desk/forms">Forms</a>' : '', '<a href="/desk/answers">Questions and answers</a>', pack.map ? '<a href="/desk/map">Map</a>' : ''].filter(Boolean);
+  const links = [pack.board ? '<a href="/desk/board">Board room</a>' : '', pack.reviews ? '<a href="/desk/reviews">Architectural reviews</a>' : '', withPeople ? '<a href="/desk/people">People and homes</a>' : '', pack.forms ? '<a href="/desk/forms">Forms</a>' : '', '<a href="/desk/answers">Questions and answers</a>', pack.map ? '<a href="/desk/map">Map</a>' : ''].filter(Boolean);
   const more = links.length && !requestsOnly ? `<p>${links.join(' · ')}</p>` : '';
   const body = main(`<p class="label">Staff desk · ${atDesk(staff)}</p><div class="titlebar"><h1>Requests</h1>${more}</div>${tabs}${table}`);
   return layout(pack, 'Staff desk', '/desk', body);
@@ -386,7 +386,9 @@ export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: 
   const statusOptions = (Object.keys(STATUSES) as Array<keyof typeof STATUSES>)
     .map((s) => `<option value="${s}"${s === req.status ? ' selected' : ''}>${e(STATUSES[s])}</option>`)
     .join('');
-  const canStart = canAct && req.kind === 'architectural' && pack.community.clocks?.architecturalDecisionDays && !clocks.some((c) => c.rule_id === 'architectural-decision' && !c.stopped_on);
+  // The review screen asks what's missing and when the last piece came in before the clock starts.
+  const reviewed = Boolean(pack.reviews) && req.kind === 'architectural' && !access.requestsOnly;
+  const canStart = !reviewed && canAct && req.kind === 'architectural' && pack.community.clocks?.architecturalDecisionDays && !clocks.some((c) => c.rule_id === 'architectural-decision' && !c.stopped_on);
   const stopButtons = clocks
     .filter((c) => canAct && !c.stopped_on)
     .map((c) => `<form method="post" action="/desk/r/${e(req.id)}" class="inline-form"><input type="hidden" name="action" value="stop-clock"><input type="hidden" name="clock" value="${c.id}"><button class="btn outline" type="submit">Stop the ${e(c.label.toLowerCase())} clock</button></form>`)
@@ -401,6 +403,7 @@ ${canAct ? `<section aria-labelledby="h-reply"><h2 id="h-reply" style="font-size
 <form class="stack" method="post" action="/desk/r/${e(req.id)}"><div><label for="text">Message <span class="hint">A reply shows on the requester's tracking page. A note stays with staff${access.sharedNotes && !access.requestsOnly && !req.board_only ? ', including anyone whose sign-in opens requests only' : ''}.</span></label><textarea id="text" name="text" maxlength="5000" required data-editor="message"></textarea></div>
 <div class="inline-form"><button class="btn" type="submit" name="action" value="reply">Post reply to requester</button><button class="btn outline" type="submit" name="action" value="note">Save internal note</button></div></form></section>` : '<p class="card"><strong>Read-only view.</strong> This sign-in can look at requests but not reply, add notes or change anything.</p>'}
 </div><aside>
+${reviewed ? `<section class="card" aria-labelledby="h-review"><h2 id="h-review" style="font-size:21px">Review</h2><p>Check that it's complete, read the rules and past decisions, then record the decision and send the letter.</p><a class="btn" href="/desk/reviews/${e(req.id)}">Open the review</a></section>` : ''}
 <section class="card" aria-labelledby="h-facts"><h2 id="h-facts" style="font-size:21px">Details</h2><dl class="facts">
 <dt>Status</dt><dd>${statusBadge(req.status)}</dd>
 <dt>Urgency</dt><dd>${e(URGENCIES[req.urgency])}</dd>

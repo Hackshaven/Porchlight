@@ -12,6 +12,7 @@ import { generalSpot, readAnswers, requestFrom, whoFor, type Typed } from '../sr
 import type { PinKind } from '../src/map-notes.ts';
 import { addAnswer, addNote, packAnswers, saveVersions } from '../src/answers.ts';
 import { addMonths } from '../src/findings.ts';
+import { draftLetter, type NewDecision } from '../src/reviews.ts';
 import { readFinancials } from '../src/financials.ts';
 import { readManagement } from '../src/management.ts';
 import { sortPages, splitPages } from '../src/report-text.ts';
@@ -144,6 +145,12 @@ export const REQUESTS: SampleRequest[] = [
     ],
   },
   {
+    id: 'A-0003', kind: 'architectural', title: 'Two new front windows', where: '7 Orchard Lane', status: 'decided', ago: 52, completeAgo: 48,
+    body: 'The two front windows leak. We would like to replace them with the same size and shape, with white frames like the ones next door.',
+    name: 'Morgan Patel', email: 'morgan.patel@example.org',
+    events: [{ ago: 20, by: 'board', kind: 'status', text: 'decided' }],
+  },
+  {
     id: 'D-0001', kind: 'records', title: 'Board minutes from last year', where: '7 Orchard Lane', status: 'reviewing', ago: 6,
     body: 'Please send me the approved minutes of last year\'s board meetings. Email is fine.',
     name: 'Morgan Patel', email: 'morgan.patel@example.org',
@@ -236,6 +243,7 @@ export async function loadSamples(db: Database, pack: Pack, staff: string, manag
     events.forEach((ev, i) => event(r.id, at(ev.ago, i + 1), ev.by === 'staff' ? manager : ev.by === 'board' ? staff : 'requester', ev.kind, ev.text));
   }
   for (const [prefix, value] of counters) add('INSERT INTO counters (prefix, value) VALUES (?, ?)', prefix, value);
+  if (pack.reviews) reviewSamples(add, at, day, pack, staff);
   if (pack.map) mapSamples(add, at, pack.map.manifest.areas[0], staff);
   if (pack.forms) formSamples(add, at, day, pack, staff);
   if (pack.board) boardSamples(add, at, day, staff);
@@ -245,6 +253,69 @@ export async function loadSamples(db: Database, pack: Pack, staff: string, manag
   if (pack.weather && weather) weatherSamples(add, at, day, staff, weather);
   await db.batch(run);
   if (pack.faq) await answerSamples(db, at, day, pack, staff);
+}
+
+// Architectural reviews: one ready to decide, one with pieces missing, one decided, and a few from old papers.
+
+const PRIYA = 'priya.shah@example.org';
+const SAM = 'sam.ortiz@example.org';
+
+const SAMPLE_CHECKS: Array<[request: string, item: string, answer: 'yes' | 'no' | 'na', note: string | null, who: string, ago: number]> = [
+  ['A-0001', 'described', 'yes', null, PRIYA, 31],
+  ['A-0001', 'drawing', 'yes', null, PRIYA, 31],
+  ['A-0001', 'neighbor', 'yes', 'Signed letter from 18 Maple Court', PRIYA, 31],
+  ['A-0001', 'fence-height', 'yes', 'Five feet on the drawing', PRIYA, 12],
+  ['A-0001', 'fence-style', 'yes', null, PRIYA, 12],
+  ['A-0001', 'fence-front', 'yes', null, SAM, 12],
+  ['A-0002', 'described', 'yes', null, SAM, 3],
+  ['A-0002', 'roof-layout', 'no', null, SAM, 3],
+  ['A-0002', 'attachment', 'no', null, SAM, 3],
+  ['A-0003', 'described', 'yes', null, PRIYA, 48],
+  ['A-0003', 'drawing', 'yes', 'Photos of both windows', PRIYA, 48],
+  ['A-0003', 'fits-in', 'yes', 'The same as the pair next door', SAM, 29],
+];
+
+const SAMPLE_VIEWS: Array<[request: string, who: string, view: string, comment: string | null, ago: number]> = [
+  ['A-0001', PRIYA, 'approve', 'Same height and style as the fence at 12 Maple Court.', 11],
+  ['A-0001', SAM, 'conditions', 'The gate would swing out over the shared path. It should open into the yard.', 10],
+  ['A-0003', PRIYA, 'approve', null, 30],
+  ['A-0003', SAM, 'approve', null, 29],
+];
+
+type SampleDecision = Omit<NewDecision, 'decided_on' | 'finish_by'> & { ago: number };
+const NOTHING_ELSE = { how: null, vote: null, conditions: null, reasons: null, variance: null, source: null };
+
+/** The decision on A-0003. Its letter is written from it, the way the review screen writes one. */
+const SAMPLE_DECISION: SampleDecision = {
+  ...NOTHING_ELSE, outcome: 'conditions', changes: ['Windows or doors'], about: 'Two new front windows', place: '7 Orchard Lane', ago: 21, how: 'at the committee\'s monthly meeting', vote: '3 to 0',
+  conditions: 'The frames are white, with no bare metal showing.\nThe trim is painted to match within 30 days.',
+};
+
+const EARLIER_DECISIONS: SampleDecision[] = [
+  { ...NOTHING_ELSE, outcome: 'approved', changes: ['Fence or gate'], about: 'Five-foot cedar fence around the back yard', place: '12 Maple Court', ago: 420, how: 'by email, all three members', vote: '3 to 0', source: 'Approval letter in the committee\'s folder' },
+  { ...NOTHING_ELSE, outcome: 'denied', changes: ['Fence or gate'], about: 'Three-foot picket fence in the front yard', place: '9 Maple Court', ago: 760, reasons: 'Front yard fences are not allowed (Declaration 3.3).', source: 'Committee minutes' },
+  { ...NOTHING_ELSE, outcome: 'conditions', changes: ['Solar panels'], about: 'Ten solar panels on the back slope of the roof', place: '8 Orchard Lane', ago: 230, how: 'at a committee meeting', vote: '2 to 1',
+    conditions: 'The owner pays to take the panels off and put them back when the association replaces the shingles.\nNo conduit shows on the front of the building.', source: 'Approval letter in the committee\'s folder' },
+];
+
+function reviewSamples(add: Add, at: (ago: number, minutes?: number) => string, day: (ago: number) => string, pack: Pack, staff: string): void {
+  add('INSERT INTO reviews (request_id, changes) VALUES (?, ?)', 'A-0001', JSON.stringify(['Fence or gate']));
+  add('INSERT INTO reviews (request_id, changes, home_type) VALUES (?, ?, ?)', 'A-0003', JSON.stringify(['Windows or doors']), 'rowhome');
+  for (const [request, item, answer, note, who, ago] of SAMPLE_CHECKS) add('INSERT INTO review_checks (request_id, item_id, answer, note, at, actor) VALUES (?, ?, ?, ?, ?, ?)', request, item, answer, note, at(ago, 5), who);
+  for (const [request, who, view, comment, ago] of SAMPLE_VIEWS) add('INSERT INTO review_views (request_id, who, view, comment, at) VALUES (?, ?, ?, ?, ?)', request, who, view, comment, at(ago));
+  const decision = (request: string | null, { ago, ...d }: SampleDecision, extra: { finish_by?: string; letter?: string; sent_at?: string }, entered: string) =>
+    add(`INSERT INTO review_decisions (request_id, outcome, changes, about, place, decided_on, how, vote, conditions, reasons, variance, source, finish_by, letter, sent_at, sent_by, created_at, created_by, updated_at, updated_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      request, d.outcome, JSON.stringify(d.changes), d.about, d.place, day(ago), d.how, d.vote, d.conditions, d.reasons, d.variance, d.source, extra.finish_by ?? null, extra.letter ?? null, extra.sent_at ?? null, extra.sent_at ? staff : null, entered, staff, extra.sent_at ?? entered, staff);
+
+  const finish_by = day(-70);
+  const letter = draftLetter(pack, { id: 'A-0003', contact_name: 'Morgan Patel' }, { ...SAMPLE_DECISION, decided_on: day(SAMPLE_DECISION.ago), finish_by }, day(20));
+  decision('A-0003', SAMPLE_DECISION, { finish_by, letter, sent_at: at(20) }, at(SAMPLE_DECISION.ago, 30));
+  add("INSERT INTO request_events (request_id, at, actor, kind, public, detail) VALUES ('A-0003', ?, ?, 'reply', 1, ?)", at(20), staff, letter);
+  add("INSERT INTO request_events (request_id, at, actor, kind, public, detail) VALUES ('A-0003', ?, ?, 'clock', 0, 'Architectural decision clock stopped.')", at(20), staff);
+  add("UPDATE clocks SET stopped_on = ? WHERE request_id = 'A-0003'", day(20));
+  add("INSERT INTO email_log (at, request_id, kind, ok) VALUES (?, 'A-0003', 'update', 1)", at(20));
+  EARLIER_DECISIONS.forEach((d, i) => decision(null, d, {}, at(15, i)));
 }
 
 // The questions and answers: the pack's, brought in two months ago, then what's happened to them since.
