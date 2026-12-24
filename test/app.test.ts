@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { handle } from '../src/index.ts';
+import { layout } from '../src/render.ts';
 import type { Pack } from '../src/types.ts';
 
 const built = JSON.parse(readFileSync(new URL('../src/generated/pack.json', import.meta.url), 'utf8')) as Pack;
@@ -133,4 +134,32 @@ test('the public pack API leaves out contacts', async () => {
   const data = await (await get('/api/pack')).json();
   assert.equal(data.community.name, 'Maple Commons Owners Association');
   assert.equal(JSON.stringify(data).includes('manager@example.org'), false);
+});
+
+test('a pack with nothing on who fixes what has no page, menu item or tile for it', async () => {
+  const bare = structuredClone(built);
+  delete bare.maintenance;
+  assert.equal((await get('/explorer', bare)).status, 404);
+  const home = await (await get('/', bare)).text();
+  assert.doesNotMatch(home, /Who fixes this/);
+  assert.match(home, /href="\/faq"/);
+  assert.equal((await get('/explorer')).status, 200);
+});
+
+test('a table that scrolls can be reached from the keyboard, and says what it is', () => {
+  const page = (body: string) => layout(built, 'Test', '/', body);
+  const table = '<div class="table-wrap"><table><tr><td>1</td></tr></table></div>';
+  assert.match(page(`<h2>Dues &amp; <em>fees</em></h2>${table}`), /<div class="table-wrap" tabindex="0" role="group" aria-label="Dues &amp; fees"><table>/);
+  assert.match(page(`<h2>Dues</h2>${table.replace('<tr>', '<caption>By month</caption><tr>')}`), /aria-label="By month"/);
+  assert.match(page(table.replace('1', '<a href="/faq">1</a>')), /<div class="table-wrap"><table>/, 'a link inside is already a place to land');
+});
+
+test('the version is at the foot of staff pages and nowhere else', () => {
+  const versioned = { ...built, version: '9.8.7' };
+  assert.match(layout(versioned, 'Desk', '/desk', ''), /Porchlight<\/a> 9\.8\.7,/);
+  assert.doesNotMatch(layout(versioned, 'Home', '/', ''), /9\.8\.7/);
+});
+
+test('browsers are told to use https only', async () => {
+  assert.match((await get('/')).headers.get('strict-transport-security') || '', /max-age=\d+/);
 });

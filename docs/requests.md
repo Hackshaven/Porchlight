@@ -1,6 +1,6 @@
 # Requests and the staff desk
 
-Phase 1 adds requests from owners and residents, a private tracking page for each one, and a desk where the board and the manager work them.
+Owners and residents send requests, each one gets a private tracking page, and the board and the manager work them from a desk.
 
 ## How it works
 
@@ -41,6 +41,8 @@ A clock starts on the event its rule names.
 Deadlines are calendar days in `community.timeZone` (default UTC).
 
 ## Setting it up
+
+For a new community, follow [setup.md](setup.md), which has these steps in order. This is what each one is for.
 
 1. **Database.** Create a D1 database and bind it as `DB` in your settings repo's `wrangler.jsonc`, with `"migrations_dir"` pointing at this repo's `migrations/`. Apply the migrations (`wrangler d1 migrations apply DB --remote`). Without `DB`, the porch works and `/request` says requests aren't turned on.
 2. **Staff sign-in.** Put a Cloudflare Access application in front of `/desk` (or the whole site during a pilot), allowing named emails only. Then set these Worker variables:

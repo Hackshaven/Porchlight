@@ -21,7 +21,7 @@ A reply looks the same on the sender's page and in the email about it. The email
 
 ## What is saved
 
-The text is kept as it always was: Markdown for answers and replies, and one mark at the start of each line for minutes and summaries ([answers.md](answers.md#the-file), [minutes.md](minutes.md#the-format)). There is no second copy and nothing to convert, so exports, search and the AI drafts work the same.
+The text is kept as it always was: Markdown for answers and replies, and one mark at the start of each line for minutes and summaries ([answers.md](answers.md#the-file), [minutes.md](minutes.md#how-theyre-written)). There is no second copy and nothing to convert, so exports, search and the AI drafts work the same.
 
 The box from the page stays in the form, out of sight, and always holds the text that will be saved. Each paragraph, list or line that nobody touched is written back character for character. Opening a text and saving it changes nothing, and the history shows only what someone changed.
 

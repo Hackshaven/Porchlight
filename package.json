@@ -1,12 +1,13 @@
 {
   "name": "porchlight",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "An open-source app for neighborhood associations, built on Cloudflare Workers.",
   "license": "Apache-2.0",
   "type": "module",
   "engines": { "node": ">=22.18" },
   "scripts": {
+    "new-community": "node scripts/new-community.ts",
     "pack": "node scripts/build-pack.ts",
     "dev": "npm run pack && wrangler dev",
     "build": "npm run pack && wrangler deploy --dry-run --outdir dist",

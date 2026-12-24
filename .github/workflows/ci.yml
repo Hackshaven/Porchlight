@@ -21,6 +21,13 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      # docs/setup.md, steps 1 and 2: a new community's folder has to build as it comes.
+      - name: Start a made-up community and build it
+        run: |
+          npm run new-community -- ../settings --name "Birch Hollow Owners" --short "Birch Hollow" --place "Example City, Ohio" --time-zone America/New_York
+          ln -s "$PWD" ../settings/app
+          PACK_DIR=../settings/pack npm run pack
+          npx wrangler deploy --dry-run --outdir dist --config ../settings/wrangler.jsonc
 
   deny-list:
     # The list is a repository secret, so pull requests from forks skip this job.

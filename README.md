@@ -6,13 +6,45 @@ Porchlight gives an owners association one place for the things neighbors actual
 
 The code is the same for every community. Everything that makes a site about one particular neighborhood (its name, history, rules in plain language, colors, contacts and settings) comes from a **community pack** that each deployment keeps in its own private repo. This repo ships a made-up demo community, Maple Commons, so you can run it right away.
 
-> Status: phase 1 in progress. The public "porch" works (home page, house explorer, paint colors, custom pages), a knowledge base of questions and answers that staff edit on the desk, with tags, search and history ([docs/answers.md](docs/answers.md)), requests with private tracking links and a staff desk behind Cloudflare Access ([docs/requests.md](docs/requests.md)), a document library whose search quotes each passage with its document, page and section ([docs/pack-format.md](docs/pack-format.md#libraryjson)), an Ask page where an AI helper answers from those answers and documents and cites them ([docs/ask.md](docs/ask.md)), resident sign-in by emailed code with a "Your home" page ([docs/signin.md](docs/signin.md)), request emails with optional spam guards ([docs/requests.md](docs/requests.md#emails)), forms described in the pack, from exterior change requests to RSVPs and straw polls ([docs/forms.md](docs/forms.md)), a review screen for exterior changes, from "is it complete?" to the decision letter ([docs/reviews.md](docs/reviews.md)), a 3D map of the neighborhood with layers for everyone, residents or the board ([docs/map.md](docs/map.md)), and a prototype board room for projects, deadlines, meetings and decisions ([docs/board.md](docs/board.md)), which also reads the manager's monthly reports and puts a meeting's packet on one page ([docs/reports.md](docs/reports.md)), shows the budget, how long the reserves last and what the insurance covers ([docs/money.md](docs/money.md)), keeps what owners get each year and their requests to see records ([docs/records.md](docs/records.md)), and drafts minutes from a recording, with a private inbox for forwarded email and transcripts ([docs/minutes.md](docs/minutes.md)). A director's own AI agent can read the board room by signing in, and change nothing ([docs/agents.md](docs/agents.md)). A community can pay for a better AI for the board's drafts ([docs/paid-ai.md](docs/paid-ai.md)). Give it a location, and public weather records fill in snow days on the board calendar and a climate page for planning ([docs/climate.md](docs/climate.md)).
+**[Open the live demo](https://porchlight-demo.erichackathorn.workers.dev)** and try everything, the staff desk included. Each visitor gets a private copy that erases itself after a day.
 
-## Try it
+## What it does
 
-**[Open the live demo](https://porchlight-demo.erichackathorn.workers.dev)**: Maple Commons with everything open to try, including the staff desk. Each visitor gets a private copy that erases itself after a day. [About the demo](https://porchlight-demo.erichackathorn.workers.dev/demo) shows what goes into a community's package, and [docs/demo.md](docs/demo.md) explains how it works.
+**For owners and residents**
 
-To run it yourself, you need Node 22.18 or later.
+- Who fixes what, on a picture of the house, with the section of the documents it comes from. Paint colors, meeting dates and pages of your own.
+- [Questions and answers](docs/answers.md) that staff edit on the site, and a [document library](docs/library.md) whose search quotes each passage with its document, page and section.
+- [Ask](docs/ask.md): an AI helper that answers from those answers and documents, and shows where each answer comes from.
+- [Requests](docs/requests.md) with a private tracking link, photos and emails, and [forms](docs/forms.md) for repairs, exterior changes, RSVPs and straw polls.
+- [Sign-in by emailed code](docs/signin.md), with a page about their own home.
+
+**For the board and the manager**
+
+- A [staff desk](docs/requests.md) for requests, with clocks for legal deadlines, and a sign-in for a manager that opens requests and nothing else.
+- A [review screen](docs/reviews.md) for exterior changes, from "is it complete?" to the decision letter, with the rules that apply and similar past decisions.
+- A [board room](docs/board.md) with projects, deadlines, meetings, decisions, vendor contracts and price history. It reads the [manager's monthly reports](docs/reports.md), puts a meeting's packet on one page, shows the [budget, reserves and insurance](docs/money.md), and keeps [what owners get each year and their requests to see records](docs/records.md).
+- [Minutes](docs/minutes.md) drafted from a transcript, each note beside the words that were said, and a private inbox for forwarded email and recordings.
+- A [3D map](docs/map.md) with layers for everyone, residents or the board, and [snow days and a climate page](docs/climate.md) from public weather records.
+- [A director's own AI agent](docs/agents.md) can read the board room by signing in, and change nothing.
+
+AI drafts, and people decide. Nothing it writes is sent, approved or recorded until a person presses the button. It runs on Cloudflare's free allowance, or on [a model the community pays for](docs/paid-ai.md).
+
+## Set one up for your community
+
+- **[docs/setup.md](docs/setup.md)** goes from nothing to a working site. The first two steps run on your own computer, need no accounts and cost nothing.
+- **[docs/running.md](docs/running.md)** is for whoever looks after it: updates, backups, people coming and going, and what to do when something breaks.
+- **[docs/pack-format.md](docs/pack-format.md)** explains every file in a community pack.
+- **[CHANGELOG.md](CHANGELOG.md)** says what each version changes and whether there is anything to do by hand.
+
+```
+porchlight/             public: the app, law packs, a made-up demo community, a starter folder
+my-settings/            private: your community pack, Cloudflare settings, deny list
+Cloudflare D1 and R2    records: requests, owners, votes, minutes, files (never in any repo)
+```
+
+## Work on the code
+
+You need Node 22.18 or later.
 
 ```sh
 npm install
@@ -23,17 +55,7 @@ cp .dev.vars.example .dev.vars   # act as a staff member on localhost
 npm run dev       # serves the demo at http://localhost:8787 (staff desk at /desk)
 ```
 
-## How a real community uses it
-
-1. Make a **private** settings repo with a `pack/` folder (see [docs/pack-format.md](docs/pack-format.md)), your own `wrangler.jsonc`, and a `deny-list.txt` of words that must never appear in this public repo.
-2. Build with your pack: `PACK_DIR=../your-settings/pack npm run build`.
-3. Deploy from the settings repo, with your Cloudflare account and ids kept there.
-
-```
-porchlight/                 public: app code, block library, law packs, demo community
-your-settings-repo/         private: community pack, brand, wrangler settings, deny list
-Cloudflare D1 and R2        records: owners, requests, votes, files (never in any repo)
-```
+[docs/demo.md](docs/demo.md) explains the live demo, and the before and after pictures on every pull request. [AGENTS.md](AGENTS.md) has the rules for contributors, people and AI coding agents alike.
 
 ## What's in here
 
@@ -44,10 +66,14 @@ Cloudflare D1 and R2        records: owners, requests, votes, files (never in an
 | `viewer/` | The 3D map's browser script, built on three.js |
 | `reader/` | The script that reads PDF reports in the browser, built on pdf.js |
 | `editor/` | The editor with buttons for staff boxes that take formatted text, built on ProseMirror ([docs/editor.md](docs/editor.md)) |
+| `starter/` | The private settings folder a new community starts from |
 | `packs/demo/` | Maple Commons, a made-up community used for development and tests |
 | `packs/law/` | Clocks and notes from public law, shared by every community in a state (CC BY 4.0) |
 | `migrations/` | The D1 records schema |
+| `scripts/new-community.ts` | Makes a new community's settings folder from `starter/` |
 | `scripts/build-pack.ts` | Validates a pack folder and bundles it for the Worker |
+| `scripts/backup.ts` | Copies the records and files to your own computer |
+| `scripts/sync-library.ts` | Brings the public documents in line with a Google Drive folder |
 | `scripts/demo-map.ts` | Draws the demo community's made-up 3D map |
 | `scripts/check-deny-list.ts` | Fails if a private deny list matches anything in the repo or its history |
 
@@ -59,15 +85,13 @@ This repo must never hold a real community's name, streets, people, domains or d
 - CI runs `scripts/check-deny-list.ts` with a private list stored as a repository secret. It reports file, line and term number only, so the log never repeats the private words.
 - Reviewers check new examples and tests use made-up names, `example.org` addresses and 555-01xx phone numbers.
 
-## Roadmap
+## What's next
 
-| Phase | What it adds |
-| --- | --- |
-| 0 | Public porch from a community pack (done) |
-| 1 | Requests with private tracking pages and clocks, a staff desk behind Cloudflare Access (done); document library with cited search (done); Ask page that answers from the documents with citations (done); resident sign-in by emailed code, with a "Your home" page (done; passkeys later); request emails, rate limits and an optional Turnstile check (done); forms from the community pack (done); questions and answers edited on the desk, with search, tags and history (done); 3D map from the community pack, where staff can save pins, fence conditions and where a request is (done); a review screen for architectural requests, with past decisions and drafted letters (done) |
-| 2 | Board room: needs-you queue, projects, vendor contracts, budget, reserves and insurance, yearly disclosures and a records request log, meeting packet digest, minutes drafted from a recording (prototype) |
-| 3 | More AI helpers: request triage and draft replies (drafts only) |
-| 4 | Connectors and plugins: email forwarding and transcripts (prototype), document stores |
+Everything under [What it does](#what-it-does) is built. These are ideas, not promises:
+
+- law packs for more states. There is one, for Colorado, and [a new one](docs/setup.md#9-if-your-state-isnt-there-yet) is the most useful thing a community elsewhere can add
+- documents kept somewhere other than Google Drive
+- passkeys, for people who would rather not wait for an emailed code
 
 ## License
 

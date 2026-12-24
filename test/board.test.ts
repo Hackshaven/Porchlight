@@ -136,7 +136,7 @@ test('the board room needs the pack, a database and a staff sign-in', async () =
   assert.equal(res.headers.get('cache-control'), 'no-store');
   const body = await res.text();
   assert.match(body, /Nothing needs the board right now/);
-  assert.match(body, /Prototype/);
+  assert.match(body, /Trying it out/);
   assert.doesNotMatch(body, /Ideas for later/, 'only the ideas a pack lists');
   assert.match(await (await get(env, '/desk/board', withIdea)).text(), /Ideas for later[\s\S]*Votes between meetings/);
   assert.match(await (await get(env, '/desk')).text(), /href="\/desk\/board"/, 'the desk links to it');

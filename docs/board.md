@@ -1,6 +1,6 @@
 # The board room
 
-The board room is a part of the staff desk, at `/desk/board`, for the board's own work: the projects it is tracking, the dates it must not miss, the decisions it makes, and what directors say about the board room itself. It is a prototype. Turn it on, try it with the board, and use the feedback box on every page to collect what would make it useful.
+The board room is a part of the staff desk, at `/desk/board`, for the board's own work: the projects it is tracking, the dates it must not miss, the decisions it makes, and what directors say about the board room itself. It suits a board best when directors have tried it on their own work first, so it can carry [a note and a feedback box](#settings-boardjson) on every page until the board has settled on it.
 
 Only staff signed in through Cloudflare Access can open it, like the rest of the desk. A [requests-only sign-in](requests.md#requests-only-sign-ins) can't. A read-only viewer token sees the pages without their forms.
 
@@ -85,7 +85,7 @@ The board room is on when the community pack has a `board.json`. Every part of i
 
 ```json
 {
-  "prototype": "This board room is a prototype. Tell us what would make it useful.",
+  "prototype": "We're trying this out. Tell us what would make it useful.",
   "projects": {
     "columns": [
       { "key": "id", "label": "ID" },
@@ -121,7 +121,7 @@ The board room is on when the community pack has a `board.json`. Every part of i
 }
 ```
 
-- `prototype`: a note shown at the top of every board page, with the feedback box. Leave it out once the board has settled on the board room.
+- `prototype`: a note shown at the top of every board page, marked "Trying it out", with a box for feedback. Leave it out once the board has settled on the board room.
 - `columns`: the spreadsheet's headings, in its order. `label` is the heading as written; imports match it (ignoring case and extra spaces) and downloads write it. `key` says what the column holds:
   - projects: `id`, `title` (required), `owner`, `status`, `next`, `due`, `links` and `updated` (the date a project last changed, filled in by the board room)
   - calendar: `date` and `title` (both required), `day` (the weekday, filled in), `time`, `place`, `category`, `owner`, `note` and `source`. `time` is a time of day in the community's time zone, such as "6 PM", "6:30 PM", "18:00" or "6 to 8 PM"; without an end, it lasts an hour. A date with an empty `time` (or no `time` column) uses a time written in its title, such as "Board meeting (6 PM, online)", and otherwise lasts all day. The form has a start and an end to pick, and a spreadsheet with a time that can't be read is refused.

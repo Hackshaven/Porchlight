@@ -1,0 +1,126 @@
+# Running a Porchlight site
+
+For whoever looks after a community's site, or has just been handed one. It assumes a site set up the way [setup.md](setup.md) describes: a private settings repository on GitHub, and an account on Cloudflare. Your settings repository's `HANDOFF.md` says who can get into both, and where each secret is kept.
+
+**The short version.** Nothing needs doing day to day. Every month or so, make a backup. When Porchlight has a new version you want, change one line. When someone joins or leaves the board, change two lists.
+
+## Changing something
+
+- **Words people edit on the site** (questions and answers, projects, contracts, minutes) are changed on the staff desk. They're live at once.
+- **Everything else about the community** is in the settings repository. Make a branch, change the file, and open a pull request. GitHub's website is enough for a small change: open the file, press the pencil, and choose to propose the change. When the check is green, merge, and it's live a few minutes later.
+
+If the check fails, nothing has changed on the site. Open its log: a problem in the pack is named in plain words.
+
+## People coming and going
+
+Two lists decide who gets in, and someone has to be on both:
+
+1. **The Access policy** says who may sign in: Zero Trust, **Access controls**, **Applications**, the site's application, its policy.
+2. **`STAFF_EMAILS`** (the whole desk) or **`REQUEST_STAFF_EMAILS`** (requests and nothing else) says what they can open: **Workers & Pages**, the Worker, **Settings**, **Variables and Secrets**. Cloudflare never shows the current value, so you type the whole list again.
+
+When someone leaves, take them off both. Taking them off the second closes the desk to them the next time they load a page. Then:
+
+- Turn off any live calendar link they made, at `/desk/board/calendar/links`.
+- If AI agents are on, take them off that application's policy too ([agents.md](agents.md)).
+- If they could open the Cloudflare account or the GitHub repository, remove them there, and replace the deploy key.
+- Their inbox in the board room stays private to their address. Ask them to file what the board needs before they go.
+
+## Updating Porchlight
+
+A new version reaches your site only when you say so.
+
+1. Read [CHANGELOG.md](../CHANGELOG.md) from your version to the new one. Each version says if there is anything to do by hand.
+2. In your settings repository, change `porchlight.ref` to the new version, such as `v1.1.0`, in a pull request.
+3. When the check is green, merge. The database gets any new tables first, then the new code goes live. If the first part fails, the old version stays up.
+4. Open the site and the desk. The version is at the foot of every staff page.
+
+To look before you merge, run `scripts/preview.sh` on the branch.
+
+**Version numbers.** The last number goes up for fixes, and the middle one for new features. Neither needs anything from you. The first goes up when a pack, a setting or an address changes in a way you have to act on, and the changelog says how.
+
+### Going back
+
+Put the old version back in `porchlight.ref` and merge. That works because a newer database only ever has more in it than the old code looks for, never less.
+
+If the site is down and you can't wait for that, open the Worker in Cloudflare, go to **Deployments**, and choose **Rollback** beside an earlier one. It takes seconds. Change `porchlight.ref` afterwards too, or the next merge brings the new version back.
+
+## Backups
+
+The questions, requests, minutes and everything else people typed live in one database, and the photos and PDFs in one bucket. The settings repository has none of it.
+
+**Cloudflare keeps the last 7 days** of the database (30 days on Workers Paid), to the minute. That covers a mistake you notice quickly. It doesn't cover a mistake you notice late, a deleted database, or losing the account. For those, make a copy of your own.
+
+### Making one
+
+You need a computer with the preview working (`scripts/preview.sh`) and a sign-in to the association's Cloudflare account.
+
+```sh
+cd my-settings/app
+npx wrangler login    # once
+npm run backup -- --remote --config ../wrangler.jsonc --out ../backups/2027-01-31.sql
+```
+
+With photos and PDFs on, add `--files ../backups/files --bucket <the bucket's name>`. Files already in that folder aren't fetched again.
+
+**The copy names people and says what they asked for.** Keep it somewhere private that the board controls, encrypted if you can, and delete old ones when your records policy says to. The starter's `.gitignore` keeps `backups/` out of git.
+
+It leaves out what comes back by itself: the documents, which a deploy loads from the settings repository, the weather, and who is signed in.
+
+### Undoing a mistake from the last few days
+
+```sh
+npx wrangler d1 time-travel restore DB --config ../wrangler.jsonc --timestamp 2027-01-31T08:00:00-07:00
+```
+
+This puts the whole database back to that minute, so everything anyone did since is gone. Make a backup first. The command also prints a bookmark, and restoring to that undoes it.
+
+### Putting a backup back
+
+Always into a new, empty database, so the old one is still there if something goes wrong.
+
+1. In Cloudflare, make a new D1 database.
+2. Put its name and id in `wrangler.jsonc`, on a branch.
+3. Fill it from your computer:
+
+   ```sh
+   cd my-settings/app
+   npx wrangler d1 migrations apply DB --remote --config ../wrangler.jsonc
+   npx wrangler d1 execute DB --remote --config ../wrangler.jsonc --file ../backups/2027-01-31.sql
+   ```
+
+4. Merge the branch. The site now uses the new database, and the same deploy loads the documents again.
+5. If the bucket was lost too, make a new one, put its name in `wrangler.jsonc`, and send the files back:
+
+   ```sh
+   cd my-settings/app
+   (cd ../backups/files && find . -type f) | sed 's|^\./||' | while read -r f; do
+     npx wrangler r2 object put "<the bucket's name>/$f" --remote --config ../wrangler.jsonc --file "../backups/files/$f" < /dev/null
+   done
+   ```
+
+**Try it before you need it.** Add `--local` in place of `--remote` in step 3, with an empty `.wrangler` folder, and `scripts/preview.sh` shows the site from your backup without touching the real one.
+
+## When something breaks
+
+| What you see | What it usually is |
+| --- | --- |
+| Cloudflare's sign-in says you have no access | Your email isn't in the Access policy |
+| No code comes | The email isn't in the policy (Access doesn't say so, to protect who is), or it went to spam |
+| "This page is for the board and the manager" | Your email is missing from `STAFF_EMAILS`. If everyone gets this, the secret is gone, or `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD` changed |
+| A pull request's check is red | Open the log. The site hasn't changed |
+| "Authentication error" while putting it live | The deploy key ran out or was deleted. Make a new one and paste it over `CLOUDFLARE_API_TOKEN` in the GitHub repository |
+| The site is slow or shows a Cloudflare error page | [cloudflarestatus.com](https://www.cloudflarestatus.com/) first. Then the Worker's **Observability** page in Cloudflare |
+| Requests say "not sent" beside an email | On Cloudflare's free plan, email reaches only addresses the account has checked ([signin.md](signin.md#setting-up-the-sending-domain)) |
+| The AI helper shows passages and no answer | The day's free allowance is used up. It starts again at midnight UTC |
+| The address doesn't open at all | The domain may have run out. Look at its renewal date in Cloudflare |
+
+The app's log says what happened and never who: no names, addresses or text.
+
+## Turning it off
+
+- **For a while:** take `routes` out of `wrangler.jsonc` and merge, then open the Worker in Cloudflare and remove the address from its domains if it's still there. The records stay.
+- **For good:** make a backup, give the board its records, then delete the Worker, the database and the bucket in Cloudflare. A deleted database can't be brought back after a week. Keep what your records policy says to keep.
+
+## Handing it over
+
+Everything the next person needs is in four places: the settings repository, the Cloudflare account, the email address that account belongs to, and the domain. Fill in `HANDOFF.md` while things are calm. Then ask the person who would take over to use it to open each place and to make a backup, while you're there to help.

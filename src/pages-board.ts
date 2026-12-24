@@ -160,7 +160,7 @@ function prototypeNote(pack: Pack, ctx: BoardContext): string {
     ? `<details><summary>Tell us what would help on this page</summary>${feedbackForm(ctx, 'fb-proto', 'What would make this page more useful? What is missing or wrong?')}</details>`
     : '';
   const thanks = ctx.thanks ? '<p role="status"><strong>Thank you. Your note is saved.</strong></p>' : '';
-  return `<section class="proto" aria-label="About this prototype"><p><span class="badge">Prototype</span> ${e(note)}</p>${thanks}${form}</section>`;
+  return `<section class="proto" aria-label="About this trial"><p><span class="badge">Trying it out</span> ${e(note)}</p>${thanks}${form}</section>`;
 }
 
 export function shell(pack: Pack, ctx: BoardContext, active: string, title: string, inner: string, style = ''): string {
