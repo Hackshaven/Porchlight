@@ -104,7 +104,7 @@ export interface FundPage {
 const YEARS_OPEN = 10;
 
 function yearTable(rows: YearRow[]): string {
-  const body = (list: YearRow[]) => list.map((r) => `<tr><th scope="row">${r.months < 12 ? `Rest of ${r.year}` : r.year}</th>${amount(r.opening)}${amount(r.added)}${amount(r.interest)}<td class="text">${r.work.map((w) => `${e(w.work.name)}, ${e(dollars(w.cents))}${w.late ? under(`Was due in ${w.work.next_year}`) : ''}`).join('<br>')}</td><td class="amount">${r.spent ? e(dollars(r.spent)) : ''}</td><td class="amount${r.closing < 0 ? ' over' : ''}">${e(dollars(r.closing))}</td></tr>`).join('');
+  const body = (list: YearRow[]) => list.map((r) => `<tr><th scope="row">${r.months < 12 ? `Rest of ${r.year}` : r.year}</th>${amount(r.opening)}${amount(r.added)}${amount(r.interest)}<td class="text">${r.work.map((w) => `<div>${e(w.work.name)}, ${e(dollars(w.cents))}${w.late ? under(`Was due in ${w.work.next_year}`) : ''}</div>`).join('')}</td><td class="amount">${r.spent ? e(dollars(r.spent)) : ''}</td><td class="amount${r.closing < 0 ? ' over' : ''}">${e(dollars(r.closing))}</td></tr>`).join('');
   const table = (list: YearRow[], caption: string) => `<div class="table-wrap"><table><caption class="sr">${e(caption)}</caption><thead><tr><th scope="col">Year</th><th scope="col" class="amount">Starts with</th><th scope="col" class="amount">Goes in</th><th scope="col" class="amount">Interest</th><th scope="col">Work</th><th scope="col" class="amount">Goes out</th><th scope="col" class="amount">Ends with</th></tr></thead><tbody>${body(list)}</tbody></table></div>`;
   const rest = rows.slice(YEARS_OPEN);
   return `${table(rows.slice(0, YEARS_OPEN), 'The fund year by year')}${rest.length ? `<details><summary>${rest[0].year} to ${lastYear(rows)}</summary>${table(rest, 'The later years')}</details>` : ''}`;
@@ -157,7 +157,7 @@ ${plan ? `<p>${e(plan)}</p>` : ''}
     fact('Goes in each year', fund.yearly_cents === null ? unknown : `${e(dollars(fund.yearly_cents))}${under([fund.yearly_from ? `From ${fund.yearly_from}` : '', fund.rise_bp === null ? '' : `Rises ${percentText(fund.rise_bp)} each year`].filter(Boolean).join('. '))}`),
     fact('Interest', fund.interest_bp === null ? unknown : e(percentText(fund.interest_bp))),
     fact('Prices rise by', fund.inflation_bp === null ? unknown : `${e(percentText(fund.inflation_bp))} each year`),
-    fact('Last reserve study', fund.study_on ? e(studyWords(fund, ctx.today)) : unknown),
+    fact('Last reserve study', `${fund.study_on ? e(studyWords(fund, ctx.today)) : unknown}${fund.plan_cents !== null ? under(`It planned to have ${dollars(fund.plan_cents)} at the start of ${fund.plan_year}`) : ''}`),
     papers(fund),
   ].join('');
   const edit = ctx.canAct ? `<details${problems.length ? ' open' : ''}><summary>Change this fund</summary>${problemsBox(problems)}${moneyForm('fund', values || moneyValues('fund', fund), here, 'Save changes', fund.revision)}</details>` : '';

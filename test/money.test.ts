@@ -11,7 +11,7 @@ import { dueDate, today } from '../src/clocks.ts';
 import { addContract, listContracts } from '../src/contracts.ts';
 import { parseCsv, toCsv } from '../src/csv.ts';
 import { readFinancials, type BudgetLine, type FinancialData } from '../src/financials.ts';
-import { addMonths } from '../src/findings.ts';
+import { addMonths, dollars } from '../src/findings.ts';
 import { addMoney, getMoney, listMoney, readMoney, readPercent, updateMoney, type Fund, type MoneyKind, type Work } from '../src/money-records.ts';
 import { accountViews, bankSums } from '../src/pages-money.ts';
 import { sortPages, splitPages } from '../src/report-text.ts';
@@ -119,12 +119,17 @@ test('what a projection could not count is said', () => {
   const bare = fund({ accounts: '1100, 1199' });
   const said = leftOutOf(bare, [work({ name: 'Repave', next_year: '2030' }), work({ name: 'Paint', cost_cents: '100', cost_year: '2026', next_year: '2030' })], fundBalance(bare, data)).join(' ');
   assert.match(said, /What goes in each year isn't known, so nothing is counted going in\./);
-  assert.match(said, /how much more goes in each year, what the money earns and how fast prices rise, so they count as 0%/);
+  assert.match(said, /Nobody has written down what the money earns and how fast prices rise, so they count as 0%/);
+  assert.match(leftOutOf(fund({ yearly_cents: '100' }), [], fundBalance(bare, data)).join(' '), /how much more goes in each year, what the money earns and how fast prices rise/);
   assert.match(said, /isn't known: Repave\./);
   assert.match(said, /has no account 1199, so it isn't in the balance/);
   const full = fund({ accounts: '1100', yearly_cents: '0', rise_bp: '0', interest_bp: '0', inflation_bp: '0' });
   assert.deepEqual(leftOutOf(full, [], fundBalance(full, data)), ['No work is listed yet, so nothing is counted going out.'], 'a 0 someone wrote down is an answer');
   assert.deepEqual(assumptionsOf(bare), FLAT);
+  assert.doesNotMatch(leftOutOf(fund({ yearly_cents: '0' }), [], fundBalance(bare, data)).join(' '), /how much more goes in/, 'nothing rises from nothing');
+  const far = work({ name: 'Rebuild the bridge', cost_cents: '1,000', cost_year: '2025', next_year: '2070' });
+  assert.match(leftOutOf(full, [far], fundBalance(full, data), 2069).join(' '), /^Not counted, because it comes after 2069: Rebuild the bridge \(2070, \$1,000 at 2025 prices\)\./);
+  assert.deepEqual(leftOutOf(full, [far], fundBalance(full, data), 2070), []);
 });
 
 test('the chart marks the year a fund runs short, and shows it below zero', () => {
@@ -154,6 +159,8 @@ test('where a line may end is what was spent and what the budget still has, and 
   assert.deepEqual([once.once, once.ends], [true, 1_150_00]);
   const steady = endsAt(month('2026-01', bill(600_00, 100_00, 600_00)), month('2026-02', bill(1_200_00, 200_00, 600_00)));
   assert.equal(steady.once, false, 'two big months may be followed by more');
+  const storm = endsAt(month('2026-01', bill(0, 100_00, 0)), month('2026-02', bill(3_000_00, 200_00, 3_000_00)));
+  assert.deepEqual([storm.once, storm.ends], [false, 4_000_00], 'far past the budget is a surprise, not the yearly bill');
 
   const done = budgetYear([month('2026-12', line({ spent: 900_00, byNow: 1_100_00, annual: 1_200_00 }))], []);
   assert.deepEqual([done.over, done.spending[0].rows[0].ends], [true, 900_00], 'December is a result, not an estimate');
@@ -163,9 +170,11 @@ test('money moved into reserves is kept apart from income', () => {
   const b = budgetYear([month('2026-06',
     line({ code: '4000', name: 'Assessments', group: 'Income', part: 'income', spent: 9_000_00, byNow: 9_000_00, annual: 18_000_00 }),
     line({ code: '8000', name: 'Transfer to Reserves', group: 'Income', part: 'income', spent: -3_000_00, byNow: -3_000_00, annual: -6_000_00 }),
+    line({ code: '4050', name: 'Home Transfer Fee', group: 'Income', part: 'income', spent: 300_00 }),
+    line({ code: '8100', name: 'Reserve Savings', group: 'Transfers', part: 'income', spent: -100_00 }),
     line({ spent: 1_00 }))], []);
-  assert.deepEqual(b.income.map((g) => g.sum.spent), [9_000_00]);
-  assert.deepEqual(b.transfers.map((r) => r.line.name), ['Transfer to Reserves']);
+  assert.deepEqual(b.income.map((g) => g.sum.spent), [9_300_00], 'a fee for the transfer of a home is income');
+  assert.deepEqual(b.transfers.map((r) => r.line.name), ['Transfer to Reserves', 'Reserve Savings']);
 });
 
 test('a line shows the contracts that name it and run that year', async () => {
@@ -212,6 +221,7 @@ test('a spreadsheet keeps a number below zero as a number, and still guards what
 // The forms.
 
 test('percents and amounts read the ways people write them', () => {
+  assert.deepEqual([-40, 0, -51, -1_250_00].map(dollars), ['$0', '$0', '-$1', '-$1,250'], 'a few cents under is not minus nothing');
   assert.deepEqual(['3', '3%', '1.25', '1.5 %', '0', '100'].map(readPercent), [300, 300, 125, 150, 0, 10_000]);
   for (const bad of ['', 'three', '-1', '101', '1.234', '3%%', '1,5']) assert.equal(readPercent(bad), null, bad);
 });

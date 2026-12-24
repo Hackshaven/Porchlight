@@ -130,12 +130,12 @@ export function newMoneyPage(pack: Pack, ctx: BoardContext, tab: Tab, title: str
 // The budget.
 
 /** How far through its budget a line is. The thin line is where the budget says it should be by now. */
-function meter(s: BudgetSum): string {
+function meter(s: BudgetSum, spending: boolean): string {
   if (s.annual <= 0) return '';
   const whole = Math.max(s.annual, s.spent, 1);
   const pct = (n: number) => `${((Math.max(0, n) / whole) * 100).toFixed(1)}%`;
   const used = `${Math.round((s.spent / s.annual) * 100)}%`;
-  return `<span class="meter" title="${e(`${used} of the year's budget, with ${Math.round((s.byNow / s.annual) * 100)}% budgeted by now`)}"><i${s.spent > s.annual ? ' class="past"' : ''} style="width:${pct(s.spent)}"></i><b style="left:${pct(s.byNow)}"></b></span><small>${used}<span class="sr"> of the year's budget</span></small>`;
+  return `<span class="meter" title="${e(`${used} of the year's budget, with ${Math.round((s.byNow / s.annual) * 100)}% budgeted by now`)}"><i${spending && s.spent > s.annual ? ' class="past"' : ''} style="width:${pct(s.spent)}"></i>${s.byNow === s.annual ? '' : `<b style="left:${pct(s.byNow)}"></b>`}</span><small>${used}<span class="sr"> of the year's budget</span></small>`;
 }
 
 const contractWords = (c: LineContract) =>
@@ -149,7 +149,7 @@ function budgetRows(groups: BudgetGroup[], over: boolean, spending: boolean): st
     // For spending, what's left of the budget by now. For income, what came in past it.
     const by = spending ? s.byNow - s.spent : s.spent - s.byNow;
     const ends = over ? '' : `<td class="amount${spending && s.ends >= s.annual + WORTH_NAMING ? ' over' : ''}">${e(dollars(s.ends))}</td>`;
-    return `<td class="amount">${e(dollars(s.spent))}${meter(s)}</td>${amount(s.byNow)}<td class="amount${by <= -WORTH_NAMING ? ' over' : ''}">${e(dollars(by))}</td>${amount(s.annual)}${ends}`;
+    return `<td class="amount">${e(dollars(s.spent))}${meter(s, spending)}</td>${amount(s.byNow)}<td class="amount${by <= -WORTH_NAMING ? ' over' : ''}">${e(dollars(by))}</td>${amount(s.annual)}${ends}`;
   };
   const line = (r: BudgetRow) => `<tr class="line"><th scope="row">${e(`${r.line.code ? `${r.line.code} ` : ''}${r.line.name}`)}${r.once ? '<small>Paid once, so nothing more is expected</small>' : ''}${r.contracts.map(contractWords).join('')}</th>${cells(r)}</tr>`;
   const all = groups.length > 1 ? `<tbody><tr class="group"><th scope="row">All of it</th>${cells(sumOf(groups.map((g) => g.sum)))}</tr></tbody>` : '';

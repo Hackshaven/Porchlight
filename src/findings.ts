@@ -25,7 +25,8 @@ export function money(cents: number): string {
 
 /** Cents as "$1,235", for headlines and charts. */
 export function dollars(cents: number): string {
-  return `${cents < 0 ? '-' : ''}$${WHOLE.format(Math.abs(cents) / 100)}`;
+  const whole = WHOLE.format(Math.abs(cents) / 100);
+  return `${cents < 0 && whole !== '0' ? '-' : ''}$${whole}`;
 }
 
 /** "2027-03" as "March 2027". */

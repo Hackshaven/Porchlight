@@ -56,11 +56,12 @@ const NOTHING: BudgetSum = { spent: 0, byNow: 0, annual: 0, ends: 0 };
 export const sumOf = (rows: BudgetSum[]): BudgetSum =>
   rows.reduce((s, r) => ({ spent: s.spent + r.spent, byNow: s.byNow + r.byNow, annual: s.annual + r.annual, ends: s.ends + r.ends }), NOTHING);
 
-const isTransfer = (l: BudgetLine) => l.part === 'income' && /\btransfers?\b/i.test(`${l.group} ${l.name}`);
+/** By its group, or words such as "Transfer to Reserves". A fee for the transfer of a home is income. */
+const isTransfer = (l: BudgetLine) => l.part === 'income' && (/\btransfers?\b/i.test(l.group) || /\btransfers? (?:to|from|out|in)\b/i.test(l.name));
 
-/** One month holds nearly all of the line, and it's nearly all of the year's budget. */
+/** One month holds nearly all of the line, and it's about the whole year's budget. Far more than that is a surprise, not the yearly bill. */
 function paidOnce(year: FinancialData[], l: BudgetLine): boolean {
-  if (l.annual <= 0 || l.year[0] < l.annual * 0.9) return false;
+  if (l.annual <= 0 || l.year[0] < l.annual * 0.9 || l.year[0] > l.annual * 1.25) return false;
   const months = monthsOf(year, l.code || l.name.toLowerCase());
   return Math.max(...months.map((m) => m.cents)) >= l.year[0] * 0.8;
 }

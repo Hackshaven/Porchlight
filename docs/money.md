@@ -19,7 +19,7 @@ Only staff can open these pages, a read-only viewer token sees them without the 
 **Where the year may end** is what was spent so far, plus what the budget still has for the months left. It's an estimate, and a simple one:
 
 - A line that is over stays over. The months left are counted at what they were budgeted.
-- A yearly bill that has been paid gets nothing added. The page takes a line for one when at least 90% of its budget is spent and one month holds 80% of that. This matters where a budget spreads a premium over twelve months and the bill comes once.
+- A yearly bill that has been paid gets nothing added. The page takes a line for one when 90% to 125% of its budget is spent and one month holds 80% of that. This matters where a budget spreads a premium over twelve months and the bill comes once.
 - A line with no budget stays at what was spent.
 - December's report has results, so there is no estimate.
 
@@ -46,6 +46,7 @@ A fund's page then goes year by year, 30 years past this one:
 - Work that was due before this year and isn't done counts in the first whole year. After doing it, change its next year.
 - Interest is on what the year starts with. The amount going in rises from the first whole year on.
 - Work with no price or no year can't be counted, and the page names it. A percent nobody wrote down counts as 0%, and the page says that too.
+- Work that comes after the last year isn't counted either. The page names it, because the money for it has to build up before then.
 
 The page says the first year the fund runs short and by how much, and the smallest yearly amount, to the next $100, that would last. **Try other numbers** works the same table out with a different amount, rise, interest or price rise. It saves nothing, and the address holds the numbers, so a link shows someone else the same thing. The spreadsheet download has the numbers on the page.
 

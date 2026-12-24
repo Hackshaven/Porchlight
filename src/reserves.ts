@@ -2,7 +2,7 @@
 // pay for, year by year. Plain arithmetic on the numbers the board wrote down, so anyone can follow
 // it with a calculator. docs/money.md#reserves says how each number is counted.
 
-import { listWords } from './findings.ts';
+import { dollars, listWords } from './findings.ts';
 import type { BalanceLine, FinancialData } from './financials.ts';
 import { isCash, isReserve } from './financial-checks.ts';
 import type { Fund, Work } from './money-records.ts';
@@ -117,18 +117,21 @@ export function amountNeeded(opening: number, asOf: string, a: Assumptions, work
   return high * 100_00;
 }
 
-/** What a projection had to leave out or guess, in sentences. */
-export function leftOutOf(fund: Fund, work: Work[], balance: FundBalance): string[] {
+/** What a projection had to leave out or guess, in sentences. `last` is the last year it looks at. */
+export function leftOutOf(fund: Fund, work: Work[], balance: FundBalance, last: number | null = null): string[] {
   const unknown = [
-    ...(fund.rise_bp === null ? ['how much more goes in each year'] : []),
+    // Nothing rises from nothing.
+    ...(fund.rise_bp === null && fund.yearly_cents ? ['how much more goes in each year'] : []),
     ...(fund.interest_bp === null ? ['what the money earns'] : []),
     ...(fund.inflation_bp === null ? ['how fast prices rise'] : []),
   ];
   const skipped = work.filter((w) => !canCount(w)).map((w) => w.name);
+  const after = last === null ? [] : work.filter((w) => canCount(w) && w.next_year! > last).sort((a, b) => a.next_year! - b.next_year!);
   return [
     ...(fund.yearly_cents === null ? ["What goes in each year isn't known, so nothing is counted going in."] : []),
     ...(unknown.length ? [`Nobody has written down ${listWords(unknown)}, so ${unknown.length === 1 ? 'it counts' : 'they count'} as 0%.`] : []),
     ...(skipped.length ? [`Not counted, because the price or the year isn't known: ${listWords(skipped)}.`] : []),
+    ...(after.length ? [`Not counted, because it comes after ${last}: ${listWords(after.map((w) => `${w.name} (${w.next_year}, ${dollars(w.cost_cents!)} at ${w.cost_year} prices)`))}. The money for it has to build up before then.`] : []),
     ...(work.length ? [] : ['No work is listed yet, so nothing is counted going out.']),
     ...(balance.lines.length && balance.missing.length ? [`The latest report has no account ${listWords(balance.missing)}, so ${balance.missing.length === 1 ? "it isn't" : "they aren't"} in the balance.`] : []),
   ];
