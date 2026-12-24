@@ -100,6 +100,7 @@ const moves = {
 
 /** Starts a walk: in front of what is picked, or else wherever is tapped next. While a pin is being placed a tap is for that, so then it starts in the middle. */
 function startWalk() {
+  if (ctl.landing) return;
   if (busy()) return walk(ctl.target.x, ctl.target.y);
   if (!subject) return void ($('#stand').hidden = false);
   const about = subject;
@@ -185,7 +186,7 @@ function connect() {
   for (const b of $('#tools').querySelectorAll('[data-do]')) {
     const name = b.dataset.do;
     if (moves[name]) holdable(b, ...moves[name]);
-    else b.onclick = actions[name];
+    else b.onclick = () => now && actions[name]();
   }
   $('#stand-here').onclick = () => {
     $('#stand').hidden = true;
@@ -237,7 +238,7 @@ function connect() {
     },
     double: (e) => tapped(e) || tapTwice(),
   });
-  canvas.addEventListener('pointerdown', () => ($('#tip').hidden = true), { once: true });
+  $('#stage').addEventListener('pointerdown', () => ($('#tip').hidden = true), { once: true });
   $('#card-close').onclick = () => {
     shut();
     canvas.focus({ preventScroll: true });

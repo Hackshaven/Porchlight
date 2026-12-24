@@ -1,7 +1,8 @@
 // Fingers and mouse on the picture. The map works like the ones people already have on their
 // phones: one finger drags the ground, two fingers zoom and turn it, and a double tap goes to a spot.
 // While walking, a drag looks around instead (walk.js).
-import { calm, canvas, distance, drag, groundUnder, hold, pivot, shift, stage, turnAt, zoomAt } from './scene.js';
+import { calm, canvas, ctl, distance, drag, groundUnder, hold, pivot, shift, stage, turnAt, zoomAt } from './scene.js';
+import { now } from './state.js';
 
 /** How far a finger may slip and still be tapping, in pixels. */
 const SLIP = 8;
@@ -48,6 +49,7 @@ export function listen(on) {
   stage.addEventListener('contextmenu', (e) => e.preventDefault());
   // The pins are buttons on top of the picture. A drag may start on one, but a tap on one is the pin's own.
   stage.addEventListener('pointerdown', (e) => {
+    if (!now || ctl.landing) return; // still loading, or on the way down to a walk
     hold();
     slipped = false;
     const pin = Boolean(e.target.closest('button'));
@@ -58,7 +60,7 @@ export function listen(on) {
   });
 
   stage.addEventListener('click', (e) => {
-    if (slipped) e.stopPropagation();
+    if (slipped && e.detail) e.stopPropagation(); // a key press has no detail
   }, { capture: true });
 
   stage.addEventListener('pointermove', (e) => {
@@ -96,6 +98,7 @@ export function listen(on) {
 
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
+    if (!now || ctl.landing) return;
     hold();
     const lines = e.deltaMode === 1 ? 30 : 1;
     const by = Math.max(-240, Math.min(240, e.deltaY * lines)) * (e.ctrlKey ? 0.01 : 0.0018); // a pinch on a trackpad arrives as a wheel with Ctrl
@@ -144,9 +147,9 @@ function coast(t) {
   if (speed < distance() / 6000) return;
   if (speed > most) [vx, vy] = [(vx * most) / speed, (vy * most) / speed];
   let before = performance.now();
-  run((now) => {
-    const dt = Math.min(50, now - before);
-    before = now;
+  run((time) => {
+    const dt = Math.min(50, time - before);
+    before = time;
     shift(vx * dt, vy * dt);
     const slow = Math.exp(-dt / 160);
     vx *= slow;
@@ -187,9 +190,9 @@ export function holdable(button, step, each) {
     }, 220);
   });
   for (const type of ['pointerup', 'pointercancel', 'pointerleave']) button.addEventListener(type, stop);
-  button.addEventListener('click', () => {
+  button.addEventListener('click', (e) => {
     stop();
-    if (!ran) step();
+    if (!ran || !e.detail) step(); // a key press has no detail
     ran = false;
   });
 }

@@ -59,7 +59,11 @@ export function card(kind, title, rows = [], ...rest) {
   const list = el('dl', { className: 'facts' });
   for (const [name, value] of rows) if (value != null && value !== '') list.append(el('dt', { textContent: name }), el('dd', { textContent: value }));
   const about = nextSubject();
-  $('#card-body').replaceChildren(...(about ? [ways(about)] : []), ...(list.children.length ? [list] : []), ...rest.filter(Boolean).map((p) => (p instanceof Node ? p : el('p', { textContent: p }))));
+  const facts = list.children.length ? [list] : [];
+  const closeUp = about ? [ways(about)] : [];
+  // the board's own buttons are always in sight at the bottom, so there the facts come first
+  const board = rest.some((p) => p instanceof Node && p.matches('.inline-form'));
+  $('#card-body').replaceChildren(...(board ? [...facts, ...closeUp] : [...closeUp, ...facts]), ...rest.filter(Boolean).map((p) => (p instanceof Node ? p : el('p', { textContent: p }))));
   $('#card').hidden = false;
   $('#card').scrollTop = 0;
   makeRoom();
@@ -208,6 +212,7 @@ export const treeAt = (spot) => now.crowns.flatMap((m) => m.userData.list).find(
 export function place(spot) {
   const named = treeAt(spot);
   const t = !named && now.solid.find((o) => o.userData.t?.title === spot.name)?.userData.t;
+  aim(null, named ? { x: named.x, y: named.y, r: named.r, h: named.h } : { x: spot.x, y: spot.y, r: 3, h: 3 });
   if (named) tree(named);
   else if (t) card('Small structure', t.title, t.rows, t.detail);
   // the card is open by now, so a tree can be fitted beside or above it
@@ -250,6 +255,7 @@ function hit(e) {
 
 /** The spot on the ground under a tap, in the area's own meters. A tree counts as where its trunk stands. */
 export function spotAt(e) {
+  touched = null; // this tap is for the spot, not for what stands there
   const h = hit(e);
   if (!h) return null;
   const { kind, list } = h.object.userData;
@@ -279,8 +285,11 @@ export function tap(e) {
     go(x, y);
     return;
   }
+  if (kind === 'around' || (kind === 'land' && !inside(now.ring, x, y))) {
+    aim(h.point);
+    return outside(x, y);
+  }
   aim(h.point, about);
-  if (kind === 'around' || (kind === 'land' && !inside(now.ring, x, y))) return outside(x, y);
   if (kind === 'path') return show(l, f, [...marks.children].find((m) => m.f === f));
   if (kind === 'fence') return section(f);
   if (kind === 'grass') return grassBed(layerOf('grass'), f);

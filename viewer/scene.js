@@ -22,12 +22,13 @@ cam.up.set(0, 0, 1); // height is z
 /** How low and how high the camera may stand over what it looks at, in radians: never level with the ground, and never quite straight above, so there is always a way up. */
 const LOWEST = 0.12;
 const HIGHEST = 1.569;
-/** What the camera looks at. `free` is for walking, where walk.js places the camera by itself. */
+/** What the camera looks at. `free` is for walking, where walk.js places the camera by itself, and `landing` is on the way down to it. */
 export const ctl = Object.assign(new T.EventDispatcher(), {
   target: new T.Vector3(),
   minDistance: 10,
   maxDistance: 900,
   free: false,
+  landing: false,
   /** Points the camera at the target, within the limits, and says that the view has changed. */
   update() {
     if (!this.free) {
@@ -245,7 +246,10 @@ scene.background = new T.Color(cssVar('--tint'));
 
 let moving = 0;
 /** Stops whatever the camera is doing by itself. */
-export const hold = () => cancelAnimationFrame(moving);
+export const hold = () => {
+  cancelAnimationFrame(moving);
+  ctl.landing = false;
+};
 
 /** Runs `go(0 to 1)` over some milliseconds, easing to a stop. Anything else that moves the camera ends it. Resolves when it gets there. */
 export function glide(ms, go) {
@@ -327,6 +331,7 @@ export function groundUnder(x, y) {
 
 /** Ends a move: what the camera looks at is always on the ground, and always over the community, so the map can't be lost off the edge of the screen. */
 function settle() {
+  if (!now) return; // still loading
   framed = null;
   const p = meets({ origin: cam.position, direction: ctl.target.clone().sub(cam.position).normalize() });
   if (p && p.distanceTo(cam.position) < Math.max(ctl.minDistance, distance()) * 3) ctl.target.copy(p);

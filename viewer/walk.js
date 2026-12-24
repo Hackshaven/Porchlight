@@ -114,7 +114,10 @@ export async function walk(x, y, way = facing(), pitch = 0) {
   if (me) return go(...spot, way, pitch);
   const from = distance();
   const [dx, dy] = ahead(way);
-  await fly(spot[0] + dx * 8, spot[1] + dy * 8, 22, [-dx, -dy, 0.45], EYES);
+  const landing = fly(spot[0] + dx * 8, spot[1] + dy * 8, 22, [-dx, -dy, 0.45], EYES);
+  ctl.landing = true; // touches wait until it is down, so a second tap doesn't stop it halfway
+  await landing;
+  ctl.landing = false;
   me = { x: spot[0], y: spot[1], way, pitch, from };
   ctl.free = true;
   ctl.dispatchEvent({ type: 'walk' });

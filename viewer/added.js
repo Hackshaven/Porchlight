@@ -219,7 +219,7 @@ function openForm(kind, title, fields, { spot, hint, more = [], send, done, canc
   };
   aim(new T.Vector3(...spot, height(now, ...spot) + 14));
   card(kind, title, [], form);
-  if (cardBelow()) fly(...spot, distance()); // the picture gets smaller there, so keep the spot in it
+  if (cardBelow() && !ctl.free) fly(...spot, distance()); // the picture gets smaller there, so keep the spot in it
   $('#card').scrollIntoView({ block: 'nearest' });
 }
 
@@ -269,7 +269,7 @@ function pinForm(spot, f, typed) {
   const elsewhere = button('Move it', () => {
     const kept = { value: kind.value, title: title.value, note: note.value };
     const was = pointAt(Object.values(spotIn(draft.spot)));
-    fly(...draft.spot, distance());
+    if (!ctl.free) fly(...draft.spot, distance());
     ask('Tap the map where the pin goes.', (next) => pinForm(next, f, kept), async () => {
       const here = await goTo(was); // someone may have looked in the other area meanwhile
       if (here) pinForm(here, f, kept);

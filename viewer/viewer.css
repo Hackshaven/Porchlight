@@ -50,7 +50,8 @@
 /* starting a walk, and where it has got to */
 #stand:not([hidden]) { grid-area: 3 / 2; align-self: start; justify-self: center; position: relative; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px; max-width: 420px; padding: 14px 16px; box-shadow: 0 2px 12px rgba(0, 0, 0, .3); }
 #stand p { flex: 1 1 100%; margin: 0; font-weight: 700; }
-#stand .btn, .ways .btn { min-height: 44px; padding: 0 14px; font-size: 15px; }
+#stand .btn { min-height: 44px; padding: 0 16px; font-size: 15px; }
+#card-body .ways .btn { padding: 0 10px; }
 #where, #tip { position: absolute; left: var(--gutter); margin: 0; padding: 8px 16px; background: var(--raised); border-radius: 18px; box-shadow: 0 2px 8px rgba(0, 0, 0, .25); font-size: 14px; pointer-events: none; }
 #where { bottom: 84px; width: max-content; max-width: calc(100% - 24px); font-weight: 700; }
 .map:not(.walking) #where { display: none; }
