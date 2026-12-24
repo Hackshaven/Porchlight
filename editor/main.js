@@ -499,8 +499,27 @@ function editorFor(box) {
     view.dispatch(tr.scrollIntoView().setMeta('paste', true));
     return true;
   }
+  /** A line break starts a new paragraph, as Enter does. Inside a list, a table or a heading, and where each line has a kind, it's a space. */
+  const splitLines = (html) => {
+    const { body } = new DOMParser().parseFromString(html, 'text/html');
+    for (const br of body.querySelectorAll('br')) {
+      const p = br.closest('p');
+      if (setup.lines || br.closest('li, td, th, h1, h2, h3, h4, h5, h6')) br.replaceWith(' ');
+      else if (p) {
+        const range = document.createRange();
+        range.setStart(p, 0);
+        range.setEndBefore(br);
+        const line = p.cloneNode(false);
+        line.append(range.extractContents());
+        if (line.textContent.trim()) p.before(line);
+        br.remove();
+        if (!p.textContent.trim()) p.remove();
+      } else br.replaceWith(el('div'));
+    }
+    return body.innerHTML;
+  };
   const tidyHtml = (html) => {
-    let spaced = html.replace(/<br\b[^>]*>/gi, ' ');
+    let spaced = /<br\b/i.test(html) ? splitLines(html) : html;
     // Where there are no tables, each row comes in as a line.
     if (!schema.nodes.table) spaced = spaced.replace(/<\/?(?:table|thead|tbody|tfoot)\b[^>]*>/gi, '').replace(/<(\/?)tr\b[^>]*>/gi, '<$1div>').replace(/<t[dh]\b[^>]*>/gi, '').replace(/<\/t[dh]>/gi, ' ');
     return setup.lines ? spaced.replace(/(<li\b[^>]*>)\s*<p\b[^>]*>/gi, '$1').replace(/<\/p>\s*<\/li>/gi, '</li>') : spaced;
