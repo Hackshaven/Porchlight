@@ -91,6 +91,7 @@ test('settings with mistakes are named when the pack is built', () => {
   assert.match(problems({ sources: { minutes: 'Bylaws' } }), /sources can have/);
   assert.match(problems({ ways: [{ id: 'Web page', label: 'On a web page' }] }), /way "Web page" needs an id/);
   assert.match(problems({ ways: [{ label: 'By mail' }] }), /way "undefined" needs an id/);
+  assert.match(problems({ ways: [{ id: 'mail', label: 'By mail', tell: 'false' }] }), /way "mail" tell must be true or false/);
 
   const law = (requests: unknown) => validatePack({ ...pack, law: { ...pack.law!, requests: { ...pack.law!.requests!, ...(requests as object) } } }).join('\n');
   assert.equal(law({}), '');
