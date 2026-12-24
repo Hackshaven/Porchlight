@@ -33,7 +33,7 @@ A request's status, its replies and its files stay on the request's own page, `/
 
 ## An AI's first read
 
-When the site has Workers AI, a reviewer can ask for a first read: what looks missing, which rules apply and what to ask, with a citation for each point. It runs only when someone presses the button, and it's labeled as an AI's.
+When the site has Workers AI, a reviewer can ask for a first read: what looks missing, which rules apply and what to ask, with a citation for each point. It runs only when someone presses the button, and it's labeled as an AI's. It never gets a request [only the board](requests.md#only-the-board) sees.
 
 - It reads the document pages that the checklist lines link to and the law's limits, for this change and for every decision. When no line links to a page of the library, it searches the documents.
 - It gets the owner's answers, and what they wrote later, without names, addresses, phone numbers, emails or signatures. When the owner writes again after a read, the page says so. It can't see photos or files.

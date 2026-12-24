@@ -11,7 +11,7 @@ import { filesFor } from './files.ts';
 import { gapIn } from './gaps.ts';
 import { noticeUpdate, requesterAddress, type Notices } from './notices.ts';
 import { applyStaffAction, clocksFor, eventsFor, findById, timeZoneOf } from './requests.ts';
-import { firstRead } from './review-ai.ts';
+import { firstRead, NOT_FOR_AI } from './review-ai.ts';
 import {
   BEFORE_LETTER, changedChecks, changeOptions, checksOf, decisionsOf, decisionTable, draftLetter, earlierDecision, factsOf, itemsFor, lastFromSender, limitsFor, noteEmailed, othersAt, pastDecisions, readDecision, readyForClock, removeEarlier, reopenDecision,
   REVIEW_MAX, reviewOf, reviewQueue, saveChecks, saveDecision, saveEarlier, saveFirstRead, saveLetter, saveView, searchDecisions, sendLetter, setFacts, setFinished, viewsOf, VIEWS, type ReviewRow, type View,
@@ -82,7 +82,7 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
   const { id } = req;
   if (m![2]) {
     const [decision] = await decisionsOf(db, id);
-    return isPost || !decision?.sent_at || decision.replaced_at ? http.notFound() : http.page(letterPage(pack, req, decision));
+    return isPost || !decision?.sent_at || decision.replaced_at || (shared && !(await findById(db, id, true))) ? http.notFound() : http.page(letterPage(pack, req, decision));
   }
 
   const show = async (more: Pick<ReviewView, 'done' | 'problems' | 'typed' | 'seen'> = {}, status = 200) => {
@@ -92,14 +92,13 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
     const events = await eventsFor(db, id, false);
     const decisions = await decisionsOf(db, id);
     const to = tools.notices?.requester ? await requesterAddress(db, fresh) : null;
-    return http.page(
-      reviewPage(pack, {
-        staff: user.who, canAct: user.canAct, req: fresh, events, clocks: await clocksFor(db, id), files: await filesFor(db, id), facts: factsOf(pack, fresh, review), review,
-        checks: await checksOf(db, id), views: await viewsOf(db, id), decisions, past: await pastDecisions(db, shared), others: await othersAt(db, fresh, shared), lastPiece: lastFromSender(pack, fresh, events),
-        mail: to ? { to } : { none: tools.notices?.requester ? 'no-address' : 'off' }, read: readOf(review), ai: Boolean(tools.ai), ...more,
-      }),
-      status,
-    );
+    const page = reviewPage(pack, {
+      staff: user.who, canAct: user.canAct, req: fresh, events, clocks: await clocksFor(db, id), files: await filesFor(db, id), facts: factsOf(pack, fresh, review), review,
+      checks: await checksOf(db, id), views: await viewsOf(db, id), decisions, past: await pastDecisions(db, shared), others: await othersAt(db, fresh, shared), lastPiece: lastFromSender(pack, fresh, events),
+      mail: to ? { to } : { none: tools.notices?.requester ? 'no-address' : 'off' }, read: readOf(review), ai: Boolean(tools.ai), ...more,
+    });
+    // Asked last: the board may have kept the request to itself meanwhile.
+    return shared && !(await findById(db, id, true)) ? http.notFound() : http.page(page, status);
   };
   if (!isPost) {
     const done = url.searchParams.get('done') || '';
@@ -172,11 +171,13 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
     }
     case 'read': {
       if (!tools.ai) return wrong('rules', ["The AI isn't turned on for this site."], {}, 503);
+      if (req.board_only) return wrong('rules', [NOT_FOR_AI]);
       const items = [...itemsFor(pack.reviews!.rules, facts), ...itemsFor(pack.reviews!.complete, facts)];
       const later = (await eventsFor(db, id, false)).filter((ev) => ev.actor === 'requester' && ev.kind === 'message').map((ev) => ev.detail || '');
       const read = await firstRead({ db, ai: tools.ai, model: tools.model, pack }, { req, facts, later, items, limits: limitsFor(pack, facts.changes) });
       // Counts only: never the request or what came back.
       tools.log({ event: 'review-read', status: read.status, sources: read.sources.length, neurons: Math.round(read.neurons * 10) / 10 });
+      if (read.status === 'board-only') return wrong('rules', [NOT_FOR_AI]);
       if (read.status === 'no-rules') return wrong('rules', ['No rules were found for it to read. Say what kind of change it is, or check that the documents are loaded.']);
       if (read.status === 'unavailable') return wrong('rules', ["The AI didn't answer. Try again in a minute, or go on without it."], {}, 503);
       return (await saveFirstRead(db, id, read, user.who, now, shared)) ? saved('read') : late();

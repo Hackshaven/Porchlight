@@ -5,6 +5,7 @@ import { ACCOUNTS, loadSamples } from '../demo/samples.ts';
 import { handle, type Env } from '../src/index.ts';
 import { accessWords, areaOf, AREA_IDS, AREAS, atPath, EVERYTHING, mayOpenDesk, openLinks, readAccess, ROLE_AREAS, type Access, type Area, type DeskUser } from '../src/roles.ts';
 import { reopenDecision, saveChecks, saveDecision, saveFirstRead, saveLetter, saveView, sendLetter, setFacts, setFinished } from '../src/reviews.ts';
+import { addRecords, archiveRecords, getRecords, readRecords, updateRecords } from '../src/records.ts';
 import type { Pack } from '../src/types.ts';
 import { testDatabase } from './helpers/d1.ts';
 
@@ -425,6 +426,75 @@ test('nothing on a review is saved or sent once the board kept the request to it
   const res = await handle(new Request(`${origin}/desk/reviews/${id}`, { method: 'POST', headers: { origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ action: 'view', view: 'approve', comment: 'Fine' }) }), { ...s.env, DB: db, DEV_STAFF_EMAIL: who }, pack);
   assert.equal(res.status, 404);
   assert.equal(await s.db.prepare('SELECT 1 FROM review_views WHERE request_id = ? AND who = ?').bind(id, who).first(), null);
+});
+
+test('nothing on the map or the records log is changed or shown once the board kept the request to itself', async () => {
+  const s = await site({}, true);
+  const who = 'someone@example.org';
+  await withAccess(s, { requests: 'change', board: 'change', map: 'change' }, who);
+  const only = (id: string, by: string | null) => s.db.exec(`UPDATE requests SET board_only = ${by ? `'${by}'` : 'NULL'} WHERE id = '${id}'`);
+  /** A click on its way when the board keeps the request to itself, just as the database gets these words. */
+  const click = async (id: string, words: string, path: string, fields?: Record<string, string>) => {
+    only(id, null);
+    const db = justBefore(s.db, words, () => only(id, 'board'));
+    const res = await handle(new Request(origin + path, fields && { method: 'POST', headers: { origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields) }), { ...s.env, DB: db, DEV_STAFF_EMAIL: who }, pack);
+    assert.equal((await s.db.prepare('SELECT board_only FROM requests WHERE id = ?').bind(id).first<{ board_only: string | null }>())!.board_only, 'board', `${path} got as far as "${words}"`);
+    return res;
+  };
+  const all = async (...tables: string[]) => JSON.stringify(await Promise.all(tables.map(async (t) => (await s.db.prepare(`SELECT * FROM ${t}`).all()).results)));
+
+  const tree = 'M-0001';
+  const [first, second] = [0, 1].map((n) => ({ action: 'map-address', address: `${pack.map!.manifest.areas[0].id}:${n}` }));
+  assert.equal((await s.as(who).post(`/desk/r/${tree}`, first)).status, 303);
+  const [lon, lat] = Object.values((await s.db.prepare('SELECT lon, lat FROM map_places WHERE request_id = ?').bind(tree).first<Record<string, number>>())!).map(String);
+  const map = await all('map_places', 'audit_log');
+  assert.equal((await click(tree, 'INSERT INTO map_places', `/desk/r/${tree}`, second)).status, 404);
+  assert.equal((await click(tree, "'map:unplace'", `/desk/r/${tree}`, { action: 'map-remove' })).status, 404);
+  assert.equal((await click(tree, 'INSERT INTO map_places', '/desk/map/save', { do: 'place', request: tree, lon, lat })).status, 422);
+  assert.equal((await click(tree, "'map:unplace'", '/desk/map/save', { do: 'unplace', request: tree })).status, 422);
+  assert.equal(await all('map_places', 'audit_log'), map);
+
+  const asked = 'D-0001';
+  s.db.exec(`DELETE FROM records_requests WHERE request_id = '${asked}'`);
+  const typed: Record<string, string> = { asked_on: '2026-12-01', what: 'Minutes', came: 'site', outcome: 'open' };
+  const { row } = readRecords(pack, '2026-12-20', (k) => typed[k], () => []);
+  only(asked, 'board');
+  assert.equal(await addRecords(s.db, row!, asked, who, new Date(), true), null);
+  const id = (await addRecords(s.db, row!, asked, BOARD))!;
+  const here = `/desk/board/records/requests/${id}`;
+  const was = (await getRecords(s.db, id))!;
+  const log = await all('records_requests', 'board_changes');
+  assert.equal(await updateRecords(s.db, pack, was, { ...row!, note: 'Mine' }, who, new Date(), true), false);
+  await archiveRecords(s.db, id, true, who, new Date(), true);
+  assert.equal((await click(asked, "'changed'", here, { ...typed, note: 'Mine', 'form-seen': String(was.revision) })).status, 404);
+  assert.equal((await click(asked, 'UPDATE records_requests SET archived', here, { 'form-action': 'archive' })).status, 303);
+  assert.equal(await all('records_requests', 'board_changes'), log);
+  assert.equal((await click(asked, 'FROM board_changes', here)).status, 404, 'not shown either');
+  // Someone who opens what only the board sees goes on as before.
+  assert.equal(await updateRecords(s.db, pack, was, { ...row!, note: 'Ours' }, BOARD), true);
+});
+
+test('a role that changes while someone is being given it is not given', async () => {
+  const s = await site();
+  const count = async () => (await s.db.prepare('SELECT COUNT(*) AS n FROM audit_log').first<{ n: number }>())!.n;
+  const post = (db: Db, path: string, fields: Record<string, string>) =>
+    handle(new Request(origin + path, { method: 'POST', headers: { origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields) }), { ...s.env, DB: db, DEV_STAFF_EMAIL: BOARD }, pack);
+  // "Look only" opens the board room when the administrator picks it, and is closed to it when it's saved.
+  const closes = (action: string) => justBefore(s.db, `'access:${action}'`, () => s.db.exec(`UPDATE staff_roles SET access = '{"requests":"look"}', rev = rev + 1 WHERE id = 'look'`));
+  await add(s, PRIYA, 'board');
+  const priya = s.as(PRIYA);
+  await priya.post('/desk/board/calendar/links', { 'form-action': 'make', label: 'Phone', only: 'all' });
+  const before = await count();
+  assert.equal((await post(closes('change'), `/desk/accounts/${await idOf(s.db, PRIYA)}`, { action: 'save', seen: '1', role: 'look' })).status, 409);
+  assert.equal((await priya.get('/desk/board')).status, 200, 'still a board member');
+  const res = await post(closes('add'), '/desk/accounts/new', { email: ELLIS, role: 'look' });
+  assert.equal(res.status, 409);
+  assert.match(await res.text(), /ellis\.grant@example\.org/, 'what was typed comes back');
+  assert.equal(await s.db.prepare('SELECT 1 FROM staff_accounts WHERE email = ?').bind(ELLIS).first(), null);
+  assert.equal(await count(), before);
+  // The next try has the role as it is now, and it closes the calendar link.
+  assert.equal((await post(s.db, `/desk/accounts/${await idOf(s.db, PRIYA)}`, { action: 'save', seen: '1', role: 'look' })).status, 303);
+  assert.equal((await s.db.prepare('SELECT COUNT(*) AS n FROM calendar_feeds WHERE turned_off_at IS NULL').first<{ n: number }>())!.n, 0);
 });
 
 test("taking access away stops someone's calendar links and inbox address", async () => {

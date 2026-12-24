@@ -11,7 +11,7 @@ import type { Pack } from './types.ts';
 import { listedUser, requestsList, staffList } from './access.ts';
 import {
   accessChanges, accountFor, accountProblems, addAccount, addRole, breaksPromise, calendarLinks, changeAccount, deleteRole, endAccount, getAccount, getRole, inTurn, listAccounts, listRoles, noteListed, readAccount, readRole,
-  roleOf, roleProblems, saveRole, STALE_ACCOUNT, type AccountRow, type AccountText, type Role,
+  roleOf, roleProblems, saveRole, STALE_ACCOUNT, type AccountRow, type AccountText, type Role, type RoleText,
 } from './accounts.ts';
 import { today } from './clocks.ts';
 import { ACCOUNTS, accountPage, accountsPage, addPage, rolePage } from './pages-accounts.ts';
@@ -77,7 +77,7 @@ export async function staffAccountRoutes(
     if (id === null) {
       const has = await accountFor(db, email);
       if (has) return http.redirect(`${ACCOUNTS}/${has.id}?did=already`);
-      return http.page(addPage(ctx, roles, typed, [(await breaksPromise(db, manager, email, role.access)) || STALE_ACCOUNT]), 409);
+      return http.page(addPage(ctx, await listRoles(db), typed, [(await breaksPromise(db, manager, email, role.access)) || STALE_ACCOUNT]), 409);
     }
     return http.redirect(`${ACCOUNTS}/${id}?did=${list && (await putOn(db, list, { id, email }, user.who, now)) ? 'added-not-listed' : 'added'}`);
   }
@@ -128,12 +128,15 @@ export async function staffAccountRoutes(
   if (role && action === 'delete') {
     return (await deleteRole(db, role, user.who, now)) ? http.redirect(`${ACCOUNTS}?did=role-deleted`) : http.page(rolePage(ctx, role, role, ['Someone has this role. Give them another one first.']), 409);
   }
+  /** What's wrong when the manager holds this role and it would open what senders were promised they can't read. */
+  const promised = async (r: Role, t: RoleText) => (manager && (await holds(db, manager, r)) ? breaksPromise(db, manager, manager.trim().toLowerCase(), t.access) : null);
   const typed = readRole(form!, role?.access);
   const problems = roleProblems(typed, (await listRoles(db)).filter((r) => r.id !== role?.id));
-  if (role && manager && (await holds(db, manager, role))) problems.push(...[await breaksPromise(db, manager, manager.trim().toLowerCase(), typed.access)].filter((x) => x !== null));
+  if (role) problems.push(...[await promised(role, typed)].filter((x) => x !== null));
   if (problems.length) return http.page(rolePage(ctx, role, typed, problems), 422);
   if (!role) return http.redirect(`${ACCOUNTS}/roles/${await addRole(db, typed, user.who, now)}?did=role-added`);
-  return (await saveRole(db, role, typed, Number(form!.get('seen')), user.who, manager, now)) ? http.redirect(`${ACCOUNTS}/roles/${role.id}?did=role-saved`) : http.page(rolePage(ctx, (await getRole(db, role.id)) ?? role, null, [STALE_ACCOUNT]), 409);
+  if (await saveRole(db, role, typed, Number(form!.get('seen')), user.who, manager, now)) return http.redirect(`${ACCOUNTS}/roles/${role.id}?did=role-saved`);
+  return http.page(rolePage(ctx, (await getRole(db, role.id)) ?? role, null, [(await promised(role, typed)) || STALE_ACCOUNT]), 409);
 }
 
 const holds = async (db: Database, email: string, role: Role) => (await accountFor(db, email.trim().toLowerCase()))?.role === role.id;

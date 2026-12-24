@@ -149,6 +149,9 @@ const OPENS_PRIVATE = `(r.id = '${ADMIN}' OR COALESCE(json_extract(r.access, '$.
 /** Giving this role to this address keeps the promise. Takes the manager's address, the person's and the role. */
 const KEEPS_PROMISE = `NOT (? = ? AND ${PROMISED} AND EXISTS (SELECT 1 FROM staff_roles r WHERE r.id = ? AND ${OPENS_PRIVATE}))`;
 const lower = (email: string | undefined) => (email || '').trim().toLowerCase();
+/** The role can be given: it's still as it was read, since what else has to change depends on what it opens, and it keeps the promise. */
+const MAY_HOLD = `EXISTS (SELECT 1 FROM staff_roles WHERE id = ? AND rev = ?) AND ${KEEPS_PROMISE}`;
+const mayHold = (role: Role, email: string, manager: string | undefined) => [role.id, role.rev, lower(manager), email, role.id];
 
 /** What has to hold as a request for only the board is saved: the manager has no role that opens it. The settings can't change meanwhile. */
 export function keptFromManager(settings: AccessSettings, managerEmail: string | undefined): { sql: string; values: unknown[] } {
@@ -157,30 +160,30 @@ export function keptFromManager(settings: AccessSettings, managerEmail: string |
   return { sql: `NOT EXISTS (SELECT 1 FROM staff_accounts a JOIN staff_roles r ON r.id = a.role WHERE a.email = ? AND a.ended_at IS NULL AND ${OPENS_PRIVATE})`, values: [manager] };
 }
 
-/** Gives someone access. Null when they have it already, or when it would break the promise to senders. Someone who had it before gets their old line back. */
+/** Gives someone access. Null when they have it already, when the role changed meanwhile, or when it would break the promise to senders. Someone who had it before gets their old line back. */
 export async function addAccount(db: Database, t: AccountText, role: Role, actor: string, manager?: string, now = new Date()): Promise<number | null> {
   const at = stamp(now);
   const email = normalizeEmail(t.email)!;
-  const promise = [lower(manager), email, role.id];
+  const may = mayHold(role, email, manager);
   const [, added] = await db.batch<{ id: number }>([
-    db.prepare(`${LOG} SELECT ?, ?, 'access:add', ? WHERE NOT EXISTS (SELECT 1 FROM staff_accounts WHERE email = ? AND ended_at IS NULL) AND ${KEEPS_PROMISE}`).bind(at, actor, `${email}: ${role.name}`, email, ...promise),
+    db.prepare(`${LOG} SELECT ?, ?, 'access:add', ? WHERE NOT EXISTS (SELECT 1 FROM staff_accounts WHERE email = ? AND ended_at IS NULL) AND ${MAY_HOLD}`).bind(at, actor, `${email}: ${role.name}`, email, ...may),
     db
       .prepare(
-        `INSERT INTO staff_accounts (email, name, role, notices, added_at, added_by) SELECT ?, ?, ?, ?, ?, ? WHERE ${KEEPS_PROMISE}
+        `INSERT INTO staff_accounts (email, name, role, notices, added_at, added_by) SELECT ?, ?, ?, ?, ?, ? WHERE ${MAY_HOLD}
          ON CONFLICT(email) DO UPDATE SET name = excluded.name, role = excluded.role, notices = excluded.notices, added_at = excluded.added_at, added_by = excluded.added_by,
            seen_on = NULL, ended_at = NULL, ended_by = NULL, rev = rev + 1 WHERE staff_accounts.ended_at IS NOT NULL
          RETURNING id`,
       )
-      .bind(email, t.name, role.id, t.notices ? 1 : 0, at, actor, ...promise),
+      .bind(email, t.name, role.id, t.notices ? 1 : 0, at, actor, ...may),
   ]);
   return added.results[0]?.id ?? null;
 }
 
-/** Saves a new name, role or choice about emails, unless someone else did first or it would break the promise to senders. */
+/** Saves a new name, role or choice about emails, unless someone else did first, the role changed meanwhile, or it would break the promise to senders. */
 export async function changeAccount(db: Database, a: AccountRow, t: AccountText, role: Role, seen: number, actor: string, manager?: string, now = new Date()): Promise<boolean> {
   const at = stamp(now);
-  const same = `WHERE id = ? AND rev = ? AND ended_at IS NULL AND ${KEEPS_PROMISE}`;
-  const itself = [a.id, seen, lower(manager), a.email, role.id];
+  const same = `WHERE id = ? AND rev = ? AND ended_at IS NULL AND ${MAY_HOLD}`;
+  const itself = [a.id, seen, ...mayHold(role, a.email, manager)];
   const said = [role.id !== a.role ? `now ${role.name}` : '', t.name !== a.name ? 'name changed' : '', Number(t.notices) !== a.notices ? `request emails ${t.notices ? 'on' : 'off'}` : ''].filter(Boolean).join(', ');
   if (!said) return true;
   const done = await db.batch<{ id: number }>([

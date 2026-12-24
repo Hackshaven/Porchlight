@@ -192,7 +192,6 @@ export async function saveNote(db: Database, map: BuiltMap, actor: string, form:
   if (note.length > NOTE_LIMITS.note) return refuse(`Keep the note under ${NOTE_LIMITS.note} characters.`);
 
   const act = get('do');
-  if (show !== 'all' && (act === 'place' || act === 'unplace') && !(await db.prepare(`SELECT r.id FROM requests r WHERE r.id = ?${SEEN[show]}`).bind(get('request')).first())) return refuse(NO_REQUEST);
 
   switch (act) {
     case 'pin': {
@@ -212,9 +211,9 @@ export async function saveNote(db: Database, map: BuiltMap, actor: string, form:
     case 'flag':
       return flagSection(db, map, actor, { layer: get('layer'), section: get('section'), state: get('state'), note, seen: Number(get('seen')) || 0 }, now);
     case 'place':
-      return placeRequest(db, map, actor, get('request'), lon, lat, 'map', now);
+      return placeRequest(db, map, actor, get('request'), lon, lat, 'map', now, show);
     case 'unplace':
-      return unplaceRequest(db, actor, get('request'), now);
+      return unplaceRequest(db, actor, get('request'), now, show);
   }
   return refuse('Unknown action.');
 }
@@ -289,29 +288,34 @@ export async function flagSection(db: Database, map: BuiltMap, actor: string, f:
   return added.results.length ? { saved: { kind: 'flag', id: f.section } } : refuse(CHANGED, 409);
 }
 
-/** Puts a request on the map, or moves it. Also used by the desk's own page for the request. */
-export async function placeRequest(db: Database, map: BuiltMap, actor: string, id: string, lon: number, lat: number, source: PlaceRow['source'], now = new Date()): Promise<SaveResult> {
+/** Puts a request on the map, or moves it, if this person may still read it. Also used by the desk's own page for the request. */
+export async function placeRequest(db: Database, map: BuiltMap, actor: string, id: string, lon: number, lat: number, source: PlaceRow['source'], now = new Date(), show: MapRequests = 'all'): Promise<SaveResult> {
   if (!spotOn(map, lon, lat)) return refuse(OFF_MAP);
-  if (!(await db.prepare('SELECT id FROM requests WHERE id = ?').bind(id).first())) return refuse(NO_REQUEST);
   const at = seconds(now);
-  await db.batch([
+  const its = `FROM requests r WHERE r.id = ?${SEEN[show]}`;
+  const [placed] = await db.batch([
     db
       .prepare(
-        `INSERT INTO map_places (request_id, lon, lat, source, at, actor) VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(request_id) DO UPDATE SET lon = excluded.lon, lat = excluded.lat, source = excluded.source, at = excluded.at, actor = excluded.actor`,
+        `INSERT INTO map_places (request_id, lon, lat, source, at, actor) SELECT r.id, ?, ?, ?, ?, ? ${its}
+         ON CONFLICT(request_id) DO UPDATE SET lon = excluded.lon, lat = excluded.lat, source = excluded.source, at = excluded.at, actor = excluded.actor RETURNING request_id`,
       )
-      .bind(id, round(lon), round(lat), source, at, actor),
-    db.prepare(`${LOG} VALUES (?, ?, ?, ?)`).bind(at, actor, `map:place:${source}`, id),
+      .bind(round(lon), round(lat), source, at, actor, id),
+    db.prepare(`${LOG} SELECT ?, ?, ?, r.id ${its}`).bind(at, actor, `map:place:${source}`, id),
   ]);
+  if (!placed.results.length) return refuse(NO_REQUEST);
   return { saved: { kind: 'request', id } };
 }
 
-export async function unplaceRequest(db: Database, actor: string, id: string, now = new Date()): Promise<SaveResult> {
+/** Takes a request off the map, if this person may still read it. One that isn't on it stays off. */
+export async function unplaceRequest(db: Database, actor: string, id: string, now = new Date(), show: MapRequests = 'all'): Promise<SaveResult> {
   const at = seconds(now);
-  await db.batch([
-    db.prepare(`${LOG} SELECT ?, ?, 'map:unplace', request_id FROM map_places WHERE request_id = ?`).bind(at, actor, id),
-    db.prepare('DELETE FROM map_places WHERE request_id = ?').bind(id),
+  const its = `FROM requests r WHERE r.id = ?${SEEN[show]}`;
+  const [seen] = await db.batch([
+    db.prepare(`SELECT r.id ${its}`).bind(id),
+    db.prepare(`${LOG} SELECT ?, ?, 'map:unplace', request_id FROM map_places WHERE request_id IN (SELECT r.id ${its})`).bind(at, actor, id),
+    db.prepare(`DELETE FROM map_places WHERE request_id IN (SELECT r.id ${its})`).bind(id),
   ]);
+  if (!seen.results.length) return refuse(NO_REQUEST);
   return { saved: { kind: 'request', id } };
 }
 

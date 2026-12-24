@@ -931,13 +931,13 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
       }
       if (onMap && action.startsWith('map-')) {
         let done: SaveResult = { problem: 'Unknown action.', status: 422 };
-        if (action === 'map-remove') done = await unplaceRequest(env.DB, staff, id);
+        if (action === 'map-remove') done = await unplaceRequest(env.DB, staff, id, new Date(), requestsOnMap);
         else if (action === 'map-address') {
           const at = addressPlace(onMap, String(form.get('address') || ''));
-          done = at ? await placeRequest(env.DB, onMap, staff, id, at[0], at[1], 'address') : { problem: 'Choose an address from the list.', status: 422 };
+          done = at ? await placeRequest(env.DB, onMap, staff, id, at[0], at[1], 'address', new Date(), requestsOnMap) : { problem: 'Choose an address from the list.', status: 422 };
         } else if (action === 'map-photo') {
           const photo = (await filesFor(env.DB, id)).find((f) => f.id === form.get('file') && !f.removed_at);
-          done = await placeRequest(env.DB, onMap, staff, id, photo?.lon ?? NaN, photo?.lat ?? NaN, 'photo');
+          done = await placeRequest(env.DB, onMap, staff, id, photo?.lon ?? NaN, photo?.lat ?? NaN, 'photo', new Date(), requestsOnMap);
         }
         if ('saved' in done) return redirect(`/desk/r/${id}#h-map`);
         problem = done.problem;
