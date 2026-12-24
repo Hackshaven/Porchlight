@@ -71,6 +71,7 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'board-snow-day', title: 'A snow day', path: '/desk/board/calendar/weather/2026-03-12' },
   { name: 'board-climate', title: 'Climate', path: '/desk/board/climate' },
   { name: 'board-contracts', title: 'Contracts', path: '/desk/board/contracts' },
+  { name: 'board-prices', title: 'Price history', path: '/desk/board/contracts/prices' },
   { name: 'board-contract', title: 'A contract', path: '/desk/board/contracts/4' },
   { name: 'board-contract-new', title: 'Add the contract that comes next', path: '/desk/board/contracts/new?after=1' },
   { name: 'board-date', title: 'A calendar date', path: '/desk/board/calendar/D-3' },

@@ -6,7 +6,7 @@ import { boardSummary, changesFor, recentChanges } from '../src/board.ts';
 import { dueDate, today } from '../src/clocks.ts';
 import { parseCsv } from '../src/csv.ts';
 import { dayLabel } from '../src/findings.ts';
-import { addContract, contractGaps, contractGroups, contractViews, costWords, getContract, listContracts, readAmount, readContract, updateContract, yearlyCents, type VendorContract } from '../src/contracts.ts';
+import { addContract, contractGaps, contractGroups, contractViews, costWords, getContract, listContracts, priceHistory, readAmount, readContract, updateContract, yearlyCents, type VendorContract } from '../src/contracts.ts';
 import { timeZoneOf } from '../src/requests.ts';
 import type { DeskUser } from '../src/access.ts';
 import type { Pack } from '../src/types.ts';
@@ -26,7 +26,7 @@ const text = async (env: Env, path: string) => (await get(env, path)).text();
 const post = (env: Env, path: string, fields: Record<string, string>, as?: DeskUser) =>
   handle(new Request(`${origin}${path}`, { method: 'POST', headers: { origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields) }), env, pack, undefined, as);
 
-const NOTHING = { starts_on: null, ends_on: null, at_end: null, notice_days: null, notice: null, cost_cents: null, cost_per: null, cost_note: null, budget_line: null, paper: 'none' as const, links: null, note: null };
+const NOTHING = { starts_on: null, ends_on: null, at_end: null, notice_days: null, notice: null, cost_cents: null, cost_per: null, price_year: null, cost_note: null, budget_line: null, paper: 'none' as const, links: null, note: null };
 let ids = 0;
 /** A contract that nobody knows anything about, but for what the test says. */
 const contract = (c: Partial<VendorContract>): VendorContract => ({
@@ -95,6 +95,105 @@ test('contracts for the same thing follow each other, and overlapping ones do no
   assert.deepEqual(groups.map((g) => g.views.map((v) => v.contract.id)), [[winter.id, nextWinter.id], [old.id, newer.id]]);
 });
 
+test('a price with only a year keeps its place without a made-up date', () => {
+  const trees = (vendor: string, price_year: number) => contract({ service: 'Trees', vendor, price_year, cost_cents: 300000, cost_per: 'term' });
+  const [first, now, next] = [trees('Tall Oaks', 2017), trees('Example Trees', 2026), trees('Example Trees', 2027)];
+  const views = contractViews([next, now, first], '2026-06-01');
+  assert.deepEqual(views.map((v) => [v.contract.price_year, v.phase, v.next?.price_year ?? null, v.look]), [[2027, 'upcoming', null, null], [2026, 'current', 2027, null], [2017, 'ended', 2026, null]], 'a later price replaces it, whoever the vendor is');
+  assert.deepEqual(contractGroups(views, '2026-06-01')[0].views.map((v) => v.contract.price_year), [2017, 2026, 2027]);
+  assert.deepEqual(contractViews([next, now], '2027-01-01').map((v) => v.phase), ['current', 'ended']);
+  assert.match(contractGaps(views).find((g) => g.what === 'When it ends')!.names.join('; '), /^Trees with Example Trees, for 2027; Trees with Example Trees$/);
+  assert.equal(contractViews([now], '2029-01-01')[0].phase, 'current', 'with nothing newer, nobody knows that it is over');
+  // It also follows a contract with dates, so an old one doesn't ask for a look.
+  const dated = contract({ service: 'Trees', vendor: 'Tall Oaks', starts_on: '2018-01-01', ends_on: '2018-12-31', at_end: 'ends' });
+  assert.equal(viewOf('2026-06-01', dated, now).look, null);
+  // Two with no year and no end still run side by side.
+  assert.equal(viewOf('2026-06-01', contract({ service: 'Trees' }), { ...now, price_year: null }).next, null);
+});
+
+test('the price history sets each price beside the last one known, and says what changed over all of them', () => {
+  const year = (y: number, cents: number | null, more: Partial<VendorContract> = {}) => contract({ starts_on: `${y}-01-01`, ends_on: `${y}-12-31`, cost_cents: cents, cost_per: cents === null ? null : 'month', ...more });
+  const history = (...list: VendorContract[]) => priceHistory(contractViews(list, '2026-06-01'));
+  const [h] = history(year(2026, 121_00), year(2024, 100_00), year(2025, null), contract({ price_year: 2020, cost_cents: 960_00, cost_per: 'year', vendor: 'Meadow Crew' }));
+  assert.deepEqual(h.points.map((p) => [p.when, p.yearly, p.change && [p.change.cents, Math.round(p.change.percent), p.change.from.when]]), [
+    ['2020', 960_00, null],
+    ['2024', 1200_00, [240_00, 25, '2020']],
+    ['2025', null, null],
+    ['2026', 1452_00, [252_00, 21, '2024']],
+  ], 'one that nobody knows is skipped, not counted as nothing');
+  assert.equal(h.overall!.percent.toFixed(2), '51.25');
+  assert.equal(h.overall!.perYear.toFixed(1), '7.1');
+  assert.equal(history(year(2025, 100_00), year(2026, 110_00))[0].overall, null, 'two prices a year apart need no summary');
+  // Nobody knows when an undated price held, so it goes last and nothing is measured against it.
+  const [loose] = history(contract({ cost_cents: 200_00, cost_per: 'year' }), contract({ price_year: 2020, cost_cents: 100_00, cost_per: 'year' }), contract({ price_year: 2021, cost_cents: 110_00, cost_per: 'year' }));
+  assert.deepEqual(loose.points.map((p) => [p.when, p.yearly, p.change?.cents ?? null]), [['2020', 100_00, null], ['2021', 110_00, 10_00], ['', 200_00, null]]);
+  // Nothing is a price too, but no percentage starts from it.
+  const free = (...cents: number[]) => history(...cents.map((n, i) => contract({ price_year: 2020 + i * 2, cost_cents: n, cost_per: 'year' })))[0];
+  assert.deepEqual([free(100_00, 120_00, 0).overall!.last.when, free(100_00, 120_00, 0).overall!.percent], ['2024', -100]);
+  assert.equal(free(0, 120_00, 130_00).overall, null);
+  assert.deepEqual(free(0, 120_00, 130_00).points.map((p) => p.change?.cents ?? null), [null, null, 10_00]);
+  // A season's price is a year's. What has no year or varies isn't compared.
+  assert.deepEqual(history(contract({ starts_on: '2025-03-01', ends_on: '2025-11-15', cost_cents: 900_00, cost_per: 'term' }), contract({ price_year: 2026, cost_cents: 950_00, cost_per: 'term' }))[0].points.map((p) => [p.when, p.yearly]), [['Mar 2025 to Nov 2025', 900_00], ['2026', 950_00]]);
+  assert.deepEqual(history(contract({ cost_cents: 900_00, cost_per: 'term' }), contract({ starts_on: '2026-02-01', cost_per: 'varies' }), contract({ ends_on: '2027-06-30' }))[0].points.map((p) => [p.when, p.yearly]), [['From Feb 2026', null], ['Until Jun 2027', null], ['', null]]);
+});
+
+test('the price history page lists every service with more than one contract', async () => {
+  const env = envWithDb();
+  const prices = `${page}/prices`;
+  assert.match(await text(env, prices), /Nothing here has two contracts to compare yet/);
+  const landscaping = { service: 'Landscaping', vendor: 'Green Row <Grounds>', ...NOTHING, cost_per: 'month' as const };
+  await addContract(env.DB!, { ...landscaping, starts_on: '2019-01-01', ends_on: '2019-12-31', cost_cents: 100_000, cost_note: 'Pruning was extra.' }, staff);
+  await addContract(env.DB!, { ...landscaping, starts_on: '2020-01-01', ends_on: '2020-12-31', cost_cents: 100_000 }, staff);
+  await addContract(env.DB!, { ...landscaping, starts_on: '2021-01-01', ends_on: '2021-12-31', cost_cents: 95_000 }, staff);
+  for (const [price_year, note] of [[2020, 'Truck $115 an hour.'], [2021, 'Truck $120 an hour.']] as const) await addContract(env.DB!, { service: 'Snow', vendor: 'Plow Partners', ...NOTHING, price_year, cost_per: 'varies', cost_note: note }, staff);
+  await addContract(env.DB!, { service: 'Gutters', vendor: 'Dry Eaves', ...NOTHING }, staff);
+  const all = await text(env, prices);
+  assert.match(all, /From \$12,000 a year \(2019\) to \$11,400 \(2021\): down 5%, or about 2\.5% a year\./);
+  assert.match(all, /<td>The same<\/td>/);
+  assert.match(all, /<td>Down 5%<small>\$600 a year less<\/small>/);
+  assert.match(all, /Green Row &lt;Grounds&gt;/);
+  assert.match(all, /With one contract so far: Gutters\./);
+  const snow = all.slice(all.indexOf('>Snow</h2>'));
+  assert.match(snow, /Varies<small>Truck \$115 an hour\.<\/small>.*Varies<small>Truck \$120 an hour\.<\/small>/s);
+  assert.doesNotMatch(snow, />Change<|class="unknown-value"/, 'rates have no year to compare');
+  assert.doesNotMatch(all, /<script(?! type="application)/, 'the page runs no script');
+  // The last price known may be further back than the row above.
+  await addContract(env.DB!, { ...landscaping, cost_per: null, starts_on: '2022-01-01', ends_on: '2022-12-31' }, staff);
+  await addContract(env.DB!, { ...landscaping, starts_on: '2023-01-01', ends_on: '2023-12-31', cost_cents: 110_000 }, staff);
+  assert.match(await text(env, prices), /<td>Up 16%<small>\$1,800 a year more than 2021<\/small>/);
+  for (const [price_year, cost_cents] of [[2020, 95_00], [2024, 0]]) await addContract(env.DB!, { service: 'Pond', vendor: 'Stillwater', ...NOTHING, price_year, cost_cents, cost_per: 'year' }, staff);
+  assert.match(await text(env, prices), /From \$95 a year \(2020\) to \$0 \(2024\): down 100%\.</, 'a yearly rate says nothing once the price is nothing');
+  // The same table is on each contract's own page, but not on one with nothing before or after it.
+  assert.match(await text(env, `${page}/2`), /Price over the years.*<strong>2020<\/strong>/s);
+  assert.doesNotMatch(await text(env, `${page}/6`), /Price over the years/);
+  assert.match(await text(env, page), new RegExp(`href="${prices}"`));
+  assert.equal((await post(env, prices, {})).status, 405);
+});
+
+test('one price for a whole job counts toward the year it is for, and not after', async () => {
+  const env = envWithDb();
+  const year = Number(day(0).slice(0, 4));
+  await addContract(env.DB!, { service: 'Landscaping', vendor: 'Green Row Grounds', ...NOTHING, cost_cents: 100_00, cost_per: 'month' }, staff);
+  await addContract(env.DB!, { service: 'Trees', vendor: 'Tall Oaks', ...NOTHING, price_year: year, cost_cents: 3000_00, cost_per: 'term' }, staff);
+  assert.match(await text(env, page), /come to about \$4,200 a year\.<\/p>/);
+  await addContract(env.DB!, { service: 'Gutters', vendor: 'Dry Eaves', ...NOTHING, price_year: year - 2, cost_cents: 900_00, cost_per: 'term' }, staff);
+  assert.match(await text(env, page), /come to about \$4,200 a year\. 1 more varies or has no yearly price here\./);
+  // A price by the year goes on until a newer one.
+  await addContract(env.DB!, { service: 'Pond', vendor: 'Stillwater', ...NOTHING, price_year: year - 2, cost_cents: 50_00, cost_per: 'year' }, staff);
+  assert.match(await text(env, page), /come to about \$4,250 a year\./);
+});
+
+test('a contract with only a year is followed by one for the next year', async () => {
+  const env = envWithDb();
+  const year = Number(day(0).slice(0, 4)) + 4;
+  await addContract(env.DB!, { service: 'Trees', vendor: 'Tall Oaks', ...NOTHING, price_year: year, cost_cents: 300000, cost_per: 'term' }, staff);
+  assert.match(await text(env, `${page}/new?after=1`), new RegExp(`name="price_year"[^>]* value="${year + 1}"`));
+  const list = await text(env, page);
+  assert.match(list, new RegExp(`\\$3,000 in all<small>The price for ${year}</small>`));
+  assert.match(list, new RegExp(`Trees with Tall Oaks, for ${year}`));
+  assert.match(list, new RegExp(`Starts in ${year} →`), 'too far ahead to draw');
+});
+
 test('prices read the ways people write them, and only set ones count toward a year', () => {
   assert.equal(readAmount('$1,079'), 107900);
   assert.equal(readAmount('1,100.75'), 110075);
@@ -128,6 +227,8 @@ test('the form says what is wrong, and takes empty boxes as unknown', () => {
   assert.match(problems({ cost: '100', cost_per: 'varies' }), /says that it varies/);
   assert.match(problems({ cost_per: 'month' }), /Write the price/);
   assert.equal(problems({ cost_per: 'varies' }), '');
+  for (const year of ['27', '2027 to 2028', '3027']) assert.match(problems({ price_year: year }), /four digits/, year);
+  assert.equal(read({ service: 'Gutters', vendor: 'Dry Eaves', price_year: ' 2027 ' }).row?.price_year, 2027);
   assert.equal(read({ service: 'Gutters', vendor: 'Dry Eaves', notice_days: '30 days' }).row?.notice_days, 30);
 });
 

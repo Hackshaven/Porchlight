@@ -27,6 +27,7 @@ The Contracts page answers what a new director asks first: what have we signed, 
 
 - **A timeline** of the 18 months around today, one row for each thing the board pays for. A bar runs from a contract's start to its end, and a mark shows the last day to give notice. A contract whose end nobody knows has a dashed bar. One that runs until someone ends it fades out. One that ended too long ago to draw keeps its row, with the date.
 - **A table** with the same dates and the prices, the soonest date to act on first. `/desk/board/contracts.csv` downloads it.
+- **Price history** (`/desk/board/contracts/prices`): what each thing has cost from one contract to the next ([below](#price-history)).
 - **What we don't have yet**: the signed copies, end dates, notice periods and prices that nobody has found, to ask the manager or the vendor for.
 - **Needs a look**: a notice deadline in the next 60 days (even for a contract that hasn't started, but not once the same vendor's next one is signed), an end in the next 90 days with nothing signed to follow it, and a contract that ended with nothing newer. These are also one card on the board room's front page.
 
@@ -38,6 +39,17 @@ Only the name of the service and the vendor are required. **Leave out what no do
 - **Budget lines** are the numbers or names in the manager's financial report ([reports.md](reports.md)), so [the money pages](money.md#budget) set a contract beside what was budgeted and spent.
 
 Staff add, change and archive contracts there, with the same history and the same stop when two people save at once as projects have. Contract dates don't go on the board calendar by themselves.
+
+### Price history
+
+Add the contracts from earlier years under the same names as today's, and the Price history page sets them side by side: when each price held, what it came to, and how much it changed from the last price known. A thing with two prices two years apart or more also gets a line for the whole time, such as "up 41%, or about 5.2% a year". The same table is on each contract's own page.
+
+- **Prices are compared by the year.** A monthly price counts twelve times, and a price for a season counts once. Work billed by the hour has no yearly price, so put the rates in "About the price", in the same order every year, and they read down the page.
+- **A price nobody has found shows as unknown.** The next one is then compared with the last price known, and the page says which.
+- **Year of the price** is for a contract whose dates nobody knows but whose year is, such as a tree care program for 2025 or the returns for one tax year. It keeps the price in order without a made-up start or end. A later one for the same thing takes over from it when its own year or start arrives. The Contracts page counts a price for a whole job toward its own year's total and no later one. A price with neither a date nor a year goes last, and nothing is compared with it.
+- **A higher price can be for more work.** The page can't tell, so say in "About the price" what was included.
+
+An earlier contract that a newer one took over from asks for nothing. One with nothing newer under the same name does, because the page can't know that the work is over: archive it instead.
 
 ## The board's spreadsheets
 

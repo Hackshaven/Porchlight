@@ -405,7 +405,7 @@ type Add = (sql: string, ...values: unknown[]) => void;
 
 /** The made-up vendor contracts. A date is days from today, or the last day of a month counted from the next meeting's, as the sample reports write it. */
 type SampleDay = number | { month: number; next?: boolean };
-const SAMPLE_CONTRACTS: Array<{ service: string; vendor: string; from?: SampleDay; to?: SampleDay; columns: Record<string, string | number> }> = [
+const SAMPLE_CONTRACTS: Array<{ service: string; vendor: string; from?: SampleDay; to?: SampleDay; yearsAgo?: number; columns: Record<string, string | number> }> = [
   { service: 'Management', vendor: 'Juniper Property Services (sample)', from: { month: -14, next: true }, to: { month: -2 },
     columns: { at_end: 'ends', notice_days: 60, notice: 'In writing, by certified mail.', cost_cents: 90000, cost_per: 'month', budget_line: '5000', paper: 'signed', links: 'Signed contract: https://example.org/files/management', note: 'The renewal was talked about at the last meeting. No new agreement has come yet.' } },
   { service: 'Landscaping', vendor: 'Green Row Grounds (sample)', from: { month: -16, next: true }, to: { month: -4 },
@@ -423,6 +423,17 @@ const SAMPLE_CONTRACTS: Array<{ service: string; vendor: string; from?: SampleDa
   { service: 'Pond care', vendor: 'Stillwater Pond Care (sample)', from: 210,
     columns: { cost_cents: 9500, cost_per: 'month', budget_line: '6300', paper: 'none', note: 'The price is from the invoices. The manager is looking for the contract.' } },
   { service: 'Gutter cleaning', vendor: 'Dry Eaves Gutters (sample)', columns: { budget_line: '6500', paper: 'none' } },
+  // Earlier ones, for the price history. The first has only its year.
+  { service: 'Landscaping', vendor: 'Meadow Crew (sample)', yearsAgo: 6, columns: { cost_cents: 1190000, cost_per: 'year', cost_note: 'From the minutes. Pruning was extra.', paper: 'none' } },
+  { service: 'Landscaping', vendor: 'Meadow Crew (sample)', from: { month: -40, next: true }, to: { month: -28 }, columns: { paper: 'none', note: 'Nobody has found the price.' } },
+  { service: 'Landscaping', vendor: 'Green Row Grounds (sample)', from: { month: -28, next: true }, to: { month: -16 },
+    columns: { at_end: 'renews', notice_days: 30, cost_cents: 128000, cost_per: 'month', paper: 'signed', links: 'Signed contract: https://example.org/files/landscaping-first-year' } },
+  { service: 'Management', vendor: 'Juniper Property Services (sample)', from: { month: -26, next: true }, to: { month: -14 },
+    columns: { at_end: 'ends', notice_days: 60, cost_cents: 90000, cost_per: 'month', paper: 'signed', links: 'Signed contract: https://example.org/files/management-first-year' } },
+  { service: 'Snow removal', vendor: 'Plow Partners (sample)', from: 470, to: 290,
+    columns: { at_end: 'renews', notice_days: 30, cost_cents: 415000, cost_per: 'term', cost_note: 'Storms over 10 inches were billed by the hour.', paper: 'signed', links: 'Signed contract: https://example.org/files/snow-last-year' } },
+  { service: 'Insurance', vendor: 'Prairie Mutual (sample)', from: 689, to: 325,
+    columns: { at_end: 'ends', cost_cents: 1865000, cost_per: 'year', paper: 'signed', links: 'Policy: https://example.org/files/policy-last-year' } },
 ];
 
 function contractSamples(add: Add, at: (ago: number, minutes?: number) => string, day: (ago: number) => string, staff: string): void {
@@ -435,7 +446,7 @@ function contractSamples(add: Add, at: (ago: number, minutes?: number) => string
     return d.next ? after : new Date(Date.parse(after) - DAY).toISOString().slice(0, 10);
   };
   SAMPLE_CONTRACTS.forEach((c, i) => {
-    const columns = { service: c.service, vendor: c.vendor, starts_on: on(c.from), ends_on: on(c.to), ...c.columns, created_at: at(40, i), created_by: staff, updated_at: at(40, i), updated_by: staff };
+    const columns = { service: c.service, vendor: c.vendor, starts_on: on(c.from), ends_on: on(c.to), price_year: c.yearsAgo ? Number(day(0).slice(0, 4)) - c.yearsAgo : null, ...c.columns, created_at: at(40, i), created_by: staff, updated_at: at(40, i), updated_by: staff };
     const names = Object.keys(columns);
     add(`INSERT INTO board_contracts (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`, ...Object.values(columns));
     add("INSERT INTO board_changes (kind, item_id, at, actor, what) VALUES ('contract', ?, ?, ?, 'added')", String(i + 1), at(40, i), staff);
