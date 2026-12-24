@@ -10,9 +10,9 @@ import { timeZoneOf } from './requests.ts';
 import { contractHref } from './pages-contracts.ts';
 import { costWords, PAPER, type ContractView } from './contracts.ts';
 import type { ChangeRow } from './board.ts';
+import { isFor } from './budget.ts';
 import type { FinancialData } from './financials.ts';
 import { COVER_STATE, moneyValues, percentText, type Cover } from './money-records.ts';
-import { codesIn, isLine } from './reserves.ts';
 import { archivedList, fact, INSURANCE, MONEY, moneyForm, moneyShell, papers, recordEnd, under, unknown, type EditOptions } from './pages-money.ts';
 
 export const coverHref = (id: number) => `${INSURANCE}/${id}`;
@@ -34,8 +34,8 @@ function deductibleWords(c: Cover): string {
 
 function policyCard(v: ContractView, latest: FinancialData | undefined): string {
   const c = v.contract;
-  // Next year's policy has nothing to do with this year's budget.
-  const lines = latest && (c.starts_on || '') <= latest.asOf ? codesIn(c.budget_line).flatMap((code) => latest.budget.filter((l) => l.part === 'expense' && isLine(l, code))) : [];
+  // A policy that hasn't begun, or that ended before the year did, has nothing to do with the year's budget.
+  const lines = latest && (c.starts_on || '') <= latest.asOf ? latest.budget.filter((l) => l.part === 'expense' && isFor(c, l, latest.period.slice(0, 4))) : [];
   const [spent, annual] = [lines.reduce((s, l) => s + l.year[0], 0), lines.reduce((s, l) => s + l.annual, 0)];
   const when = c.starts_on && c.ends_on ? `${dayLabel(c.starts_on)} to ${dayLabel(c.ends_on)}` : c.ends_on ? `Until ${dayLabel(c.ends_on)}` : 'Dates unknown';
   const paid = lines.length ? `<p>The budget has ${e(dollars(annual))} for it in ${latest!.period.slice(0, 4)}, and ${e(dollars(spent))} was spent through ${e(monthLabel(latest!.period).split(' ')[0])}.</p>` : '';
@@ -49,12 +49,13 @@ export function insurancePage(pack: Pack, ctx: BoardContext, covers: Cover[], po
   const began = policies.filter((v) => v.phase === 'current' && v.contract.starts_on).map((v) => v.contract.starts_on!).sort().pop();
   const old = (c: Cover) => Boolean(began && dayOf(zone, c.updated_at) < began);
   const by = (state: Cover['state']) => covers.filter((c) => c.state === state);
+  const recheck = (c: Cover) => (old(c) ? under(`From before the policy that began ${dayLabel(began!)}. Check it.`) : '');
   const have = by('yes');
   const table = have.length
-    ? `<div class="table-wrap"><table><caption class="sr">What is covered</caption><thead><tr><th scope="col">Covers</th><th scope="col">Pays up to</th><th scope="col">The association pays first</th></tr></thead><tbody>${have.map((c) => `<tr><th scope="row" class="text"><a href="${coverHref(c.id)}">${e(c.name)}</a>${old(c) ? under(`From before the policy that began ${dayLabel(began!)}. Check it.`) : ''}</th><td class="text">${limitWords(c)}</td><td class="text">${deductibleWords(c)}</td></tr>`).join('')}</tbody></table></div>`
+    ? `<div class="table-wrap"><table><caption class="sr">What is covered</caption><thead><tr><th scope="col">Covers</th><th scope="col">Pays up to</th><th scope="col">The association pays first</th></tr></thead><tbody>${have.map((c) => `<tr><th scope="row" class="text"><a href="${coverHref(c.id)}">${e(c.name)}</a>${recheck(c)}</th><td class="text">${limitWords(c)}</td><td class="text">${deductibleWords(c)}</td></tr>`).join('')}</tbody></table></div>`
     : '<p>Nothing is listed yet. The policy or its certificate has the limits and the deductibles.</p>';
   const gap = (id: string, title: string, say: string, list: Cover[]) => (list.length
-    ? `<section class="card" aria-labelledby="${id}"><h2 id="${id}">${title}</h2><p>${say}</p><ul>${list.map((c) => `<li><a href="${coverHref(c.id)}">${e(c.name)}</a>${c.note ? `. ${e(firstLine(c.note))}` : ''}</li>`).join('')}</ul></section>`
+    ? `<section class="card" aria-labelledby="${id}"><h2 id="${id}">${title}</h2><p>${say}</p><ul>${list.map((c) => `<li><a href="${coverHref(c.id)}">${e(c.name)}</a>${c.note ? `. ${e(firstLine(c.note))}` : ''}${c.state === 'no' ? recheck(c) : ''}</li>`).join('')}</ul></section>`
     : '');
   const inner = `<div class="titlebar"><h1>Insurance</h1><div class="actions">${add}</div></div>
 <section aria-labelledby="h-pol" style="margin-top:0"><h2 id="h-pol">Policies</h2>${policies.length ? `<ul class="cards">${policies.map((v) => policyCard(v, latest)).join('')}</ul><p class="meta">Policies are kept with the <a href="/desk/board/contracts">contracts</a>, and the budget figures come from the <a href="${MONEY}">latest financial report</a>.</p>` : '<p>No contract here is called insurance. <a href="/desk/board/contracts/new">Add the policy as a contract</a> to see its dates and price.</p>'}</section>

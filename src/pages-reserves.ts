@@ -11,7 +11,7 @@ import { toCsv } from './csv.ts';
 import type { ChangeRow } from './board.ts';
 import type { BalanceLine } from './financials.ts';
 import type { FinancialReport } from './reports.ts';
-import { moneyLabel, moneyValues, percentText, type Fund, type Work } from './money-records.ts';
+import { moneyLabel, moneyValues, percentText, plainAmount, type Fund, type Work } from './money-records.ts';
 import { firstShort, type Assumptions, type FundBalance, type YearRow } from './reserves.ts';
 import { amount, archivedList, fact, fromReport, moneyForm, moneyShell, papers, recordEnd, RESERVES, saidOf, tile, under, unknown, type EditOptions } from './pages-money.ts';
 
@@ -139,7 +139,7 @@ export function fundPage(pack: Pack, ctx: BoardContext, p: FundPage, options: Ed
 ${plan ? `<p>${e(plan)}</p>` : ''}
 <div class="charts"><figure class="chart"><figcaption>At the end of each year<small>${p.trial.changed ? 'With the numbers being tried out' : 'With the numbers below'}</small></figcaption>${runwayChart(rows.map((r) => ({ label: String(r.year), name: `End of ${r.year}`, value: r.closing / 100 })), `${fund.name} at the end of each year.`)}</figure>`;
     const box = (name: string, column: string, value: string) => `<div><label for="t-${name}">${e(moneyLabel('fund', column))}</label><input id="t-${name}" name="${name}" type="text" inputmode="decimal" maxlength="20" value="${e(value)}"></div>`;
-    result += `<section class="card try" aria-labelledby="h-try"><h2 id="h-try">Try other numbers</h2>${problemsBox(p.trial.problems)}<form method="get" action="${here}#h-try" class="stack"><div class="two">${box('yearly', 'yearly_cents', dollars(a.yearly))}${box('rise', 'rise_bp', percentText(a.rise))}${box('interest', 'interest_bp', percentText(a.interest))}${box('inflation', 'inflation_bp', percentText(a.inflation))}</div>
+    result += `<section class="card try" aria-labelledby="h-try"><h2 id="h-try">Try other numbers</h2>${problemsBox(p.trial.problems)}<form method="get" action="${here}#h-try" class="stack"><div class="two">${box('yearly', 'yearly_cents', plainAmount(a.yearly))}${box('rise', 'rise_bp', percentText(a.rise))}${box('interest', 'interest_bp', percentText(a.interest))}${box('inflation', 'inflation_bp', percentText(a.inflation))}</div>
 <div class="actions"><button class="btn" type="submit">Work it out</button>${p.trial.changed ? `<a class="btn outline" href="${here}">Back to the saved numbers</a>` : ''}</div><p class="meta">Nothing here is saved.</p></form></section></div>
 <section aria-labelledby="h-years"><div class="titlebar"><h2 id="h-years">Year by year</h2><p><a href="${here}.csv?${e(query.toString())}">Download as a spreadsheet</a></p></div>${yearTable(rows)}
 <p class="meta">Each price rises from its own year to the year of the work. Interest is on what the year starts with. Work that is past due counts in the first whole year.</p></section>`;

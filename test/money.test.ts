@@ -127,6 +127,9 @@ test('what a projection could not count is said', () => {
   assert.deepEqual(leftOutOf(full, [], fundBalance(full, data)), ['No work is listed yet, so nothing is counted going out.'], 'a 0 someone wrote down is an answer');
   assert.deepEqual(assumptionsOf(bare), FLAT);
   assert.doesNotMatch(leftOutOf(fund({ yearly_cents: '0' }), [], fundBalance(bare, data)).join(' '), /how much more goes in/, 'nothing rises from nothing');
+  const tried = leftOutOf(bare, [], fundBalance(bare, data), null, { ...FLAT, yearly: 10_000_00, interest: 300 }).join(' ');
+  assert.match(tried, /Nobody has written down how much more goes in each year and how fast prices rise, so/, 'a number being tried out is counted');
+  assert.doesNotMatch(tried, /nothing is counted going in|what the money earns/);
   const far = work({ name: 'Rebuild the bridge', cost_cents: '1,000', cost_year: '2025', next_year: '2070' });
   assert.match(leftOutOf(full, [far], fundBalance(full, data), 2069).join(' '), /^Not counted, because it comes after 2069: Rebuild the bridge \(2070, \$1,000 at 2025 prices\)\./);
   assert.deepEqual(leftOutOf(full, [far], fundBalance(full, data), 2070), []);
@@ -314,6 +317,7 @@ test("a fund's page says when it runs short, and other numbers can be tried with
   assert.match(tried, /With the numbers being tried out/);
   assert.match(tried, /Back to the saved numbers/);
   assert.equal((await getMoney(db, 'fund', 1))!.yearly_cents, 1_000_00);
+  assert.match(await text(env, `${here}?yearly=1234.56`), /name="yearly"[^>]* value="\$1,234\.56"/, 'pressing the button again changes nothing');
   const unread = await text(env, `${here}?yearly=%3Cb%3E&rise=%3Cb%3E`);
   assert.match(unread, /as an amount, such as \$30,000.*Write (?:"|&quot;)&lt;b&gt;(?:"|&quot;) as a percent/s);
   assert.match(unread, /Runs short in 2030, by \$25,750/, 'the saved numbers stand');
@@ -354,6 +358,26 @@ test('the insurance page keeps what is covered, what is not and what nobody know
   assert.equal(made.headers.get('location'), `${here}/5?saved=1`);
   assert.equal((await post(env, `${here}/5`, { 'form-action': 'archive' })).status, 303);
   assert.equal((await listMoney(db, 'cover')).length, 4);
+});
+
+test("a policy shows its own year's budget once, and what was written down before it is to be checked", async () => {
+  const env = envWithDb();
+  const db = env.DB!;
+  await addFinancials(env, '2026-03');
+  const blank = { at_end: null, notice_days: null, notice: null, cost_cents: null, cost_per: null, cost_note: null, paper: 'none' as const, links: null, note: null };
+  const policy = (service: string, vendor: string, starts_on: string, ends_on: string) => addContract(db, { ...blank, service, vendor, starts_on, ends_on, budget_line: '5500, Property and Liability' }, staff);
+  await policy('Insurance', 'Prairie Mutual', '2026-01-01', '2099-12-31');
+  await policy('Flood insurance', 'High Water Mutual', '2025-01-01', '2025-12-31');
+  for (const [name, state, at] of [['Theft', 'yes', '2025-06-01'], ['Cyber', 'no', '2025-06-01'], ['Dents', 'no', '2026-02-01'], ['Volunteers', 'unknown', '2025-06-01']]) {
+    await addMoney(db, 'cover', row('cover', { name, state }), staff, new Date(`${at}T18:00:00Z`));
+  }
+  const html = await text(env, `${page}/insurance`);
+  const card = (vendor: string) => html.match(new RegExp(`${vendor}</a>.*?</li>`, 's'))![0];
+  assert.match(card('Prairie Mutual'), /The budget has \$22,200 for it in 2026, and \$5,550 was spent through March/, 'a line named by its number and its name counts once');
+  assert.doesNotMatch(card('High Water Mutual'), /The budget has/, 'it ended before the year began');
+  const check = /From before the policy that began [^<]*2026\. Check it\./;
+  for (const name of ['Theft', 'Cyber']) assert.match(html.match(new RegExp(`>${name}</a>.*?</(?:th|li)>`, 's'))![0], check, name);
+  for (const name of ['Dents', 'Volunteers']) assert.doesNotMatch(html.match(new RegExp(`>${name}</a>.*?</li>`, 's'))![0], check, name);
 });
 
 test('accounts at one bank share its insurance limit, and a bank nobody wrote down stays unknown', () => {

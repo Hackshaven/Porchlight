@@ -166,7 +166,7 @@ export async function moneyRoutes(form: FormData | null, url: URL, path: string,
     const trial = trialOf(fresh, url.searchParams);
     const view = viewOf(fresh, work, trial.assumptions);
     const needed = view.rows ? amountNeeded(view.balance.own!, report!.as_of, trial.assumptions, work) : null;
-    return fundPage(pack, ctx, { view, trial, needed, notes: leftOutOf(fresh, work, view.balance, view.rows ? view.rows[view.rows.length - 1].year : null), report, late, archivedWork: await ofFund(true), changes: await history('fund', fresh.id) }, options);
+    return fundPage(pack, ctx, { view, trial, needed, notes: leftOutOf(fresh, work, view.balance, view.rows ? view.rows[view.rows.length - 1].year : null, trial.assumptions), report, late, archivedWork: await ofFund(true), changes: await history('fund', fresh.id) }, options);
   };
   return form ? change('fund', fund, fundHref(fund.id), show) : http.page(await show(fund, seen));
 }

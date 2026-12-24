@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -318,16 +318,26 @@ test('the sample reports, questions and packets are there to try', async () => {
   assert.match(reports.body, /financial reports? for .* (?:isn|aren)(?:'|&#39;)t here/, 'one month never came');
   assert.match(reports.body, /has been in process since/);
   assert.match((await go('/desk/board/reports/money')).body, /<svg/);
-  assert.match((await go('/desk/board/money')).body, /Tree Care:<\/strong> [^<]* over/);
-  assert.match((await go('/desk/board/money/reserves')).body, /Runs short in \d{4}, by.*Lasts through \d{4}/s, 'one fund lasts and one does not');
-  assert.match((await go('/desk/board/money/insurance')).body, /What nobody has found out/);
-  assert.match((await go('/desk/board/money/accounts')).body, /Within the \$250,000 limit/);
   const questions = await go('/desk/board/reports/questions');
   assert.match(questions.body, /name="keep-0"/);
   assert.match(questions.body, /The crew is sending photos/);
   const draft = await go('/desk/board/packets/2');
   assert.match(draft.body, /check: \$75 not found on that page/);
   assert.match((await go('/desk/board/packets/1')).body, /Checked by/);
+});
+
+test('the sample money pages have something to show', async () => {
+  // How far a line is over its budget depends on the month of the latest report.
+  mock.timers.enable({ apis: ['Date'], now: new Date('2026-10-20T18:00:00Z') });
+  try {
+    const { go } = visitor(setup().env);
+    assert.match((await go('/desk/board/money')).body, /Tree Care:<\/strong> [^<]* over/);
+    assert.match((await go('/desk/board/money/reserves')).body, /Runs short in \d{4}, by.*Lasts through \d{4}/s, 'one fund lasts and one does not');
+    assert.match((await go('/desk/board/money/insurance')).body, /What nobody has found out/);
+    assert.match((await go('/desk/board/money/accounts')).body, /Within the \$250,000 limit/);
+  } finally {
+    mock.timers.reset();
+  }
 });
 
 test('the sample inbox, recording and minutes are there to try', async () => {

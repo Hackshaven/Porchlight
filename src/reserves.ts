@@ -118,17 +118,17 @@ export function amountNeeded(opening: number, asOf: string, a: Assumptions, work
 }
 
 /** What a projection had to leave out or guess, in sentences. `last` is the last year it looks at. */
-export function leftOutOf(fund: Fund, work: Work[], balance: FundBalance, last: number | null = null): string[] {
+export function leftOutOf(fund: Fund, work: Work[], balance: FundBalance, last: number | null = null, a: Assumptions = assumptionsOf(fund)): string[] {
   const unknown = [
     // Nothing rises from nothing.
-    ...(fund.rise_bp === null && fund.yearly_cents ? ['how much more goes in each year'] : []),
-    ...(fund.interest_bp === null ? ['what the money earns'] : []),
-    ...(fund.inflation_bp === null ? ['how fast prices rise'] : []),
+    ...(fund.rise_bp === null && !a.rise && a.yearly ? ['how much more goes in each year'] : []),
+    ...(fund.interest_bp === null && !a.interest ? ['what the money earns'] : []),
+    ...(fund.inflation_bp === null && !a.inflation ? ['how fast prices rise'] : []),
   ];
   const skipped = work.filter((w) => !canCount(w)).map((w) => w.name);
   const after = last === null ? [] : work.filter((w) => canCount(w) && w.next_year! > last).sort((a, b) => a.next_year! - b.next_year!);
   return [
-    ...(fund.yearly_cents === null ? ["What goes in each year isn't known, so nothing is counted going in."] : []),
+    ...(fund.yearly_cents === null && !a.yearly ? ["What goes in each year isn't known, so nothing is counted going in."] : []),
     ...(unknown.length ? [`Nobody has written down ${listWords(unknown)}, so ${unknown.length === 1 ? 'it counts' : 'they count'} as 0%.`] : []),
     ...(skipped.length ? [`Not counted, because the price or the year isn't known: ${listWords(skipped)}.`] : []),
     ...(after.length ? [`Not counted, because it comes after ${last}: ${listWords(after.map((w) => `${w.name} (${w.next_year}, ${dollars(w.cost_cents!)} at ${w.cost_year} prices)`))}. The money for it has to build up before then.`] : []),

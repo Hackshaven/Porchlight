@@ -34,6 +34,7 @@ const STYLE = `${REPORT_STYLE}
 .board-main table small{display:block;color:var(--muted);white-space:normal}
 .board-main table td.text{white-space:normal;min-width:180px}
 .board-main .facts dd small{display:block;color:var(--muted)}
+.board-main .card li small{display:block;color:var(--muted)}
 .cards{list-style:none;margin:0 0 20px;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr));gap:16px}
 .cards li{background:var(--raised);border:1px solid var(--line);border-radius:6px;padding:14px 18px 18px}
 .cards h3{margin:0 0 6px;font-size:20px}

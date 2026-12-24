@@ -66,9 +66,13 @@ function paidOnce(year: FinancialData[], l: BudgetLine): boolean {
   return Math.max(...months.map((m) => m.cents)) >= l.year[0] * 0.8;
 }
 
+/** Whether a contract is for this budget line and runs at some point in that year. */
+export const isFor = (c: VendorContract, l: BudgetLine, year: string): boolean =>
+  codesIn(c.budget_line).some((code) => isLine(l, code)) && (c.starts_on || '') <= `${year}-12-31` && (c.ends_on || '9999') >= `${year}-01-01`;
+
 function contractsFor(l: BudgetLine, contracts: VendorContract[], year: string): LineContract[] {
   return contracts
-    .filter((c) => codesIn(c.budget_line).some((code) => isLine(l, code)) && (c.starts_on || '') <= `${year}-12-31` && (c.ends_on || '9999') >= `${year}-01-01`)
+    .filter((c) => isFor(c, l, year))
     .sort((a, b) => (a.starts_on || '').localeCompare(b.starts_on || ''))
     // A vendor's newest one says enough about a year that two of them share.
     .filter((c, i, all) => !all.slice(i + 1).some((later) => later.vendor === c.vendor && later.service === c.service))

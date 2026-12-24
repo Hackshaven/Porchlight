@@ -155,7 +155,7 @@ const TABLES: Record<MoneyKind, string> = { fund: 'money_funds', work: 'money_wo
 
 export const moneyLabel = (kind: MoneyKind, key: string): string => MONEY_FIELDS[kind].find((f) => f.key === key)?.label || key;
 
-const plainAmount = (cents: number) => money(cents).replace(/\.00$/, '');
+export const plainAmount = (cents: number) => money(cents).replace(/\.00$/, '');
 /** 125 as "1.25%". */
 export const percentText = (bp: number) => `${bp / 100}%`;
 /** "3", "1.25" or "1.25%" in hundredths of a percent. Null when it isn't one from 0 to 100. */

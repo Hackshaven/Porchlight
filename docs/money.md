@@ -60,7 +60,7 @@ With the balance the last study planned for a coming year, the page also says ho
 
 Below them the board writes down what is covered, one row for each thing, with what the policy pays up to and what the association pays first. A deductible is an amount or a share of the limit. For a share, the page works out what it comes to if all of it were lost, which is often far more than people expect of a wind and hail deductible.
 
-Two more lists matter as much: **what isn't covered**, and **what nobody has found out**, to ask the agent. When a policy starts after the coverage was last looked at, the page asks for another look.
+Two more lists matter as much: **what isn't covered**, and **what nobody has found out**, to ask the agent. When a policy starts after something here was last looked at, covered or not, the page asks for another look.
 
 The policy decides what is paid. This page is a summary to find the right page of it faster.
 
