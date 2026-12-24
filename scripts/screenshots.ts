@@ -82,6 +82,7 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'board-minutes-hand', title: 'Write the minutes by hand', path: '/desk/board/minutes/new?meeting=D-1&by=hand' },
   { name: 'board-inbox', title: 'Your board room inbox', path: '/desk/board/inbox' },
   { name: 'board-inbox-item', title: 'Filing an email', path: '/desk/board/inbox/2' },
+  { name: 'board-agents', title: "People's own AI agents", path: '/desk/board/agents' },
   { name: 'board-filed', title: 'A filed recording', path: '/desk/board/filed/1' },
   { name: 'board-packet-checked', title: 'A packet summary someone checked', path: '/desk/board/packets/1' },
   { name: 'board-packet', title: 'An AI draft of a packet summary', path: '/desk/board/packets/2' },

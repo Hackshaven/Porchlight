@@ -74,6 +74,7 @@ import {
 } from './homes.ts';
 import { SIGNIN_NOTICES, SIGNIN_PROBLEMS, codePage, homePage, linkPage, signinOff, signinPage } from './pages-signin.ts';
 import { waitingForms } from './pages-forms.ts';
+import { agentAddress, agentDoor, isAgentHost } from './agents.ts';
 import { peopleList, personPage } from './pages-people.ts';
 import { manifestFor, mayFetch, mayOpen, sameForAll, type BuiltMap, type MapAudience } from './map.ts';
 import { addressPlace, hasPhotos, mapNotes, notesForViewer, placeOf, placeRequest, saveNote, unplaceRequest, type SaveResult } from './map-notes.ts';
@@ -163,6 +164,17 @@ export interface Env {
   FILES?: FileStore;
   /** Most files the site takes in a day. Defaults to DEFAULT_DAILY_FILES in files.ts. */
   UPLOAD_DAILY_LIMIT?: string;
+  /**
+   * The hostname where people's own AI agents read the board room, such as agents.example.org
+   * (docs/agents.md). It needs an Access application of its own before this is set.
+   */
+  AGENT_HOST?: string;
+  /** Audience (AUD) tag of the agents' Access application. Must differ from ACCESS_AUD. */
+  AGENT_ACCESS_AUD?: string;
+  /** Optional Workers rate limiter for agents, keyed by the person who signed the agent in. */
+  AGENT_LIMIT?: RateLimiter;
+  /** The site's own address, such as https://hoa.example.org, so what agents read can link to its page. */
+  SITE_URL?: string;
 }
 
 const SECURITY_HEADERS: Record<string, string> = {
@@ -734,6 +746,8 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
   const method = request.method;
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const isPost = method === 'POST';
+  // The agents' own hostname answers agents and nothing else, whether or not they're turned on.
+  if (isAgentHost(env, url.hostname)) return agentDoor(request, url, env, pack, { access: accessSettings(env), refused, read: (r, limit) => readCapped(r.body, limit), headers: { ...SECURITY_HEADERS, ...PRIVATE_HEADERS }, log });
   if (method !== 'GET' && method !== 'HEAD' && !isPost) {
     return new Response('Method not allowed', { status: 405, headers: { allow: 'GET, HEAD, POST', ...SECURITY_HEADERS } });
   }
@@ -883,7 +897,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     }
     if (!env.DB) return privateHtml(notSetUp(pack));
     if (pack.board && (path === '/desk/board' || path.startsWith('/desk/board/'))) {
-      return boardRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), new Date(), env.CALENDAR_FEEDS === 'on', { ai: boardAi(env), log });
+      return boardRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), new Date(), env.CALENDAR_FEEDS === 'on', { ai: boardAi(env), log }, agentAddress(env, pack));
     }
     if (pack.forms && (path === '/desk/forms' || path.startsWith('/desk/forms/'))) return deskFormRoutes(request, url, path, env.DB, pack, user, formHttp(pack, env));
     if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return deskAnswerRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), { ai: env.AI, model: env.AI_MODEL, log });

@@ -28,9 +28,11 @@ import { RECORDING_STYLE, recordingSection } from './pages-recordings.ts';
 import { recordingRoutes } from './recording-routes.ts';
 import { recordingLeft, recordingOf, type RecordingRow } from './recordings.ts';
 import { capital, MINUTES, minutesHref, minutesSection } from './pages-minutes.ts';
+import { listReads } from './agents.ts';
+import { agentsPage } from './pages-agents.ts';
 import { createFeed, feedPath, listFeeds, turnOffFeed } from './feeds.ts';
 import {
-  boardHome, calendarPage, datePage, decisionsPage, feedbackPage, feedsPage, importPage, meetingPage, newItemPage, newMeetingPage, projectPage, projectsPage,
+  AGENTS, boardHome, calendarPage, datePage, decisionsPage, feedbackPage, feedsPage, importPage, meetingPage, newItemPage, newMeetingPage, projectPage, projectsPage,
   type BoardContext, type MeetingParts, type ProjectFilter,
 } from './pages-board.ts';
 
@@ -108,7 +110,7 @@ async function meetingParts(db: Database, pack: Pack, ctx: BoardContext, http: B
   };
 }
 
-export async function boardRoutes(request: Request, url: URL, path: string, db: Database, pack: Pack, user: DeskUser, http: BoardHttp, now = new Date(), feeds = false, ai: PacketAi = { log: () => {} }): Promise<Response> {
+export async function boardRoutes(request: Request, url: URL, path: string, db: Database, pack: Pack, user: DeskUser, http: BoardHttp, now = new Date(), feeds = false, ai: PacketAi = { log: () => {} }, agents: string | null = null): Promise<Response> {
   const isPost = request.method === 'POST';
   const staff = user.who;
   const ctx: BoardContext = {
@@ -120,6 +122,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     today: today(timeZoneOf(pack), now),
     feeds,
     inbox: user.canAct ? await countItems(db, staff) : 0,
+    agents,
   };
   const recording = await recordingRoutes(request, url, path, db, pack, ctx, http, now);
   if (recording) return recording;
@@ -140,6 +143,12 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
   if (report) return report;
   const own = (await intakeRoutes(form, url, path, db, pack, ctx, http, now)) || (await minutesRoutes(form, url, path, db, pack, ctx, http, ai, now)) || (await weatherRoutes(form, url, path, db, pack, ctx, http, now));
   if (own) return own;
+
+  if (path === AGENTS) {
+    if (!agents) return http.notFound();
+    if (isPost) return http.refused(405, 'Nothing to send here.');
+    return http.page(agentsPage(pack, ctx, agents, await listReads(db)));
+  }
 
   if (path === '/desk/board/feedback') {
     if (isPost) {

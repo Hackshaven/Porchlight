@@ -100,6 +100,9 @@ const CONTACT = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?<![\d-])(?:\+?1[-. ])?(?:\(\d{3}
  */
 const SPOKEN_NUMBER = /(?<![\d$-] ?|[.,])(?:\+?1[-. ]?)?(?:\(\d{3}\) ?\d{3} \d{4}|\d{3} \d{3} \d{4}|\d{10})(?!,?\d)/g;
 
+/** Takes out emails and phone numbers, and leaves web addresses whole. */
+export const withoutContacts = (text: string) => text.replace(new RegExp(String.raw`https?:\/\/[^\s<>"]+|${CONTACT.source}`, 'g'), (found) => (/^https?:/.test(found) ? found : CONTACT_REMOVED));
+
 function takeAddresses(text: string, count: () => void): string {
   return text.replace(ADDRESS, (all, number: string, first: string, second: string | undefined, street: string | undefined) => {
     const next = bare(second || '');

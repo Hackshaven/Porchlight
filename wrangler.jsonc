@@ -38,6 +38,8 @@
   // Email Routing, then "INTAKE_ADDRESS": "boardroom@example.org" in "vars".
   // Spam guards (docs/requests.md#spam-guards): "ratelimits" for FORM_LIMIT and ASK_LIMIT,
   // and Turnstile with TURNSTILE_SITE_KEY plus a TURNSTILE_SECRET secret.
+  // An address where people's own AI agents read the board room (docs/agents.md) needs a hostname
+  // with an Access application of its own, then AGENT_HOST, AGENT_ACCESS_AUD and SITE_URL in "vars".
   // Photos and PDFs on requests (docs/requests.md#photos-and-pdfs). Locally, wrangler keeps
   // the files in .wrangler/ and needs no Cloudflare account. A real deployment names its
   // own private bucket.

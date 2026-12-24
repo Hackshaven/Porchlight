@@ -435,6 +435,16 @@ function boardSamples(add: Add, at: (ago: number, minutes?: number) => string, d
   const next = `${written(meeting)}, 6 PM`;
   add("INSERT INTO board_minutes (meeting_id, details, text, drafted_by, status, created_at, created_by, updated_at, updated_by) VALUES ('D-1', ?, ?, 'ai', 'draft', ?, ?, ?, ?)",
     JSON.stringify({ ...SAMPLE_DETAILS, next }), SAMPLE_MINUTES, at(4), staff, at(4), staff);
+
+  // What people's own AI agents read (docs/agents.md).
+  for (const [ago, minutes, who, client, tool, about, times] of [
+    [0, 0, staff, 'claude-code', 'board_overview', '', 1],
+    [1, 10, staff, 'Claude', 'get_meeting', 'next', 2],
+    [1, 8, staff, 'Claude', 'get_project', 'G-1', 1],
+    [3, 0, 'casey@example.org', 'Claude', 'read_document', 'declaration page 2', 1],
+  ] as const) {
+    add('INSERT INTO agent_reads (day, who, client, tool, about, times, last_at) VALUES (?, ?, ?, ?, ?, ?, ?)', day(ago), who, client, tool, about, times, at(ago, minutes));
+  }
 }
 
 /** The made-up weather up to yesterday, and what was billed for two of the snow days. */
