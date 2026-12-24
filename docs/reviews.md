@@ -70,7 +70,7 @@ It uses `AI_MODEL`, the same as [Ask](ask.md), and never the paid model a board 
   - `for`: the kinds of change it's about. They must be answers to the `subject` question of the pack's architectural [form](forms.md). Without it, the line is on every review.
   - `homes`: the kinds of home it's about, from `community.homeTypes`. Lines for one kind stay while the kind of home isn't known.
   - `source`: where the rule is written. A link to a page of the [document library](library.md) also gives that page to the AI.
-  - `field`: a question on the form whose answer shows under the line.
+  - `field`: a question on the form. The question and its answer show under the line.
 - `law`: which kinds of change each topic of the law pack's `limits.json` is about. Limits under the topic `any` show on every review.
 - `letter`: words added near the end of every approval or denial, such as permits or how to appeal.
 

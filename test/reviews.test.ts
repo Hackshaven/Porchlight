@@ -147,7 +147,7 @@ test('the answers on the form say what the change is and stand beside the checks
   const sent = await call(priya, '/forms/exterior-change', { 'f-change': ['Fence or gate'], 'f-describe': 'A cedar fence.', 'f-fence-height': 'Four feet, cedar', 'f-fence-shared': 'No', 'f-wait': 'Yes', 'f-permits': 'Yes', place: '16 Maple Court', name: 'Pat Moss', email: OWNER });
   assert.equal(sent.status, 303, sent.body.slice(sent.body.indexOf('class="problems"'), sent.body.indexOf('class="problems"') + 400));
   const { body } = await call(priya, HERE);
-  assert.match(body, /<strong>They wrote:<\/strong> Four feet, cedar/);
+  assert.match(body, /<p class="wrote"><strong>How tall is it, and what is it made of\?<\/strong> Four feet, cedar/);
   assert.doesNotMatch(body, /The kind of change isn't set yet/);
 });
 

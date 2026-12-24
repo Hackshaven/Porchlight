@@ -564,8 +564,8 @@ export function decisionTable(rows: DecisionRow[]): string[][] {
   ];
 }
 
-/** What the owner answered to the question a checklist line points at. */
-export function answerFor(item: ReviewItem, answers: Answer[]): string {
+/** The question a checklist line points at, and what the owner answered. */
+export function answerFor(item: ReviewItem, answers: Answer[]): { question: string; answer: string } | null {
   const a = item.field ? answers.find((x) => x.id === item.field) : undefined;
-  return a ? answerText(a) : '';
+  return a ? { question: plainWords(a.label), answer: answerText(a) } : null;
 }

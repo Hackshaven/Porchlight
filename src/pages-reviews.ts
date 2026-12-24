@@ -183,7 +183,7 @@ function checklist(pack: Pack, v: ReviewView, which: 'complete' | 'rules', items
     const wrote = answerFor(item, v.facts.answers);
     const only = item.homes && !v.facts.homeType ? ` <span class="badge ask">${e(item.homes.map((h) => types.get(h) || h).join(', '))} only</span>` : '';
     const text = `${inline(item.label)}${sourceLink(item.source)}${only}`;
-    const extra = `${item.hint ? `<p class="hint">${inline(item.hint)}</p>` : ''}${wrote ? `<p class="wrote"><strong>They wrote:</strong> ${e(wrote)}</p>` : ''}`;
+    const extra = `${item.hint ? `<p class="hint">${inline(item.hint)}</p>` : ''}${wrote ? `<p class="wrote"><strong>${e(wrote.question)}</strong> ${e(wrote.answer)}</p>` : ''}`;
     const who = c ? `<p class="who">${canEdit ? '' : `<strong>${words[c.answer]}</strong>${c.note ? `: ${e(c.note)}` : ''}. `}${e(c.actor)}, ${e(stampText(pack, c.at))}</p>` : canEdit ? '' : '<p class="who">Not checked.</p>';
     if (!canEdit) return `<li>${text}${extra}${who}</li>`;
     const line = v.typed?.lines?.[item.id] ?? { answer: c?.answer || '', note: c?.note || '' };
