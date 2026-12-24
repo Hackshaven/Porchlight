@@ -149,7 +149,7 @@ export async function removeDate(db: Database, id: number, seen: number): Promis
   return Boolean(await db.prepare('DELETE FROM public_dates WHERE id = ? AND rev = ? RETURNING id').bind(id, seen).first());
 }
 
-/** The board's meetings from `day` on that residents can't see yet. */
+/** The board's meetings from `day` on that aren't among `dates`, the ones residents have. */
 export function notShared(pack: Pack, board: BoardItem[], dates: PublicDate[], day: string): BoardItem[] {
   const shared = new Set(dates.map((d) => d.board_date));
   return board.filter((b) => b.on_date && b.on_date >= day && !b.archived && isMeeting(pack, b) && !shared.has(b.id));
@@ -169,9 +169,20 @@ export function drift(d: PublicDate, b: BoardItem | null | undefined, showDay: (
   if (b.on_date !== d.on_date) return b.on_date ? `The board calendar says ${showDay(b.on_date)}.` : 'It has no day on the board calendar now.';
   // Only what the board's calendar says: residents may get a time, or an end, that it doesn't have.
   const [theirs, ours] = [dateTime(b)?.time, readTime(d.time)];
-  if (!theirs || !ours) return '';
-  const ends = ours.end ?? ours.start + DEFAULT_MINUTES;
-  return theirs.start !== ours.start || (theirs.end !== null && theirs.end !== ends) ? `The board calendar says ${timeWords(b)}.` : '';
+  if (!theirs) return '';
+  const same = ours && theirs.start === ours.start && (theirs.end === null || theirs.end === (ours.end ?? ours.start + DEFAULT_MINUTES));
+  return same ? '' : `The board calendar says ${timeWords(b)}.`;
+}
+
+/**
+ * The dates the desk lists: the ones from `day` on, and one that has passed when the board moved its
+ * meeting to a day ahead. Changing that one moves it in calendar apps. A new one would leave both there.
+ */
+export async function deskDates(db: Database, board: BoardItem[], day: string): Promise<PublicDate[]> {
+  const all = await datesFrom(db, fileFrom(day));
+  const coming = new Set(board.filter((b) => b.on_date && b.on_date >= day && !b.archived).map((b) => b.id));
+  const latest = new Map(all.map((d) => [d.board_date, d.id]));
+  return all.filter((d) => d.on_date >= day || (d.board_date && coming.has(d.board_date) && latest.get(d.board_date) === d.id));
 }
 
 /** The residents' dates that came from this board date. */

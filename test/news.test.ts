@@ -146,6 +146,26 @@ test('a meeting two people share at the same moment is on the calendar once', as
   assert.equal((await datesFrom(e.DB!, day)).length, 3);
 });
 
+test('a meeting put off after its day went by is changed, not added a second time', async () => {
+  const e = env();
+  const shared = (id: string, on: string) => ({ title: `Meeting ${id}`, on_date: on, time: '6 PM', place: '', note: '', board_date: id });
+  await boardDate(e, 'D-1', ahead(20), { time: '6 PM', category: 'Meeting' });
+  await boardDate(e, 'D-2', ahead(-4), { time: '6 PM', category: 'Meeting' });
+  await addDates(e.DB!, [shared('D-1', ahead(-3)), shared('D-2', ahead(-4))], by);
+  const desk = await text(e, '/desk/news');
+  assert.match(desk, /href="\/desk\/news\/dates\/1"[\s\S]*?The board calendar says/);
+  assert.doesNotMatch(desk, /name="pick"/, 'it is not offered as a new one');
+  assert.doesNotMatch(desk, /Meeting D-2/, 'one that took place is over');
+
+  assert.equal((await post(e, '/desk/news/dates/1', { seen: '1', title: 'Board meeting', on_date: ahead(20), time: '6 PM' })).status, 303);
+  assert.equal((await text(e, '/calendar.ics')).match(/BEGIN:VEVENT/g)?.length, 2, 'the same event on its new day');
+  assert.match(await text(e, '/calendar'), new RegExp(`datetime="${ahead(20)}"`));
+
+  // The same board entry used for a later meeting: the one ahead counts, and the old one is history.
+  await addDates(e.DB!, [shared('D-1', ahead(-90))], by);
+  assert.doesNotMatch(await text(e, '/desk/news'), /The board calendar says/);
+});
+
 test('staff are told when the board moves a date residents still see', async () => {
   const e = env();
   await boardDate(e, 'D-1', ahead(20), { time: '6 PM', category: 'Meeting' });
@@ -166,6 +186,8 @@ test('staff are told when the board moves a date residents still see', async () 
   assert.match(drift(shared, until('6 to 8 PM'), String), /6 PM to 8 PM/, 'a calendar app shows an hour when no end is written');
   assert.equal(drift(shared, until('6 to 7 PM'), String), '');
   assert.equal(drift({ ...shared, time: '6 to 8 PM' }, until('6 PM'), String), '', 'an end only residents have is fine');
+  assert.match(drift({ ...shared, time: '' }, until('6 PM'), String), /6 PM/, 'the board has a time now and residents see all day');
+  assert.equal(drift({ ...shared, time: '' }, board({ fields: {} }), String), '');
   assert.match(drift(shared, null, String), /off the board calendar/);
   assert.equal(drift({ ...shared, board_date: null }, null, String), '');
 });

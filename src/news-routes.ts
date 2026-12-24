@@ -13,7 +13,7 @@ import { calendarFile } from './ics.ts';
 import { timeZoneOf } from './requests.ts';
 import { stamp } from './signin.ts';
 import {
-  addAnnouncement, addDates, allAnnouncements, announcement, announcementProblems, dateEvents, dateProblems, datesFrom, deleteDraft, detailProblems, drift, fileFrom, NEWS_MAX, notShared, publicDate, removeDate,
+  addAnnouncement, addDates, allAnnouncements, announcement, announcementProblems, dateEvents, dateProblems, datesFrom, deleteDraft, deskDates, detailProblems, drift, fileFrom, NEWS_MAX, notShared, publicDate, removeDate,
   saveAnnouncement, saveDate, SHOW_DAYS, showing, takeDown, timeWords, type AnnouncementText, type DateText,
 } from './news.ts';
 import { announcementPage, calendarForAll, datePageForAll, HOME_DATES, newsDesk, type HomeNews } from './pages-news.ts';
@@ -81,7 +81,7 @@ export async function deskNewsRoutes(request: Request, url: URL, path: string, d
     if (isPost && path === NEWS) return http.refused(405, 'Nothing to send here.');
     if (!isPost && path !== NEWS) return http.redirect(NEWS);
     const board = pack.board && site ? await listItems(db, 'date') : [];
-    const dates = site ? await datesFrom(db, day) : [];
+    const dates = site ? await deskDates(db, board, day) : [];
     const meetings = notShared(pack, board, dates, day);
     const { on_date: _, ...shared } = readDate();
     const pick = { ...shared, title: shared.title || (isPost ? '' : 'Board meeting'), ids: (form ?? url.searchParams).getAll('pick').map(String).slice(0, 60) };
