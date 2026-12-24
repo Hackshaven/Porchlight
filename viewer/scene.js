@@ -145,6 +145,7 @@ const usual = () => stage.clientHeight * 0.045;
 
 new ResizeObserver(() => {
   const { right, width: w, height: h } = stage.getBoundingClientRect();
+  if (!w || !h) return; // hidden for a moment: nothing to fit, and the view has to come back as it was
   const side = $('.map .side').getBoundingClientRect();
   covered = side.width && right - side.left < w / 2 ? right - side.left : 0;
   gl.setSize(w, h, false);
@@ -153,7 +154,11 @@ new ResizeObserver(() => {
   setLift(usual());
   if (ctl.free) ctl.dispatchEvent({ type: 'resize' });
   else if (now && framed) frame(framed.top);
-  else if (now) zoom(narrow / Math.min(1, cam.aspect)); // a taller, narrower picture shows the same width of ground
+  else if (now) {
+    // a taller, narrower picture shows the same width of ground, around the same spot, so that turning a phone and back ends where it began
+    cam.position.sub(ctl.target).multiplyScalar(narrow / Math.min(1, cam.aspect)).add(ctl.target);
+    ctl.update();
+  }
   setLift(clearance());
 }).observe(stage);
 
