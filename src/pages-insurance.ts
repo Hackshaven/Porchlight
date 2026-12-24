@@ -49,9 +49,8 @@ function policyCard(v: ContractView, latest: FinancialData | undefined): string 
   return `<li><h3><a href="${contractHref(c.id)}">${e(c.vendor)}</a></h3><strong class="big">${costWords(c) ? e(costWords(c)) : unknown}</strong><p>${e(when)}</p><p>On file: ${e(PAPER[c.paper].charAt(0).toLowerCase() + PAPER[c.paper].slice(1))}</p>${paid}${v.look ? `<p class="over">${e(v.look.label)}. ${e(v.look.text)}</p>` : ''}</li>`;
 }
 
-export function insurancePage(pack: Pack, ctx: BoardContext, covers: Cover[], policies: ContractView[] | null, latest: FinancialData | undefined, archived: Cover[]): string {
+export function insurancePage(pack: Pack, ctx: BoardContext, covers: Cover[], policies: ContractView[] | null, began: string | null, latest: FinancialData | undefined, archived: Cover[]): string {
   const add = ctx.canAct ? `<a class="btn" href="${INSURANCE}/new">Add coverage</a>` : '';
-  const began = policyBegan(policies || []);
   const by = (state: Cover['state']) => covers.filter((c) => c.state === state);
   const recheck = (c: Cover) => (isOld(pack, c, began) ? under(`From before the policy that began ${dayLabel(began!)}. Check it.`) : '');
   const have = by('yes');

@@ -257,6 +257,19 @@ test("the manager opens the packets, the reports and the money, and nothing of t
   assert.equal((await board.post('/desk/board/reports/5', { 'form-action': 'remove' })).status, 303);
 });
 
+test('someone who keeps the money up to date hears that coverage is from before the policy, without seeing the policy', async () => {
+  const s = await site({}, true);
+  s.db.exec("UPDATE money_cover SET state = 'yes', checked_on = '2020-01-01' WHERE id = 1");
+  const me = await withAccess(s, { money: 'change' });
+  const insurance = '/desk/board/money/insurance';
+  const vendor = (await s.db.prepare("SELECT vendor FROM board_contracts WHERE service LIKE '%insur%'").first<{ vendor: string }>())!.vendor;
+  assert.ok((await s.as(BOARD).text(insurance)).includes(vendor));
+  const mine = await me.text(insurance);
+  assert.match(mine, /From before the policy that began/);
+  assert.ok(!mine.includes(vendor));
+  assert.match(await me.text(`${insurance}/1`), /This is from before the policy[\s\S]*It still holds<\/button>/);
+});
+
 test("splitting the board room leaves each role with what it had, and opens the manager's only when nobody has it", () => {
   const files = readdirSync(new URL('../migrations/', import.meta.url)).filter((f) => f.endsWith('.sql')).sort();
   const at = files.findIndex((f) => f.startsWith('0028'));
