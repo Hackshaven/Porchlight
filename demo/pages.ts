@@ -19,6 +19,7 @@ const STYLE = `<style>
 .demobar .side .btn{min-height:44px}
 .demobar form{margin:4px 0}
 .pkg td:first-child,.pkg th[scope=row]{white-space:nowrap}
+.pkg td a,.pkg th a{display:flex;align-items:center;min-height:44px}
 @media (max-width:820px){.demobar{font-size:14px}.demobar p{margin:4px 0;line-height:1.4}.demobar .wrap{padding-top:4px;padding-bottom:0}.demobar .side .wrap{padding-bottom:4px}}
 @media (max-width:820px){.pkg td:first-child,.pkg th[scope=row]{white-space:normal}.pkg table{min-width:680px}}
 </style>`;
@@ -36,6 +37,8 @@ export const SIDES = {
   deskForms: '<p>This is what staff see. Start a form from a template, then answer it yourself.</p><a href="/forms">See what residents see</a>',
   faq: '<p>This is what residents see. Staff write and edit these answers.</p><a href="/desk/answers">Edit them as staff</a>',
   deskAnswers: '<p>This is what staff see. Change an answer and publish it, then look at the site.</p><a href="/faq">See what residents see</a>',
+  calendar: '<p>This is what residents see. Staff choose which dates go here.</p><a href="/desk/news">Change them as staff</a>',
+  deskNews: '<p>This is what staff see. Publish an announcement or add a date, then look at the home page.</p><a href="/">See what residents see</a>',
   desk: '<p>This is what staff see. On a real site, only people on the staff list can open it.</p>',
   deskHome: '<p>This is what staff see. On a real site, only people on the staff list can open it.</p><a href="/demo/desk?as=requests">See it with requests only</a>',
   requestsOnly: '<p>This is the desk for someone the board lets into requests and nothing else, such as a manager.</p><a href="/demo/desk">Open the whole desk</a>',
@@ -81,7 +84,7 @@ interface PackageFile {
 
 /** What each file in a community pack does. docs/pack-format.md has every field. */
 export const PACKAGE: PackageFile[] = [
-  { match: /^community\.json$/, name: 'community.json', required: true, does: 'The name, home types, contacts, emergency line, deadlines, disclaimer and home page links.', gather: 'Legal name, the manager\'s contact details, the after-hours number and the days the board has to decide an application.', see: [['Home', '/'], ['Deadlines on the desk', '/desk']] },
+  { match: /^community\.json$/, name: 'community.json', required: true, does: 'The name, home types, contacts, emergency line, deadlines, disclaimer and home page links. It also turns on the residents\' calendar.', gather: 'Legal name, the manager\'s contact details, the after-hours number and the days the board has to decide an application.', see: [['Home', '/'], ['Calendar', '/calendar'], ['Deadlines on the desk', '/desk']] },
   { match: /^theme\.json$/, name: 'theme.json', required: true, does: 'Colors, fonts and where the artwork goes.', gather: 'A brand sheet, or a handful of colors that read well together.', see: [['Any page', '/']] },
   { match: /^logo\.svg$/, name: 'logo.svg', does: 'The mark beside the name at the top of every page.', gather: 'A simple logo that still reads at the size of a fingertip.', see: [['Home', '/']] },
   { match: /^maintenance\.json$/, name: 'maintenance.json', does: 'Who looks after each part of a home, whether a change needs approval, and where that rule is written.', gather: 'The maintenance chart in the governing documents, with a section number for every rule and a column for each kind of home.', see: [['Who fixes this?', '/explorer'], ['An owner\'s page', '/me']] },
@@ -89,9 +92,10 @@ export const PACKAGE: PackageFile[] = [
   { match: /^paint\.json$/, name: 'paint.json', does: 'The approved colors, and which buildings use which scheme.', gather: 'The paint code sheet, with the addresses each scheme covers.', see: [['Paint colors', '/paint'], ['An owner\'s page', '/me']] },
   { match: /^faq\.md$/, name: 'faq.md', does: 'The first questions and answers, with their topics, tags, search words and sources. After staff bring them in, they edit them on the desk.', gather: 'The questions the manager answers every week, checked against the documents.', see: [['Questions', '/faq'], ['Editing them', '/desk/answers']] },
   { match: /^library(\.json$|\/)/, name: 'library.json, library/', does: 'The searchable documents. The AI helper answers only from these and the published answers.', gather: 'The text of the public documents: declaration, bylaws, rules, design guidelines and policies. Never owner records.', see: [['Documents', '/library'], ['Ask', '/ask']] },
+  { match: /^skill\//, name: 'skill/', does: 'Notes only this community needs, for the AI helper people add to Claude, ChatGPT or Gemini. The rest of what the helper knows comes from the other files here and the published answers.', gather: 'What a new neighbor wouldn\'t guess: a second association, a fee at closing, or a form that has to go in on paper.', see: [['Add the helper to your AI app', '/ask#add']] },
   { match: /^map\//, name: 'map/', does: 'The 3D map: homes, ground, trees, fences and walks, plus layers that only residents or only the board can see.', gather: 'Public laser scans and aerial photos, the county\'s building outlines, and the association\'s own records of fences, trees and snow routes. Most of the work is here, so leave it for last.', see: [['Map', '/map'], ['The board\'s map', '/desk/map']] },
   { match: /^board\.json$/, name: 'board.json', does: 'Turns on the board room on the staff desk: the columns of the board\'s project tracker and compliance calendar, which statuses mean paused or finished, when the manager\'s monthly reports are due, what owners have to get each year beyond the state\'s list, and a prototype note asking for feedback.', gather: 'The headings of the spreadsheets the board already keeps. The projects, dates, decisions and reports themselves go in the records database, not in the package.', see: [['Board room', '/desk/board'], ['Next meeting', '/desk/board/meeting/next'], ['Reports', '/desk/board/reports'], ['Money', '/desk/board/money'], ['Records', '/desk/board/records']] },
-  { match: /^weather\.json$/, name: 'weather.json', does: 'Where the community is, and the depths in its snow agreements. Public weather records do the rest: snow and hail days on the board calendar, and a climate page for planning.', gather: 'The latitude and longitude of the middle of the community, and the shovel and plow depths from the snow agreement.', see: [['Climate', '/desk/board/climate'], ['Board calendar', '/desk/board/calendar']] },
+  { match: /^weather\.json$/, name: 'weather.json', does: 'Where the community is, and the depths in its snow agreements. Public weather records do the rest: snow and hail days on the board calendar, a climate page for planning, and weather alerts on the home page.', gather: 'The latitude and longitude of the middle of the community, and the shovel and plow depths from the snow agreement.', see: [['Climate', '/desk/board/climate'], ['Board calendar', '/desk/board/calendar']] },
   { match: /^forms\.json$/, name: 'forms.json', does: 'Forms people fill in online: requests that get a number and a private link, and templates staff start again for each event or question.', gather: 'The paper forms the association uses now, with outdated names and deadlines fixed, and a list of what staff keep asking people for.', see: [['Forms', '/forms'], ['An exterior change request', '/forms/exterior-change'], ['A repair request', '/forms/repair'], ['Forms on the desk', '/desk/forms']] },
   { match: /^reviews\.json$/, name: 'reviews.json', does: 'Turns on the review screen for architectural requests: what makes an application complete, the rules to check for each kind of change, and what every decision letter says.', gather: 'The design guidelines, as one short line for each rule with its section, and who decides and how.', see: [['The review screen', '/desk/reviews'], ['One review', '/desk/reviews/A-0001']] },
   { match: /^timeline\.json$/, name: 'timeline.json', does: 'Dates in the neighborhood\'s history.', gather: 'A few dates, with a source where there is one.', see: [['Home', '/'], ['Our story', '/p/our-story']] },
@@ -106,8 +110,8 @@ export function aboutPage(pack: Pack, packFiles: string[]): string {
   const rows = PACKAGE.filter((p) => packFiles.some((f) => p.match.test(f)))
     .map((p) => {
       const own = packFiles.filter((f) => p.match.test(f));
-      const links = own.map((f) => `<a href="${e(files(f))}">${e(f)}</a>`).join('<br>');
-      return `<tr><th scope="row">${links}${p.required ? '<br><span class="badge">Required</span>' : ''}</th><td>${e(p.does)}</td><td>${e(p.gather)}</td><td>${p.see.map(([label, href]) => `<a href="${e(href)}">${e(label)}</a>`).join('<br>')}</td></tr>`;
+      const links = own.map((f) => `<a href="${e(files(f))}">${e(f)}</a>`).join('');
+      return `<tr><th scope="row">${links}${p.required ? '<span class="badge">Required</span>' : ''}</th><td>${e(p.does)}</td><td>${e(p.gather)}</td><td>${p.see.map(([label, href]) => `<a href="${e(href)}">${e(label)}</a>`).join('')}</td></tr>`;
     })
     .join('');
   const others = packFiles.filter((f) => !PACKAGE.some((p) => p.match.test(f)));
@@ -118,7 +122,9 @@ export function aboutPage(pack: Pack, packFiles: string[]): string {
 ${pack.map?.manifest.flat ? '<li>Open <a href="/forms/repair">the repair form</a> or <a href="/request?kind=concern">the request form</a> and mark the spot on the photo. After you send it, the pin is on <a href="/desk/map">the board\'s map</a>.</li>' : ''}
 <li>Open <a href="${pack.reviews ? '/desk/reviews/A-0002' : '/desk/r/A-0002'}">a solar panel application</a> and mark it complete. That starts the board's ${pack.community.clocks.architecturalDecisionDays ?? 45}-day clock.</li>
 ${pack.reviews ? '<li>Work through <a href="/desk/reviews/A-0001">a fence request</a>: read the rules and what was decided before, record the decision, then send the letter and see <a href="/r/sample-link-for-request-A-0001">what the owner sees</a>.</li>' : ''}
+${pack.community.calendar ? '<li>Write <a href="/desk/news/new">an announcement</a>, publish it, and see it on <a href="/">the home page</a>. Then put the next board meetings on <a href="/calendar">the residents\' calendar</a> from <a href="/desk/news">News and dates</a>.</li>' : ''}
 ${pack.forms ? '<li>Fill in <a href="/forms/exterior-change">an exterior change request</a>: pick a fence or solar panels and the form asks about them. Then <a href="/desk/forms">start an RSVP or a straw poll</a> from a template and watch the totals.</li>' : ''}
+<li>Someone sent <a href="/desk/r/Q-0002">a repair as a question</a>. See how the AI would sort it and the reply it drafted, then fix the draft and post it yourself.</li>
 <li>See <a href="/me">an owner's page</a> as Jordan Lee, with their paint colors and requests.</li>
 <li>Open <a href="/demo/desk?as=requests">the desk with requests only</a>, for a manager who shouldn't read the board's own work.</li>
 <li>Send <a href="/request?kind=concern&amp;to=board">a concern only the board sees</a>. It shows on the whole desk, and not on <a href="/demo/desk?as=requests">the manager's</a>.</li>
@@ -127,7 +133,7 @@ ${pack.faq ? '<li>Search <a href="/faq?q=fense">the questions and answers</a>, m
 ${helper ? `<li><a href="/ask">Ask ${e(helper)}</a> how tall a fence can be, in any language. The answer shows where it comes from.</li>` : ''}
 ${pack.pages['our-story'] ? '<li>Read <a href="/p/our-story">how the neighborhood got its name</a>, then find its one red tree on <a href="/map">the 3D map</a>.</li>' : ''}
 <li>Turn <a href="/map">the 3D map</a> around, then open <a href="/desk/map">the board's version</a>, which adds a tree bid and the condition of each fence.</li>
-${pack.board ? '<li>Try <a href="/desk/board">the board room</a>, a prototype: get ready for <a href="/desk/board/meeting/next">the next meeting</a>, record a decision, and leave feedback.</li>' : ''}
+${pack.board ? '<li>Try <a href="/desk/board">the board room</a>: get ready for <a href="/desk/board/meeting/next">the next meeting</a>, record a decision, and leave feedback.</li>' : ''}
 ${pack.board ? '<li>See <a href="/desk/board/contracts">which vendor contracts end when</a>, how much notice each one takes, and what nobody has found yet.</li>' : ''}
 ${pack.board?.reports ? '<li>See what <a href="/desk/board/reports">the manager\'s monthly reports</a> say together: a month that never came, <a href="/desk/board/reports/money">the money month by month</a> and questions to ask. Then check <a href="/desk/board/packets/2">the AI\'s one-page draft</a> of the next meeting\'s packet. One line in it is wrong on purpose.</li>' : ''}
 ${pack.board?.reports ? '<li>Follow <a href="/desk/board/money">the money</a>: each budget line against what was spent, <a href="/desk/board/money/reserves/1">when the roofs would empty the reserves</a> and what more a year would do, and <a href="/desk/board/money/insurance">what the insurance leaves out</a>.</li>' : ''}

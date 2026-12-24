@@ -158,12 +158,15 @@ export async function getRecords(db: Database, id: number): Promise<RecordsRow |
 
 const COLUMNS = ['asked_on', 'due_on', 'who', 'what', 'came', 'outcome', 'answered_on', 'gave', 'held', 'held_note', 'fee_cents', 'links', 'note'] as const;
 
-/** Writes one down. For one sent on the site, null when someone else already did. */
+/** True for a line whose request is still a records request, or that has none. Staff can sort a request as something else. */
+const STILL_RECORDS = "EXISTS (SELECT 1 FROM requests q WHERE q.kind = 'records' AND q.id =";
+
+/** Writes one down. For one sent on the site, null when someone else already did, or when it isn't a records request any more. */
 export async function addRecords(db: Database, row: Columns, requestId: string | null, actor: string, now = new Date()): Promise<number | null> {
   const at = stamp(now);
   const [made] = await db.batch<{ id: number }>([
-    db.prepare(`INSERT INTO records_requests (request_id, ${COLUMNS.join(', ')}, created_at, created_by, updated_at, updated_by) VALUES (?, ${COLUMNS.map(() => '?').join(', ')}, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id`)
-      .bind(requestId, ...COLUMNS.map((c) => row[c]), at, actor, at, actor),
+    db.prepare(`INSERT INTO records_requests (request_id, ${COLUMNS.join(', ')}, created_at, created_by, updated_at, updated_by) SELECT ?, ${COLUMNS.map(() => '?').join(', ')}, ?, ?, ?, ? WHERE ? IS NULL OR ${STILL_RECORDS} ?) ON CONFLICT DO NOTHING RETURNING id`)
+      .bind(requestId, ...COLUMNS.map((c) => row[c]), at, actor, at, actor, requestId, requestId),
     // The newest row is the one just added, and it has no history yet. When nothing was added, the newest one does.
     db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what)
         SELECT 'records', r.id, ?, ?, 'added' FROM records_requests r WHERE r.id = (SELECT MAX(id) FROM records_requests)
@@ -191,13 +194,14 @@ export async function updateRecords(db: Database, pack: Pack, was: RecordsRow, r
   return done[done.length - 1].results.length > 0;
 }
 
-/** Takes one that was added by mistake off the log, so it isn't counted, or puts it back. Nothing is deleted. */
+/** Takes one that was added by mistake off the log, so it isn't counted, or puts it back. Nothing is deleted. One goes back only while its request is still a records request. */
 export async function archiveRecords(db: Database, id: number, archived: boolean, actor: string, now = new Date()): Promise<void> {
   const at = stamp(now);
   const [to, from] = archived ? [1, 0] : [0, 1];
+  const may = archived ? '' : ` AND (request_id IS NULL OR ${STILL_RECORDS} request_id))`;
   await db.batch([
-    db.prepare("INSERT INTO board_changes (kind, item_id, at, actor, what) SELECT 'records', id, ?, ?, ? FROM records_requests WHERE id = ? AND archived = ?").bind(at, actor, archived ? 'archived' : 'restored', id, from),
-    db.prepare('UPDATE records_requests SET archived = ?, revision = revision + 1, updated_at = ?, updated_by = ? WHERE id = ? AND archived = ?').bind(to, at, actor, id, from),
+    db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what) SELECT 'records', id, ?, ?, ? FROM records_requests WHERE id = ? AND archived = ?${may}`).bind(at, actor, archived ? 'archived' : 'restored', id, from),
+    db.prepare(`UPDATE records_requests SET archived = ?, revision = revision + 1, updated_at = ?, updated_by = ? WHERE id = ? AND archived = ?${may}`).bind(to, at, actor, id, from),
   ]);
 }
 

@@ -136,7 +136,7 @@ test('the board room needs the pack, a database and a staff sign-in', async () =
   assert.equal(res.headers.get('cache-control'), 'no-store');
   const body = await res.text();
   assert.match(body, /Nothing needs the board right now/);
-  assert.match(body, /Prototype/);
+  assert.match(body, /Trying it out/);
   assert.doesNotMatch(body, /Ideas for later/, 'only the ideas a pack lists');
   assert.match(await (await get(env, '/desk/board', withIdea)).text(), /Ideas for later[\s\S]*Votes between meetings/);
   assert.match(await (await get(env, '/desk')).text(), /href="\/desk\/board"/, 'the desk links to it');
@@ -630,7 +630,8 @@ test('the calendar shows a month, keeps the list, and downloads calendar files',
 
   const page = await (await get(env, `/desk/board/calendar?month=${month}`)).text();
   assert.match(page, /<table class="month">/);
-  assert.match(page, new RegExp(`href="#day-${meeting}" aria-label="[^"]+: 1 entry, with a board meeting"`));
+  const cell = new RegExp(`<a href="#day-${meeting}">(.*?)</a>`).exec(page)![1].replace(/<[^>]*>/g, '');
+  assert.match(cell, /^[A-Z][a-z]+day, [A-Z][a-z]+ \d+, board meetingQuarterly board meeting1 entry$/, "a day's link is named by what it shows, with the weekday and month for a screen reader");
   assert.match(page, new RegExp(`<li id="day-${meeting}">`), 'the day in the grid points at its line in the list');
   assert.match(page, /1 project comes to this meeting/);
   if (day(11).startsWith(month)) assert.match(page, /Due: T-2 Fix the gate/, 'a project due on another day shows on its day');

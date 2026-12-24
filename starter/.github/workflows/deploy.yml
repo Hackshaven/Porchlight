@@ -1,0 +1,77 @@
+name: Check and deploy
+
+# Every pull request builds the pack with the Porchlight version in porchlight.ref and runs the
+# app's tests. A push to main, which is what merging a pull request is, also puts it live.
+# "Run workflow" on the Actions tab puts main live again by hand.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PACK_DIR: ${{ github.workspace }}/pack
+      CONFIG: ${{ github.workspace }}/wrangler.jsonc
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read which Porchlight version to use
+        id: pin
+        run: echo "ref=$(tr -d '[:space:]' < porchlight.ref)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: hackshaven/porchlight
+          ref: ${{ steps.pin.outputs.ref }}
+          path: app
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: app
+      # The app's own tests use its made-up community, not this pack.
+      - run: env -u PACK_DIR npm test
+        working-directory: app
+      - name: Check and build this community's pack
+        run: npm run pack
+        working-directory: app
+      - name: Check the documents
+        if: hashFiles('pack/library.json') != ''
+        run: node scripts/build-library.ts --out "$RUNNER_TEMP/library.sql"
+        working-directory: app
+      - name: Bundle without putting it live
+        run: npx wrangler deploy --dry-run --outdir dist --config "$CONFIG"
+        working-directory: app
+
+      # From here on, only for main.
+      - name: Update the records database
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: npx wrangler d1 migrations apply DB --remote --config "$CONFIG"
+        working-directory: app
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - name: Load the documents if they changed
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && hashFiles('pack/library.json') != ''
+        run: |
+          want="$(node scripts/build-library.ts --hash)"
+          have="$(npx wrangler d1 execute DB --remote --config "$CONFIG" --json --command "SELECT value FROM library_meta WHERE key = 'hash'" | jq -r '.[0].results[0].value // ""')"
+          if [ "$want" = "$have" ]; then echo "The documents haven't changed."; else npx wrangler d1 execute DB --remote --yes --config "$CONFIG" --file "$RUNNER_TEMP/library.sql"; fi
+        working-directory: app
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - name: Put it live
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: npx wrangler deploy --config "$CONFIG"
+        working-directory: app
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

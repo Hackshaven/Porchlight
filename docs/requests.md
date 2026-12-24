@@ -1,18 +1,18 @@
 # Requests and the staff desk
 
-Phase 1 adds requests from owners and residents, a private tracking page for each one, and a desk where the board and the manager work them.
+Owners and residents send requests, each one gets a private tracking page, and the board and the manager work them from a desk.
 
 ## How it works
 
-- **`/request`**: a form with no sign-in. The person picks what it's about (a repair, an exterior change, a records request, a question, a concern, or something else), describes it, and may leave a name, email and phone. When the pack has a photo from above, they can also [mark the spot](forms.md#marking-a-spot-on-a-photo) on it, which puts the request on the board's map. A hidden trap field and a same-site check turn away simple spam. A pack can give a kind of request a form of its own, with the right questions for it, such as a repair or an exterior change; see [forms.md](forms.md). Links that bring words with them, such as Ask's "send your question", still open `/request`.
+- **`/request`**: a form with no sign-in. The person picks what it's about (a repair, an exterior change, a records request, a question, a concern, or something else), describes it, and may leave a name, email and phone. When the pack has a photo from above, they can also [mark the spot](forms.md#marking-a-spot-on-a-photo) on it, which puts the request on the board's map. A hidden trap field and a same-site check turn away simple spam. A pack can give a kind of request a form of its own, with the right questions for it, such as a repair or an exterior change; see [forms.md](forms.md). Links that bring words with them, such as Ask's "send your question", still open `/request`: `kind`, `title`, `body`, `where`, `urgency` (`routine`, `soon` or `urgent`), `part` and `to` fill in those boxes, and nothing is sent until the person presses the button. The [AI helper in people's own apps](ask.md#the-helper-in-peoples-own-ai-apps) can make such a link.
 - **`/r/<link>`**: after sending, the person lands on a private page for that request. The link holds a random secret; the database stores only its SHA-256 hash. The page shows the status, deadlines, replies from staff and the person's own messages, and lets them add details. It never shows contact details or internal notes, is never cached, and sends no referrer.
-- **`/desk`**: open requests, soonest deadline first. Each request page shows everything, including contact details, and lets staff post a reply (shown to the requester), save an internal note, change the status, and start or stop clocks. Replies and notes have [buttons](editor.md) for bold, links and lists. Every action goes in the audit log with the staff member's email. When the pack has a [3D map](map.md), staff can also say where a request is, and see the open ones on it.
+- **`/desk`**: open requests, soonest deadline first. Each request page shows everything, including contact details, and lets staff post a reply (shown to the requester), save an internal note, change the status, [change how it's sorted](#sorting-a-request), and start or stop clocks. Where the site has Workers AI, it can also [suggest a sorting and draft a reply](#an-ais-suggestions). Replies and notes have [buttons](editor.md) for bold, links and lists. Every action goes in the audit log with the staff member's email. When the pack has a [3D map](map.md), staff can also say where a request is, and see the open ones on it.
 
 ## Requests-only sign-ins
 
 A community manager often answers requests but shouldn't read the board's own work, such as draft questions about the manager's reports. Put their email in `REQUEST_STAFF_EMAILS` instead of `STAFF_EMAILS`, and allow it in the Access application.
 
-- **What opens:** the list at `/desk`, each request's page with its files, and everything staff do there: reply, save an internal note, change the status, start and stop clocks, and remove a file. Each action is logged under their email.
+- **What opens:** the list at `/desk`, each request's page with its files, and everything staff do there: reply, save an internal note, change the status and the sorting, ask the AI for a suggestion, start and stop clocks, and remove a file. Each action is logged under their email.
 - **What stays closed:** every other address under `/desk`, including the board room with its minutes and inboxes, reports, forms, questions and answers, people and homes, and the map. `mayOpenDesk` in `src/access.ts` lists what is open, so a page added to the desk later starts closed.
 - **Where a request is:** they see the closest address and a link to the spot in Google Maps, instead of the board's map. Only the whole desk can move it.
 - **Internal notes are shared.** They read every note on every request, old ones included. Once the list has someone on it, the note box tells the board so. Read the notes already there before you add the first person.
@@ -31,6 +31,30 @@ Someone with a concern about the manager needs a way to raise it that doesn't go
 - **It is offered only when it's true.** The form leaves the question out when the manager's address in `community.json` is on `STAFF_EMAILS`, or when that list is empty. If that changes while someone has the form open, their "Only the board" isn't sent: the form comes back and says who would see it.
 - The community's own [forms](forms.md) don't ask. A read-only viewer token sees these requests, like everything else on the desk.
 
+## Sorting a request
+
+People don't always pick the right kind. Under **Change how it's sorted**, staff can change what a request is about, how soon it needs attention and which part of the house it concerns. An internal note says what changed.
+
+- **The number stays the same**, so a question that turns out to be a repair keeps its `Q-`. The sender sees the new kind on their page. No email goes out.
+- **A request sorted as a records request** gets the law's deadline, counted from the day it came in. One sorted as something else keeps its deadline until staff stop it.
+- **The kind can't change** while the decision clock runs, after a decision is recorded, while it's on the [records log](records.md), or after it's closed.
+
+## An AI's suggestions
+
+When the site has [Workers AI](ask.md), staff can press **Suggest and draft** on an open request. The AI suggests how to sort it, says whether it may describe a danger right now, and drafts a reply from the published answers, the documents and "Who fixes this?", with a citation for each rule it uses.
+
+**People decide.** It runs only when someone presses the button. The sorting changes when someone saves it, and the sender gets a reply when someone posts it.
+
+- **What it reads:** the request, its answers, and the messages and replies since, after the site takes out the names, addresses, phone numbers and emails it finds. The rules that find them can miss one. It also gets the place when that has no number in it, and the kind of home when the sender is linked to one.
+- **What it doesn't get:** the contact fields, internal notes, photos and files, and any request [only the board](#only-the-board) sees. Keeping a request to the board deletes what the AI suggested for it.
+- **Where the text goes:** to Cloudflare's Workers AI, the same free model the Ask page uses, even when the board has a [paid AI](paid-ai.md) for its drafts. The forms that send a request say that staff can ask an AI about it.
+- **Gaps.** What only staff know, such as who will come and when, is left as `[fill in: ...]`. A reply can't be posted while one is left in it, or while it has a mark where a name was taken out.
+- **Promises.** The AI is told to make none. The page lists any sentence that says what someone will do, for a person to check.
+- **Other languages.** The draft is in English, so staff can check it, and the page says which language the request is in.
+- **How long it's kept:** until staff post a reply, close the request or clear it. Asking again replaces it. The audit log says who asked and when, and the Worker's log has counts only.
+
+An architectural request that has a [review screen](reviews.md) gets the first read there instead. On a requests-only sign-in, which can't open that screen, the suggestion is on the request's page, and it never says how the request should be decided.
+
 ## Clocks
 
 A clock starts on the event its rule names.
@@ -41,6 +65,8 @@ A clock starts on the event its rule names.
 Deadlines are calendar days in `community.timeZone` (default UTC).
 
 ## Setting it up
+
+For a new community, follow [setup.md](setup.md), which has these steps in order. This is what each one is for.
 
 1. **Database.** Create a D1 database and bind it as `DB` in your settings repo's `wrangler.jsonc`, with `"migrations_dir"` pointing at this repo's `migrations/`. Apply the migrations (`wrangler d1 migrations apply DB --remote`). Without `DB`, the porch works and `/request` says requests aren't turned on.
 2. **Staff sign-in.** Put a Cloudflare Access application in front of `/desk` (or the whole site during a pilot), allowing named emails only. Then set these Worker variables:
@@ -63,7 +89,7 @@ Requests hold personal details, so they live only in the database, never in file
 
 ## Photos and PDFs
 
-With an R2 bucket bound as `FILES`, the request form and the "Add details" form on the private link take photos and PDFs. Without the binding the forms take no files. Answers from the manager in the board room use the same bucket and checks ([reports.md](reports.md#questions-for-the-manager)).
+With an R2 bucket bound as `FILES`, the request form and the "Add details" form on the private link take photos and PDFs. Without the binding the forms take no files, and there is no box for them. (`FILES_OFF_NOTE` shows the box switched off with a note. It is there for the [public demo](demo.md).) Answers from the manager in the board room use the same bucket and checks ([reports.md](reports.md#questions-for-the-manager)).
 
 ```jsonc
 "r2_buckets": [{ "binding": "FILES", "bucket_name": "<your bucket>" }]

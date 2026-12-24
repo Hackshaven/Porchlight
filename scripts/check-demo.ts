@@ -39,6 +39,8 @@ for (let i = 0; i < 24; i++) {
 async function round(): Promise<void> {
   for (const [path, words] of [
     ['/', 'What do you need today?'],
+    ['/calendar', 'Keep it in your own calendar'],
+    ['/calendar.ics', 'BEGIN:VEVENT'],
     ['/demo', 'community.json'],
     ['/explorer', 'Who fixes this?'],
     ['/faq?q=fense', 'how tall can it be'],

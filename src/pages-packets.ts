@@ -128,7 +128,7 @@ export function packetPage(pack: Pack, ctx: BoardContext, m: BoardItem | null, p
 <details><summary>Delete this summary</summary><form method="post" action="${packetHref(p.id)}"><input type="hidden" name="form-action" value="remove"><p>The packet itself isn't touched.</p><button class="btn outline" type="submit">Delete it</button></form></details>`
     : '';
   const inner = `${m ? crumb(m) : '<p class="label"><a href="/desk/board/calendar">Calendar</a></p>'}<h1>The packet on one page</h1>${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}${problemsBox(problems)}
-${state}${summaryHtml(p.summary)}
+${state}<h2 class="sr">The summary</h2>${summaryHtml(p.summary)}
 <p class="meta">${draftedBy(p)} ${e(stampText(pack, p.created_at))} for ${e(p.created_by)}.${p.docs.length ? ` From ${e(docsText(p.docs))}.` : ''}${p.source ? ` <a href="${e(p.source)}" rel="noreferrer">Open the packet</a>.` : ''}</p>
 ${edit}`;
   return shell(pack, ctx, '/desk/board/calendar', 'The packet on one page', inner, PACKET_STYLE);

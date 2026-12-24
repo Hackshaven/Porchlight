@@ -5,11 +5,14 @@
 //
 // Both checkouts need `npm ci` first. Open report.html in the output folder. A changed
 // picture is something to look at, not a failure: the script fails only when a page
-// doesn't load, or gets wider than the screen when it wasn't before.
+// doesn't load, gets wider than the screen when it wasn't before, or has a barrier for
+// people with disabilities that axe can find (WCAG 2.2, levels A and AA).
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
+import type axeCore from 'axe-core';
 import { chromium, type Browser, type Page } from 'playwright-core';
 
 /**
@@ -29,10 +32,13 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'our-story', title: 'Our story', path: '/p/our-story' },
   { name: 'map', title: 'Map', path: '/map' },
   { name: 'map-flood', title: 'Map with the flood zones on', path: '/map?layer=flood' },
+  { name: 'map-home', title: 'A home on the map', path: '/map' },
+  { name: 'map-walk', title: 'Walking on the map', path: '/map' },
   { name: 'map-list', title: 'Map as a list', path: '/map/list' },
   { name: 'library', title: 'Documents', path: '/library' },
   { name: 'library-search', title: 'Documents (search)', path: '/library?q=fence' },
   { name: 'library-page', title: 'A document page', path: '/library/declaration/2' },
+  { name: 'calendar', title: "The residents' calendar", path: '/calendar' },
   { name: 'ask', title: 'Ask', path: '/ask' },
   { name: 'request', title: 'Send a request', path: '/request' },
   { name: 'forms', title: 'Forms', path: '/forms' },
@@ -49,6 +55,8 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'desk', title: 'Staff desk', path: '/desk' },
   { name: 'desk-request', title: 'A request on the desk', path: '/desk/r/A-0001' },
   { name: 'desk-request-board', title: 'A request only the board sees', path: '/desk/r/C-0002' },
+  { name: 'desk-request-suggested', title: 'What the AI suggests for a request', path: '/desk/r/Q-0002' },
+  { name: 'desk-request-drafted', title: "The AI's draft in the reply box", path: '/desk/r/Q-0002?draft=1' },
   { name: 'desk-request-placed', title: 'A request that is on the map', path: '/desk/r/M-0002' },
   { name: 'desk-forms', title: 'Forms on the desk', path: '/desk/forms' },
   { name: 'desk-form', title: "A form's answers", path: '/desk/forms/rsvp/potluck-on-the-green' },
@@ -58,6 +66,10 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'desk-answer', title: 'Editing an answer', path: '/desk/answers/when-can-trash-and-recycling-bins-go-out' },
   { name: 'desk-answer-new', title: 'Writing a new answer', path: '/desk/answers/new?note=2' },
   { name: 'desk-answers-import', title: 'Bringing in a file of answers', path: '/desk/answers/import' },
+  { name: 'desk-news', title: 'News and dates on the desk', path: '/desk/news' },
+  { name: 'desk-announcement', title: 'An announcement', path: '/desk/news/1' },
+  { name: 'desk-announcement-new', title: 'Writing an announcement', path: '/desk/news/new' },
+  { name: 'desk-public-date', title: "A date on the residents' calendar", path: '/desk/news/dates/1' },
   { name: 'desk-people', title: 'People on the desk', path: '/desk/people' },
   { name: 'desk-map', title: 'The board\'s map', path: '/desk/map' },
   { name: 'desk-map-pin', title: 'A pin on the board\'s map', path: '/desk/map?pin=1' },
@@ -135,6 +147,8 @@ interface Shot {
   status: number;
   png: Buffer;
   tooWide: boolean;
+  /** What axe found that breaks WCAG 2.2 at level A or AA. */
+  barriers: string[];
 }
 
 interface Result {
@@ -149,6 +163,7 @@ interface Result {
 const args = process.argv.slice(2);
 const option = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 const root = resolve(import.meta.dirname, '..');
+const AXE = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 const before = option('--before') && resolve(option('--before')!);
 const out = resolve(option('--out') || join(root, 'dist', 'screenshots'));
 
@@ -196,10 +211,20 @@ async function serve(dir: string, port: number): Promise<{ url: string; stop: ()
   throw new Error(`The demo in ${dir} didn't start.\n${log}`);
 }
 
+/** Runs axe on the open page, for the parts of WCAG 2.2 A and AA that a program can check. */
+async function barriers(page: Page): Promise<string[]> {
+  await page.evaluate(AXE);
+  return page.evaluate(async () => {
+    const { violations } = await (window as unknown as { axe: typeof axeCore }).axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] });
+    return violations.map((v) => `${v.help} (${v.id}), ${v.nodes.length} place(s), such as ${v.nodes[0].html.slice(0, 160)}`);
+  });
+}
+
 /** Every page at every size, keyed like "home-desktop". */
-async function photograph(browser: Browser, url: string): Promise<Map<string, Shot>> {
+async function photograph(browser: Browser, url: string, check = false): Promise<Map<string, Shot>> {
   const shots = new Map<string, Shot>();
-  for (const size of SIZES) {
+  // Both sizes at once. Each has cookies of its own, and so a copy of the demo of its own.
+  await Promise.all(SIZES.map(async (size) => {
     const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, isMobile: size.name === 'phone', reducedMotion: 'reduce' });
     const page = await context.newPage();
     let signedIn = false;
@@ -228,14 +253,24 @@ async function photograph(browser: Browser, url: string): Promise<Map<string, Sh
       }
       // The 3D map draws after the page loads. Its message goes away when it is ready.
       if (await page.$('canvas#view')) await page.waitForSelector('#load', { state: 'hidden', timeout: 60_000 });
+      if (p.name === 'map-home' && (await page.$('#find'))) {
+        await page.selectOption('#find', { index: 1 });
+        await page.waitForSelector('#card', { state: 'visible' });
+      }
+      if (p.name === 'map-walk' && (await page.$('[data-do=walk]'))) {
+        await page.click('[data-do=walk]');
+        await page.click('#stand-here');
+        await page.waitForSelector('.map.walking');
+      }
       shots.set(`${p.name}-${size.name}`, {
         status: response?.status() ?? 0,
         png: await page.screenshot({ fullPage: true, animations: 'disabled' }),
         tooWide: await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth),
+        barriers: check ? await barriers(page) : [],
       });
     }
     await context.close();
-  }
+  }));
   return shots;
 }
 
@@ -309,7 +344,7 @@ try {
   const visit = async (dir: string, port: number) => {
     const server = await serve(dir, port);
     servers.push(server);
-    return photograph(browser, server.url);
+    return photograph(browser, server.url, dir === root);
   };
   const [after, older] = await Promise.all([visit(root, 8801), before ? visit(before, 8802) : new Map<string, Shot>()]);
 
@@ -323,6 +358,7 @@ try {
       const result: Result = { key, title: `${p.title}, ${size.title.toLowerCase()}`, state: was ? (is ? 'same' : 'gone') : 'new', share: 0, problems: [] };
       if (!is) result.problems.push(`The page answered ${a.status} instead of ${expected}`);
       if (a.tooWide && !(was && b!.tooWide)) result.problems.push('The page is wider than the screen');
+      result.problems.push(...a.barriers);
       writeFileSync(join(out, `${key}.after.png`), a.png);
       if (was) {
         const { share, diff } = await compare(table, b!.png, a.png);

@@ -69,6 +69,7 @@ export function reservesPage(pack: Pack, ctx: BoardContext, report: FinancialRep
     ? `<div class="table-wrap"><table><caption class="sr">Work due soon</caption><thead><tr><th scope="col">Due</th><th scope="col">Work</th><th scope="col">Fund</th><th scope="col" class="amount">Price</th></tr></thead><tbody>${soon.map(({ fund, w }) => `<tr><td>${w.next_year}${w.next_year! < year ? ' <span class="badge waiting">Past due</span>' : ''}</td><th scope="row" class="text"><a href="${workHref(w)}">${e(w.name)}</a></th><td>${e(fund.name)}</td>${priceCell(w)}</tr>`).join('')}</tbody></table></div>`
     : '<p>Nothing is due by then, or nobody has written it down.</p>';
   const inner = `${top}${report ? fromReport(report, late) : "<p class=\"callout\">There is no financial report here yet, so no balance is known. <a href=\"/desk/board/reports\">Go to the reports</a></p>"}
+<h2 class="sr">Each fund</h2>
 <ul class="cards">${cards}</ul>
 <p class="meta">Each fund's page shows the numbers behind this, year by year, and lets you try others. It's arithmetic, not a reserve study.</p>
 ${loose.length ? `<p class="callout"><strong>Not in any fund here:</strong> ${e(listWords(loose.map((l) => `${l.name}${l.code ? ` (account ${l.code})` : ''}, ${dollars(l.cents)}`)))}. Add ${loose.length === 1 ? 'its number' : 'their numbers'} to the fund that owns the money.</p>` : ''}

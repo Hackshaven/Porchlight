@@ -160,7 +160,7 @@ function prototypeNote(pack: Pack, ctx: BoardContext): string {
     ? `<details><summary>Tell us what would help on this page</summary>${feedbackForm(ctx, 'fb-proto', 'What would make this page more useful? What is missing or wrong?')}</details>`
     : '';
   const thanks = ctx.thanks ? '<p role="status"><strong>Thank you. Your note is saved.</strong></p>' : '';
-  return `<section class="proto" aria-label="About this prototype"><p><span class="badge">Prototype</span> ${e(note)}</p>${thanks}${form}</section>`;
+  return `<section class="proto" aria-label="About this trial"><p><span class="badge">Trying it out</span> ${e(note)}</p>${thanks}${form}</section>`;
 }
 
 export function shell(pack: Pack, ctx: BoardContext, active: string, title: string, inner: string, style = ''): string {
@@ -215,7 +215,7 @@ export function boardHome(pack: Pack, ctx: BoardContext, s: BoardSummary): strin
   const n = s.needs.length;
   const meetingLine = s.meeting ? ` · ${daysBetween(ctx.today, s.meeting.item.on_date!)} days to the ${short(s.meeting.item.on_date!)} meeting` : '';
   const needs = n
-    ? `<ul class="needs">${s.needs
+    ? `<h2 class="sr">What needs the board</h2><ul class="needs">${s.needs
         .map((x) => `<li class="need ${x.tone}"><p class="label">${e(x.label)}</p><h3>${e(x.title)}</h3>${x.text ? `<p>${e(x.text)}</p>` : ''}<a class="btn outline" href="${e(x.href)}">${e(x.action)}<span class="sr">: ${e(x.title)}</span></a></li>`)
         .join('')}</ul>`
     : '<p class="card">Nothing is due in the next two weeks, no deadline is close, and no request is waiting on a reply.</p>';
@@ -481,11 +481,12 @@ function monthGrid(month: string, entries: CalendarEntry[], today: string, weath
       cells.push(`<td${attrs}><span class="dn">${d}</span></td>`);
       continue;
     }
-    const said = [...(list.length ? [`${list.length} ${list.length === 1 ? 'entry' : 'entries'}${meeting ? ', with a board meeting' : ''}`] : []), ...(mark?.labels || [])];
-    const label = `${longDate(date)}: ${said.join('. ')}`;
+    // The link's name is what it shows, with a few words only a screen reader needs.
+    const [weekday, monthDay] = longDate(date).split(', ');
+    const sr = (words: string) => `<span class="sr">${e(words)}</span>`;
     const shown = list.slice(0, 3).map((x) => `<span class="${x.meeting ? 'm' : x.kind === 'project' ? 'p' : 'd'}">${e(x.kind === 'project' ? `Due: ${x.item.id} ${x.item.title}` : x.item.title)}</span>`).join('');
     const more = list.length > 3 ? `<span class="more">${list.length - 3} more</span>` : '';
-    cells.push(`<td${attrs}><a href="#${dayAnchor(date)}" aria-label="${e(label)}"><span class="dn">${d}</span><span class="ev">${shown}${more}${mark?.cells || ''}</span>${list.length ? `<span class="count">${list.length}</span>` : ''}${mark ? `<span class="count w${mark.strong ? ' deep' : ''}">${e(mark.pill)}</span>` : ''}</a></td>`);
+    cells.push(`<td${attrs}><a href="#${dayAnchor(date)}"><span class="dn">${sr(`${weekday}, ${monthDay.split(' ')[0]} `)}${d}${meeting ? sr(', board meeting') : ''}</span><span class="ev">${shown}${more}${mark?.cells || ''}</span>${list.length ? `<span class="count">${list.length}${sr(list.length === 1 ? ' entry' : ' entries')}</span>` : ''}${mark ? `<span class="count w${mark.strong ? ' deep' : ''}">${e(mark.pill)}${sr(`: ${mark.labels.join('. ')}`)}</span>` : ''}</a></td>`);
   }
   while (cells.length % 7) cells.push('<td class="out"></td>');
   const rows: string[] = [];
@@ -617,7 +618,7 @@ ${exportCard(ctx)}
   return shell(pack, ctx, '/desk/board/calendar', 'Calendar', inner);
 }
 
-export function datePage(pack: Pack, ctx: BoardContext, item: BoardItem, changes: ChangeRow[], lists: Record<string, string[]>, problems: string[] = [], values: Record<string, string> = {}, saved = false, wholeHistory = false): string {
+export function datePage(pack: Pack, ctx: BoardContext, item: BoardItem, changes: ChangeRow[], lists: Record<string, string[]>, problems: string[] = [], values: Record<string, string> = {}, saved = false, wholeHistory = false, residents = ''): string {
   const archive = ctx.canAct
     ? `<form method="post" action="${dateHref(item.id)}"><input type="hidden" name="form-action" value="${item.archived ? 'restore' : 'archive'}"><button class="btn outline" type="submit">${item.archived ? 'Bring back to the calendar' : 'Take off the calendar'}</button></form>`
     : '';
@@ -630,7 +631,7 @@ export function datePage(pack: Pack, ctx: BoardContext, item: BoardItem, changes
   const inner = `<p class="label"><a href="/desk/board/calendar">Calendar</a></p>
 <h1>${e(item.title)}</h1>
 ${item.archived ? '<p class="callout">This date is off the calendar.</p>' : ''}${saved ? '<p role="status" class="callout">Saved.</p>' : ''}
-${top}<section class="card">${factList(pack, 'date', item)}</section>
+${residents}${top}<section class="card">${factList(pack, 'date', item)}</section>
 ${edit}<div class="actions">${archive}</div>
 <section aria-labelledby="h-hist"><h2 id="h-hist">History</h2>${historyList(pack, changes, wholeHistory ? null : `${dateHref(item.id)}?history=all#h-hist`, (f) => columnLabel(pack, 'date', f))}</section>`;
   return shell(pack, ctx, '/desk/board/calendar', item.title, inner);

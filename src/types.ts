@@ -3,6 +3,7 @@
 // docs/pack-format.md explains each field.
 
 import type { BuiltMap } from './map.ts';
+import type { Skill } from './skill.ts';
 
 export type Who = 'association' | 'owner' | 'shared' | 'ask';
 
@@ -38,7 +39,8 @@ export interface Community {
   name: string;
   shortName: string;
   place: string;
-  lawPack: string;
+  /** A folder under packs/law with the state's clocks and rules, such as us-co. Leave it out where there is none yet. */
+  lawPack?: string;
   /** IANA time zone for deadlines, such as America/Denver. Defaults to UTC. */
   timeZone?: string;
   homeTypes: HomeType[];
@@ -60,6 +62,13 @@ export interface Community {
     intro?: string;
     /** A picture of the helper (a file in the pack's art folder), shown on its home page card and the Ask page. */
     avatar?: string;
+    /** Offers the helper as a download for people's own AI apps (docs/ask.md). The pack's skill/ folder adds to what it knows. */
+    skill?: {
+      /** The day it last changed enough to be worth a new copy, such as "2027-01-15", with a letter for a second version that day. Copies compare it with the site's. */
+      version: string;
+      /** The skill's name in an AI app. Defaults to the community's id with "-helper". A copy with another name isn't replaced by a new one. */
+      name?: string;
+    };
   };
   /**
    * Resident sign-in by emailed code. Leave it out and there is no sign-in or "Your home" page.
@@ -67,6 +76,14 @@ export interface Community {
    */
   signIn?: {
     /** A sentence or two at the top of the sign-in page: who can sign in and what they'll see. */
+    intro?: string;
+  };
+  /**
+   * The residents' calendar: a page of dates staff choose to share, with a file calendar apps can follow.
+   * Leave it out and there is no calendar page. Needs the records database (docs/news.md).
+   */
+  calendar?: {
+    /** A sentence or two at the top of the page, such as how to join a board meeting. May hold [links](https://example.org). */
     intro?: string;
   };
   porch?: {
@@ -131,6 +148,8 @@ export interface Theme {
     pageBanner?: Banner;
     /** Art that rises into the footer, such as a skyline. Its bottom edge should be the brand color. */
     footer?: Picture;
+    /** A square PNG of 180 px or more, for a phone's home screen and browsers whose tabs can't show logo.svg. */
+    icon?: Picture;
   };
   /**
    * How page sections are divided: "rails" draws two thin lines in the line color, like a two-rail fence;
@@ -501,6 +520,8 @@ export interface WeatherPack {
   at: [number, number];
   /** Miles around it whose rain and snow gauges count. Left out, it starts at 1.5 and widens where gauges are few. */
   near?: number;
+  /** Show National Weather Service watches, warnings and advisories on the home page (docs/news.md). */
+  alerts?: boolean;
   /** NOAA IDs of gauges, stations or airports to leave out. */
   skip?: string[];
   agreements?: SnowAgreement[];
@@ -640,6 +661,8 @@ export interface Pack {
   faq?: string;
   pages: Record<string, string>;
   law?: LawPack;
+  /** The Porchlight version this was built with, shown at the foot of the staff pages. */
+  version?: string;
   /** Set when the pack has a library.json. The documents themselves live in the records database. */
   library?: { documents: number };
   /** Optional artwork from the pack folder: logo.svg (header) and hero.svg (bottom of the home page banner). */
@@ -658,6 +681,8 @@ export interface Pack {
   editor?: { js: string };
   /** The 3D map, when the pack has a map/map.json (docs/map.md). */
   map?: BuiltMap;
+  /** The AI helper's files for people's own AI apps, when community.assistant.skill is set (skill.ts). */
+  skill?: Skill;
 }
 
 export interface ArtFile {

@@ -27,6 +27,10 @@ export const releaseMarks = (text: string) => text.replace(/[\ue021-\ue07e]/g, (
 /** A web address that's typed out. */
 export const ADDRESS = /(?<!\]\()(?<![\w/])https:\/\/[^\s)<>|*`[\]\\]*[^\s)<>|*`[\]\\.,;:!?'"]/g;
 const LINK_OR_ADDRESS = new RegExp(`\\[(?:\\\\.|[^\\]\\\\])+\\]\\([^)\\s]+\\)|${ADDRESS.source}`, 'g');
+const PHONE = /(?<![\w.-])(?:(?:\(\d{3}\) ?|\d{3}[-. ])?\d{3}[-. ]\d{4})(?![\w-])/g;
+/** Plain text for a page, with each phone number a link that calls it. */
+export const phoneLinks = (text: string) => escapeHtml(text).replace(PHONE, (n) => `<a href="tel:${n.replace(/\D/g, '')}">${n}</a>`);
+
 /** Turns web addresses that are typed out into Markdown links. One that's already in a link's words stays as it is. */
 export const linkAddresses = (md: string) => md.replace(LINK_OR_ADDRESS, (found) => (found.startsWith('[') ? found : `[${found}](${found})`));
 

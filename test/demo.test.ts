@@ -132,6 +132,28 @@ test('a new request goes from the form to the desk, and its emails to the preten
   assert.match(inbox.body, /To manager@example\.org/);
 });
 
+test('forms show the box for photos switched off, and a file sent anyway is not kept', async () => {
+  const { env } = setup();
+  const v = visitor(env);
+  const tracking = /href="(\/r\/[^"]+)">See what the resident sees/.exec((await v.go('/desk/r/M-0002')).body)![1];
+  for (const path of ['/request', '/forms/repair', '/forms/exterior-change', tracking]) {
+    const { body } = await v.go(path);
+    assert.match(body, /<input [^>]*type="file"[^>]* disabled /, path);
+    assert.match(body, /Switched off in this demo/, path);
+    assert.doesNotMatch(body, /multipart\/form-data/, path);
+  }
+
+  const form = new FormData();
+  for (const [k, value] of Object.entries({ kind: 'maintenance', title: 'Loose gutter', body: 'It is loose.', urgency: 'routine' })) form.append(k, value);
+  form.append('files', new File(['%PDF-1.4 made up'], 'plan.pdf', { type: 'application/pdf' }));
+  const sent = await demo(new Request(`${origin}/request`, { method: 'POST', headers: { origin }, body: form }), env);
+  assert.match(sent.headers.get('location') || '', /^\/r\/[\w-]+\?new=1$/, 'the words arrive');
+  const cookie = sent.headers.getSetCookie()[0].split(';')[0];
+  const own = await (await demo(new Request(origin + sent.headers.get('location'), { headers: { cookie } }), env)).text();
+  assert.match(own, /Loose gutter/);
+  assert.doesNotMatch(own, /class="files"/, 'the file does not');
+});
+
 test('sign in as the made-up owner, or with a code from the pretend inbox', async () => {
   const { env } = setup();
   const v = visitor(env);
@@ -271,6 +293,8 @@ test("a visitor's edited answer shows on their site and in the AI's reading, and
   assert.match((await v.go('/faq?q=reindeer')).body, /1 answer matches/);
   await v.go('/ask', { q: 'Who shovels the snow?' });
   assert.match(read.at(-1)!, /reindeer/);
+  assert.match((await v.go('/ask/helper.txt')).body, /reindeer/, 'and in the helper they download');
+  assert.doesNotMatch((await other.go('/ask/helper.txt')).body, /reindeer/);
   assert.match((await v.go('/desk/answers')).body, /A new question/);
 });
 
@@ -304,7 +328,7 @@ test('the board room starts with made-up projects and a meeting coming up', asyn
   assert.match(home.body, /class="demobar"/);
   assert.match(home.body, /3 projects come to the Quarterly board meeting/);
   assert.match(home.body, /Was due/, 'a late project is first');
-  assert.match(home.body, /Prototype/);
+  assert.match(home.body, /Trying it out/);
   const meeting = await v.go('/desk/board/meeting/next');
   for (const id of ['G-1', 'E-1', 'R-1']) assert.match(meeting.body, new RegExp(`>${id} ·`), id);
   assert.match((await v.go('/desk/board/projects/G-2')).body, /Approved the winter tree pruning/);

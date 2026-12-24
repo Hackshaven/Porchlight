@@ -7,6 +7,7 @@ import type { MapArea } from '../src/map.ts';
 import type { FormDef, Pack } from '../src/types.ts';
 import { dueDate, showDate } from '../src/clocks.ts';
 import { hashToken, timeZoneOf, type EventRow, type Kind, type Status, type Urgency } from '../src/requests.ts';
+import { DEFAULT_MODEL } from '../src/ask.ts';
 import { stamp } from '../src/signin.ts';
 import { generalSpot, readAnswers, requestFrom, whoFor, type Typed } from '../src/forms.ts';
 import type { PinKind } from '../src/map-notes.ts';
@@ -162,6 +163,12 @@ export const REQUESTS: SampleRequest[] = [
     body: 'My address: 3 Orchard Lane\nI am the owner. We moved in this month.',
     name: 'Taylor Brooks', email: 'taylor.brooks@example.org',
   },
+  // Sent as a question, though something is broken. The AI's suggestion for it is in SAMPLE_SUGGESTION.
+  {
+    id: 'Q-0002', kind: 'question', title: 'Railing by the mailboxes', where: 'Mailbox kiosk on Orchard Lane', status: 'new', ago: 0,
+    body: 'The railing next to the mailboxes wobbles when you lean on it. Is that something you look after, or should I tell someone else?',
+    name: 'Casey Morgan', email: 'casey.morgan@example.org',
+  },
   {
     id: 'C-0001', kind: 'concern', title: 'Camper parked in a guest space', where: 'Guest spaces at the end of Maple Court', spot: 'commons:86,69.4', status: 'new', ago: 2,
     body: 'A camper has been in the guest spaces since last week. There is nowhere for visitors to park.',
@@ -176,6 +183,14 @@ export const REQUESTS: SampleRequest[] = [
     ],
   },
 ];
+
+/** What the AI suggested for one request, as if staff had asked this morning. */
+const SAMPLE_SUGGESTION = {
+  id: 'Q-0002', kind: 'maintenance' satisfies Kind, urgency: 'soon' satisfies Urgency,
+  why: 'A loose railing needs a repair, and someone could lean on it.',
+  reply: 'Hello,\n\nThank you for telling us about the loose railing by the mailboxes. The mailbox kiosks are part of the common area, so this is ours to look after and you don\'t need to tell anyone else. [1]\n\nPlease don\'t lean on it for now. [fill in: who will look at it, and when]\n\nDoes the whole railing move, or only one end?',
+  sources: [{ label: 'Declaration of Covenants, page 1', href: '/library/declaration/1' }],
+};
 
 const DAY = 86_400_000;
 
@@ -243,6 +258,12 @@ export async function loadSamples(db: Database, pack: Pack, staff: string, manag
     }
     events.forEach((ev, i) => event(r.id, at(ev.ago, i + 1), ev.by === 'staff' ? manager : ev.by === 'board' ? staff : 'requester', ev.kind, ev.text));
   }
+  const s = SAMPLE_SUGGESTION;
+  add(
+    `INSERT INTO request_suggestions (request_id, kind, urgency, why, reply, sources, model, at, actor, read_to)
+     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, max(id) FROM request_events WHERE request_id = ?`,
+    s.id, s.kind, s.urgency, s.why, s.reply, JSON.stringify(s.sources), DEFAULT_MODEL, at(0, 5), manager, s.id,
+  );
   for (const [prefix, value] of counters) add('INSERT INTO counters (prefix, value) VALUES (?, ?)', prefix, value);
   if (pack.reviews) reviewSamples(add, at, day, pack, staff);
   if (pack.map) mapSamples(add, at, pack.map.manifest.areas[0], staff);
@@ -252,9 +273,24 @@ export async function loadSamples(db: Database, pack: Pack, staff: string, manag
   if (pack.board?.reports) reportSamples(add, at, day, staff, pack.board.reports.known || []);
   if (pack.board?.reports) moneySamples(add, at, day, staff);
   if (pack.board?.records) recordsSamples(add, at, day, staff, pack);
+  newsSamples(add, at, day, staff, Boolean(pack.board));
   if (pack.weather && weather) weatherSamples(add, at, day, staff, weather);
   await db.batch(run);
   if (pack.faq) await answerSamples(db, at, day, pack, staff);
+}
+
+// What residents see on the home page and their calendar: one announcement showing, one still a
+// draft, the next two board meetings and a potluck.
+
+function newsSamples(add: Add, at: (ago: number, minutes?: number) => string, day: (ago: number) => string, staff: string, board: boolean): void {
+  const announce = (ago: number, title: string, body: string, days: number, draft: boolean) =>
+    add('INSERT INTO announcements (title, body, show_from, show_until, draft, created_at, created_by, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', title, body, day(ago), day(ago - days), draft ? 1 : 0, at(ago), staff, at(ago), staff);
+  announce(2, 'Water off on Tuesday morning', 'A plumber is fixing the shared valve on Orchard Lane. **Water is off from 9 AM to noon on Tuesday** at 10 to 24 Orchard Lane. Fill a pitcher the night before.\n\nQuestions? [Send us a request](/request).', 12, false);
+  announce(0, 'Leaf pickup in the last week of the month', 'Rake leaves to the curb. The crew comes by once.', 30, true);
+  const date = (title: string, on: number, time: string, place: string, note: string, from: string | null) =>
+    add('INSERT INTO public_dates (title, on_date, time, place, note, board_date, created_at, created_by, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', title, day(on), time, place, note, board ? from : null, at(6), staff, at(6), staff);
+  date('Board meeting', NEXT_MEETING, '6 to 7:30 PM', 'Online', 'Owners are welcome. Ask Sam for the link.', 'D-2');
+  date('Potluck on the green', -10, 'noon to 2 PM', 'The green', 'Bring a dish if you can.', null);
 }
 
 // Architectural reviews: one ready to decide, one with pieces missing, one decided, and a few from old papers.

@@ -1,6 +1,6 @@
 import type { Banner, BuildingView, HomeBanner, HomeType, Pack, Part, PartRule, Who } from './types.ts';
 import { PAGE_BLOCK } from './art.ts';
-import { escapeHtml as e, inline, renderMarkdown, slugify } from './markdown.ts';
+import { escapeHtml as e, inline, phoneLinks, renderMarkdown, slugify } from './markdown.ts';
 import { houseDrawing } from './house.ts';
 import { icon, type IconName } from './icons.ts';
 
@@ -21,7 +21,7 @@ function css(pack: Pack): string {
 --display:${f.display};--body:${f.body}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--surface);color:var(--ink);font:17px/1.55 var(--body)}
-a{color:var(--accent)}a:hover{color:var(--ink)}
+a{color:var(--accent)}a:hover{color:var(--ink)}a[href^="tel:"]{white-space:nowrap}
 h1,h2,h3{font-family:var(--display);color:var(--brand);line-height:1.2;margin:0 0 .5em}
 h1{font-size:clamp(32px,5vw,48px)}h2{font-size:28px}h3{font-size:21px}
 .wrap{max-width:1160px;margin:0 auto;padding:0 24px}
@@ -49,6 +49,7 @@ header.site a.pill,.hero a.pill{display:inline-flex;align-items:center;min-heigh
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 20px;border-radius:6px;border:2px solid var(--brand);background:var(--brand);color:var(--on-brand);font:700 16px var(--body);text-decoration:none;cursor:pointer}
 .btn.light{background:var(--surface);color:var(--brand);border-color:var(--surface)}
 .btn.outline{background:transparent;color:var(--brand)}
+a.btn:hover{color:var(--on-brand)}a.btn.light:hover,a.btn.outline:hover{color:var(--brand)}
 main{padding:40px 0 64px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin:0;padding:0;list-style:none}
 .tile{display:flex;flex-direction:column;gap:8px;height:100%;padding:24px;background:var(--raised);border:1px solid var(--line);border-radius:6px;color:var(--ink);text-decoration:none}
@@ -119,6 +120,7 @@ fieldset{border:0;margin:0;padding:0;min-width:0}legend{font-weight:700;margin-b
 .facts{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}.facts dt{font-weight:700}.facts dd{margin:0}
 .due{font-weight:700}.due.late{color:var(--accent)}
 input[type=file]{width:100%;min-height:48px;padding:10px 12px;border:1px dashed var(--muted);border-radius:6px;background:var(--raised);color:var(--ink);font:16px/1.4 var(--body)}
+input[type=file]:disabled{background:none;color:var(--muted);cursor:not-allowed}
 .files{list-style:none;margin:8px 0 24px;padding:0;display:flex;flex-wrap:wrap;gap:12px}
 @media (max-width:520px){.files li{width:calc(50% - 6px)}}
 .files li{width:220px;max-width:100%;font-size:14px}.files li.pdf,.files li.removed{width:auto}
@@ -137,7 +139,10 @@ nav[aria-label="Filter by document"]{margin:12px 0}
 .answer{border-top:6px solid var(--brand);max-width:780px}.answer p,.answer li{font-size:18px}.answer .meta{font-size:15px}
 a.cite{font-size:.75em;font-weight:700;vertical-align:super;line-height:0;padding:0 2px;text-decoration:none}
 .hits li:target{outline:3px solid var(--accent);outline-offset:2px}
-details>summary{display:flex;align-items:center;min-height:44px;font-weight:700;color:var(--brand);cursor:pointer}
+details>summary{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:700;color:var(--brand);cursor:pointer;list-style:none}
+details>summary::-webkit-details-marker{display:none}
+details>summary::before{content:"";flex:none;border:5px solid transparent;border-left:8px solid;border-right:0}
+details[open]>summary::before{transform:rotate(90deg)}
 .hero.brand{padding:40px 0 0}
 .hero.brand .wrap{position:relative;z-index:1}
 .hero.brand a.pill{background:var(--header)}
@@ -253,13 +258,36 @@ export function hasForms(pack: Pack): boolean {
   return (pack.forms || []).some((f) => f.who !== 'staff');
 }
 
+/** Whether the pack says who looks after anything, for "Who fixes this?". */
+export function hasFixes(pack: Pack): boolean {
+  return Boolean(pack.maintenance?.parts?.length);
+}
+
+// A wide table scrolls sideways on a phone. Not every browser lets the arrow keys scroll a box, so one
+// with nothing in it to land on gets a tab stop, named after its caption or the heading above it.
+const TABLE = /<div class="(table-wrap[^"]*)">([\s\S]*?)<\/table>/g;
+const CAN_FOCUS = /<(a|button|input|select|textarea|summary)\b/;
+function scrollableTables(body: string): string {
+  if (!body.includes('table-wrap')) return body;
+  return body.replace(TABLE, (all: string, cls: string, inside: string, at: number) => {
+    if (CAN_FOCUS.test(inside)) return all;
+    const caption = /<caption[^>]*>([\s\S]*?)<\/caption>/.exec(inside)?.[1];
+    const heading = caption ?? [...body.slice(0, at).matchAll(/<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/g)].pop()?.[1] ?? '';
+    // Already escaped for the page, so only its tags go.
+    const name = heading.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim() || 'Table';
+    return `<div class="${cls}" tabindex="0" role="group" aria-label="${name}">${inside}</table>`;
+  });
+}
+
 export function layout(pack: Pack, title: string, path: string, body: string, head?: PageHead, style = ''): string {
   const c = pack.community;
   const nav: Array<[string, string]> = [['/', 'Home'], ['/request', 'Send a request']];
   if (hasForms(pack)) nav.push(['/forms', 'Forms']);
-  nav.push(['/explorer', 'Who fixes this?'], ['/faq', 'Questions']);
+  if (hasFixes(pack)) nav.push(['/explorer', 'Who fixes this?']);
+  nav.push(['/faq', 'Questions']);
   if (pack.library && c.assistant) nav.push(['/ask', `Ask ${c.assistant.name}`]);
   if (pack.library) nav.push(['/library', 'Documents']);
+  if (c.calendar) nav.push(['/calendar', 'Calendar']);
   if (pack.paint) nav.push(['/paint', 'Paint colors']);
   if (pack.map?.manifest.audience === 'everyone') nav.push(['/map', 'Map']);
   for (const p of c.pages || []) nav.push([`/p/${p.slug}`, p.title]);
@@ -272,6 +300,14 @@ export function layout(pack: Pack, title: string, path: string, body: string, he
   const portalPill = portalUrl ? `<a class="pill" href="${e(portalUrl)}">${e(c.contacts.portal?.name || 'Owner portal')}</a>` : '';
   // A plain link, the same for everyone, so public pages can still be cached.
   const homePill = c.signIn ? `<a class="pill" href="/me"${path === '/me' ? ' aria-current="page"' : ''}>Your home</a>` : '';
+  const m = c.contacts.manager;
+  const reach = m ? [m.email ? `<a href="mailto:${e(m.email)}">${e(m.email)}</a>` : '', m.phone ? `<a href="tel:${e(m.phone.replace(/[^0-9+]/g, ''))}">${e(m.phone)}</a>` : ''].filter(Boolean).join(' or ') : '';
+  const contact = reach ? `<p>Questions? ${m!.name ? `Contact ${e(m!.name)}${m!.org ? `, ${e(m!.org)}` : ''}: ` : ''}${reach}</p>` : '';
+  const tabIcon = pack.theme.art?.icon ? pack.art?.[pack.theme.art.icon.file] : undefined;
+  const icons = [
+    tabIcon ? `<link rel="icon" type="image/png" sizes="${tabIcon.width}x${tabIcon.height}" href="${e(tabIcon.src)}"><link rel="apple-touch-icon" href="${e(tabIcon.src)}">` : '',
+    pack.assets?.logo ? '<link rel="icon" type="image/svg+xml" href="/logo.svg">' : '',
+  ].filter(Boolean).join('');
   const logo = pack.assets?.logo ? '<img src="/logo.svg" alt="" width="40" height="40">' : '';
   return `<!doctype html>
 <html lang="en">
@@ -279,14 +315,14 @@ export function layout(pack: Pack, title: string, path: string, body: string, he
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${e(title)} · ${e(c.shortName)}</title>
-${fonts}
+${icons}${fonts}
 <style>${css(pack)}${style}</style>
 </head>
 <body>
 <a class="skip" href="#content">Skip to content</a>
 <header class="site"><div class="wrap"><a class="brandname" href="/">${logo}<span>${e(c.name)}</span></a><nav class="main" aria-label="Main">${navHtml}</nav>${portalPill}${homePill}</div></header>
-${head ? pageHead(pack, head) : ''}${body}
-${pack.theme.art?.footer ? picture(pack, pack.theme.art.footer.file, '', 'class="footer-sky" loading="lazy"') : ''}<footer class="site"><div class="wrap"><p>${e(c.disclaimer)}${portal}</p><p>Runs on <a href="${SOURCE_URL}">Porchlight</a>, open-source software for neighborhood associations.</p></div></footer>
+${head ? pageHead(pack, head) : ''}${scrollableTables(body)}
+${pack.theme.art?.footer ? picture(pack, pack.theme.art.footer.file, '', 'class="footer-sky" loading="lazy"') : ''}<footer class="site"><div class="wrap"><p>${e(c.disclaimer)}${portal}</p>${contact}<p>Runs on <a href="${SOURCE_URL}">Porchlight</a>${path.startsWith('/desk') && pack.version ? ` ${e(pack.version)}` : ''}, open-source software for neighborhood associations.</p></div></footer>
 </body>
 </html>`;
 }
@@ -299,7 +335,7 @@ function contactSections(pack: Pack): string {
 <p>${m.email ? `<a href="mailto:${e(m.email)}">${e(m.email)}</a>` : ''}${m.phone ? `<br><a href="tel:${e(m.phone.replace(/[^0-9+]/g, ''))}">${e(m.phone)}</a>` : ''}</p>
 ${m.note ? `<p class="label" style="text-transform:none;letter-spacing:0">${e(m.note)}</p>` : ''}</section>`
     : '';
-  return `<section class="callout" aria-labelledby="h-emerg"><p class="label">Emergency</p><h2 id="h-emerg" style="font-size:21px;color:var(--ink)">Fire, gas or injury? Call 911 first.</h2><p>${e(pack.community.contacts.emergency)}</p></section>${manager}`;
+  return `<section class="callout" aria-labelledby="h-emerg"><p class="label">Emergency</p><h2 id="h-emerg" style="font-size:21px;color:var(--ink)">Fire, gas or injury? Call 911 first.</h2><p>${phoneLinks(pack.community.contacts.emergency)}</p></section>${manager}`;
 }
 
 function timelineInner(pack: Pack): string {
@@ -340,7 +376,8 @@ function pageFigure(pack: Pack, file: string, alt: string, caption: string | und
   return `<figure>${img}${caption ? `<figcaption>${e(caption)}</figcaption>` : ''}</figure>`;
 }
 
-export function porch(pack: Pack): string {
+/** The home page. `news` is what goes above its tasks, as HTML, with the styles it needs. */
+export function porch(pack: Pack, news = '', newsStyle = ''): string {
   const c = pack.community;
   const views = pack.maintenance?.views || [];
   const hasAsk = Boolean(pack.library && c.assistant);
@@ -349,9 +386,11 @@ export function porch(pack: Pack): string {
     `<li><a class="feature${cls}" href="${e(href)}">${media}<div class="body"><strong>${e(title)}</strong><span>${e(text)}</span><span class="go">${e(go)}</span></div></a></li>`;
   const viewPic = views[0] ? picture(pack, views[0].file, '', 'class="photo"') : '';
   const avatar = c.assistant?.avatar ? picture(pack, c.assistant.avatar, '', 'class="avatar"') : '';
+  const answers = feature('/faq', 'Questions and answers', 'Rules, requests, meetings and dues, in plain language with sources.', 'Read the answers', `<div class="media">${icon('question', 64)}</div>`);
+  const fixes = hasFixes(pack);
   const features = [
     feature('/request', 'Send a request', 'A repair, an exterior change, a records request or a question. You get a private link to follow it.', 'Start a request', `<div class="media warm">${icon('send', 64)}</div>`),
-    feature(
+    fixes && feature(
       '/explorer',
       'Who fixes this?',
       viewPic ? 'Tap a part of a real building to see who looks after it and whether a change needs approval.' : 'Pick a part of your home to see who looks after it and whether a change needs approval.',
@@ -359,14 +398,17 @@ export function porch(pack: Pack): string {
       `<div class="media">${viewPic || icon('house', 64)}</div>`,
       viewPic ? ' photo' : '',
     ),
+    // Without "Who fixes this?" the answers take its place beside Ask.
+    hasAsk && !fixes && answers,
     hasAsk
       ? feature('/ask', `Ask ${c.assistant!.name}`, 'Type a question and get a short answer from the documents, with the page each point comes from.', 'Ask a question', `<div class="media">${avatar || icon('chat', 64)}</div>`)
-      : feature('/faq', 'Questions and answers', 'Rules, requests, meetings and dues, in plain language with sources.', 'Read the answers', `<div class="media">${icon('question', 64)}</div>`),
-  ].join('');
+      : answers,
+  ].filter(Boolean).join('');
   const tiles: Array<[string, string, string, IconName | string]> = [];
-  if (hasAsk) tiles.push(['/faq', 'Questions and answers', 'Rules, meetings and dues in plain language.', 'question']);
+  if (hasAsk && fixes) tiles.push(['/faq', 'Questions and answers', 'Rules, meetings and dues in plain language.', 'question']);
   if (hasForms(pack)) tiles.push(['/forms', 'Forms', 'Fill one in online, or print it.', 'form']);
   if (pack.library) tiles.push(['/library', 'Documents', 'Search the governing documents. Every result names its page.', 'book']);
+  if (c.calendar) tiles.push(['/calendar', 'Calendar', 'Board meetings and other dates.', 'calendar']);
   if (pack.paint) {
     const chips = pack.paint.colors.filter((p) => p.hex && /^#[0-9A-Fa-f]{6}$/.test(p.hex)).slice(0, 8);
     const art = chips.length ? `<span class="swatches" aria-hidden="true">${chips.map((p) => `<i style="background:${p.hex}"></i>`).join('')}</span>` : 'brush';
@@ -395,13 +437,13 @@ ${lockup}<p class="label" style="color:var(--tint)">${e(c.porch?.tagline || c.pl
 ${quick ? `<ul class="quick" aria-label="Common questions">${quick}</ul>` : ''}
 </div>${art}</section>
 <main id="content"><div class="wrap">
-<h2>Start with a task</h2>
+${news}<h2>Start with a task</h2>
 <ul class="features">${features}</ul>
 ${tileHtml ? `<ul class="tiles small">${tileHtml}</ul>` : ''}
 ${story ? `${divider(pack)}${story}` : ''}
 <div class="below">${contactSections(pack)}</div>
 </div></main>`;
-  return layout(pack, 'Home', '/', body);
+  return layout(pack, 'Home', '/', body, undefined, news ? newsStyle : '');
 }
 
 function ruleDetail(pack: Pack, part: Part, rule: PartRule, typeLabel: string, note = ''): string {
@@ -523,7 +565,9 @@ ${divider(pack)}<p class="label" style="text-transform:none;letter-spacing:0">${
 </div></main>`;
 }
 
-export function explorer(pack: Pack, url: URL): string {
+/** "Who fixes this?", or null when the pack says nothing about it. */
+export function explorer(pack: Pack, url: URL): string | null {
+  if (!hasFixes(pack)) return null;
   const types = pack.community.homeTypes;
   const parts = pack.maintenance?.parts || [];
   const views = (pack.maintenance?.views || []).filter((v) => pack.art?.[v.file] && types.some((t) => t.id === v.homeType));

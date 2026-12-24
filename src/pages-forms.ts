@@ -12,7 +12,7 @@ import {
   type About, type AnswerRow, type LiveForm, type Total, type Typed,
 } from './forms.ts';
 import type { HomeRow } from './homes.ts';
-import { answerList, atDesk, emergencyNote, fileField, problemsBox, stampText } from './pages-requests.ts';
+import { AI_HELPS, answerList, atDesk, emergencyNote, fileField, problemsBox, stampText } from './pages-requests.ts';
 import { SPOT_STYLE, spotField, spotScript } from './pages-spot.ts';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
@@ -125,14 +125,14 @@ function fieldHtml(pack: Pack, f: FormField, typed: Typed, conditions: Condition
 }
 
 /** A form's own questions, and the CSS that shows the right ones. */
-function questions(pack: Pack, def: FormDef, typed: Typed, uploads: boolean): { html: string; style: string; unchecked: string } {
+function questions(pack: Pack, def: FormDef, typed: Typed, uploads: boolean, filesOff: string): { html: string; style: string; unchecked: string } {
   const conditions = new Conditions(def);
   const html = def.sections
     .map((s, i) => {
       const { cls, note } = conditions.use(s.only);
       const fields = s.fields.map((f) => {
         if (f.type !== 'files') return fieldHtml(pack, f, typed, conditions, !s.only);
-        return uploads ? fileField(plainWords(f.label), f.hint || 'Optional.') : `<p class="card"><strong>${e(plainWords(f.label))}.</strong> ${inline(f.hint || '')} <span class="noprint">The manager will tell you where to send these.</span></p>`;
+        return uploads || filesOff ? fileField(plainWords(f.label), f.hint || 'Optional.', filesOff) : `<p class="card"><strong>${e(plainWords(f.label))}.</strong> ${inline(f.hint || '')} <span class="noprint">The manager will tell you where to send these.</span></p>`;
       });
       return `<section class="form-part${cls}"${s.title ? ` aria-labelledby="part-${i}"` : ''}>${s.title ? `<h2 id="part-${i}">${e(s.title)}</h2>` : ''}${note}${s.text ? `<p>${inline(s.text)}</p>` : ''}${fields.join('')}</section>`;
     })
@@ -183,7 +183,10 @@ export interface FillIn {
   /** Safe HTML: the check that the sender is a person. */
   check: string;
   uploads: boolean;
+  /** Without uploads, shows the box for files switched off, with this note. */
+  filesOff?: string;
   emailsSender: boolean;
+  aiHelps?: boolean;
 }
 
 function earlierNote(pack: Pack, form: LiveForm, fill: FillIn): string {
@@ -200,7 +203,7 @@ function earlierNote(pack: Pack, form: LiveForm, fill: FillIn): string {
 export function fillPage(pack: Pack, form: LiveForm, fill: FillIn): string {
   const { def } = form;
   const isRequest = def.becomes === 'request';
-  const { html, style, unchecked } = questions(pack, def, fill.typed, fill.uploads);
+  const { html, style, unchecked } = questions(pack, def, fill.typed, fill.uploads, fill.filesOff || '');
   const picked = fill.typed.home?.[0];
   const home = !perHome(def)
     ? ''
@@ -210,7 +213,7 @@ export function fillPage(pack: Pack, form: LiveForm, fill: FillIn): string {
   const about = aboutFields(def, fill.typed, false, isRequest && fill.emailsSender ? "We'll email you the private link and any updates." : '');
   const days = def.kind === 'architectural' ? pack.community.clocks?.architecturalDecisionDays : undefined;
   const after = isRequest
-    ? `Your request goes to the board and the manager. You'll get a private link to follow it and add details.${days ? ` The board has ${days} days to decide once the application is complete.` : ''}`
+    ? `Your request goes to the board and the manager. You'll get a private link to follow it and add details.${days ? ` The board has ${days} days to decide once the application is complete.` : ''}${fill.aiHelps ? ` ${AI_HELPS}` : ''}`
     : 'Only the board and the manager see who sent each answer.';
   const upload = isRequest && fill.uploads && def.sections.some((s) => s.fields.some((f) => f.type === 'files'));
   const paper = isRequest || !perHome(def);

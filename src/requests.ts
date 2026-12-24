@@ -3,8 +3,9 @@
 // Everything here reads and writes the records database; nothing here renders HTML.
 
 import type { Database, Statement } from './db.ts';
-import type { Pack } from './types.ts';
+import type { LawClock, Pack } from './types.ts';
 import { dayOf, dueDate, isDay, showDate, today } from './clocks.ts';
+import { gapIn } from './gaps.ts';
 
 export const KINDS = {
   maintenance: { prefix: 'M', label: 'Something needs fixing' },
@@ -157,6 +158,14 @@ export function timeZoneOf(pack: Pack): string {
   return pack.community.timeZone || 'UTC';
 }
 
+/** When a records request that came in at `at` has to be answered, by the law pack's clock. Null without one. */
+export function recordsDue(pack: Pack, at: string): { rule: LawClock; start: string; due: string } | null {
+  const rule = pack.law?.clocks.find((c) => c.id === 'records-request');
+  if (!rule) return null;
+  const start = dayOf(timeZoneOf(pack), at);
+  return { rule, start, due: dueDate(start, rule.days, rule.dayKind) };
+}
+
 /** Saves a new request and starts any clock that runs from receipt. Returns its id and the secret tracking token. */
 export async function createRequest(db: Database, pack: Pack, r: NewRequest, now = new Date()): Promise<{ id: string; token: string }> {
   const prefix = KINDS[r.kind].prefix;
@@ -179,13 +188,12 @@ export async function createRequest(db: Database, pack: Pack, r: NewRequest, now
   if (r.form) statements.push(db.prepare('INSERT INTO request_answers (request_id, form_id, answers) VALUES (?, ?, ?)').bind(id, r.form.id, r.form.answers));
   if (r.spot) statements.push(db.prepare("INSERT INTO map_places (request_id, lon, lat, source, at, actor) VALUES (?, ?, ?, 'map', ?, 'requester')").bind(id, r.spot.lon, r.spot.lat, at));
   // A records request starts its legal clock on receipt.
-  const clock = r.kind === 'records' ? pack.law?.clocks.find((c) => c.id === 'records-request') : undefined;
+  const clock = r.kind === 'records' ? recordsDue(pack, at) : null;
   if (clock) {
-    const start = today(timeZoneOf(pack), now);
     statements.push(
       db
         .prepare('INSERT INTO clocks (request_id, rule_id, label, citation, started_on, due_on) VALUES (?, ?, ?, ?, ?, ?)')
-        .bind(id, clock.id, clock.label, clock.citation, start, dueDate(start, clock.days, clock.dayKind)),
+        .bind(id, clock.rule.id, clock.rule.label, clock.rule.citation, clock.start, clock.due),
     );
   }
   await db.batch(statements);
@@ -260,6 +268,8 @@ export type StaffAction =
   /** `on`: the day the last missing piece came in, when that wasn't today. */
   | { action: 'start-clock'; on?: string }
   | { action: 'stop-clock'; clockId: number }
+  /** What it's about, how soon it needs attention and which part of the house, as staff see it. A blank part is none. */
+  | { action: 'sort'; kind: Kind; urgency: Urgency; partId: string }
   | { action: 'board-only' }
   | { action: 'share' };
 
@@ -276,14 +286,32 @@ export interface Condition {
 /** The clock for deciding an architectural request. It runs from a complete application. */
 export const DECISION_CLOCK = 'architectural-decision';
 
+/** A request keeps its kind while something that belongs to that kind hangs on it: a running decision clock, a decision, or a line on the records log. */
+const maySort = (kind: Kind): Condition => ({
+  sql: `(kind = ? OR NOT EXISTS (SELECT 1 FROM clocks c WHERE c.request_id = requests.id AND c.rule_id = '${DECISION_CLOCK}' AND c.stopped_on IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM review_decisions d WHERE d.request_id = requests.id)
+    AND NOT EXISTS (SELECT 1 FROM records_requests l WHERE l.request_id = requests.id AND l.archived = 0)) AND status <> 'closed'`,
+  values: [kind],
+  otherwise: "This request can't be sorted as something else now. It's closed, its decision clock is running, a decision is recorded on it, or it's on the records log.",
+});
+
+const NO_DECISION_CLOCK = 'Only architectural requests have a decision clock.';
+/** The decision clock starts only on a request that's still architectural when it's saved: someone may be sorting it as something else. */
+const mayDecide = (also?: Condition): Condition => ({
+  sql: `kind = 'architectural'${also ? ` AND ${also.sql}` : ''}`,
+  values: also?.values ?? [],
+  otherwise: also?.otherwise ?? NO_DECISION_CLOCK,
+});
+
 /**
  * Applies one staff action and records who did it. Returns a problem to show, or null.
  * `requestsOnly`: the sign-in opens requests and nothing else, so it can't change one kept to the board.
  */
-export async function applyStaffAction(db: Database, pack: Pack, id: string, actor: string, a: StaffAction, now = new Date(), requestsOnly = false, only?: Condition): Promise<string | null> {
+export async function applyStaffAction(db: Database, pack: Pack, id: string, actor: string, a: StaffAction, now = new Date(), requestsOnly = false, also?: Condition): Promise<string | null> {
   const req = await findById(db, id, requestsOnly);
   if (!req) return GONE;
   const at = stamp(now);
+  const only = a.action === 'sort' ? maySort(a.kind) : a.action === 'start-clock' ? mayDecide(also) : also;
   // Every statement looks for the request again. If the board kept it to itself since the line above, nothing is saved.
   const its = `FROM requests WHERE id = ?${requestsOnly ? ' AND board_only IS NULL' : ''}${only ? ` AND ${only.sql}` : ''}`;
   // What `its` needs. It comes last in every statement.
@@ -292,12 +320,20 @@ export async function applyStaffAction(db: Database, pack: Pack, id: string, act
     db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) SELECT id, ?, ?, ?, ?, ? ${its}`).bind(at, actor, kind, isPublic ? 1 : 0, detail, ...itself);
   const audit = (action: string) => db.prepare(`INSERT INTO audit_log (at, actor, action, target) SELECT ?, ?, ?, id ${its}`).bind(at, actor, action, ...itself);
   const touch = db.prepare(`UPDATE requests SET updated_at = ? WHERE id IN (SELECT id ${its}) RETURNING id`).bind(at, ...itself);
-  /** Saves them together. The first one gives the request's id back if it was still there. */
-  const save = async (...statements: Statement[]) => ((await db.batch(statements))[0].results.length ? null : only?.otherwise ?? GONE);
+  // What an AI suggested (request-ai.ts) is used up once staff replied, and a closed request or one only the board sees keeps none.
+  const forget = db.prepare(`DELETE FROM request_suggestions WHERE request_id IN (SELECT id ${its})`).bind(...itself);
+  /** Saves them together. The first one gives the request's id back if it was still there. If not, it says what changed. */
+  const save = async (...statements: Statement[]) => {
+    if ((await db.batch(statements))[0].results.length) return null;
+    const left = await findById(db, id, requestsOnly);
+    if (!left || !only) return GONE;
+    return a.action === 'start-clock' && left.kind !== 'architectural' ? NO_DECISION_CLOCK : only.otherwise;
+  };
   const move = (status: Status): Statement[] => [
     db.prepare(`UPDATE requests SET status = ?, updated_at = ?, closed_at = ? WHERE id IN (SELECT id ${its}) RETURNING id`).bind(status, at, status === 'closed' ? at : null, ...itself),
     event('status', true, status),
     audit(`status:${status}`),
+    ...(status === 'closed' ? [forget] : []),
   ];
 
   switch (a.action) {
@@ -306,8 +342,10 @@ export async function applyStaffAction(db: Database, pack: Pack, id: string, act
       const text = a.text.trim();
       if (!text) return 'Write something first.';
       if (text.length > 5000) return 'Keep it under 5,000 characters.';
+      const gap = a.action === 'reply' && gapIn(text);
+      if (gap) return `The reply still has ${gap} in it. Fill that in or take it out, then post it.`;
       const then = a.action === 'reply' && a.status && a.status !== req.status ? move(a.status) : [];
-      return save(touch, event(a.action, a.action === 'reply', text), audit(a.action), ...then);
+      return save(touch, event(a.action, a.action === 'reply', text), audit(a.action), ...(a.action === 'reply' ? [forget] : []), ...then);
     }
     case 'status': {
       if (!(a.status in STATUSES)) return 'Pick a status from the list.';
@@ -317,7 +355,7 @@ export async function applyStaffAction(db: Database, pack: Pack, id: string, act
     case 'start-clock': {
       // The architectural decision clock starts when the application is complete, which only staff can say.
       const days = pack.community.clocks?.architecturalDecisionDays;
-      if (req.kind !== 'architectural' || !days) return 'Only architectural requests have a decision clock.';
+      if (req.kind !== 'architectural' || !days) return NO_DECISION_CLOCK;
       const running = (await clocksFor(db, id)).some((c) => c.rule_id === DECISION_CLOCK && !c.stopped_on);
       if (running) return 'The decision clock is already running.';
       const day = today(timeZoneOf(pack), now);
@@ -345,6 +383,36 @@ export async function applyStaffAction(db: Database, pack: Pack, id: string, act
         audit('clock:stop'),
       );
     }
+    case 'sort': {
+      const { kind, urgency, partId } = a;
+      if (!Object.hasOwn(KINDS, kind) || !Object.hasOwn(URGENCIES, urgency)) return 'Pick from the lists.';
+      const parts = pack.maintenance?.parts || [];
+      const partName = (part: string | null) => (part ? parts.find((p) => p.id === part)?.label || part : 'none');
+      // A part that left the pack since can stay as it was.
+      if (partId && partId !== req.part_id && !parts.some((p) => p.id === partId)) return 'Pick a part of the house from the list.';
+      const changed = [
+        kind === req.kind ? '' : `about: ${KINDS[kind].label} (was: ${KINDS[req.kind].label})`,
+        urgency === req.urgency ? '' : `how soon: ${URGENCIES[urgency]} (was: ${URGENCIES[req.urgency]})`,
+        partId === (req.part_id || '') ? '' : `part of the house: ${partName(partId)} (was: ${partName(req.part_id)})`,
+      ].filter(Boolean);
+      if (!changed.length) return null;
+      const clocks = kind === req.kind ? [] : (await clocksFor(db, id)).filter((c) => c.rule_id === 'records-request' && !c.stopped_on);
+      // The law counts from the day the request came in, whatever its sender called it.
+      const due = kind === 'records' && kind !== req.kind && !clocks.length ? recordsDue(pack, req.created_at) : null;
+      const left = req.kind === 'records' && clocks.length ? ' The records deadline still runs. Stop it if this was never a records request.' : '';
+      return save(
+        db.prepare(`UPDATE requests SET kind = ?, urgency = ?, part_id = ?, updated_at = ? WHERE id IN (SELECT id ${its}) RETURNING id`).bind(kind, urgency, partId || null, at, ...itself),
+        event('note', false, `Changed how it's sorted. ${changed.map((c) => c.charAt(0).toUpperCase() + c.slice(1)).join('. ')}.${left}`),
+        audit('sort'),
+        ...(due
+          ? [
+              db.prepare(`INSERT INTO clocks (request_id, rule_id, label, citation, started_on, due_on) SELECT id, ?, ?, ?, ?, ? ${its} AND NOT EXISTS (SELECT 1 FROM clocks c WHERE c.request_id = requests.id AND c.rule_id = ? AND c.stopped_on IS NULL)`)
+                .bind(due.rule.id, due.rule.label, due.rule.citation, due.start, due.due, ...itself, due.rule.id),
+              event('clock', true, `This counts as a records request from the day it came in. An answer is due by ${showDate(due.due)}.`),
+            ]
+          : []),
+      );
+    }
     case 'board-only':
     case 'share': {
       const keep = a.action === 'board-only';
@@ -354,6 +422,7 @@ export async function applyStaffAction(db: Database, pack: Pack, id: string, act
         db.prepare("UPDATE requests SET board_only = ?, updated_at = ? WHERE id = ? AND board_only IS NOT 'sender'").bind(keep ? 'board' : null, at, id),
         event('note', false, keep ? 'Kept to the board. Requests-only sign-ins no longer see this request.' : 'Shared again. Requests-only sign-ins see this request, with every note on it.'),
         audit(a.action),
+        ...(keep ? [forget] : []),
       ]);
       return null;
     }

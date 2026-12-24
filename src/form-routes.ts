@@ -37,7 +37,11 @@ export interface Sending {
   /** Safe HTML for inside the form, or ''. */
   check: string;
   uploads: boolean;
+  /** Without uploads, the note beside a box for files that is switched off, or '' for no box. */
+  filesOff: string;
   emailsSender: boolean;
+  /** Staff can ask an AI about a request, so the forms say so. */
+  aiHelps: boolean;
   /** Reads what was posted. A Response answers a post that can't be read; `tooBig` means its files were too large. */
   read(): Promise<{ form: FormData; tooBig: false } | { form: null; tooBig: true } | Response>;
   /** The problem, if this address has sent too many forms in the last minute. */
@@ -81,7 +85,7 @@ export async function formRoutes(request: Request, url: URL, key: string | undef
   const isRequest = form.def.becomes === 'request';
   const earlier = person && !isRequest ? await earlierAnswers(db, form, person.id, homes) : [];
   const page = (typed: Typed, problems: string[], status = 200) =>
-    http.page(fillPage(pack, form, { typed, problems, signedInAs: person?.email, homes, earlier, personId: person?.id, check: sending.check, uploads: sending.uploads, emailsSender: sending.emailsSender }), status, { check: Boolean(sending.check), spot: Boolean(fieldOf(form.def, 'spot')) });
+    http.page(fillPage(pack, form, { typed, problems, signedInAs: person?.email, homes, earlier, personId: person?.id, check: sending.check, uploads: sending.uploads, filesOff: sending.filesOff, emailsSender: sending.emailsSender, aiHelps: sending.aiHelps }), status, { check: Boolean(sending.check), spot: Boolean(fieldOf(form.def, 'spot')) });
 
   if (!isPost) {
     // People see their own earlier answer to change it, never someone else's in the same home.

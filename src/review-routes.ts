@@ -8,6 +8,7 @@ import type { Pack } from './types.ts';
 import { dayOf, isDay, today } from './clocks.ts';
 import { toCsv } from './csv.ts';
 import { filesFor } from './files.ts';
+import { gapIn } from './gaps.ts';
 import { noticeUpdate, requesterAddress, type Notices } from './notices.ts';
 import { applyStaffAction, clocksFor, eventsFor, findById, timeZoneOf } from './requests.ts';
 import { firstRead } from './review-ai.ts';
@@ -197,6 +198,8 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
       if (!words) return wrong('letter', ['The letter is empty.'], { text: draftLetter(pack, req, standing, day) });
       if (words.length > REVIEW_MAX.letter) return wrong('letter', [`Keep the letter under ${REVIEW_MAX.letter.toLocaleString('en-US')} characters.`], { text: words });
       if (form.get('step') === 'save') return (await saveLetter(db, id, words, seen, user.who, now)) ? saved('letter') : wrong('letter', [STALE], { lost: words }, 409);
+      const gap = gapIn(words);
+      if (gap) return wrong('letter', [`The letter still has ${gap} in it. Fill that in or take it out, then send it.`], { text: words });
       const told = await sendLetter(db, pack, id, words, seen, user.who, now);
       if (told === null) return wrong('letter', [STALE], { lost: words }, 409);
       // Waited for, so the page can say whether the owner has it by email or needs it on paper.

@@ -1,0 +1,61 @@
+// Cloudflare settings for this community's copy of Porchlight. Paths are relative to this file.
+// Porchlight's docs/setup.md says what to fill in, and when. Nothing secret goes in here:
+// STAFF_EMAILS and TURNSTILE_SECRET are secrets set on the Worker itself.
+{
+  "$schema": "app/node_modules/wrangler/config-schema.json",
+  "name": "your-community-app",
+  "main": "app/src/index.ts",
+  "compatibility_date": "2026-12-01",
+
+  // Setup step 3. The account's id is on its overview page in the Cloudflare dashboard.
+  "account_id": "FILL_IN_ACCOUNT_ID",
+
+  // No workers.dev or preview address: the only way in is the address under "routes".
+  "workers_dev": false,
+  "preview_urls": false,
+
+  // Setup step 5. Turn this on only after Cloudflare Access is in front of the address.
+  // "routes": [{ "pattern": "app.example.org", "custom_domain": true }],
+
+  // Without the full address of each visit, because a tracking link's secret is part of it.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+
+  // Pictures and the 3D map's files. Keep run_worker_first: without it, files meant for the
+  // board would be handed to anyone who knows their name.
+  "assets": {
+    "directory": "app/src/generated/public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/map/*", "/desk/*", "!/map/viewer/*"]
+  },
+
+  // Setup step 3. The records database.
+  "d1_databases": [
+    { "binding": "DB", "database_name": "your-community-records", "database_id": "FILL_IN_DATABASE_ID", "migrations_dir": "app/migrations" }
+  ],
+
+  // Slows down anyone sending many forms or questions in a minute. The ids only have to be
+  // different from each other and from any other rate limit in the account.
+  "ratelimits": [
+    { "name": "FORM_LIMIT", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
+    { "name": "ASK_LIMIT", "namespace_id": "1002", "simple": { "limit": 6, "period": 60 } }
+  ],
+
+  "vars": {
+    // Setup step 5. From Zero Trust in the Cloudflare dashboard. Until both are right, nobody can open the desk.
+    // Never put STAFF_EMAILS here: a variable replaces the secret of the same name.
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": "",
+
+    // Extras, each one explained in "Turning on more" in docs/setup.md:
+    // "EMAIL_FROM": "signin@example.org",
+    // "NOTICES": "staff,requester",
+    // "NOTICE_FROM": "requests@example.org",
+    // "TURNSTILE_SITE_KEY": "",
+    // "AI_MODEL": "@cf/google/gemma-4-26b-a4b-it",
+  },
+
+  // More extras.
+  // "r2_buckets": [{ "binding": "FILES", "bucket_name": "your-community-files" }],
+  // "send_email": [{ "name": "EMAIL" }],
+  // "ai": { "binding": "AI" },
+}

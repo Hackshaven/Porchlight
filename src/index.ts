@@ -28,18 +28,26 @@ import {
   createRequest,
   openedEventId,
   timeZoneOf,
+  type Kind,
   type RequestRow,
   type StaffAction,
   type Status,
+  type Urgency,
 } from './requests.ts';
-import { desk, deskRequest, notSetUp, requestForm, requestsOnlyPage, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
+import { clearSuggestion, forReplyBox, mayRead, saveSuggestion, suggest, suggestionFor } from './request-ai.ts';
+import { desk, deskRequest, notSetUp, reviewedElsewhere, requestForm, requestsOnlyPage, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
 import { getDocument, lastChecked, listDocuments, readPage, searchLibrary } from './library.ts';
 import { documentPage, libraryEmpty, libraryHome, pageView } from './pages-library.ts';
 import { askLibrary, QUESTION_MAX, type AiBinding } from './ask.ts';
 import { boardAi } from './drafting.ts';
+import { skillText, skillZip } from './skill.ts';
 import { askPage } from './pages-ask.ts';
 import { publishedAnswers } from './answers.ts';
-import { answerRoutes, deskAnswerRoutes, FAQ_PATH, type AnswerHttp } from './answer-routes.ts';
+import { today } from './clocks.ts';
+import { answerRoutes, answersAsFile, deskAnswerRoutes, FAQ_PATH, type AnswerHttp } from './answer-routes.ts';
+import { weatherAlerts, type Fetcher } from './alerts.ts';
+import { CALENDAR_PATH, calendarRoutes, deskNewsRoutes, newsNow, type NewsHttp } from './news-routes.ts';
+import { homeNews, NEWS_STYLE, type HomeNews } from './pages-news.ts';
 import {
   CODE_MINUTES,
   SESSION_COOKIE,
@@ -164,6 +172,11 @@ export interface Env {
   TURNSTILE_SECRET?: string;
   /** A private R2 bucket for photos and PDFs sent with requests. Without it the forms take no files. */
   FILES?: FileStore;
+  /**
+   * Without FILES, shows the box for files on those forms anyway, switched off, with this note under it.
+   * The public demo sets it. Leave it out on a real site: a box nobody can use only gets in the way.
+   */
+  FILES_OFF_NOTE?: string;
   /** Most files the site takes in a day. Defaults to DEFAULT_DAILY_FILES in files.ts. */
   UPLOAD_DAILY_LIMIT?: string;
   /**
@@ -177,6 +190,8 @@ export interface Env {
   AGENT_LIMIT?: RateLimiter;
   /** The site's own address, such as https://hoa.example.org, so what agents read can link to its page. */
   SITE_URL?: string;
+  /** Answers in place of api.weather.gov: the demo's made-up alert, or a test's. No setting turns it on. */
+  WEATHER_ALERTS?: Fetcher;
 }
 
 const SECURITY_HEADERS: Record<string, string> = {
@@ -191,6 +206,8 @@ const SECURITY_HEADERS: Record<string, string> = {
     "form-action 'self'",
   ].join('; '),
   'x-content-type-options': 'nosniff',
+  // Browsers ignore this on http://localhost.
+  'strict-transport-security': 'max-age=31536000',
   'referrer-policy': 'strict-origin-when-cross-origin',
   'permissions-policy': 'camera=(), microphone=(), geolocation=()',
 };
@@ -360,6 +377,11 @@ async function readUploadForm(request: Request): Promise<{ form: FormData | null
   } catch {
     return { form: null, tooBig: false };
   }
+}
+
+/** The note beside a box for files that is switched off, or '' where the box works or isn't shown. */
+function filesOff(env: Env): string {
+  return env.FILES ? '' : env.FILES_OFF_NOTE || '';
 }
 
 function dailyFiles(env: Env): number {
@@ -598,7 +620,7 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
     : url.searchParams.has('slow')
       ? "You've sent several messages in the last minute. Please wait a minute, then send yours again."
       : '';
-  const attach = { files: await filesFor(db, req.id), base: `${action}/f/`, uploads: Boolean(env.FILES), problems };
+  const attach = { files: await filesFor(db, req.id), base: `${action}/f/`, uploads: Boolean(env.FILES), filesOff: filesOff(env), problems };
   const page = trackingPage(pack, action, req, await eventsFor(db, req.id, true), await clocksFor(db, req.id), notice, '<p><a href="/me">Back to your home page</a></p>', attach);
   return privateHtml(page, problems.length ? 422 : 200);
 }
@@ -615,7 +637,9 @@ async function sending(request: Request, env: Env, db: Database, pack: Pack, sig
     person,
     check,
     uploads,
+    filesOff: filesOff(env),
     emailsSender: Boolean(notices?.requester),
+    aiHelps: Boolean(env.AI),
     tooBigProblems: [TOO_BIG_PROBLEM, 'Please fill in the form again.'],
     chooseAgain: (form) => (chosen(form).length ? [CHOOSE_AGAIN] : []),
     async read() {
@@ -678,6 +702,27 @@ function answerHttp(pack: Pack): AnswerHttp {
   };
 }
 
+function newsHttp(pack: Pack): NewsHttp {
+  return {
+    ...answerHttp(pack),
+    calendar: (body, filename) => new Response(body, { headers: { 'content-type': ICS_TYPE, 'content-disposition': `inline; filename="${filename}"`, 'cache-control': 'public, no-cache', 'x-robots-tag': 'noindex', ...SECURITY_HEADERS } }),
+  };
+}
+
+/** The home page, with what is new. It still opens when the news can't be read. */
+async function home(env: Env, pack: Pack): Promise<Response> {
+  const now = new Date();
+  const alerts = await weatherAlerts(pack, now, env.WEATHER_ALERTS, log);
+  let news: HomeNews = { alerts, announcements: [], dates: [], now };
+  try {
+    if (env.DB) news = await newsNow(env.DB, pack, alerts, now);
+  } catch (err) {
+    log({ event: 'news', step: 'failed', reason: errorCode(err) });
+  }
+  // Asked for again each time, so an announcement shows as soon as it's published.
+  return html(porch(pack, homeNews(pack, news), NEWS_STYLE), 200, { 'cache-control': 'public, no-cache' });
+}
+
 /** Who is asking for the public map: a signed-in person with a home here is a resident. */
 async function mapLevel(request: Request, env: Env, signinOn: boolean): Promise<{ level: MapAudience; signedIn: boolean }> {
   const person = signinOn ? await currentPerson(env.DB!, request) : null;
@@ -718,6 +763,25 @@ async function mapRoutes(request: Request, path: string, base: MapBase, level: M
   const file = await env.ASSETS.fetch(new Request(new URL(`/map/files/${name[1]}`, request.url)));
   if (!file.ok) return html(notFound(pack), 404, PRIVATE_HEADERS);
   return new Response(file.body, { headers });
+}
+
+/** Asks the AI how to sort a request and for a draft of a reply, and keeps both for staff to use or not. Returns a problem to show and its status, or null. */
+async function askForSuggestion(env: Env, db: Database, pack: Pack, id: string, user: DeskUser): Promise<[problem: string, status: number] | null> {
+  if (!env.AI) return ["The AI isn't turned on for this site.", 503];
+  const req = await findById(db, id, user.requestsOnly);
+  if (!req || !mayRead(req)) return ["The AI doesn't read a request that is closed or that only the board sees.", 422];
+  if (reviewedElsewhere(pack, req, user)) return ['Open the review for this request. It has an AI first read of its own.', 422];
+  const events = await eventsFor(db, id, true);
+  const answers = await publishedAnswers(db, pack);
+  const homeType = req.home_id ? (await db.prepare('SELECT home_type FROM homes WHERE id = ?').bind(req.home_id).first<{ home_type: string }>())?.home_type : undefined;
+  const { sorting, ...rest } = await suggest({ db, ai: env.AI, model: env.AI_MODEL, pack, answers, homeType, uploads: Boolean(env.FILES) }, req, events);
+  // Counts only: never the request or what came back.
+  log({ event: 'request-suggest', status: rest.stopped ? 'stopped' : !sorting ? 'unavailable' : rest.reply ? 'done' : 'no-reply', sources: rest.sources.length, neurons: Math.round(rest.neurons * 10) / 10 });
+  const dropped: [string, number] = ['Someone replied, closed the request or kept it to the board while the AI was reading, so nothing was kept.', 422];
+  if (rest.stopped) return dropped;
+  if (!sorting) return ["The AI didn't answer. Try again in a minute, or go on without it.", 503];
+  const saved = await saveSuggestion(db, id, { sorting, ...rest }, Math.max(0, ...events.map((ev) => ev.id)), user.who);
+  return saved ? null : dropped;
 }
 
 /**
@@ -774,17 +838,17 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     const s = await sending(request, env, env.DB, pack, signinOn, notices, later);
     const offerBoardOnly = canKeepToBoard(accessSettings(env), pack.community.contacts.manager?.email);
     const formPage = (values: Record<string, string>, problems: string[], status = 200) =>
-      privateHtml(requestForm(pack, values, problems, s.person?.email, s.emailsSender, s.check, s.uploads, offerBoardOnly), status, { check: Boolean(s.check), spot: hasPhotos(pack.map) });
+      privateHtml(requestForm(pack, values, problems, s.person?.email, s.emailsSender, s.check, s.uploads, offerBoardOnly, s.aiHelps, s.filesOff), status, { check: Boolean(s.check), spot: hasPhotos(pack.map) });
     if (!isPost) {
       // A kind of request with a form of its own is asked for there, unless the link brings words to fill in here.
       const own = formForKind(pack, url.searchParams.get('kind') || '');
       const part = url.searchParams.get('part') || '';
-      if (own && (!part || fieldOf(own, 'part')) && !['title', 'body'].some((k) => url.searchParams.get(k))) {
+      if (own && (!part || fieldOf(own, 'part')) && !['title', 'body', 'where', 'urgency'].some((k) => url.searchParams.get(k))) {
         return redirect(`/forms/${own.id}${part ? `?part=${encodeURIComponent(part.slice(0, 64))}` : ''}`);
       }
-      // Links can fill in the form, such as the Ask page's "send your question".
+      // Links can fill in the form, such as the Ask page's "send your question" (docs/requests.md).
       const values: Record<string, string> = {};
-      for (const [k, max] of [['kind', 40], ['to', 8], ['part', 64], ['title', 140], ['body', 2000]] as const) {
+      for (const [k, max] of [['kind', 40], ['to', 8], ['part', 64], ['title', 140], ['body', 2000], ['where', 200], ['urgency', 10]] as const) {
         const v = url.searchParams.get(k);
         if (v) values[k] = v.slice(0, max);
       }
@@ -861,7 +925,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
             ? ''
             : `<form class="card" method="post" action="/r/${token}"><input type="hidden" name="action" value="claim"><p style="margin-top:0">You're signed in. Add this request to your home page to find it there without this link.</p><button class="btn outline" type="submit">Add to my home page</button></form>`
         : '<p><small><a href="/signin">Sign in</a> to keep your requests together on one page.</small></p>';
-    const attach = { files: await filesFor(env.DB, req.id), base: `/r/${token}/f/`, uploads: Boolean(env.FILES), problems };
+    const attach = { files: await filesFor(env.DB, req.id), base: `/r/${token}/f/`, uploads: Boolean(env.FILES), filesOff: filesOff(env), problems };
     const page = trackingPage(pack, `/r/${token}`, req, await eventsFor(env.DB, req.id, true), await clocksFor(env.DB, req.id), notice, extra, attach);
     return privateHtml(page, problems.length ? 422 : 200);
   }
@@ -903,6 +967,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     }
     if (pack.forms && (path === '/desk/forms' || path.startsWith('/desk/forms/'))) return deskFormRoutes(request, url, path, env.DB, pack, user, formHttp(pack, env));
     if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return deskAnswerRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), { ai: env.AI, model: env.AI_MODEL, log });
+    if (path === '/desk/news' || path.startsWith('/desk/news/')) return deskNewsRoutes(request, url, path, env.DB, pack, user, newsHttp(pack), () => weatherAlerts(pack, new Date(), env.WEATHER_ALERTS, log));
     if (pack.reviews && isReviewPath(path)) return reviewRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), { ai: env.AI, model: env.AI_MODEL, notices, later, log });
     if (path === '/desk' && !isPost) {
       const show = url.searchParams.get('show') === 'closed' ? 'closed' : 'open';
@@ -955,6 +1020,8 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       // Putting a request on the board's map takes the whole desk. A requests-only sign-in reads where it is.
       const onMap = user.requestsOnly ? null : map;
       let problem = '';
+      let typed = '';
+      let status = 422;
       if (isPost) {
         const form = await readForm(request);
         if (!form) return refused(400, 'That form could not be read.');
@@ -979,12 +1046,24 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
           if ('saved' in done) return redirect(`/desk/r/${id}#h-map`);
           problem = done.problem;
         }
+        if (action === 'clear-suggestion') {
+          await clearSuggestion(env.DB, id);
+          return redirect(`/desk/r/${id}`);
+        }
+        if (action === 'suggest') {
+          const done = await askForSuggestion(env, env.DB, pack, id, user);
+          if (!done) return redirect(`/desk/r/${id}#h-ai`);
+          [problem, status] = done;
+        }
         let a: StaffAction | null = null;
         if (action === 'reply' || action === 'note') a = { action, text: String(form.get('text') || '') };
         else if (action === 'status') a = { action, status: String(form.get('status') || '') as Status };
+        else if (action === 'sort') a = { action, kind: String(form.get('kind') || '') as Kind, urgency: String(form.get('urgency') || '') as Urgency, partId: String(form.get('part') || '') };
         else if (action === 'start-clock') a = { action };
         else if ((action === 'board-only' || action === 'share') && !user.requestsOnly) a = { action };
         else if (action === 'stop-clock') a = { action, clockId: Number(form.get('clock')) };
+        // What someone wrote comes back with the page when it can't be saved.
+        if (a?.action === 'reply' || a?.action === 'note') typed = a.text;
         const before = a?.action === 'status' ? (await findById(env.DB, id, user.requestsOnly))?.status : undefined;
         // The clock runs from a complete application, so what reviewers marked missing holds it here too.
         const starting = !problem && a?.action === 'start-clock' ? await findById(env.DB, id, user.requestsOnly) : null;
@@ -1008,11 +1087,14 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       const emails = await emailsFor(env.DB, id);
       const files = await filesFor(env.DB, id);
       const place = map && { map, place: await placeOf(env.DB, id) };
+      const suggestion = await suggestionFor(env.DB, id);
       // Read last: if the board has kept the request to itself by now, a requests-only sign-in gets none of the above.
       const req = await findById(env.DB, id, user.requestsOnly);
       if (!req) return privateHtml(notFound(pack), 404);
       const requester = req.opened_by ? await requesterSummary(env.DB, req.opened_by) : null;
-      return staffHtml(pack, deskRequest(pack, staff, req, events, clocks, problem, user.canAct, requester, emails, files, place, { requestsOnly: user.requestsOnly, sharedNotes: Boolean(env.REQUEST_STAFF_EMAILS?.trim()), told: await letterSent(env.DB, id) }), problem ? 422 : 200);
+      const drafted = !isPost && url.searchParams.has('draft') && Boolean(suggestion?.reply) && mayRead(req);
+      const help = { ai: Boolean(env.AI), suggestion, text: drafted ? forReplyBox(suggestion!.reply!) : typed, drafted };
+      return staffHtml(pack, deskRequest(pack, staff, req, events, clocks, problem, user.canAct, requester, emails, files, place, { requestsOnly: user.requestsOnly, sharedNotes: Boolean(env.REQUEST_STAFF_EMAILS?.trim()), told: await letterSent(env.DB, id) }, help), problem ? status : 200);
     }
     return privateHtml(notFound(pack), 404);
   }
@@ -1025,6 +1107,30 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       return (await passesTurnstile(env, request, form)) ? [] : [TURNSTILE_PROBLEM];
     };
     return answerRoutes(request, url, path, env.DB, pack, { check: siteKey ? turnstileField(siteKey) : '', problems }, answerHttp(pack));
+  }
+
+  // The residents' calendar. Calendar apps follow /calendar.ics, so it answers without a sign-in of its own.
+  if (pack.community.calendar && CALENDAR_PATH.test(path)) {
+    if (isPost) return refused(405, 'Nothing to send here.');
+    return calendarRoutes(path, env.DB, pack, (env.SITE_URL || url.origin).replace(/\/+$/, ''), newsHttp(pack));
+  }
+
+  // The helper as a download for people's own AI apps, put together now so its answers are today's.
+  const download = pack.skill && !isPost ? /^\/ask\/helper\.(zip|txt)$/.exec(path)?.[1] : undefined;
+  if (pack.skill && download) {
+    const site = (env.SITE_URL || url.origin).replace(/\/+$/, '');
+    const answers = answersAsFile(pack, await publishedAnswers(env.DB, pack));
+    const day = today(timeZoneOf(pack));
+    const body = download === 'zip' ? skillZip(pack.skill, site, answers, day) : skillText(pack.skill, pack.community.assistant!.name, site, answers, day);
+    return new Response(body, {
+      headers: {
+        'content-type': download === 'zip' ? 'application/zip' : 'text/plain; charset=utf-8',
+        'content-disposition': `attachment; filename="${pack.skill.name}.${download}"`,
+        'cache-control': 'public, no-cache',
+        'x-robots-tag': 'noindex',
+        ...SECURITY_HEADERS,
+      },
+    });
   }
 
   // Ask: the AI helper answers from the published answers and the document library. Questions are sent by POST, so
@@ -1084,9 +1190,11 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
 
   switch (path) {
     case '/':
-      return html(porch(pack));
-    case '/explorer':
-      return html(explorer(pack, url));
+      return home(env, pack);
+    case '/explorer': {
+      const page = explorer(pack, url);
+      return page ? html(page) : html(notFound(pack), 404);
+    }
     case '/paint': {
       const page = paint(pack);
       return page ? html(page) : html(notFound(pack), 404);

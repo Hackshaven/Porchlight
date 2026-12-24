@@ -1,0 +1,39 @@
+# Changes
+
+What each version of Porchlight changes, newest first, and whether there is anything to do by hand. [docs/running.md](docs/running.md#updating-porchlight) says how to update a site and how to go back.
+
+**How versions are numbered.** The last number goes up for fixes. The middle one goes up for new features, which may add tables to the database: an update adds them by itself, and older code still runs with them there. The first goes up only when a community has something to do by hand, such as changing its pack or a setting. That version's notes start with **To do**.
+
+## [1.0.0]
+
+The first release. Everything the [README](README.md#what-it-does) lists is in it.
+
+New since the last commit before it, for anyone already running Porchlight from `main`:
+
+- **A setup guide and a running guide**: [docs/setup.md](docs/setup.md) goes from nothing to a working site, and [docs/running.md](docs/running.md) covers updates, backups, people coming and going, and what to do when something breaks. `npm run new-community` makes a community's private settings folder.
+- **An AI's suggestions for a request**: on the desk, staff can ask the AI how to sort a request and for a draft reply with its sources. A person saves the sorting and posts the reply. It needs Workers AI, and the forms that send a request then say that staff can ask an AI about it ([docs/requests.md](docs/requests.md#an-ais-suggestions)).
+- **The AI helper in people's own AI apps**: the Ask page can offer the helper as a download for Claude, ChatGPT and Gemini, with the steps for each. Porchlight has the guides, your pack fills them in, and a few notes of your own add the rest. The download always has today's published answers, and an older copy says when there is a newer one ([docs/ask.md](docs/ask.md#the-helper-in-peoples-own-ai-apps)).
+- **News and dates**: staff write announcements that show on the home page on the days they choose. A residents' calendar lists meetings and other dates, and people can follow it in Apple Calendar, Google Calendar or Outlook. The board's own calendar stays private: a meeting shows only when someone picks it. The home page can also show weather alerts from the National Weather Service ([docs/news.md](docs/news.md)).
+- **An easier 3D map**: drag to move, pinch or scroll to zoom, twist or right-drag to turn, and double-tap to go to a spot. The map turns around what you picked and can't be lost off the screen. **Walk** shows the neighborhood from the ground, at eye level ([docs/map.md](docs/map.md)).
+- **Sorting**: staff can change what a request is about, how soon it needs attention and which part of the house it concerns, with or without an AI. A request sorted as something else can't go on the records log.
+- **Backups**: `npm run backup` copies the records, photos and PDFs to your own computer.
+- **Any state**: `lawPack` in `community.json` can be left out, so a community in a state with no law pack can run Porchlight. A `lawPack` that isn't in `packs/law` now stops the build instead of being passed over.
+- **No "Who fixes this?" without `maintenance.json`**: the page, its menu item and its tile on the home page are gone when there is nothing to show.
+- **An icon for browser tabs and phone home screens**, from the pack's logo and, if there is one, `theme.art.icon`.
+- The manager's name, email and phone are at the foot of every page, and phone numbers in the emergency text can be tapped to call.
+- **The demo shows where photos and PDFs go**: forms in the public demo have the box for files, switched off with a note. Sites are unchanged.
+- A link to the request form can also fill in the place and how soon ([docs/requests.md](docs/requests.md#how-it-works)). The helper uses it.
+- Headings that fold open have an arrow again, and links that look like buttons keep their text color under the pointer.
+- **Accessibility**: every page in the demo is checked against WCAG 2.2 A and AA on every pull request, at two screen sizes. Fixed what that found: tables that scroll can be reached from the keyboard, the menu, calendar and map are named for screen readers, and links in the demo's package list are bigger.
+- **The version** a site runs is at the foot of every staff page.
+- Browsers are told to use only `https` for the site (`Strict-Transport-Security`, one year).
+
+Migration 0025 adds one table, for the suggestions. Migration 0026 adds two, for the announcements and the residents' dates.
+
+**To do:** nothing, if your pack has a `lawPack` that exists. Three new things are off until you turn them on:
+
+- the helper as a download: add `assistant.skill` to `community.json`
+- the residents' calendar: add `calendar` to `community.json`, and if the site is behind a sign-in, let `/calendar.ics` through so calendar apps can read it
+- weather alerts: add `"alerts": true` to `weather.json`
+
+[1.0.0]: https://github.com/hackshaven/porchlight/releases/tag/v1.0.0

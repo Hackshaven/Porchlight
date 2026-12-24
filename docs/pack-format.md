@@ -1,6 +1,6 @@
 # Community pack format
 
-A community pack is a folder of plain files. `scripts/build-pack.ts` validates it and bundles it into the Worker. `packs/demo/` is a complete example.
+A community pack is a folder of plain files. `scripts/build-pack.ts` validates it and bundles it into the Worker. `packs/demo/` is a complete example, and `npm run new-community` starts a new one ([setup.md](setup.md)).
 
 | File | Required | What it holds |
 | --- | --- | --- |
@@ -11,6 +11,7 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 | `timeline.json` | no | History entries for the timeline block |
 | `faq.md` | no | The first questions and answers, each with its topic, tags, search words and sources. Staff edit them on the desk after that (see [answers.md](answers.md)) |
 | `pages/*.md` | no | Custom pages listed in `community.json` |
+| `skill/` | no | Notes only this community needs, for the AI helper in people's own AI apps ([ask.md](ask.md#the-helper-in-peoples-own-ai-apps)) |
 | `library.json` | no | Public documents for the Documents page and its cited search (text goes to the records database, see below) |
 | `forms.json` | no | Forms people fill in online, such as an exterior change request, an RSVP or a poll (see [forms.md](forms.md)) |
 | `reviews.json` | no | Turns on the review screen for architectural requests: what an application needs, the rules to check for each kind of change, and what every decision letter says (see [reviews.md](reviews.md)) |
@@ -18,7 +19,7 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 | `hero.svg` | no | Wide artwork along the bottom of the home page banner (served at `/hero.svg`) |
 | `art/` | no | Pictures named in `theme.json`, `maintenance.json`, `timeline.json`, `community.json` or a custom page (see [Pictures](#pictures)) |
 | `board.json` | no | Turns on the board room on the staff desk, with the columns of the board's project tracker and calendar (see [board.md](board.md)) and when the manager's reports are expected, which also turns on the money pages (see [reports.md](reports.md) and [money.md](money.md)). It can also turn on the yearly disclosures and the records request log (see [records.md](records.md)) |
-| `weather.json` | no | The community's location and snow agreements. Puts snow and hail days on the board calendar and adds a climate page, both filled from public records (see [climate.md](climate.md)). Needs `board.json` |
+| `weather.json` | no | The community's location and snow agreements. Puts snow and hail days on the board calendar and adds a climate page, both filled from public records (see [climate.md](climate.md)). It can also show weather alerts on the home page (see [news.md](news.md#weather-alerts)). Needs `board.json` |
 | `map/` | no | A 3D map of the community's land, homes, trees and more, with layers that can be for everyone, residents or the board (see [map.md](map.md)) |
 
 ## community.json
@@ -41,6 +42,7 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
   "pages": [{ "slug": "our-story", "title": "Our story", "file": "pages/our-story.md", "intro": "How the neighborhood began." }],
   "assistant": { "name": "Acorn", "intro": "Ask about our rules and documents." },
   "signIn": { "intro": "Owners and residents can sign in to follow their requests." },
+  "calendar": { "intro": "Owners are welcome at every board meeting." },
   "porch": {
     "tagline": "A made-up neighborhood for trying Porchlight",
     "quickLinks": [{ "label": "When can bins go out?", "href": "/faq?q=bins" }]
@@ -50,11 +52,13 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 
 `porch` is optional. `tagline` is the small line above the home page heading (it defaults to `place`). `quickLinks` appear as chips under the search box; each `href` is a path on the site or an `https://` address.
 
-`assistant` is optional. It turns on the Ask page (`/ask`), where an AI helper with this `name` answers questions from the document library and cites each passage. It needs a `library.json` and a Workers AI binding; see [ask.md](ask.md). `intro` replaces the first line of that page.
+`assistant` is optional. It turns on the Ask page (`/ask`), where an AI helper with this `name` answers questions from the document library and cites each passage. It needs a `library.json` and a Workers AI binding; see [ask.md](ask.md). `intro` replaces the first line of that page. `"skill": { "version": "2027-01-15" }` also offers the helper as a download for people's own AI apps, filled in from the pack and from any notes in its `skill/` folder. Change the version when a change is worth a new copy. See [ask.md](ask.md#the-helper-in-peoples-own-ai-apps).
 
 `signIn` is optional. It turns on resident sign-in by emailed code and the "Your home" page (`/me`), and adds a **Your home** link to the header. `{}` is enough; `intro` replaces the first paragraph of the sign-in page (400 characters at most). It needs the records database and an email binding; see [signin.md](signin.md).
 
-`lawPack` names a folder under `packs/law/`, which supplies legal clocks such as records-request deadlines, and what owners have to get each year ([records.md](records.md#law-packs)).
+`calendar` is optional. It turns on the residents' calendar (`/calendar`), its menu item and home page tile, and the address calendar apps can follow. `{}` is enough; `intro` replaces the line under the page's heading (400 characters at most, links allowed). Staff choose the dates on the desk; see [news.md](news.md).
+
+`lawPack` is optional. It names a folder under `packs/law/`, which supplies legal clocks such as records-request deadlines, what owners have to get each year ([records.md](records.md#law-packs)), and what an association can't refuse ([reviews.md](reviews.md)). Leave it out if there isn't one for your state: [setup.md](setup.md#9-if-your-state-isnt-there-yet) says what works without it.
 
 ## theme.json
 
@@ -188,21 +192,28 @@ Pages are Markdown. The page's `title` from `community.json` is its heading, so 
 
 A picture goes on a line of its own, with alt text and an optional caption: `![What it shows](art/mill.png "The mill in 1952.")`. The file must be in the pack ([Pictures](#pictures)). One more than three times as wide as it is tall gets the full width of the page and scrolls sideways on phones.
 
-A line holding only `{{timeline}}` inserts the timeline block. More blocks (gallery, people, document list) come in later phases. A block a community needs that others don't can live in its settings repo until it is general enough to add here.
+A line holding only `{{timeline}}` inserts the timeline block. It is the only block so far.
 
 ## Pictures
 
 Pictures live in the pack folder, usually under `art/`, and can be PNG, JPEG, WebP or SVG, up to 1.5 MB each. Besides `theme.art` and maintenance `views`:
 
+- `theme.art.icon`: the picture for a browser tab, a bookmark and a phone's home screen. It must be a square PNG at least 180 pixels wide, with a background of its own, because phones cut its corners round. Without it, browsers that can use `logo.svg` in the tab still do.
 - `community.assistant.avatar`: a picture of the AI helper, shown on its home page card.
 - `timeline.picture` (`file`, `alt`, `caption`): shown beside the timeline on the home page.
 - `timeline.panorama`: a wide picture under the timeline, such as a labeled view. It scrolls sideways on phones.
 
-`npm run pack` checks each picture, reads its size from the file, and copies it to `src/generated/public/art/` with a content hash in its name, so a changed picture gets a new address and browsers can keep the old one for a year. The Worker serves that folder as [static assets](https://developers.cloudflare.com/workers/static-assets/), so a deployment's `wrangler.jsonc` needs the same block as this repo's (with the path from that file):
+`npm run pack` checks each picture, reads its size from the file, and copies it to `src/generated/public/art/` with a content hash in its name, so a changed picture gets a new address and browsers can keep the old one for a year. The Worker serves that folder as [static assets](https://developers.cloudflare.com/workers/static-assets/), so a deployment's `wrangler.jsonc` needs this block, with the path from that file:
 
 ```jsonc
-"assets": { "directory": "./src/generated/public" }
+"assets": {
+  "directory": "./src/generated/public",
+  "binding": "ASSETS",
+  "run_worker_first": ["/map/*", "/desk/*", "!/map/viewer/*"]
+}
 ```
+
+Keep `run_worker_first`. Without it, files meant only for the board, such as the 3D map's board layers, would go to anyone who knows their address, because static assets are served before the Worker gets to check who is asking.
 
 The build also writes a `_headers` file there: pictures are sent with `nosniff`, a long cache time and a sandbox policy, so an SVG can't run script even when opened directly. SVG pictures get the same checks as `logo.svg`. Give every picture that shows something an `alt` text; leave it out only for decoration.
 
