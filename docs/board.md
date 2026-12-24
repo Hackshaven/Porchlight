@@ -26,7 +26,7 @@ The Contracts page answers what a new director asks first: what have we signed, 
 - **A timeline** of the 18 months around today, one row for each thing the board pays for. A bar runs from a contract's start to its end, and a mark shows the last day to give notice. A contract whose end nobody knows has a dashed bar. One that runs until someone ends it fades out. One that ended too long ago to draw keeps its row, with the date.
 - **A table** with the same dates and the prices, the soonest date to act on first. `/desk/board/contracts.csv` downloads it.
 - **What we don't have yet**: the signed copies, end dates, notice periods and prices that nobody has found, to ask the manager or the vendor for.
-- **Needs a look**: a notice deadline in the next 60 days (unless the same vendor's next contract is signed), an end in the next 90 days with nothing signed to follow it, and a contract that ended with nothing newer. These are also one card on the board room's front page.
+- **Needs a look**: a notice deadline in the next 60 days (even for a contract that hasn't started, but not once the same vendor's next one is signed), an end in the next 90 days with nothing signed to follow it, and a contract that ended with nothing newer. These are also one card on the board room's front page.
 
 Only the name of the service and the vendor are required. **Leave out what no document says.** It shows as unknown, and nothing is worked out from it: no notice deadline without both an end date and a number of days, and no yearly total from a price that varies.
 

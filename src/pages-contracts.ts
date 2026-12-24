@@ -178,9 +178,9 @@ function endsCell(v: ContractView): string {
 function noticeCell(v: ContractView, today: string): string {
   const c = v.contract;
   const how = c.notice ? under(c.notice) : '';
-  if (c.notice_days === null) return `${unknown}${how}`;
-  const days = c.notice_days === 1 ? '1 day' : `${c.notice_days} days`;
-  if (c.at_end === 'ends') return `None needed at the end${under(`${days} to end it early`)}${how}`;
+  const days = c.notice_days === null ? '' : c.notice_days === 1 ? '1 day' : `${c.notice_days} days`;
+  if (c.at_end === 'ends') return `None needed at the end${under(days ? `${days} to end it early` : "How much it takes to end it early isn't known")}${how}`;
+  if (!days) return `${unknown}${how}`;
   if (!v.noticeBy) return c.at_end === 'open' ? `Any time${under(`${days} ahead`)}${how}` : `${unknown}${under(`${days} before it ends`)}${how}`;
   const past = v.noticeBy < today;
   return `${past ? 'Was ' : ''}${e(dayLabel(v.noticeBy))}${under(`${days} before it ends`)}${how}`;
