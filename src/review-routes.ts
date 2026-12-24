@@ -123,7 +123,7 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
   if (action === 'finish') {
     const on = text('day');
     if (on && (!isDay(on) || on > day)) return wrong('letter', ["Give the day the work was finished. It can't be in the future."]);
-    return (await setFinished(db, id, on || null, seen, user.who, now)) ? saved('finished') : wrong('letter', [STALE], {}, 409);
+    return (await setFinished(db, id, on || null, seen, user.who, now, shared)) ? saved('finished') : wrong('letter', [STALE], {}, 409);
   }
   if (req.status === 'closed') return wrong('about', ['This request is closed, so nothing was saved. Open it again on its request page first.'], {}, 409);
   const facts = factsOf(pack, req, await reviewOf(db, id));
@@ -131,7 +131,7 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
   if (action === 'reopen') {
     const why = text('why').slice(0, REVIEW_MAX.why);
     if (!why) return wrong('decision', ['Say why, for whoever reads this later.']);
-    if (!(await reopenDecision(db, id, why, seen, user.who, now))) return wrong('decision', [STALE], {}, 409);
+    if (!(await reopenDecision(db, id, why, seen, user.who, now, shared))) return wrong('decision', [STALE], {}, 409);
     if (req.status !== 'reviewing' && tools.notices?.requester) await tools.later(noticeUpdate(db, tools.notices, id, { kind: 'status', status: 'reviewing' }));
     return saved('reopened');
   }
@@ -143,13 +143,13 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
       const picked = form.getAll('changes');
       const type = text('home_type');
       if (type && !pack.community.homeTypes.some((t) => t.id === type)) return wrong('about', ['Pick a kind of home from the list.']);
-      return (await setFacts(db, id, changeOptions(pack).filter((o) => picked.includes(o)), type || null, user.who, now)) ? saved('facts') : late();
+      return (await setFacts(db, id, changeOptions(pack).filter((o) => picked.includes(o)), type || null, user.who, now, shared)) ? saved('facts') : late();
     }
     case 'checks': {
       const which = form.get('list') === 'complete' ? 'complete' : 'rules';
       const { checks, problems, lines } = changedChecks(form, itemsFor(pack.reviews![which], facts));
       // The good lines are saved either way, so one slip doesn't lose the rest.
-      if (!(await saveChecks(db, id, checks, user.who, now))) return late(checks.map((c) => c.note).filter(Boolean).join('\n'));
+      if (!(await saveChecks(db, id, checks, user.who, now, shared))) return late(checks.map((c) => c.note).filter(Boolean).join('\n'));
       return problems.length ? wrong(which, problems, { lines }) : saved(which);
     }
     case 'ask': {
@@ -179,33 +179,33 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
       tools.log({ event: 'review-read', status: read.status, sources: read.sources.length, neurons: Math.round(read.neurons * 10) / 10 });
       if (read.status === 'no-rules') return wrong('rules', ['No rules were found for it to read. Say what kind of change it is, or check that the documents are loaded.']);
       if (read.status === 'unavailable') return wrong('rules', ["The AI didn't answer. Try again in a minute, or go on without it."], {}, 503);
-      return (await saveFirstRead(db, id, read, user.who, now)) ? saved('read') : late();
+      return (await saveFirstRead(db, id, read, user.who, now, shared)) ? saved('read') : late();
     }
     case 'view': {
       const view = text('view');
       const comment = text('comment');
       if (!Object.hasOwn(VIEWS, view)) return wrong('views', ['Pick what you think.'], { view, comment });
       if (comment.length > REVIEW_MAX.comment) return wrong('views', [`Keep it under ${REVIEW_MAX.comment.toLocaleString('en-US')} characters.`], { view, comment });
-      return (await saveView(db, id, user.who, view as View, comment || null, now)) ? saved('view') : late(comment);
+      return (await saveView(db, id, user.who, view as View, comment || null, now, shared)) ? saved('view') : late(comment);
     }
     case 'decision': {
       const { values, row, problems } = readDecision(form, [], day, dayOf(timeZoneOf(pack), req.created_at));
       const typed = { decision: { ...values, changes: facts.changes } };
       if (!row) return wrong('decision', problems, typed);
-      if (!(await saveDecision(db, id, { ...row, source: null, changes: facts.changes }, seen, user.who, now))) return wrong('decision', [STALE], typed, 409);
+      if (!(await saveDecision(db, id, { ...row, source: null, changes: facts.changes }, seen, user.who, now, shared))) return wrong('decision', [STALE], typed, 409);
       return saved('decision');
     }
     case 'rewrite':
-      return (await saveLetter(db, id, null, seen, user.who, now)) ? saved('letter') : wrong('letter', [STALE], {}, 409);
+      return (await saveLetter(db, id, null, seen, user.who, now, shared)) ? saved('letter') : wrong('letter', [STALE], {}, 409);
     case 'send': {
       const words = text('text');
       if (!standing) return wrong('letter', ['Record the decision first.'], {}, 409);
       if (!words) return wrong('letter', ['The letter is empty.'], { text: draftLetter(pack, req, standing, day) });
       if (words.length > REVIEW_MAX.letter) return wrong('letter', [`Keep the letter under ${REVIEW_MAX.letter.toLocaleString('en-US')} characters.`], { text: words });
-      if (form.get('step') === 'save') return (await saveLetter(db, id, words, seen, user.who, now)) ? saved('letter') : wrong('letter', [STALE], { lost: words }, 409);
+      if (form.get('step') === 'save') return (await saveLetter(db, id, words, seen, user.who, now, shared)) ? saved('letter') : wrong('letter', [STALE], { lost: words }, 409);
       const gap = gapIn(words);
       if (gap) return wrong('letter', [`The letter still has ${gap} in it. Fill that in or take it out, then send it.`], { text: words });
-      const told = await sendLetter(db, pack, id, words, seen, user.who, now);
+      const told = await sendLetter(db, pack, id, words, seen, user.who, now, shared);
       if (told === null) return wrong('letter', [STALE], { lost: words }, 409);
       // Waited for, so the page can say whether the owner has it by email or needs it on paper.
       const emailed = tools.notices?.requester ? await noticeUpdate(db, tools.notices, id, { kind: 'decision', text: words }) : null;

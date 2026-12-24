@@ -4,7 +4,7 @@
 
 import type { Database, Statement } from './db.ts';
 import { listedUser, requestsList, staffList, type AccessSettings } from './access.ts';
-import { AREAS, LEVELS, opens, readAccess, ROLE_AREAS, settled, sharedOnly, type Access, type DeskUser, type Level } from './roles.ts';
+import { ADMIN, AREAS, LEVELS, opens, readAccess, ROLE_AREAS, settled, sharedOnly, type Access, type DeskUser, type Level } from './roles.ts';
 import { normalizeEmail, stamp } from './signin.ts';
 
 export interface AccountRow {
@@ -137,40 +137,56 @@ export function accountProblems(t: AccountText, roles: Role[]): string[] {
  * there are such requests, the manager's own address can't hold a role that opens them.
  */
 export async function breaksPromise(db: Database, managerEmail: string | undefined, email: string, access: Access): Promise<string | null> {
-  if (!managerEmail || access.private === 'none' || managerEmail.trim().toLowerCase() !== email) return null;
+  if (!managerEmail || access.private === 'none' || lower(managerEmail) !== email) return null;
   const n = (await db.prepare("SELECT COUNT(*) AS n FROM requests WHERE board_only = 'sender'").first<{ n: number }>())?.n || 0;
   if (!n) return null;
   return `${n === 1 ? 'One request was' : `${n} requests were`} sent to only the board, and the form promised that the manager can't read ${n === 1 ? 'it' : 'them'}. ${email} is the manager's address, so choose a role that leaves "${AREAS.private.name}" closed.`;
 }
 
-/** Gives someone access. Null when they have it already. Someone who had it before gets their old line back. */
-export async function addAccount(db: Database, t: AccountText, role: Role, actor: string, now = new Date()): Promise<number | null> {
+// The same promise, checked by the database as each change is saved: a request and a role can be saved at the same moment.
+const PROMISED = "EXISTS (SELECT 1 FROM requests WHERE board_only = 'sender')";
+const OPENS_PRIVATE = `(r.id = '${ADMIN}' OR COALESCE(json_extract(r.access, '$.private'), 'none') <> 'none')`;
+/** Giving this role to this address keeps the promise. Takes the manager's address, the person's and the role. */
+const KEEPS_PROMISE = `NOT (? = ? AND ${PROMISED} AND EXISTS (SELECT 1 FROM staff_roles r WHERE r.id = ? AND ${OPENS_PRIVATE}))`;
+const lower = (email: string | undefined) => (email || '').trim().toLowerCase();
+
+/** What has to hold as a request for only the board is saved: the manager has no role that opens it. The settings can't change meanwhile. */
+export function keptFromManager(settings: AccessSettings, managerEmail: string | undefined): { sql: string; values: unknown[] } {
+  const manager = lower(managerEmail);
+  if (!manager || listedUser(settings, manager)) return { sql: '1', values: [] };
+  return { sql: `NOT EXISTS (SELECT 1 FROM staff_accounts a JOIN staff_roles r ON r.id = a.role WHERE a.email = ? AND a.ended_at IS NULL AND ${OPENS_PRIVATE})`, values: [manager] };
+}
+
+/** Gives someone access. Null when they have it already, or when it would break the promise to senders. Someone who had it before gets their old line back. */
+export async function addAccount(db: Database, t: AccountText, role: Role, actor: string, manager?: string, now = new Date()): Promise<number | null> {
   const at = stamp(now);
   const email = normalizeEmail(t.email)!;
+  const promise = [lower(manager), email, role.id];
   const [, added] = await db.batch<{ id: number }>([
-    db.prepare(`${LOG} SELECT ?, ?, 'access:add', ? WHERE NOT EXISTS (SELECT 1 FROM staff_accounts WHERE email = ? AND ended_at IS NULL)`).bind(at, actor, `${email}: ${role.name}`, email),
+    db.prepare(`${LOG} SELECT ?, ?, 'access:add', ? WHERE NOT EXISTS (SELECT 1 FROM staff_accounts WHERE email = ? AND ended_at IS NULL) AND ${KEEPS_PROMISE}`).bind(at, actor, `${email}: ${role.name}`, email, ...promise),
     db
       .prepare(
-        `INSERT INTO staff_accounts (email, name, role, notices, added_at, added_by) VALUES (?, ?, ?, ?, ?, ?)
+        `INSERT INTO staff_accounts (email, name, role, notices, added_at, added_by) SELECT ?, ?, ?, ?, ?, ? WHERE ${KEEPS_PROMISE}
          ON CONFLICT(email) DO UPDATE SET name = excluded.name, role = excluded.role, notices = excluded.notices, added_at = excluded.added_at, added_by = excluded.added_by,
            seen_on = NULL, ended_at = NULL, ended_by = NULL, rev = rev + 1 WHERE staff_accounts.ended_at IS NOT NULL
          RETURNING id`,
       )
-      .bind(email, t.name, role.id, t.notices ? 1 : 0, at, actor),
+      .bind(email, t.name, role.id, t.notices ? 1 : 0, at, actor, ...promise),
   ]);
   return added.results[0]?.id ?? null;
 }
 
-/** Saves a new name, role or choice about emails, unless someone else did first. */
-export async function changeAccount(db: Database, a: AccountRow, t: AccountText, role: Role, seen: number, actor: string, now = new Date()): Promise<boolean> {
+/** Saves a new name, role or choice about emails, unless someone else did first or it would break the promise to senders. */
+export async function changeAccount(db: Database, a: AccountRow, t: AccountText, role: Role, seen: number, actor: string, manager?: string, now = new Date()): Promise<boolean> {
   const at = stamp(now);
-  const same = 'WHERE id = ? AND rev = ? AND ended_at IS NULL';
+  const same = `WHERE id = ? AND rev = ? AND ended_at IS NULL AND ${KEEPS_PROMISE}`;
+  const itself = [a.id, seen, lower(manager), a.email, role.id];
   const said = [role.id !== a.role ? `now ${role.name}` : '', t.name !== a.name ? 'name changed' : '', Number(t.notices) !== a.notices ? `request emails ${t.notices ? 'on' : 'off'}` : ''].filter(Boolean).join(', ');
   if (!said) return true;
   const done = await db.batch<{ id: number }>([
-    db.prepare(`${LOG} SELECT ?, ?, 'access:change', ? FROM staff_accounts ${same}`).bind(at, actor, `${a.email}: ${said}`, a.id, seen),
-    ...(opensBoard(role.access) ? [] : closeBoardLinks(db, `SELECT email FROM staff_accounts ${same}`, [a.id, seen], actor, at)),
-    db.prepare(`UPDATE staff_accounts SET name = ?, role = ?, notices = ?, rev = rev + 1 ${same} RETURNING id`).bind(t.name, role.id, t.notices ? 1 : 0, a.id, seen),
+    db.prepare(`${LOG} SELECT ?, ?, 'access:change', ? FROM staff_accounts ${same}`).bind(at, actor, `${a.email}: ${said}`, ...itself),
+    ...(opensBoard(role.access) ? [] : closeBoardLinks(db, `SELECT email FROM staff_accounts ${same}`, itself, actor, at)),
+    db.prepare(`UPDATE staff_accounts SET name = ?, role = ?, notices = ?, rev = rev + 1 ${same} RETURNING id`).bind(t.name, role.id, t.notices ? 1 : 0, ...itself),
   ]);
   return done[done.length - 1].results.length > 0;
 }
@@ -199,6 +215,32 @@ function closeBoardLinks(db: Database, who: string, values: unknown[], actor: st
 /** How many live calendar links someone made. They stop with their access. */
 export async function calendarLinks(db: Database, email: string): Promise<number> {
   return (await db.prepare('SELECT COUNT(*) AS n FROM calendar_feeds WHERE created_by = ? AND turned_off_at IS NULL').bind(email).first<{ n: number }>())?.n || 0;
+}
+
+/** How long a change to Cloudflare's list may take before the next person's turn, in seconds. Longer than both of its calls can. */
+const TURN = 60;
+const WAIT = { tries: 10, ms: 400 };
+
+/**
+ * Changes Cloudflare's sign-in list one at a time. Saving it replaces the whole list, so two changes at
+ * once would undo each other.
+ */
+export async function inTurn<T>(db: Database, work: () => Promise<T>): Promise<T | { problem: string }> {
+  const holder = crypto.randomUUID();
+  const mine = () =>
+    db
+      .prepare(`INSERT INTO signin_list_turn (id, holder, until) VALUES (1, ?, unixepoch() + ${TURN}) ON CONFLICT(id) DO UPDATE SET holder = excluded.holder, until = excluded.until WHERE until <= unixepoch() RETURNING id`)
+      .bind(holder)
+      .first<{ id: number }>();
+  for (let tries = 1; !(await mine()); tries++) {
+    if (tries >= WAIT.tries) return { problem: "Someone else is changing Cloudflare's list right now. Try again in a minute." };
+    await new Promise((done) => setTimeout(done, WAIT.ms));
+  }
+  try {
+    return await work();
+  } finally {
+    await db.prepare('DELETE FROM signin_list_turn WHERE holder = ?').bind(holder).run();
+  }
 }
 
 /** Remembers that the app put someone on the sign-in list or took them off it. Without `said`, someone else already had. */
@@ -269,15 +311,18 @@ function roleChange(before: Role, t: RoleText): string {
   return [t.name !== before.name ? `renamed from ${before.name}` : '', ...areas, !areas.length && t.about !== before.about ? 'description changed' : ''].filter(Boolean).join(', ');
 }
 
-export async function saveRole(db: Database, role: Role, t: RoleText, seen: number, actor: string, now = new Date()): Promise<boolean> {
+/** Saves a role, unless someone else did first or it would break the promise to senders. */
+export async function saveRole(db: Database, role: Role, t: RoleText, seen: number, actor: string, manager?: string, now = new Date()): Promise<boolean> {
   const at = stamp(now);
   const said = roleChange(role, t);
   if (!said) return true;
-  const same = 'WHERE id = ? AND rev = ?';
+  const promise = settled(t.access).private === 'none' ? '' : ` AND NOT (${PROMISED} AND EXISTS (SELECT 1 FROM staff_accounts a WHERE a.email = ? AND a.role = staff_roles.id AND a.ended_at IS NULL))`;
+  const same = `WHERE id = ? AND rev = ?${promise}`;
+  const itself = [role.id, seen, ...(promise ? [lower(manager)] : [])];
   const done = await db.batch<{ id: string }>([
-    db.prepare(`${LOG} SELECT ?, ?, 'access:role', ? FROM staff_roles ${same}`).bind(at, actor, `${t.name}: ${said}`, role.id, seen),
-    ...(opensBoard(t.access) ? [] : closeBoardLinks(db, `SELECT email FROM staff_accounts WHERE ended_at IS NULL AND role IN (SELECT id FROM staff_roles ${same})`, [role.id, seen], actor, at)),
-    db.prepare(`UPDATE staff_roles SET name = ?, about = ?, access = ?, rev = rev + 1, updated_at = ?, updated_by = ? ${same} RETURNING id`).bind(t.name, t.about, kept(settled(t.access)), at, actor, role.id, seen),
+    db.prepare(`${LOG} SELECT ?, ?, 'access:role', ? FROM staff_roles ${same}`).bind(at, actor, `${t.name}: ${said}`, ...itself),
+    ...(opensBoard(t.access) ? [] : closeBoardLinks(db, `SELECT email FROM staff_accounts WHERE ended_at IS NULL AND role IN (SELECT id FROM staff_roles ${same})`, itself, actor, at)),
+    db.prepare(`UPDATE staff_roles SET name = ?, about = ?, access = ?, rev = rev + 1, updated_at = ?, updated_by = ? ${same} RETURNING id`).bind(t.name, t.about, kept(settled(t.access)), at, actor, ...itself),
   ]);
   return done[done.length - 1].results.length > 0;
 }

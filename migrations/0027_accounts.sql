@@ -26,6 +26,13 @@ CREATE TABLE staff_accounts (
   rev INTEGER NOT NULL DEFAULT 1
 );
 
+-- Whose turn it is to change Cloudflare's sign-in list. Saving the list replaces all of it, so changes go one at a time.
+CREATE TABLE signin_list_turn (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  holder TEXT NOT NULL,
+  until INTEGER NOT NULL              -- seconds since 1970; after this the turn is over, whatever happened
+);
+
 -- 'admin' opens everything, whatever is written here, and can't be changed (src/roles.ts).
 INSERT INTO staff_roles (id, name, about, access) VALUES
   ('admin', 'Administrator', 'Decides who else gets in.', '{}'),

@@ -9,7 +9,7 @@ import type { Database } from './db.ts';
 import { playRecording } from './recordings.ts';
 import { customPage, explorer, hasForms, notFound, paint, porch } from './render.ts';
 import { isAccountsPath, staffAccountRoutes } from './account-routes.ts';
-import { accountsToTell, everyone, inboxOwners, roleOf } from './accounts.ts';
+import { accountsToTell, everyone, inboxOwners, keptFromManager, roleOf } from './accounts.ts';
 import { canKeepToBoard, deskUser, type AccessSettings } from './access.ts';
 import { atPath, mayOpenDesk, openLinks, opens, seesAll, sharedOnly, type DeskUser } from './roles.ts';
 import { signInList } from './signin-list.ts';
@@ -22,6 +22,7 @@ import { isReviewPath, reviewRoutes } from './review-routes.ts';
 import { reviewHref } from './pages-reviews.ts';
 import { BEFORE_LETTER, letterSent, readyForClock } from './reviews.ts';
 import {
+  CANT_KEEP,
   addRequesterMessage,
   applyStaffAction,
   clocksFor,
@@ -677,13 +678,15 @@ async function sending(request: Request, env: Env, db: Database, pack: Pack, sig
       if (problems.length) log({ event: 'files', step: 'refused', count: files.length });
       return { files: checked.files, problems };
     },
-    async send(parsed, files) {
+    async send(parsed, files, kept) {
       if (person) {
         parsed.openedBy = person.id;
         const homeIds = new Set((await homesFor(db, person.id)).map((h) => h.id));
         if (homeIds.size === 1) parsed.homeId = [...homeIds][0];
       }
-      const { id, token } = await createRequest(db, pack, parsed);
+      const made = await createRequest(db, pack, parsed, kept);
+      if (!made) return kept!.instead();
+      const { id, token } = made;
       let filesFailed = false;
       if (files.length) {
         try {
@@ -1027,9 +1030,10 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
   if (path === '/request') {
     if (!env.DB) return privateHtml(notSetUp(pack));
     const s = await sending(request, env, env.DB, pack, signinOn, notices, later);
-    const offerBoardOnly = canKeepToBoard(await everyone(accessSettings(env, pack), env.DB), pack.community.contacts.manager?.email);
-    const formPage = (values: Record<string, string>, problems: string[], status = 200) =>
-      privateHtml(requestForm(pack, values, problems, s.person?.email, s.emailsSender, s.check, s.uploads, offerBoardOnly, s.aiHelps, s.filesOff), status, { check: Boolean(s.check), spot: hasPhotos(pack.map) });
+    const manager = pack.community.contacts.manager?.email;
+    const offerBoardOnly = canKeepToBoard(await everyone(accessSettings(env, pack), env.DB), manager);
+    const formPage = (values: Record<string, string>, problems: string[], status = 200, offerBoard = offerBoardOnly) =>
+      privateHtml(requestForm(pack, values, problems, s.person?.email, s.emailsSender, s.check, s.uploads, offerBoard, s.aiHelps, s.filesOff), status, { check: Boolean(s.check), spot: hasPhotos(pack.map) });
     if (!isPost) {
       // A kind of request with a form of its own is asked for there, unless the link brings words to fill in here.
       const own = formForKind(pack, url.searchParams.get('kind') || '');
@@ -1060,7 +1064,9 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     const attached = await s.files(got.form);
     problems.push(...attached.problems);
     if (!parsed || problems.length) return formPage(typed, [...problems, ...again], 422);
-    return s.send({ ...parsed, ...marked }, attached.files);
+    // A form with photos takes a while to arrive, and the manager may have been given a role that opens these since.
+    const kept = parsed.boardOnly ? { ...keptFromManager(accessSettings(env, pack), manager), instead: () => formPage(typed, [CANT_KEEP, ...again], 409, false) } : undefined;
+    return s.send({ ...parsed, ...marked }, attached.files, kept);
   }
 
   // The community pack's own forms.

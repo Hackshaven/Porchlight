@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { ACCOUNTS, loadSamples } from '../demo/samples.ts';
 import { handle, type Env } from '../src/index.ts';
 import { accessWords, areaOf, AREA_IDS, AREAS, atPath, EVERYTHING, mayOpenDesk, openLinks, readAccess, ROLE_AREAS, type Access, type Area, type DeskUser } from '../src/roles.ts';
+import { reopenDecision, saveChecks, saveDecision, saveFirstRead, saveLetter, saveView, sendLetter, setFacts, setFinished } from '../src/reviews.ts';
 import type { Pack } from '../src/types.ts';
 import { testDatabase } from './helpers/d1.ts';
 
@@ -339,6 +340,93 @@ test("the manager can't get a role that breaks what the form promised, and the f
   assert.equal(await offers(), false);
 });
 
+/** Runs something just before the database gets a statement with these words in it, as if someone else had clicked then. */
+function justBefore(db: Db, words: string, run: () => void): Db {
+  let done = false;
+  const prepare = (sql: string) => {
+    if (!done && sql.includes(words)) {
+      done = true;
+      run();
+    }
+    return db.prepare(sql);
+  };
+  return new Proxy(db, { get: (t, k) => (k === 'prepare' ? prepare : typeof t[k as keyof Db] === 'function' ? (t[k as keyof Db] as unknown as () => unknown).bind(t) : t[k as keyof Db]) });
+}
+
+test('a request for only the board and a role for the manager, saved at the same moment, never meet', async () => {
+  const s = await site();
+  const ask = { kind: 'concern', title: 'About the manager', body: 'Please read this yourselves.', urgency: 'routine', to: 'board', where: '', email: '' };
+  const count = async (table: string) => (await s.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())!.n;
+  const send = (db: Db) => handle(new Request(`${origin}/request`, { method: 'POST', headers: { origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(ask) }), { ...s.env, DB: db }, pack);
+  await add(s, MANAGER, 'manager');
+
+  // The manager gets the board's role while the form is on its way: nothing is saved, and the form says why.
+  const late = await send(justBefore(s.db, 'INSERT INTO counters', () => s.db.exec(`UPDATE staff_accounts SET role = 'board' WHERE email = '${MANAGER}'`)));
+  assert.equal(late.status, 409);
+  const page = await late.text();
+  assert.match(page, /can(&#39;|')t keep a request to only the board right now/);
+  assert.match(page, /Please read this yourselves\./);
+  assert.doesNotMatch(page, /name="to" value="board"/);
+  assert.deepEqual([await count('requests'), await count('request_events')], [0, 0]);
+  s.db.exec(`UPDATE staff_accounts SET role = 'manager' WHERE email = '${MANAGER}'`);
+
+  // The other way around: such a request comes in while an administrator is saving.
+  const board = (db: Db) => (path: string, fields: Record<string, string>) =>
+    handle(new Request(origin + path, { method: 'POST', headers: { origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields) }), { ...s.env, DB: db, DEV_STAFF_EMAIL: BOARD }, pack);
+  const comesIn = (action: string) => justBefore(s.db, `'access:${action}'`, () => s.db.exec("INSERT INTO requests (id, kind, tracking_hash, title, body, urgency, status, board_only, created_at, updated_at) VALUES ('C-0099', 'concern', 'x', 'About the manager', 'x', 'routine', 'new', 'sender', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')"));
+  const here = `/desk/accounts/${await idOf(s.db, MANAGER)}`;
+  const changes = await count('audit_log');
+  for (const [action, path, fields] of [
+    ['change', here, { action: 'save', seen: '1', role: 'board' }],
+    ['role', '/desk/accounts/roles/manager', { action: 'save', seen: '1', name: 'Community manager', 'area-requests': 'change', 'area-private': 'change' }],
+  ] as Array<[string, string, Record<string, string>]>) {
+    const res = await board(comesIn(action))(path, fields);
+    assert.equal(res.status, 409, action);
+    s.db.exec("DELETE FROM requests WHERE id = 'C-0099'");
+  }
+  assert.equal((await s.db.prepare('SELECT role FROM staff_accounts WHERE email = ?').bind(MANAGER).first<{ role: string }>())!.role, 'manager');
+  assert.equal(await count('audit_log'), changes, 'what was not saved is not in the list of changes');
+  s.db.exec(`DELETE FROM staff_accounts WHERE email = '${MANAGER}'`);
+  const added = await board(comesIn('add'))('/desk/accounts/new', { email: MANAGER, role: 'board' });
+  assert.equal(added.status, 409);
+  assert.match(await added.text(), /the form promised/);
+  assert.equal(await count('staff_accounts'), 0);
+});
+
+test('nothing on a review is saved or sent once the board kept the request to itself', async () => {
+  const s = await site({}, true);
+  await add(s, 'reviewer@example.org', 'review');
+  const { id } = (await s.db.prepare("SELECT id FROM requests WHERE kind = 'architectural' AND status <> 'closed' AND board_only IS NULL AND NOT EXISTS (SELECT 1 FROM review_decisions d WHERE d.request_id = requests.id)").first<{ id: string }>())!;
+  const now = new Date();
+  const decision = { outcome: 'approved' as const, changes: [], about: 'A new door', place: null, decided_on: '2026-12-20', how: null, vote: null, conditions: null, reasons: null, variance: null, finish_by: null, source: null };
+  assert.ok(await saveDecision(s.db, id, decision, 0, BOARD, now, true));
+  s.db.exec(`UPDATE requests SET board_only = 'board' WHERE id = '${id}'`);
+  const all = async () => JSON.stringify([...(await s.db.prepare('SELECT * FROM review_decisions').all()).results, ...(await s.db.prepare('SELECT * FROM request_events').all()).results, ...(await s.db.prepare('SELECT * FROM audit_log').all()).results, ...(await s.db.prepare('SELECT * FROM review_views').all()).results, ...(await s.db.prepare('SELECT * FROM review_checks').all()).results, ...(await s.db.prepare('SELECT * FROM reviews').all()).results]);
+  const before = await all();
+  const who = 'reviewer@example.org';
+  assert.equal(await sendLetter(s.db, pack, id, 'Your request is approved.', 1, who, now, true), null);
+  assert.equal(await saveLetter(s.db, id, 'Your request is approved.', 1, who, now, true), false);
+  assert.equal(await saveDecision(s.db, id, decision, 1, who, now, true), false);
+  assert.equal(await reopenDecision(s.db, id, 'Second thoughts', 1, who, now, true), false);
+  assert.equal(await setFacts(s.db, id, [], null, who, now, true), false);
+  assert.equal(await saveChecks(s.db, id, [{ item: 'x', answer: 'yes', note: null }], who, now, true), false);
+  assert.equal(await saveView(s.db, id, who, 'approve', null, now, true), false);
+  assert.equal(await saveFirstRead(s.db, id, { text: 'x', sources: [], model: 'x' }, who, now, true), false);
+  assert.equal(await all(), before);
+
+  // Someone who opens what only the board sees goes on as before.
+  assert.ok(await sendLetter(s.db, pack, id, 'Your request is approved.', 1, BOARD, now));
+  assert.equal(await setFinished(s.db, id, '2026-12-22', 2, who, now, true), false);
+  assert.equal(await setFinished(s.db, id, '2026-12-22', 2, BOARD, now), true);
+
+  // From the page: the request goes private while the reviewer's click is on its way.
+  s.db.exec(`UPDATE requests SET board_only = NULL, status = 'reviewing' WHERE id = '${id}'; UPDATE review_decisions SET replaced_at = 'then' WHERE request_id = '${id}'`);
+  const db = justBefore(s.db, 'INSERT INTO review_views', () => s.db.exec(`UPDATE requests SET board_only = 'board' WHERE id = '${id}'`));
+  const res = await handle(new Request(`${origin}/desk/reviews/${id}`, { method: 'POST', headers: { origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ action: 'view', view: 'approve', comment: 'Fine' }) }), { ...s.env, DB: db, DEV_STAFF_EMAIL: who }, pack);
+  assert.equal(res.status, 404);
+  assert.equal(await s.db.prepare('SELECT 1 FROM review_views WHERE request_id = ? AND who = ?').bind(id, who).first(), null);
+});
+
 test("taking access away stops someone's calendar links and inbox address", async () => {
   const s = await site({ INTAKE_ADDRESS: 'boardroom@example.org' });
   for (const how of ['end', 'look at requests only']) {
@@ -472,7 +560,7 @@ test("when Cloudflare doesn't answer, the role still counts and the page offers 
   assert.match(await s.as(BOARD).text('/desk/accounts'), /Still on the sign-in list/);
   await s.as(BOARD).post(here, { action: 'unlist' });
   assert.deepEqual(onList(cf), [BOARD]);
-  const lines = logged.mock.calls.map((c) => String(c.arguments[0])).join('\n');
+  const lines = logged.mock.calls.map((c: { arguments: unknown[] }) => String(c.arguments[0])).join('\n');
   assert.match(lines, /"event":"signin-list"/);
   assert.doesNotMatch(lines, /@example\.org|made-up-key/, 'no address and no key in the log');
 });
@@ -505,6 +593,47 @@ test('the page names addresses that can sign in and have no role, and says when 
   const page = await s.as(BOARD).text('/desk/accounts');
   assert.match(page, /have no role, so the staff desk is closed to them: <strong>old\.director@example\.org<\/strong>/);
   assert.match(page, /such as a whole domain/);
+});
+
+test('two changes to the list at once both count, and a turn nobody gave back ends by itself', async () => {
+  const cf = cloudflare([BOARD]);
+  const s = await site(KEYS);
+  // Cloudflare takes a moment, so both would read the same list if they didn't wait for each other.
+  const quick = globalThis.fetch;
+  mock.method(globalThis, 'fetch', async (...args: Parameters<typeof fetch>) => {
+    const res = await quick(...args);
+    await new Promise((done) => setTimeout(done, 20));
+    return res;
+  });
+  const both = await Promise.all([add(s, ELLIS, 'review'), add(s, PRIYA, 'board')]);
+  assert.deepEqual(both.map((r) => /did=added$/.test(r.headers.get('location')!)), [true, true]);
+  assert.deepEqual(onList(cf).sort(), [BOARD, ELLIS, PRIYA].sort());
+  assert.equal(await s.db.prepare('SELECT 1 FROM signin_list_turn').first(), null);
+
+  const here = `/desk/accounts/${await idOf(s.db, ELLIS)}`;
+  s.db.exec("INSERT INTO signin_list_turn (id, holder, until) VALUES (1, 'someone', unixepoch() + 60)");
+  assert.match((await s.as(BOARD).post(here, { action: 'end' })).headers.get('location')!, /ended-still-listed/);
+  assert.ok(onList(cf).includes(ELLIS));
+  s.db.exec('UPDATE signin_list_turn SET until = unixepoch()');
+  await s.as(BOARD).post(here, { action: 'unlist' });
+  assert.ok(!onList(cf).includes(ELLIS));
+});
+
+test('the page never says someone can sign in when the list keeps them out or asks for more', async () => {
+  const s = await site(KEYS);
+  cloudflare([BOARD, ELLIS], { exclude: [{ email: { email: ELLIS } }] });
+  const here = (await add(s, ELLIS, 'review')).headers.get('location')!.replace(/\?.*/, '');
+  const kept = await s.as(BOARD).text(here);
+  assert.match(kept, /They can't sign in\./);
+  assert.doesNotMatch(kept, /so they can sign in/);
+  assert.match(await s.as(BOARD).text('/desk/accounts'), /Can't sign in yet/);
+  for (const more of [{ require: [{ geo: { country_code: 'US' } }] }, { exclude: [{ geo: { country_code: 'US' } }] }]) {
+    mock.restoreAll();
+    cloudflare([BOARD, ELLIS], more);
+    const page = await s.as(BOARD).text(here);
+    assert.match(page, /asks for more than an address/);
+    assert.doesNotMatch(page, /so they can sign in/);
+  }
 });
 
 test('someone the settings name stays on the sign-in list when a leftover account ends', async () => {

@@ -97,6 +97,9 @@ export interface NewRequest {
   spot?: { lon: number; lat: number };
 }
 
+/** Said when the form offered "Only the board" and that isn't true any more. */
+export const CANT_KEEP = "This site can't keep a request to only the board right now. If you send it again, the board and the manager will both see it.";
+
 const LIMITS = { title: 140, body: 5000, where: 200, name: 120, email: 200, phone: 40 };
 
 /**
@@ -116,7 +119,7 @@ export function parseRequestForm(form: FormData, pack: Pack, offerBoardOnly = fa
   if (!(urgency in URGENCIES)) problems.push('Choose how soon it needs attention.');
   if (offerBoardOnly && !['', 'all', 'board'].includes(get('to'))) problems.push('Choose who should see the request.');
   // The choice was there when they opened the form and isn't true any more. Never share it without asking.
-  if (!offerBoardOnly && get('to') === 'board') problems.push("This site can't keep a request to only the board right now. If you send it again, the board and the manager will both see it.");
+  if (!offerBoardOnly && get('to') === 'board') problems.push(CANT_KEEP);
   const email = get('email');
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) problems.push('Check the email address.');
   const partId = get('part');
@@ -167,7 +170,8 @@ export function recordsDue(pack: Pack, at: string): { rule: LawClock; start: str
 }
 
 /** Saves a new request and starts any clock that runs from receipt. Returns its id and the secret tracking token. */
-export async function createRequest(db: Database, pack: Pack, r: NewRequest, now = new Date()): Promise<{ id: string; token: string }> {
+/** Saves a new request. Null, with nothing saved, when `only` was given and doesn't hold as it's saved. */
+export async function createRequest(db: Database, pack: Pack, r: NewRequest, only?: Pick<Condition, 'sql' | 'values'>, now = new Date()): Promise<{ id: string; token: string } | null> {
   const prefix = KINDS[r.kind].prefix;
   const counter = await db
     .prepare('INSERT INTO counters (prefix, value) VALUES (?, 1) ON CONFLICT(prefix) DO UPDATE SET value = value + 1 RETURNING value')
@@ -180,24 +184,23 @@ export async function createRequest(db: Database, pack: Pack, r: NewRequest, now
     db
       .prepare(
         `INSERT INTO requests (id, kind, tracking_hash, home_id, opened_by, where_text, part_id, title, body, urgency, contact_name, contact_email, contact_phone, board_only, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${only?.sql ?? '1'} RETURNING id`,
       )
-      .bind(id, r.kind, await hashToken(token), r.homeId ?? null, r.openedBy ?? null, r.where ?? null, r.partId ?? null, r.title, r.body, r.urgency, r.name ?? null, r.email ?? null, r.phone ?? null, r.boardOnly ? 'sender' : null, at, at),
-    db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) VALUES (?, ?, 'requester', 'opened', 1, NULL)`).bind(id, at),
+      .bind(id, r.kind, await hashToken(token), r.homeId ?? null, r.openedBy ?? null, r.where ?? null, r.partId ?? null, r.title, r.body, r.urgency, r.name ?? null, r.email ?? null, r.phone ?? null, r.boardOnly ? 'sender' : null, at, at, ...(only?.values ?? [])),
+    db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) SELECT id, ?, 'requester', 'opened', 1, NULL FROM requests WHERE id = ?`).bind(at, id),
   ];
-  if (r.form) statements.push(db.prepare('INSERT INTO request_answers (request_id, form_id, answers) VALUES (?, ?, ?)').bind(id, r.form.id, r.form.answers));
-  if (r.spot) statements.push(db.prepare("INSERT INTO map_places (request_id, lon, lat, source, at, actor) VALUES (?, ?, ?, 'map', ?, 'requester')").bind(id, r.spot.lon, r.spot.lat, at));
+  if (r.form) statements.push(db.prepare('INSERT INTO request_answers (request_id, form_id, answers) SELECT id, ?, ? FROM requests WHERE id = ?').bind(r.form.id, r.form.answers, id));
+  if (r.spot) statements.push(db.prepare("INSERT INTO map_places (request_id, lon, lat, source, at, actor) SELECT id, ?, ?, 'map', ?, 'requester' FROM requests WHERE id = ?").bind(r.spot.lon, r.spot.lat, at, id));
   // A records request starts its legal clock on receipt.
   const clock = r.kind === 'records' ? recordsDue(pack, at) : null;
   if (clock) {
     statements.push(
       db
-        .prepare('INSERT INTO clocks (request_id, rule_id, label, citation, started_on, due_on) VALUES (?, ?, ?, ?, ?, ?)')
-        .bind(id, clock.rule.id, clock.rule.label, clock.rule.citation, clock.start, clock.due),
+        .prepare('INSERT INTO clocks (request_id, rule_id, label, citation, started_on, due_on) SELECT id, ?, ?, ?, ?, ? FROM requests WHERE id = ?')
+        .bind(clock.rule.id, clock.rule.label, clock.rule.citation, clock.start, clock.due, id),
     );
   }
-  await db.batch(statements);
-  return { id, token };
+  return (await db.batch(statements))[0].results.length ? { id, token } : null;
 }
 
 /** A request with the answers behind it, when it came in on a form or with a spot marked. */

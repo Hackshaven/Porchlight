@@ -53,8 +53,11 @@ export interface Sending {
   /** What to say when a form with files comes back with a problem. */
   chooseAgain(form: FormData): string[];
   tooBigProblems: string[];
-  /** Saves a request with its files, sends the emails and goes to its private page. */
-  send(request: NewRequest, files: PreparedFile[]): Promise<Response>;
+  /**
+   * Saves a request with its files, sends the emails and goes to its private page. With `kept`, nothing is
+   * saved unless its condition holds at that moment, and `instead` answers when it doesn't.
+   */
+  send(request: NewRequest, files: PreparedFile[], kept?: { sql: string; values: unknown[]; instead: () => Response }): Promise<Response>;
 }
 
 async function mayAnswer(db: Database, form: LiveForm, person: Person | null): Promise<HomeRow[]> {

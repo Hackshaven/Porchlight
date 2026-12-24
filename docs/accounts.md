@@ -70,7 +70,7 @@ Still by hand: the [AI agents](agents.md) application has a list of its own, tho
 ## What the page won't do
 
 - **Lock anyone out by accident.** You can't change your own access, and the people in the settings can't be changed here.
-- **Break the form's promise.** The request form promises some senders that the manager won't read their request. While there is such a request, the manager's address (from `community.json`) can't get a role that opens those. If there is none and you choose such a role anyway, the form stops offering "Only the board".
+- **Break the form's promise.** The request form promises some senders that the manager won't read their request. While there is such a request, the manager's address (from `community.json`) can't get a role that opens those. If there is none and you choose such a role anyway, the form stops offering "Only the board". The database checks this again as each one is saved, so a request and a role saved at the same moment can't get past it.
 - **Overwrite someone else's change.** If two people edit the same person or role, the second save is turned away and shows the latest.
 
 Every change is in the list at the foot of the page, with who made it and when.
@@ -84,13 +84,13 @@ This is optional. With it, adding someone and taking access away are one step ea
 3. **Give it to the site.** In `wrangler.jsonc`, set `ACCESS_ACCOUNT_ID` (the account's id) and `ACCESS_POLICY_ID` (the policy's). On the Worker, add the key as a **Secret** named `ACCESS_POLICY_TOKEN`: **Workers & Pages**, the Worker, **Settings**, **Variables and Secrets**. Never put it in a file.
 4. **Look at the page.** "The sign-in list" says that it keeps the list in step. If the key doesn't work, it says why.
 
-What the site does with it: it reads the list when an administrator opens the page, adds one address or takes one off, and sends every other setting of the policy back as it was. It never empties the list, and never touches a policy that isn't an Allow policy. If Cloudflare doesn't answer, the role still counts and the page offers to try again.
+What the site does with it: it reads the list when an administrator opens the page, adds one address or takes one off, and sends every other setting of the policy back as it was. Changes go one at a time, so two administrators can't undo each other's. It never empties the list, and never touches a policy that isn't an Allow policy. If Cloudflare doesn't answer, the role still counts and the page offers to try again.
 
 **If the key got out,** someone could let more people past the first door, to the pages behind the sign-in that aren't the desk. The desk stays closed to them, because they have no role. Delete the key in Cloudflare, make a new one, and look over the list.
 
 ## For developers
 
 - `src/roles.ts` has the parts of the desk, which address belongs to which part, and what a role's levels mean. An address that belongs to none is closed to everyone who doesn't open everything. `src/index.ts` checks it before any staff page runs.
-- `src/accounts.ts` keeps `staff_accounts` and `staff_roles` in the database (migration 0027). `src/signin-list.ts` is the only code that talks to Cloudflare's API.
+- `src/accounts.ts` keeps `staff_accounts` and `staff_roles` in the database (migration 0027), and `signin_list_turn`, which lets one change to Cloudflare's list go at a time. `src/signin-list.ts` is the only code that talks to Cloudflare's API.
 - A new page on the desk needs a line in `DESK_PAGES` or `BOARD_PAGES`, and a place in `PAGES` in `scripts/screenshots.ts`. `test/accounts.test.ts` then opens it with every role, and fails if a page links to one the role can't open.
 - Hiding a link isn't enough. If a page shows something from another part, such as a request on the map, leave it out of the query for people who can't open that part.

@@ -329,7 +329,7 @@ test('a records request is written down, changed, and taken off the log', async 
 test('a request sorted as something else stays off the log', async () => {
   const env = envWithDb();
   const db = env.DB!;
-  const { id } = await createRequest(db, pack, { kind: 'records', title: 'Insurance policies', body: 'May I see them?', urgency: 'routine' });
+  const { id } = (await createRequest(db, pack, { kind: 'records', title: 'Insurance policies', body: 'May I see them?', urgency: 'routine' }))!;
   const sortAs = (kind: Kind) => applyStaffAction(db, pack, id, staff, { action: 'sort', kind, urgency: 'routine', partId: '' });
   const row = readRecords(pack, now, (k) => REQUEST[k as keyof typeof REQUEST], () => []).row!;
   assert.equal(await sortAs('question'), null);

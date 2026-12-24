@@ -10,7 +10,7 @@ import type { ListState, SignInList } from './signin-list.ts';
 import type { Pack } from './types.ts';
 import { listedUser, requestsList, staffList } from './access.ts';
 import {
-  accessChanges, accountFor, accountProblems, addAccount, addRole, breaksPromise, calendarLinks, changeAccount, deleteRole, endAccount, getAccount, getRole, listAccounts, listRoles, noteListed, readAccount, readRole,
+  accessChanges, accountFor, accountProblems, addAccount, addRole, breaksPromise, calendarLinks, changeAccount, deleteRole, endAccount, getAccount, getRole, inTurn, listAccounts, listRoles, noteListed, readAccount, readRole,
   roleOf, roleProblems, saveRole, STALE_ACCOUNT, type AccountRow, type AccountText, type Role,
 } from './accounts.ts';
 import { today } from './clocks.ts';
@@ -73,10 +73,11 @@ export async function staffAccountRoutes(
     if (named) problems.push(`${email} has access already: it's named in the site's settings in Cloudflare and opens ${named.requestsOnly ? 'requests' : 'everything'}. Change it there.`);
     else problems.push(...[await breaksPromise(db, manager, email, role.access)].filter((x) => x !== null));
     if (problems.length) return http.page(addPage(ctx, roles, typed, problems), 422);
-    const id = await addAccount(db, typed, role, user.who, now);
+    const id = await addAccount(db, typed, role, user.who, manager, now);
     if (id === null) {
       const has = await accountFor(db, email);
-      return http.redirect(has ? `${ACCOUNTS}/${has.id}?did=already` : ACCOUNTS);
+      if (has) return http.redirect(`${ACCOUNTS}/${has.id}?did=already`);
+      return http.page(addPage(ctx, roles, typed, [(await breaksPromise(db, manager, email, role.access)) || STALE_ACCOUNT]), 409);
     }
     return http.redirect(`${ACCOUNTS}/${id}?did=${list && (await putOn(db, list, { id, email }, user.who, now)) ? 'added-not-listed' : 'added'}`);
   }
@@ -104,16 +105,17 @@ export async function staffAccountRoutes(
       await endAccount(db, a, user.who, now);
       // Someone the settings name still needs to sign in, and someone who was on the list before the app
       // put them there may be there for another reason.
-      const problem = list && a.listed && !named ? await takeOff(db, list, a, user.who, now) : null;
+      const problem = list && !named ? await takeOff(db, list, a, user.who, now, true) : null;
       return http.redirect(`${here}?did=${problem ? 'ended-still-listed' : 'ended'}`);
     }
     if (action !== 'save') return http.refused(400, 'Unknown action.');
     const typed: AccountText = { ...readAccount(form!), email: a.email };
     const problems = accountProblems(typed, roles);
     const role = roles.find((r) => r.id === typed.role);
-    if (role && !named) problems.push(...[await breaksPromise(db, manager, a.email, role.access)].filter((x) => x !== null));
+    if (role) problems.push(...[await breaksPromise(db, manager, a.email, role.access)].filter((x) => x !== null));
     if (problems.length) return page(problems, typed, 422);
-    return (await changeAccount(db, a, typed, role!, Number(form!.get('seen')), user.who, now)) ? http.redirect(`${here}?did=saved`) : page([STALE_ACCOUNT], null, 409);
+    if (await changeAccount(db, a, typed, role!, Number(form!.get('seen')), user.who, manager, now)) return http.redirect(`${here}?did=saved`);
+    return page([(await breaksPromise(db, manager, a.email, role!.access)) || STALE_ACCOUNT], null, 409);
   }
 
   const which = ROLE.exec(path)?.[1];
@@ -131,23 +133,32 @@ export async function staffAccountRoutes(
   if (role && manager && (await holds(db, manager, role))) problems.push(...[await breaksPromise(db, manager, manager.trim().toLowerCase(), typed.access)].filter((x) => x !== null));
   if (problems.length) return http.page(rolePage(ctx, role, typed, problems), 422);
   if (!role) return http.redirect(`${ACCOUNTS}/roles/${await addRole(db, typed, user.who, now)}?did=role-added`);
-  return (await saveRole(db, role, typed, Number(form!.get('seen')), user.who, now)) ? http.redirect(`${ACCOUNTS}/roles/${role.id}?did=role-saved`) : http.page(rolePage(ctx, (await getRole(db, role.id)) ?? role, null, [STALE_ACCOUNT]), 409);
+  return (await saveRole(db, role, typed, Number(form!.get('seen')), user.who, manager, now)) ? http.redirect(`${ACCOUNTS}/roles/${role.id}?did=role-saved`) : http.page(rolePage(ctx, (await getRole(db, role.id)) ?? role, null, [STALE_ACCOUNT]), 409);
 }
 
 const holds = async (db: Database, email: string, role: Role) => (await accountFor(db, email.trim().toLowerCase()))?.role === role.id;
 
 /** Puts someone on the sign-in list. Returns what went wrong, or null. */
 async function putOn(db: Database, list: SignInList, a: Pick<AccountRow, 'id' | 'email'>, actor: string, now: Date): Promise<string | null> {
-  const done = await list.add(a.email);
-  if (typeof done === 'object') return done.problem;
-  if (done === 'done') await noteListed(db, a.id, true, a.email, actor, now);
-  return null;
+  const done = await inTurn(db, async () => {
+    // Someone may have taken their access away while this waited for its turn.
+    if ((await getAccount(db, a.id))?.ended_at) return null;
+    const added = await list.add(a.email);
+    if (added === 'done') await noteListed(db, a.id, true, a.email, actor, now);
+    return added;
+  });
+  return done && typeof done === 'object' ? done.problem : null;
 }
 
-/** Takes someone off the sign-in list. Returns what went wrong, or null. */
-async function takeOff(db: Database, list: SignInList, a: Pick<AccountRow, 'id' | 'email'>, actor: string, now: Date): Promise<string | null> {
-  const done = await list.remove(a.email);
-  if (typeof done === 'object') return done.problem;
-  await noteListed(db, a.id, false, done === 'done' ? a.email : '', actor, now);
-  return null;
+/** Takes someone off the sign-in list, or only if the app put them there. Returns what went wrong, or null. */
+async function takeOff(db: Database, list: SignInList, a: Pick<AccountRow, 'id' | 'email'>, actor: string, now: Date, onlyOurs = false): Promise<string | null> {
+  const done = await inTurn(db, async () => {
+    // As it is now: someone may have been put on the list, or given their access back, while this waited for its turn.
+    const fresh = await getAccount(db, a.id);
+    if (!fresh?.ended_at || (onlyOurs && !fresh.listed)) return null;
+    const removed = await list.remove(a.email);
+    if (typeof removed !== 'object') await noteListed(db, a.id, false, removed === 'done' ? a.email : '', actor, now);
+    return removed;
+  });
+  return done && typeof done === 'object' ? done.problem : null;
 }

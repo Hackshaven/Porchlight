@@ -10,8 +10,11 @@ export interface SignInListEnv {
   ACCESS_POLICY_TOKEN?: string;
 }
 
-/** Who is on it, or why that isn't known. */
-export type ListState = { emails: string[]; wider: boolean } | { problem: string };
+/**
+ * Who is on it, or why that isn't known. `out` holds the addresses it names and keeps out. `wider` means it
+ * also lets in people by other rules, and `stricter` that it asks for more than being on it.
+ */
+export type ListState = { emails: string[]; out: string[]; wider: boolean; stricter: boolean } | { problem: string };
 export type ListChange = 'done' | 'already' | { problem: string };
 
 type Rule = Record<string, unknown>;
@@ -20,6 +23,7 @@ interface Policy {
   decision: string;
   include: Rule[];
   exclude?: Rule[];
+  require?: Rule[];
   [setting: string]: unknown;
 }
 
@@ -82,7 +86,8 @@ export class SignInList {
     const p = await this.policy();
     if ('problem' in p) return p as { problem: string };
     const emails = named(p.include);
-    return { emails: [...new Set(emails)], wider: emails.length < p.include.length };
+    const out = named(p.exclude);
+    return { emails: [...new Set(emails)], out, wider: emails.length < p.include.length, stricter: out.length < (p.exclude || []).length || Boolean(p.require?.length) };
   }
 
   private async save(p: Policy, include: Rule[]): Promise<Policy | { problem: string }> {

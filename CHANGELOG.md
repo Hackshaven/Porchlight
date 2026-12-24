@@ -29,7 +29,7 @@ New since the last commit before it, for anyone already running Porchlight from 
 - **The version** a site runs is at the foot of every staff page.
 - Browsers are told to use only `https` for the site (`Strict-Transport-Security`, one year).
 
-Migration 0025 adds one table, for the suggestions. Migration 0026 adds two, for the announcements and the residents' dates. Migration 0027 adds two, for accounts and roles.
+Migration 0025 adds one table, for the suggestions. Migration 0026 adds two, for the announcements and the residents' dates. Migration 0027 adds three, for accounts and roles.
 
 **To do:** nothing, if your pack has a `lawPack` that exists. Everyone in `STAFF_EMAILS` and `REQUEST_STAFF_EMAILS` keeps what they had. Four new things are off until you turn them on:
 

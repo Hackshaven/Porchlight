@@ -56,12 +56,17 @@ const dayText = (ctx: AccountsContext, at: string) => showDate(dayOf(timeZoneOf(
 const people = (n: number) => (n === 1 ? '1 person' : `${n} people`);
 const nameOf = (a: Pick<AccountRow, 'name' | 'email'>) => a.name || a.email;
 
+const onList = (list: ListState | null, email: string) => Boolean(list && 'emails' in list && list.emails.includes(email));
+
 /** Whether Cloudflare lets this address sign in, or null when that isn't known. */
 function canSignIn(list: ListState | null, email: string): boolean | null {
   if (!list || 'problem' in list) return null;
-  return list.emails.includes(email) || (list.wider ? null : false);
+  if (list.out.includes(email)) return false;
+  if (list.emails.includes(email)) return list.stricter ? null : true;
+  return list.wider ? null : false;
 }
 
+const STRICTER = "The list also asks for more than an address, or keeps some people out by a rule. This page doesn't check those: look at them in Cloudflare.";
 const BY_HAND = 'In Cloudflare, open Zero Trust, then Access controls, then Policies. Open the policy that lets staff in';
 
 const CHANGES: Record<string, string> = {
@@ -103,20 +108,21 @@ export function accountsPage(ctx: AccountsContext, v: AccountsView): string {
 <span class="tags">${named.has(a.email) ? '<span class="badge owner">Named in the settings</span>' : cant(a.email)}<span class="badge">${e(role.get(a.role)?.name || 'No role')}</span></span></li>`;
   const keeper = (u: DeskUser) => `<li><div><strong>${e(u.who)}${you(u.who)}</strong><small>Named in the site's settings</small></div><span class="tags">${cant(u.who)}<span class="badge">${u.requestsOnly ? 'Requests only' : 'Everything'}</span></span></li>`;
 
-  const strangers = v.list && 'emails' in v.list ? v.list.emails.filter((email) => !named.has(email) && !now.some((a) => a.email === email)) : [];
+  const known = v.list && 'emails' in v.list ? v.list : null;
+  const strangers = known ? known.emails.filter((email) => !known.out.includes(email) && !named.has(email) && !now.some((a) => a.email === email)) : [];
   const list = !v.list
     ? `<p>Adding someone here takes one more step: they also have to be on Cloudflare's sign-in list. ${BY_HAND}, and add their address there. Each person's page says what's left to do.</p>
 <p>The site can do that step itself, with a key that opens that one list. <a href="${GUIDE}">The guide says how.</a></p>`
     : 'problem' in v.list
       ? `<p class="callout"><strong>The list couldn't be read.</strong> ${e(v.list.problem)}</p><p>Roles still work. Until the list answers, this page can't say who is able to sign in.</p>`
       : `<p>Cloudflare checks who someone is before the site opens. This page keeps that list in step: it adds people when you add them here, and takes off the ones it added when you take their access away.</p>
-${strangers.length ? `<p>These addresses can sign in and have no role, so the staff desk is closed to them: ${strangers.map((s) => `<strong>${e(s)}</strong>`).join(', ')}. Give them a role, or take them off the list in Cloudflare.</p>` : ''}${v.list.wider ? '<p>The list also has rules that aren\'t single addresses, such as a whole domain. Change those in Cloudflare.</p>' : ''}`;
+${strangers.length ? `<p>These addresses can sign in and have no role, so the staff desk is closed to them: ${strangers.map((s) => `<strong>${e(s)}</strong>`).join(', ')}. Give them a role, or take them off the list in Cloudflare.</p>` : ''}${v.list.wider ? '<p>The list also has rules that aren\'t single addresses, such as a whole domain. Change those in Cloudflare.</p>' : ''}${v.list.stricter ? `<p>${STRICTER}</p>` : ''}`;
 
   const inner = `<p>Who gets onto the staff desk, and what each person can do there. Residents have their own sign-in and aren't on this page.</p>
 <section aria-labelledby="h-people"><div class="titlebar"><h2 id="h-people">People</h2>${canAct ? `<p><a class="btn" href="${ACCOUNTS}/new">Add someone</a></p>` : ''}</div>
 <ul class="items">${v.listed.map(keeper).join('')}${now.map(person).join('')}</ul>
 <p class="meta">The people named in the site's settings can't be changed here, so nobody can lock them out. To change one, edit the site's settings in Cloudflare.</p>
-${past.length ? `<details><summary>No longer have access (${past.length})</summary><ul class="items">${past.map((a) => `<li><div><a href="${ACCOUNTS}/${a.id}">${e(nameOf(a))}</a><small>${e([a.name ? a.email : '', `until ${dayText(ctx, a.ended_at!)}`].filter(Boolean).join(' · '))}</small></div><span class="tags">${canSignIn(v.list, a.email) && a.listed ? '<span class="badge owner">Still on the sign-in list</span>' : ''}</span></li>`).join('')}</ul></details>` : ''}</section>
+${past.length ? `<details><summary>No longer have access (${past.length})</summary><ul class="items">${past.map((a) => `<li><div><a href="${ACCOUNTS}/${a.id}">${e(nameOf(a))}</a><small>${e([a.name ? a.email : '', `until ${dayText(ctx, a.ended_at!)}`].filter(Boolean).join(' · '))}</small></div><span class="tags">${onList(v.list, a.email) && a.listed ? '<span class="badge owner">Still on the sign-in list</span>' : ''}</span></li>`).join('')}</ul></details>` : ''}</section>
 <section aria-labelledby="h-roles"><div class="titlebar"><h2 id="h-roles">Roles</h2>${canAct ? `<p><a class="btn outline" href="${ACCOUNTS}/roles/new">Add a role</a></p>` : ''}</div>
 <p>A role says what someone opens. Change a role, and it changes for everyone who has it.</p>
 <ul class="items">${v.roles.map((r) => `<li><div><a href="${ACCOUNTS}/roles/${e(r.id)}">${e(r.name)}</a><p style="margin:0">${e(accessWords(r.access, on))}</p>${r.about ? `<small>${e(r.about)}</small>` : ''}</div><span class="tags"><span class="badge${r.people ? '' : ' ask'}">${r.people ? people(r.people) : 'Nobody'}</span></span></li>`).join('')}</ul></section>
@@ -174,7 +180,9 @@ function signInCard(ctx: AccountsContext, v: AccountView): string {
     inner = list.emails.includes(a.email)
       ? `<p><strong>Still on Cloudflare's sign-in list.</strong> ${a.listed ? "It couldn't be changed when their access was taken away." : 'They were on it before they were added here, so it was left as it was.'} The staff desk is closed to them either way.</p>${canAct && !v.named ? button(here, 'unlist', 'Take them off the list') : ''}`
       : "<p>They aren't on Cloudflare's sign-in list.</p>";
-  } else if (list.emails.includes(a.email)) inner = '<p>They\'re on Cloudflare\'s sign-in list, so they can sign in.</p>';
+  } else if (list.out.includes(a.email)) {
+    inner = `<p><strong>They can't sign in.</strong> Cloudflare's list has this address under "Exclude", which keeps it out. ${BY_HAND}, and take it off there.</p>`;
+  } else if (onList(list, a.email)) inner = `<p>They're on Cloudflare's sign-in list${list.stricter ? `. ${STRICTER}` : ', so they can sign in.'}</p>`;
   else inner = `<p><strong>${can === null ? 'Not on Cloudflare\'s sign-in list by name.' : 'They can\'t sign in yet.'}</strong> ${can === null ? 'The list has wider rules that may let them in, such as a whole domain.' : "They aren't on Cloudflare's sign-in list."}</p>${canAct ? button(here, 'list', 'Put them on the list', can === null ? 'outline' : '') : ''}`;
   return `<section class="card" aria-labelledby="h-signin"><h2 id="h-signin" style="font-size:21px">Signing in</h2>${inner}</section>`;
 }
