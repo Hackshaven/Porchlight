@@ -7,11 +7,12 @@ import { addMonths, dayLabel, dollars, monthLabel } from './findings.ts';
 import { historyList, linkList, problemsBox, shell, type BoardContext } from './pages-board.ts';
 import type { ChangeRow } from './board.ts';
 import {
-  AT_END, CONTRACT_FIELDS, contractGaps, contractGroups, contractLabel, contractName, COST_PER, costWords, limitOf, PAPER, valuesOf, yearlyCents,
-  type ContractGroup, type ContractKey, type ContractValues, type ContractView, type VendorContract,
+  AT_END, CONTRACT_FIELDS, contractGaps, contractGroups, contractLabel, contractName, COST_PER, costWords, limitOf, PAPER, startOf, startWords, valuesOf, yearlyCents,
+  type ContractGroup, type ContractKey, type ContractValues, type ContractView, type PriceHistory, type PricePoint, type VendorContract,
 } from './contracts.ts';
 
 export const CONTRACTS = '/desk/board/contracts';
+export const PRICES = `${CONTRACTS}/prices`;
 export const contractHref = (id: number) => `${CONTRACTS}/${id}`;
 
 const STYLE = `
@@ -50,10 +51,13 @@ const STYLE = `
 .board-main table td.when,.board-main table td.cost{min-width:150px}
 .unknown-value{color:var(--muted);font-style:italic}
 .gaps li+li{margin-top:8px}
-.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:16px;align-items:end}
-.stack fieldset{border:0;margin:0;padding:0}
-.stack legend{font-family:var(--display);color:var(--brand);font-size:20px;padding:0;margin:8px 0 12px}
-.stack fieldset>div+div{margin-top:16px}
+.board-main table.prices :is(th,td){vertical-align:baseline}
+.board-main table.prices td.when{width:30%;min-width:0}
+.board-main table.prices td.cost{width:42%;min-width:0}
+.board-main table.prices tr>:last-child{padding-right:0}
+.prices .size{display:block;height:10px;max-width:280px;margin:6px 0 4px}
+.prices .size i{display:block;height:100%;box-sizing:border-box;min-width:3px;border-radius:0 4px 4px 0;background:var(--brand)}
+.prices .size i.upcoming{background:var(--tint);border:2px solid var(--brand)}
 `;
 
 const unknown = '<span class="unknown-value">Unknown</span>';
@@ -92,13 +96,15 @@ interface Bar {
 function barOf(v: ContractView, first: string): Bar | null {
   const c = v.contract;
   const open = c.at_end === 'open' && !c.ends_on;
-  const from = c.starts_on ? place(first, c.starts_on) : 0;
+  const start = startOf(c);
+  const from = start ? place(first, start) : 0;
   // One that something else took over from stops where that starts.
-  const stop = c.ends_on ? place(first, c.ends_on, true) : v.next?.starts_on ? place(first, v.next.starts_on) : 100;
+  const then = v.next && startOf(v.next);
+  const stop = c.ends_on ? place(first, c.ends_on, true) : then ? place(first, then) : 100;
   if (stop <= 0 || from >= 100) return null;
   const isUnknown = !c.ends_on && !open;
   const label = c.ends_on ? `${v.phase === 'ended' ? 'Ended' : 'Ends'} ${shortDay(c.ends_on)}` : open ? 'No end date' : 'End not known';
-  const classes = [open ? 'open' : '', from < 0 || !c.starts_on ? 'before' : '', stop > 100 ? 'after' : ''].filter(Boolean);
+  const classes = [open ? 'open' : '', from < 0 || !start ? 'before' : '', stop > 100 ? 'after' : ''].filter(Boolean);
   return { view: v, from: Math.max(0, from), to: Math.min(100, stop), kind: isUnknown ? 'unknown' : v.phase, classes, label };
 }
 
@@ -107,7 +113,7 @@ function barWords(v: ContractView): string {
   const c = v.contract;
   return [
     c.vendor,
-    c.starts_on ? `starts ${dayLabel(c.starts_on)}` : '',
+    c.starts_on ? `starts ${dayLabel(c.starts_on)}` : startWords(c),
     c.ends_on ? `ends ${dayLabel(c.ends_on)}` : c.at_end === 'open' ? 'no end date' : 'end not known',
     v.noticeBy ? `last day to give notice ${dayLabel(v.noticeBy)}` : '',
   ].filter(Boolean).join(', ');
@@ -124,7 +130,7 @@ function timeline(groups: ContractGroup[], today: string): string {
     if (!bars.length) {
       // Too far back or ahead to draw, so the row says when instead.
       const c = g.views[g.views.length - 1].contract;
-      const when = c.ends_on && c.ends_on < today ? `<span class="beside off" style="left:0;top:10px">← Ended ${e(shortDay(c.ends_on))}</span>` : `<span class="beside off" style="right:0;top:10px">Starts ${e(shortDay(c.starts_on!))} →</span>`;
+      const when = c.ends_on && c.ends_on < today ? `<span class="beside off" style="left:0;top:10px">← Ended ${e(shortDay(c.ends_on))}</span>` : `<span class="beside off" style="right:0;top:10px">Starts ${e(c.starts_on ? shortDay(c.starts_on) : `in ${c.price_year}`)} →</span>`;
       return row(g.service, c.vendor, when, 1);
     }
     // Two that run at the same time go one under the other.
@@ -170,7 +176,7 @@ function endsCell(v: ContractView): string {
   const then = c.at_end === 'renews' ? 'Renews by itself' : c.at_end === 'ends' ? 'Needs a new agreement to go on' : '';
   if (c.ends_on) {
     const label = `${v.phase === 'ended' ? 'Ended ' : ''}${dayLabel(c.ends_on)}`;
-    return `${e(label)}${under(v.phase === 'upcoming' ? `Starts ${dayLabel(c.starts_on!)}` : '')}${under(then || "What happens then isn't known")}`;
+    return `${e(label)}${under(v.phase === 'upcoming' ? (c.starts_on ? `Starts ${dayLabel(c.starts_on)}` : `Starts in ${c.price_year}`) : '')}${under(then || "What happens then isn't known")}`;
   }
   return c.at_end === 'open' ? `No end date${under('Runs until someone ends it')}` : `${unknown}${under(then)}`;
 }
@@ -189,7 +195,7 @@ function noticeCell(v: ContractView, today: string): string {
 function costCell(c: VendorContract): string {
   const words = costWords(c);
   const year = c.cost_per === 'month' || c.cost_per === 'quarter' ? yearlyCents(c) : null;
-  return `${words ? e(words) : unknown}${year === null ? '' : under(`${dollars(year)} a year`)}${under(c.cost_note || '')}`;
+  return `${words ? e(words) : unknown}${year === null ? '' : under(`${dollars(year)} a year`)}${under(c.price_year ? `The price for ${c.price_year}` : '')}${under(c.cost_note || '')}`;
 }
 
 const paperBadge = (c: VendorContract) => `<span class="badge${c.paper === 'signed' ? '' : c.paper === 'unsigned' ? ' waiting' : ' cat'}">${{ signed: 'Signed copy', unsigned: 'Not signed', none: 'Nothing' }[c.paper]}</span>`;
@@ -215,7 +221,7 @@ function yearLine(views: ContractView[]): string {
 
 export function contractsPage(pack: Pack, ctx: BoardContext, views: ContractView[]): string {
   const add = ctx.canAct ? `<a class="btn" href="${CONTRACTS}/new">Add a contract</a>` : '';
-  const actions = `<div class="titlebar"><h1>Contracts</h1><div class="actions">${add}${views.length ? `<a class="btn outline" href="${CONTRACTS}.csv">Download as a spreadsheet</a>` : ''}</div></div>`;
+  const actions = `<div class="titlebar"><h1>Contracts</h1><div class="actions">${add}${views.length ? `<a class="btn outline" href="${PRICES}">Price history</a><a class="btn outline" href="${CONTRACTS}.csv">Download as a spreadsheet</a>` : ''}</div></div>`;
   const off = `<p><a href="${CONTRACTS}?show=archived">Archived contracts</a></p>`;
   if (!views.length) {
     return shell(pack, ctx, CONTRACTS, 'Contracts', `${actions}<p>Add each vendor contract to see what ends when, how much notice it takes and what it costs. Leave out what you don't know yet. It shows as unknown until someone finds it.</p>${off}`, STYLE);
@@ -231,7 +237,7 @@ export function contractsPage(pack: Pack, ctx: BoardContext, views: ContractView
   const earlier = ordered.filter((v) => !live.includes(v));
   const gaps = contractGaps(ordered);
   const inner = `${actions}
-<p>${views.length} contract${views.length === 1 ? '' : 's'}.${e(yearLine(views))}</p>
+<p>${live.length} contract${live.length === 1 ? '' : 's'}${earlier.length ? `, and ${earlier.length} earlier one${earlier.length === 1 ? '' : 's'}` : ''}.${e(yearLine(views))}</p>
 ${cards}
 <section aria-labelledby="h-when"><h2 id="h-when">What ends when</h2>${timeline(groups, ctx.today)}</section>
 <section aria-labelledby="h-all"><h2 id="h-all">Each contract</h2>${table(live, ctx.today, 'Contracts, the soonest date to act on first')}
@@ -239,6 +245,53 @@ ${earlier.length ? `<details><summary>Earlier contracts (${earlier.length})</sum
 ${gaps.length ? `<section class="card" aria-labelledby="h-gaps"><h2 id="h-gaps">What we don't have yet</h2><p>Ask the manager or the vendor for these.</p><ul class="gaps">${gaps.map((g) => `<li><strong>${e(g.what)}:</strong> ${e(g.names.join('; '))}</li>`).join('')}</ul></section>` : ''}
 ${off}`;
   return shell(pack, ctx, CONTRACTS, 'Contracts', inner, STYLE);
+}
+
+// What each thing has cost over the years.
+
+/** "4%" or "0.6%", and whole numbers from 10 up. */
+const percent = (n: number) => `${Math.abs(n) >= 10 ? Math.round(Math.abs(n)) : Number(Math.abs(n).toFixed(1))}%`;
+
+/** How a price differs from the last one known. `above` is the row before it, which needs no name. */
+function changeCell({ change }: PricePoint, above: PricePoint | undefined): string {
+  if (!change) return '';
+  const than = change.from === above || !change.from.when ? '' : ` ${change.cents ? 'than' : 'as'} ${change.from.when}`;
+  if (!change.cents) return `The same${under(than.trim())}`;
+  return `${change.cents > 0 ? 'Up' : 'Down'} ${percent(change.percent)}${under(`${dollars(Math.abs(change.cents))} a year ${change.cents > 0 ? 'more' : 'less'}${than}`)}`;
+}
+
+/** The prices of one thing as a table. `here` is the contract whose page it's on. */
+function priceTable(h: PriceHistory, here?: number): string {
+  const most = Math.max(...h.points.map((p) => p.yearly ?? 0));
+  const rows = h.points.map((p, i) => {
+    const c = p.view.contract;
+    const when = e(p.when || 'No date');
+    const name = c.id === here ? `<strong>${when}</strong>` : `<a href="${contractHref(c.id)}">${when}<span class="sr">: ${e(c.service)} with ${e(c.vendor)}</span></a>`;
+    const words = costWords(c);
+    // A bar as long as the price for a year, against the highest one here.
+    const size = p.yearly && most ? `<span class="size" aria-hidden="true"><i${p.view.phase === 'upcoming' ? ' class="upcoming"' : ''} style="width:${pct((p.yearly / most) * 100)}"></i></span>` : '';
+    const year = p.yearly !== null && (c.cost_per === 'month' || c.cost_per === 'quarter') ? under(`${dollars(p.yearly)} a year`) : '';
+    return `<tr><td class="when">${name}${under(c.vendor)}${under(p.view.phase === 'upcoming' ? "Hasn't started" : '')}</td><td class="cost">${words ? e(words) : unknown}${year}${size}${under(c.cost_note || '')}</td>${most ? `<td>${changeCell(p, h.points[i - 1])}</td>` : ''}</tr>`;
+  }).join('');
+  return `<div class="table-wrap"><table class="prices"><caption class="sr">${e(`${h.service} prices, oldest first`)}</caption><thead><tr><th scope="col">When</th><th scope="col">Price</th>${most ? '<th scope="col">Change</th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+function overallLine({ overall }: PriceHistory): string {
+  if (!overall) return '';
+  const { first, last } = overall;
+  const words = Math.abs(overall.percent) < 0.05 ? 'the same' : `${overall.percent > 0 ? 'up' : 'down'} ${percent(overall.percent)}, or about ${percent(overall.perYear)} a year`;
+  return `<p>${e(`From ${dollars(first.yearly!)} a year (${first.when}) to ${dollars(last.yearly!)} (${last.when}): ${words}.`)}</p>`;
+}
+
+export function pricesPage(pack: Pack, ctx: BoardContext, histories: PriceHistory[]): string {
+  const [several, single] = [histories.filter((h) => h.points.length > 1), histories.filter((h) => h.points.length === 1)];
+  const inner = `<p class="label"><a href="${CONTRACTS}">Contracts</a></p><h1>Price history</h1>
+${several.length
+    ? `<p>What each thing has cost from one contract to the next, oldest first. A contract can cover more or less than the one before it, so open it and read its notes before you compare.</p>`
+    : `<p>Nothing here has two contracts to compare yet. Add last year's under the same name as this year's, and both prices show here.</p>`}
+${several.map((h, i) => `<section aria-labelledby="h-p${i}"><h2 id="h-p${i}">${e(h.service)}</h2>${overallLine(h)}${priceTable(h)}</section>`).join('\n')}
+${single.length ? `<p class="meta">${e(`With one contract so far: ${single.map((h) => h.service).join(', ')}.`)}</p>` : ''}`;
+  return shell(pack, ctx, CONTRACTS, 'Price history', inner, STYLE);
 }
 
 export function archivedContractsPage(pack: Pack, ctx: BoardContext, views: ContractView[]): string {
@@ -271,6 +324,7 @@ ${menu('at_end', AT_END, 'Unknown')}
 ${input('notice_days', 'How many days ahead someone has to say so to end it, such as 30.', ' inputmode="numeric"')}
 ${input('notice', 'In the contract\'s words, such as "in writing, by certified mail".')}</fieldset>
 <fieldset><legend>What it costs</legend><div class="two">${input('cost', '', ' inputmode="decimal"')}${menu('cost_per', COST_PER, 'Unknown')}</div>
+${input('price_year', 'Only when the dates above aren\'t known, such as 2027. It keeps older prices in order.', ' inputmode="numeric"')}
 ${input('cost_note', 'Such as hourly rates, or how it is split.')}
 ${input('budget_line', 'The number or name of each line that pays for it in the manager\'s financial report, with commas between them.')}</fieldset>
 <fieldset><legend>The paperwork</legend>${menu('paper', PAPER, null)}
@@ -287,7 +341,7 @@ ${after ? `<p class="callout">${e(after)}</p>` : ''}${contractForm(values, names
   return shell(pack, ctx, CONTRACTS, 'Add a contract', inner, STYLE);
 }
 
-export function contractPage(pack: Pack, ctx: BoardContext, v: ContractView, changes: ChangeRow[], names: ContractNames, options: { problems?: string[]; values?: ContractValues; saved?: boolean; wholeHistory?: boolean } = {}): string {
+export function contractPage(pack: Pack, ctx: BoardContext, v: ContractView, changes: ChangeRow[], names: ContractNames, prices: PriceHistory | undefined, options: { problems?: string[]; values?: ContractValues; saved?: boolean; wholeHistory?: boolean } = {}): string {
   const { problems = [], values, saved, wholeHistory } = options;
   const c = v.contract;
   const here = contractHref(c.id);
@@ -301,7 +355,7 @@ export function contractPage(pack: Pack, ctx: BoardContext, v: ContractView, cha
     fact('Budget lines', e(c.budget_line || '')),
     fact('The copy we have', e(PAPER[c.paper])),
     fact('Documents', c.links ? linkList(c.links) : ''),
-    fact('What comes after', v.next ? `<a href="${contractHref(v.next.id)}">${e(v.next.vendor)}${v.next.starts_on ? `, from ${e(dayLabel(v.next.starts_on))}` : ''}</a>` : ''),
+    fact('What comes after', v.next ? `<a href="${contractHref(v.next.id)}">${e(v.next.vendor)}${startWords(v.next) ? `, ${e(startWords(v.next))}` : ''}</a>` : ''),
     fact('Notes', e(c.note || '')),
   ].join('');
   const edit = ctx.canAct
@@ -316,6 +370,7 @@ export function contractPage(pack: Pack, ctx: BoardContext, v: ContractView, cha
 ${c.archived ? '<p class="callout">This contract is archived.</p>' : ''}${saved ? '<p role="status" class="callout">Saved.</p>' : ''}
 ${v.look && !c.archived ? `<p class="callout"><strong>${e(v.look.label)}.</strong> ${e(v.look.text)}</p>` : ''}
 <section class="card"><dl class="facts contract-facts">${facts}</dl></section>
+${prices && prices.points.length > 1 ? `<section aria-labelledby="h-prices"><h2 id="h-prices">Price over the years</h2>${overallLine(prices)}${priceTable(prices, c.id)}<p><a href="${PRICES}">Price history of every contract</a></p></section>` : ''}
 ${edit}<div class="actions">${next}${archive}</div>
 <section aria-labelledby="h-hist"><h2 id="h-hist">History</h2>${historyList(pack, changes, wholeHistory ? null : `${here}?history=all#h-hist`, contractLabel)}</section>`;
   return shell(pack, ctx, CONTRACTS, contractName(v), inner, `${STYLE}.contract-facts dd small{display:block;color:var(--muted)}`);

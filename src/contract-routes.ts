@@ -7,8 +7,8 @@ import type { BoardHttp } from './board-routes.ts';
 import type { BoardContext } from './pages-board.ts';
 import { changesFor, STALE_EDIT } from './board.ts';
 import { dueDate } from './clocks.ts';
-import { addContract, archiveContract, contractsCsv, contractGroups, contractViews, getContract, listContracts, readContract, updateContract, valuesOf } from './contracts.ts';
-import { archivedContractsPage, contractHref, contractPage, CONTRACTS, contractsPage, emptyValues, newContractPage, type ContractNames } from './pages-contracts.ts';
+import { addContract, archiveContract, contractsCsv, contractGroups, contractViews, getContract, listContracts, priceHistory, readContract, updateContract, valuesOf } from './contracts.ts';
+import { archivedContractsPage, contractHref, contractPage, CONTRACTS, contractsPage, emptyValues, newContractPage, PRICES, pricesPage, type ContractNames } from './pages-contracts.ts';
 
 export async function contractRoutes(form: FormData | null, url: URL, path: string, db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, now: Date): Promise<Response | null> {
   if (path === CONTRACTS || path === `${CONTRACTS}.csv`) {
@@ -17,6 +17,10 @@ export async function contractRoutes(form: FormData | null, url: URL, path: stri
     const views = contractViews(await listContracts(db, archived), ctx.today);
     if (path !== CONTRACTS) return http.download(contractsCsv(contractGroups(views, ctx.today).flatMap((g) => g.views)), `contracts-${ctx.today}.csv`, 'text/csv; charset=utf-8');
     return http.page(archived ? archivedContractsPage(pack, ctx, views) : contractsPage(pack, ctx, views));
+  }
+  if (path === PRICES) {
+    if (form) return http.refused(405, 'Nothing to send here.');
+    return http.page(pricesPage(pack, ctx, priceHistory(contractViews(await listContracts(db), ctx.today))));
   }
   if (!path.startsWith(`${CONTRACTS}/`)) return null;
   const live = await listContracts(db);
@@ -32,19 +36,21 @@ export async function contractRoutes(form: FormData | null, url: URL, path: stri
     const before = live.find((c) => String(c.id) === url.searchParams.get('after'));
     if (!before) return http.page(newContractPage(pack, ctx, emptyValues(), names));
     // The next one starts where the last ends, with the same terms to check. Its price and paperwork are its own.
-    const values = { ...valuesOf(before), starts_on: before.ends_on ? dueDate(before.ends_on, 1, 'calendar') : '', ends_on: '', cost: '', cost_per: '', cost_note: '', paper: 'none', links: '', note: '' };
+    const values = { ...valuesOf(before), starts_on: before.ends_on ? dueDate(before.ends_on, 1, 'calendar') : '', ends_on: '', cost: '', cost_per: '', price_year: before.price_year && !before.ends_on ? String(before.price_year + 1) : '', cost_note: '', paper: 'none', links: '', note: '' };
     return http.page(newContractPage(pack, ctx, values, names, [], `This starts with what the ${before.service} contract with ${before.vendor} says. Check each part against the new one.`));
   }
 
   const id = /^[1-9]\d{0,9}$/.exec(path.slice(CONTRACTS.length + 1));
   const contract = id && (await getContract(db, Number(id[0])));
   if (!contract) return http.notFound();
-  const show = async (options: Parameters<typeof contractPage>[5], status = 200) => {
+  const show = async (options: Parameters<typeof contractPage>[6], status = 200) => {
     const whole = url.searchParams.get('history') === 'all';
     const fresh = (await getContract(db, contract.id))!;
     const around = [...(await listContracts(db)).filter((c) => c.id !== fresh.id), fresh];
-    const view = contractViews(around, ctx.today).find((v) => v.contract.id === fresh.id)!;
-    return http.page(contractPage(pack, ctx, view, await changesFor(db, 'contract', String(fresh.id), whole ? 0 : undefined), names, { ...options, wholeHistory: whole }), status);
+    const views = contractViews(around, ctx.today);
+    const view = views.find((v) => v.contract.id === fresh.id)!;
+    const prices = priceHistory(views).find((h) => h.points.some((p) => p.view === view));
+    return http.page(contractPage(pack, ctx, view, await changesFor(db, 'contract', String(fresh.id), whole ? 0 : undefined), names, prices, { ...options, wholeHistory: whole }), status);
   };
   if (!form) return show({ saved: url.searchParams.has('saved') });
   const step = String(form.get('form-action') || '');
