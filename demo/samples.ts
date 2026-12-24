@@ -138,7 +138,7 @@ export const REQUESTS: SampleRequest[] = [
     },
     name: 'Jordan Lee', email: RESIDENT, phone: '555-0142',
     events: [
-      { ago: 3, by: 'staff', kind: 'reply', text: 'Please send the installer\'s roof layout and how the panels attach. Once we have both, the application is complete and the 45 days start.' },
+      { ago: 3, by: 'staff', kind: 'reply', text: 'Please send:\n\n- the installer\'s **roof layout**\n- how the panels **attach**\n\nOnce we have both, the application is complete and the 45 days start.' },
       { ago: 3, by: 'staff', kind: 'status', text: 'waiting' },
     ],
   },

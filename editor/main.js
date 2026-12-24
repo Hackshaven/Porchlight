@@ -174,16 +174,21 @@ const line = (type, name) => ({
 });
 const linkButton = { name: 'Link', icon: true, title: `Link (${KEY}K)`, link: true, on: (s) => Boolean(linkAt(s)) };
 
+const listButtons = [
+  { name: 'Bullets', icon: true, run: toggleList('bullet_list'), can: (s) => !inTable(s), on: (s) => listAt(s.selection)?.node.type.name === 'bullet_list' },
+  { name: 'Numbers', icon: true, run: toggleList('ordered_list'), can: (s) => !inTable(s), on: (s) => listAt(s.selection)?.node.type.name === 'ordered_list' },
+];
+
 const SETUPS = {
   article: {
     buttons: [
       mark('Bold', 'strong', 'B'), mark('Italic', 'em', 'I'), linkButton,
       { name: 'Heading', run: toggleHeading, can: (s) => !inTable(s), on: (s) => s.selection.$from.parent.type.name === 'heading' },
-      { name: 'Bullets', icon: true, run: toggleList('bullet_list'), can: (s) => !inTable(s), on: (s) => listAt(s.selection)?.node.type.name === 'bullet_list' },
-      { name: 'Numbers', icon: true, run: toggleList('ordered_list'), can: (s) => !inTable(s), on: (s) => listAt(s.selection)?.node.type.name === 'ordered_list' },
+      ...listButtons,
       { name: 'Table', run: addTable, can: (s) => addTable(s) },
     ],
   },
+  message: { buttons: [mark('Bold', 'strong', 'B'), mark('Italic', 'em', 'I'), linkButton, ...listButtons] },
   links: { buttons: [linkButton] },
   minutes: {
     lines: true,
@@ -243,9 +248,11 @@ function rulesFor(setup, schema) {
   }
   if (n.list_item) {
     rules.push(
-      textblockTypeInputRule(/^#{1,6}\s$/, n.heading),
+      ...(n.heading ? [textblockTypeInputRule(/^#{1,6}\s$/, n.heading)] : []),
       wrappingInputRule(/^[-*•]\s$/, n.bullet_list),
-      wrappingInputRule(/^1[.)]\s$/, n.ordered_list),
+      // A list in an answer starts at 1. One in a message can go on from an earlier one.
+      n.heading ? wrappingInputRule(/^1[.)]\s$/, n.ordered_list)
+        : wrappingInputRule(/^(\d{1,3})[.)]\s$/, n.ordered_list, (m) => ({ start: Number(m[1]) }), (m, list) => list.childCount + list.attrs.start === Number(m[1])),
       styled(/(^|[\s(])\*\*([^*\s][^*]*)\*\*$/, 2, m.strong),
       styled(/(^|[\s(])\*([^*\s][^*]*)\*$/, 1, m.em),
     );
@@ -470,9 +477,9 @@ function editorFor(box) {
 
   /** Text from somewhere else, as pieces of this document. Its marks count, and in an answer each line is its own paragraph and each heading goes under the question. */
   function pasted(text) {
-    if (setup.lines) return kind.read(text);
+    if (format !== 'article') return kind.read(text);
     const lines = linesOf(text);
-    return kind.read(format === 'links' ? text : blocksOf(lines).map((b) => (b.kind === 'heading' ? `#### ${b.text}` : lines.slice(b.from, b.to).join(b.kind === 'text' ? '\n\n' : '\n'))).join('\n\n'));
+    return kind.read(blocksOf(lines).map((b) => (b.kind === 'heading' ? `#### ${b.text}` : lines.slice(b.from, b.to).join(b.kind === 'text' ? '\n\n' : '\n'))).join('\n\n'));
   }
   function handlePaste(_, ev) {
     const text = ev.clipboardData?.getData('text/plain') || '';
@@ -493,7 +500,9 @@ function editorFor(box) {
     return true;
   }
   const tidyHtml = (html) => {
-    const spaced = html.replace(/<br\b[^>]*>/gi, ' ');
+    let spaced = html.replace(/<br\b[^>]*>/gi, ' ');
+    // Where there are no tables, each row comes in as a line.
+    if (!schema.nodes.table) spaced = spaced.replace(/<\/?(?:table|thead|tbody|tfoot)\b[^>]*>/gi, '').replace(/<(\/?)tr\b[^>]*>/gi, '<$1div>').replace(/<t[dh]\b[^>]*>/gi, '').replace(/<\/t[dh]>/gi, ' ');
     return setup.lines ? spaced.replace(/(<li\b[^>]*>)\s*<p\b[^>]*>/gi, '$1').replace(/<\/p>\s*<\/li>/gi, '</li>') : spaced;
   };
 

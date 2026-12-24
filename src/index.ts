@@ -990,7 +990,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       const req = await findById(env.DB, id, user.requestsOnly);
       if (!req) return privateHtml(notFound(pack), 404);
       const requester = req.opened_by ? await requesterSummary(env.DB, req.opened_by) : null;
-      return privateHtml(deskRequest(pack, staff, req, events, clocks, problem, user.canAct, requester, emails, files, place, { requestsOnly: user.requestsOnly, sharedNotes: Boolean(env.REQUEST_STAFF_EMAILS?.trim()) }), problem ? 422 : 200);
+      return staffHtml(pack, deskRequest(pack, staff, req, events, clocks, problem, user.canAct, requester, emails, files, place, { requestsOnly: user.requestsOnly, sharedNotes: Boolean(env.REQUEST_STAFF_EMAILS?.trim()) }), problem ? 422 : 200);
     }
     return privateHtml(notFound(pack), 404);
   }
