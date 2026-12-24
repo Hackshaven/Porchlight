@@ -60,11 +60,12 @@ export const yearLabel = (list: DisclosureList, year: number) => (list.yearStart
 /** Days before a fiscal year starts that getting ready for it begins. */
 const AHEAD = 100;
 
-/** The year to work on: the latest one that has started, or is about to. */
+/** The year to work on: the latest one that has started, or is about to, once the deadline of the one before it has passed. */
 export function workingYear(list: DisclosureList, day: string): number {
   const by = dueDate(day, AHEAD, 'calendar');
-  const year = Number(by.slice(0, 4));
-  return yearStart(list, year) <= by ? year : year - 1;
+  const named = Number(by.slice(0, 4));
+  const year = yearStart(list, named) <= by ? named : named - 1;
+  return dueOn(list, year - 1) < day ? year : year - 1;
 }
 
 export const itemLabel = (list: DisclosureList, item: DisclosureItem, year: number) =>
@@ -290,29 +291,27 @@ const CARD_AHEAD = 60;
 const CARDS = 3;
 
 /**
- * A card for each year that's due soon or late, until someone writes down that owners have it. A late
- * one stays when work on the next year begins. Years before the first one the board kept here have none.
+ * A card for each year that's due soon or late, until someone writes down that owners have it and, for a
+ * way like a web page, were told where to look. A late one stays when work on the next year begins.
+ * Years before the first one the board kept here have none.
  */
 export async function disclosureNeeds(db: Database, pack: Pack, day: string): Promise<Need[]> {
   const list = disclosureList(pack);
   if (!list) return [];
-  const given = new Set((await db.prepare('SELECT year FROM disclosure_years WHERE shared_on IS NOT NULL').all<{ year: number }>()).results.map((r) => r.year));
+  const shared = (await db.prepare('SELECT * FROM disclosure_years WHERE shared_on IS NOT NULL').all<YearRow>()).results;
+  const finished = new Set(shared.filter((r) => r.told_on || !list.ways.find((w) => w.id === r.way)?.tell).map((r) => r.year));
   const last = workingYear(list, day);
   const years: number[] = [];
-  for (let y = Math.min(last, ...(await yearsKept(db))); y <= last; y++) if (!given.has(y) && daysBetween(day, dueOn(list, y)) <= CARD_AHEAD) years.push(y);
+  for (let y = Math.min(last, ...(await yearsKept(db))); y <= last; y++) if (!finished.has(y) && daysBetween(day, dueOn(list, y)) <= CARD_AHEAD) years.push(y);
   const views = await Promise.all(years.slice(-CARDS).map((y) => yearView(db, list, y)));
   return views.map((v): Need => {
     const left = daysBetween(day, v.due);
     const { done, missing, unseen } = countItems(v.items);
     const rest = [missing ? `${missing} still needed` : '', unseen ? `${unseen} not looked at yet` : ''].filter(Boolean).join(', ');
-    return {
-      tone: left < 0 ? 'late' : left <= 21 ? 'soon' : 'info',
-      label: left < 0 ? `Was due ${dayLabel(v.due)}` : `Due ${dayLabel(v.due)}`,
-      title: `Give owners the ${v.label} disclosures`,
-      text: `${done} of ${v.items.length} ready${rest ? `, ${rest}` : ''}. ${left < 0 ? 'If owners have them, write down the day.' : ''}`.trim(),
-      href: `/desk/board/records/${v.year}`,
-      action: 'See the list',
-      when: v.due,
-    };
+    const card = { tone: left < 0 ? 'late' : left <= 21 ? 'soon' : 'info', label: left < 0 ? `Was due ${dayLabel(v.due)}` : `Due ${dayLabel(v.due)}`, when: v.due } as const;
+    const href = `/desk/board/records/${v.year}`;
+    return v.shared?.shared_on
+      ? { ...card, title: `Tell owners where the ${v.label} disclosures are`, text: `They were put there on ${dayLabel(v.shared.shared_on)}. The day owners were told where to look isn't written down yet.`, href: `${href}#given`, action: 'Write down the day' }
+      : { ...card, title: `Give owners the ${v.label} disclosures`, text: `${done} of ${v.items.length} ready${rest ? `, ${rest}` : ''}. ${left < 0 ? 'If owners have them, write down the day.' : ''}`.trim(), href, action: 'See the list' };
   });
 }

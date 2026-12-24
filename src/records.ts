@@ -74,7 +74,7 @@ const LONG = new Set<RecordsKey>(['what', 'gave', 'held_note', 'links', 'note'])
 export const recordsLimit = (key: RecordsKey) => (LONG.has(key) ? 4000 : 400);
 
 /** The law pack's deadline for an answer. */
-export const recordsClock = (pack: Pick<Pack, 'law'>): LawClock | undefined => pack.law?.clocks.find((c) => c.id === 'records-request');
+export const recordsClock = (pack: Pick<Pack, 'law'>): LawClock | undefined => pack.law?.clocks?.find((c) => c.id === 'records-request');
 export const clockWords = (c: LawClock) => `${c.days} ${c.dayKind === 'business' ? 'business ' : ''}day${c.days === 1 ? '' : 's'}`;
 export const holdReasons = (rules: RecordsRequestRules | undefined): HoldReason[] => [...(rules?.must || []), ...(rules?.may || [])];
 export const heldIds = (held: string | null) => (held || '').split(',').filter(Boolean);

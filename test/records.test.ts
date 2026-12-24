@@ -70,6 +70,8 @@ test('the deadline counts from the end of the fiscal year', () => {
   assert.equal(workingYear(list, '2026-08-01'), 2026);
   assert.equal(workingYear(july, '2027-03-01'), 2026);
   assert.equal(workingYear(july, '2027-04-01'), 2027);
+  const slow = disclosureList(withRecords({ days: 366 }))!;
+  assert.deepEqual([workingYear(slow, '2027-12-24'), workingYear(slow, '2028-01-02')], [2027, 2028], 'not before the deadline of the one before it');
 });
 
 test('settings with mistakes are named when the pack is built', () => {
@@ -93,6 +95,7 @@ test('settings with mistakes are named when the pack is built', () => {
   const law = (requests: unknown) => validatePack({ ...pack, law: { ...pack.law!, requests: { ...pack.law!.requests!, ...(requests as object) } } }).join('\n');
   assert.equal(law({}), '');
   assert.match(law({ may: [{ label: 'Bids' }] }), /reason "undefined" needs an id/);
+  assert.match(law({ may: [{ id: 'bids', label: 'Bids', citation: 3 }] }), /reason "bids" needs an id/);
   assert.match(law({ may: [null] }), /reason "undefined" needs an id/);
   assert.match(law({ must: { id: 'bids', label: 'Bids' } }), /must must be a list of reasons/);
   assert.match(law({ may: [{ id: 'personal', label: 'Bids' }] }), /reason "personal" is listed twice/);
@@ -251,6 +254,13 @@ test('a late year stays on the front page after work on the next one begins', as
   assert.deepEqual(await cards('2028-10-01'), [['2027', 'late'], ['2028', 'late']], 'a year that nobody opened is late too');
   await saveShare(db, list, 2027, null, { shared_on: '2027-04-10', way: 'mail', place: '', told_on: '', note: '' }, staff);
   assert.deepEqual(await cards('2028-10-01'), [['2028', 'late']]);
+
+  const web = { shared_on: '2028-03-01', way: 'web', place: 'https://example.org/disclosures', told_on: '', note: '' };
+  await saveShare(db, list, 2028, null, web, staff);
+  const tell = (await boardSummary(db, pack, '2028-03-02')).needs.find((n) => /disclosures/.test(n.title))!;
+  assert.deepEqual([tell.title, tell.href, tell.tone], ['Tell owners where the 2028 disclosures are', `${RECORDS}/2028#given`, 'info'], 'a web page counts once owners know its address');
+  await saveShare(db, list, 2028, (await yearView(db, list, 2028)).shared, { ...web, told_on: '2028-03-05' }, staff);
+  assert.deepEqual(await cards('2028-10-01'), []);
 });
 
 const REQUEST = { asked_on: day(-20), who: 'Pat Example', what: 'The insurance policies', came: 'email', outcome: 'given', answered_on: day(-15), gave: 'Copies by email.' };
