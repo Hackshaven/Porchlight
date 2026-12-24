@@ -58,6 +58,9 @@ test('a contract asks for a look when a deadline is near, when nothing follows i
   assert.equal(viewOf('2026-11-01', ends, { ...next, paper: 'signed' }).look, null, 'the next one is signed');
   assert.equal(viewOf('2026-10-15', renews, { ...next, paper: 'signed' }).look, null, 'the same vendor goes on, so there is nothing to stop');
   assert.equal(viewOf('2026-10-15', renews, { ...next, vendor: 'Meadow Crew', paper: 'signed' }).look?.label, 'Give notice by December 1, 2026', 'someone else takes over, so the old one has to be stopped');
+  const early = viewOf('2026-08-15', contract({ ...year, at_end: 'renews', notice_days: 120 }), next).look!;
+  assert.equal(early.label, 'Give notice by September 2, 2026', 'a proposal from the same vendor settles nothing, so the deadline still shows');
+  assert.match(early.text, /renews by itself after December 31, 2026\. The next one, with Green Row Grounds, has no signed copy/);
   assert.match(viewOf('2026-11-15', contract({ ...year, notice_days: null, at_end: 'renews' })).look!.text, /how much notice it takes to stop that isn't known/);
 
   assert.equal(viewOf('2027-01-01', ends).look?.tone, 'late');
@@ -71,6 +74,11 @@ test('contracts for the same thing follow each other, and overlapping ones do no
   assert.equal(viewOf('2026-04-01', winter, nextWinter).next?.id, nextWinter.id, 'a gap between them is fine');
   const beside = contract({ service: 'Snow', vendor: 'Second Plow', starts_on: '2025-12-01', ends_on: '2026-05-30' });
   assert.equal(viewOf('2026-04-01', winter, beside).next, null, 'both run at once');
+  // A short job that is over by the time the main one ends doesn't follow it, so the main one still asks for a look.
+  const main = contract({ service: 'Trees', ends_on: '2026-12-31', at_end: 'ends' });
+  const short = contract({ service: 'Trees', starts_on: '2026-12-01', ends_on: '2026-12-15', at_end: 'ends' });
+  assert.equal(viewOf('2026-12-10', main, short).next, null);
+  assert.equal(viewOf('2027-01-05', main, short).look?.label, 'Ended December 31, 2026');
   // A newer one with no end known takes over from an older one with no end known.
   const old = contract({ service: 'Pond', starts_on: '2024-01-01' });
   const newer = contract({ service: 'Pond', starts_on: '2026-01-01' });
@@ -151,6 +159,11 @@ test('staff add a contract, change it and archive it, with a history of each cha
   assert.equal(stale.status, 409, 'the form was opened before the last save');
   assert.match(await stale.text(), /value="Someone Else"/);
   assert.equal((await getContract(env.DB!, 1))!.vendor, 'Green Row Grounds');
+
+  // The same goes for a form that also has a mistake in it: the page it brings back would save over the other person's change.
+  const both = await post(env, `${page}/1`, { ...save, cost: 'lots' });
+  assert.equal(both.status, 409);
+  assert.match(await both.text(), /Someone saved a change to this.*Write the price as an amount/s);
 
   assert.equal((await post(env, `${page}/1`, { 'form-action': 'archive' })).status, 303);
   assert.equal((await listContracts(env.DB!)).length, 0);

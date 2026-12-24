@@ -53,7 +53,11 @@ export async function contractRoutes(form: FormData | null, url: URL, path: stri
     return http.redirect(contractHref(contract.id));
   }
   const { values, row, problems } = readContract((key) => form.get(key));
+  // Said before what's wrong with the form: the page that comes back carries the latest revision, so
+  // the next save would go over the other person's changes without a word.
+  const stale = () => show({ problems: [STALE_EDIT, ...problems], values }, 409);
+  if (String(form.get('form-seen')) !== String(contract.revision)) return stale();
   if (!row) return show({ problems, values }, 422);
-  if (String(form.get('form-seen')) !== String(contract.revision) || !(await updateContract(db, contract, row, ctx.staff, now))) return show({ problems: [STALE_EDIT], values }, 409);
+  if (!(await updateContract(db, contract, row, ctx.staff, now))) return stale();
   return http.redirect(`${contractHref(contract.id)}?saved=1`);
 }

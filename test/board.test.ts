@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
 import { parseCsv, toCsv } from '../src/csv.ts';
-import { applyImport, boardSummary, getItem, listItems, planImport, readCsv, readDate, readTime, statusGroup, addItem, changesFor, pickedTime, updateItem, setArchived, STALE_EDIT } from '../src/board.ts';
+import { applyImport, boardSummary, getItem, listItems, planImport, readCsv, readDate, readTime, statusGroup, addItem, changesFor, pickedTime, updateItem, OTHER, setArchived, STALE_EDIT } from '../src/board.ts';
 import { dueDate, today, wallTime } from '../src/clocks.ts';
 import { calendarFile } from '../src/ics.ts';
 import { timeZoneOf } from '../src/requests.ts';
@@ -384,6 +384,10 @@ test('a save from a form opened before someone else saved changes nothing', asyn
   const body = await stale.text();
   assert.ok(body.includes(STALE_EDIT.slice(0, 40)));
   assert.match(body, /value="Waiting"/, 'what they typed stays in the form');
+  // The same goes for a form that also has a mistake in it: the page it brings back would save over the other person's change.
+  const both = await post(env, '/desk/board/projects/G-9', { 'form-action': 'save', 'form-seen': seen, title: 'Pond pump', status: OTHER, 'other-status': '' });
+  assert.equal(both.status, 409);
+  assert.match(await both.text(), /Someone saved a change to this.*Type the status/s);
   const item = (await getItem(db, 'project', 'G-9'))!;
   assert.equal(item.status, 'Approved');
   assert.equal((await changesFor(db, 'project', 'G-9')).filter((c) => c.field === 'status').length, 1, 'no history for the refused save');
