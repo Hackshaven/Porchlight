@@ -9,6 +9,7 @@ import { contractLabel, contractViews, listContracts, type ContractView } from '
 import { disclosureLabel, disclosureNeeds } from './disclosures.ts';
 import { moneyLabel, type MoneyKind } from './money-records.ts';
 import { recordsLabel, recordsNeeds } from './records.ts';
+import { mayOpenDesk, opens, sharedOnly, type DeskUser } from './roles.ts';
 import type { CalendarEvent } from './ics.ts';
 import { dayLabel, listWords, monthLabel } from './findings.ts';
 import { openMinutes } from './minutes.ts';
@@ -930,8 +931,11 @@ async function depositNeeds(db: Database, day: string): Promise<Need[]> {
   }));
 }
 
-/** Everything the board room's front page shows, worked out from the records. */
-export async function boardSummary(db: Database, pack: Pack, day: string): Promise<BoardSummary> {
+/** The requests someone may hear about here, as more of a WHERE on requests `r`. Without anyone named, all of them. */
+const seenBy = (user?: DeskUser) => (!user ? '' : !opens(user, 'requests') ? ' AND 0' : sharedOnly(user) ? ' AND r.board_only IS NULL' : '');
+
+/** Everything the board room's front page shows, worked out from the records. With `user`, only what their role opens. */
+export async function boardSummary(db: Database, pack: Pack, day: string, user?: DeskUser): Promise<BoardSummary> {
   const projects = (await listItems(db, 'project')).filter((p) => statusGroup(pack, p.status) !== 'done');
   const dates = await listItems(db, 'date');
   const needs: Need[] = [];
@@ -988,10 +992,10 @@ export async function boardSummary(db: Database, pack: Pack, day: string): Promi
   }
   const contracts = contractNeed(contractViews(await listContracts(db), day));
   if (contracts) needs.push(contracts);
-  needs.push(...(await disclosureNeeds(db, pack, day)), ...(await recordsNeeds(db, pack, day)));
+  needs.push(...(await disclosureNeeds(db, pack, day)), ...(await recordsNeeds(db, pack, day, Boolean(user && sharedOnly(user)))));
   const clocks = await db
     .prepare(`SELECT c.request_id, c.label, c.started_on, c.due_on, r.title FROM clocks c JOIN requests r ON r.id = c.request_id
-      WHERE c.stopped_on IS NULL AND r.status <> 'closed' AND c.due_on <= ? ORDER BY c.due_on`)
+      WHERE c.stopped_on IS NULL AND r.status <> 'closed' AND c.due_on <= ?${seenBy(user)} ORDER BY c.due_on`)
     .bind(soon)
     .all<{ request_id: string; label: string; started_on: string; due_on: string; title: string }>();
   const CLOCK_CARDS = 4;
@@ -1027,7 +1031,7 @@ export async function boardSummary(db: Database, pack: Pack, day: string): Promi
     .prepare(`SELECT r.id,
         (SELECT e.actor FROM request_events e WHERE e.request_id = r.id AND e.kind IN ('opened', 'message', 'reply', 'status') ORDER BY e.at DESC, e.id DESC LIMIT 1) AS last_actor,
         (SELECT MAX(e.at) FROM request_events e WHERE e.request_id = r.id AND e.kind IN ('opened', 'message')) AS last_in
-      FROM requests r WHERE r.status <> 'closed'`)
+      FROM requests r WHERE r.status <> 'closed'${seenBy(user)}`)
     .all<{ id: string; last_actor: string | null; last_in: string | null }>();
   const stale = waiting.results.filter((r) => r.last_actor === 'requester' && r.last_in && daysBetween(dayOf(timeZoneOf(pack), r.last_in), day) >= 2);
   if (stale.length) {
@@ -1111,21 +1115,25 @@ export async function boardSummary(db: Database, pack: Pack, day: string): Promi
 
   const running = await db
     .prepare(`SELECT c.label, COUNT(*) AS open, MIN(c.due_on) AS soonest FROM clocks c JOIN requests r ON r.id = c.request_id
-      WHERE c.stopped_on IS NULL AND r.status <> 'closed' GROUP BY c.label ORDER BY soonest`)
+      WHERE c.stopped_on IS NULL AND r.status <> 'closed'${seenBy(user)} GROUP BY c.label ORDER BY soonest`)
     .all<RunningClock>();
 
   return {
-    needs,
+    needs: user ? needs.filter((n) => mayOpenDesk(user, n.href.replace(/[?#].*$/, ''))) : needs,
     projects: [...projects].sort((a, b) => (a.on_date || '9999').localeCompare(b.on_date || '9999') || a.sort - b.sort),
     upcoming: dates.filter((d) => d.on_date && d.on_date >= day).slice(0, 6),
     meeting,
     clocks: running.results,
-    changes: await recentChanges(db, pack, dueDate(day, -7, 'calendar')),
+    changes: await recentChanges(db, pack, dueDate(day, -7, 'calendar'), user),
   };
 }
 
-/** One line for each thing that changed since `since` (YYYY-MM-DD), newest first. */
-export async function recentChanges(db: Database, pack: Pack, since: string): Promise<string[]> {
+/** What a change is about when it isn't money or a contract. Anything else needs the role to open those. */
+const OPEN_KINDS: ChangeKind[] = ['project', 'date', 'disclosure', 'records'];
+
+/** One line for each thing that changed since `since` (YYYY-MM-DD), newest first. With `user`, only what their role opens. */
+export async function recentChanges(db: Database, pack: Pack, since: string, user?: DeskUser): Promise<string[]> {
+  const kinds = user && !opens(user, 'money') ? ` AND kind IN (${OPEN_KINDS.map((k) => `'${k}'`).join(', ')})` : '';
   const lines: Array<{ at: string; text: string }> = [];
   const changes = await db
     .prepare(`SELECT kind, item_id, what, MAX(at) AS at, GROUP_CONCAT(field) AS fields, COUNT(DISTINCT item_id) AS items, MAX(via) AS via,
@@ -1138,7 +1146,7 @@ export async function recentChanges(db: Database, pack: Pack, since: string): Pr
           WHEN 'disclosure' THEN 'What owners get for ' || substr(item_id, 1, 4)
           WHEN 'records' THEN 'A records request'
           WHEN 'project' THEN item_id END AS name
-      FROM board_changes WHERE at >= ? GROUP BY kind, CASE kind WHEN 'disclosure' THEN substr(item_id, 1, 4) ELSE item_id END, what ORDER BY at DESC LIMIT 12`)
+      FROM board_changes WHERE at >= ?${kinds} GROUP BY kind, CASE kind WHEN 'disclosure' THEN substr(item_id, 1, 4) ELSE item_id END, what ORDER BY at DESC LIMIT 12`)
     .bind(since)
     .all<{ kind: ChangeKind; item_id: string; what: ChangeRow['what']; at: string; fields: string | null; items: number; via: string | null; name: string | null }>();
   for (const c of changes.results) {
@@ -1162,7 +1170,7 @@ export async function recentChanges(db: Database, pack: Pack, since: string): Pr
   const filed = await db.prepare('SELECT title, filed_at FROM board_filed WHERE removed_at IS NULL AND filed_at >= ? ORDER BY filed_at DESC LIMIT 4').bind(since).all<{ title: string; filed_at: string }>();
   for (const f of filed.results) lines.push({ at: f.filed_at, text: `Filed: ${firstSentence(f.title, 100)}` });
   const counts = await db
-    .prepare(`SELECT (SELECT COUNT(*) FROM requests WHERE created_at >= ?) AS opened, (SELECT COUNT(*) FROM requests WHERE closed_at >= ?) AS closed, (SELECT COUNT(*) FROM feedback WHERE created_at >= ?) AS notes`)
+    .prepare(`SELECT (SELECT COUNT(*) FROM requests r WHERE r.created_at >= ?${seenBy(user)}) AS opened, (SELECT COUNT(*) FROM requests r WHERE r.closed_at >= ?${seenBy(user)}) AS closed, (SELECT COUNT(*) FROM feedback WHERE created_at >= ?) AS notes`)
     .bind(since, since, since)
     .first<{ opened: number; closed: number; notes: number }>();
   const out = lines.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8).map((l) => l.text);

@@ -124,10 +124,10 @@ export async function homesFor(db: Database, personId: string): Promise<HomeRow[
   return (await db.prepare(sql).bind(personId).all<HomeRow>()).results;
 }
 
-/** Requests a person sent while signed in, or added to their page, newest first. */
-export async function requestsFor(db: Database, personId: string): Promise<DeskRow[]> {
+/** Requests a person sent while signed in, or added to their page, newest first. `sharedOnly` leaves out what only the board sees. */
+export async function requestsFor(db: Database, personId: string, sharedOnly = false): Promise<DeskRow[]> {
   const sql = `SELECT r.*, (SELECT MIN(due_on) FROM clocks c WHERE c.request_id = r.id AND c.stopped_on IS NULL) AS next_due
-    FROM requests r WHERE r.opened_by = ? ORDER BY r.created_at DESC, r.id DESC LIMIT 100`;
+    FROM requests r WHERE r.opened_by = ?${sharedOnly ? ' AND r.board_only IS NULL' : ''} ORDER BY r.created_at DESC, r.id DESC LIMIT 100`;
   return (await db.prepare(sql).bind(personId).all<DeskRow>()).results;
 }
 
@@ -146,11 +146,11 @@ export async function updateDetails(db: Database, personId: string, name: string
 }
 
 /** People for the staff desk, newest first, with their homes and request counts. */
-export async function listPeople(db: Database, q = ''): Promise<PersonRow[]> {
+export async function listPeople(db: Database, q = '', sharedOnly = false): Promise<PersonRow[]> {
   const filter = q ? 'WHERE p.email LIKE ? OR p.display_name LIKE ?' : '';
   const sql = `SELECT p.id, p.email, p.display_name, p.phone, p.created_at,
       (SELECT group_concat(h.label, '; ') FROM memberships m JOIN homes h ON h.id = m.home_id WHERE m.person_id = p.id) AS homes,
-      (SELECT COUNT(*) FROM requests r WHERE r.opened_by = p.id) AS requests
+      (SELECT COUNT(*) FROM requests r WHERE r.opened_by = p.id${sharedOnly ? ' AND r.board_only IS NULL' : ''}) AS requests
     FROM people p ${filter} ORDER BY p.created_at DESC LIMIT 200`;
   const like = `%${q.replace(/[%_]/g, '')}%`;
   const stmt = db.prepare(sql);

@@ -13,6 +13,7 @@ import { dueDate, today } from './clocks.ts';
 import { underLimit, type RateLimiter } from './guard.ts';
 import { answerMcp, type McpServer } from './mcp.ts';
 import { timeZoneOf } from './requests.ts';
+import { opens } from './roles.ts';
 import { stamp } from './signin.ts';
 
 export interface AgentEnv {
@@ -125,7 +126,7 @@ export async function agentDoor(request: Request, url: URL, env: AgentEnv, pack:
     res.headers.set('www-authenticate', 'Bearer');
     return res;
   }
-  if (!user?.canAct || user.requestsOnly) {
+  if (!user || !opens(user, 'board')) {
     http.log({ event: 'agent', step: 'refused' });
     return http.refused(403, 'This sign-in can\'t read the board room.');
   }

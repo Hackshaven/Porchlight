@@ -8,7 +8,7 @@ A place for the people who review requests to change the outside of a home: is t
 
 Add a `reviews.json` to the pack. Without it, `/desk/reviews` isn't there, and a request's page keeps its "Application is complete" button. The deadline comes from `community.clocks.architecturalDecisionDays`.
 
-Everyone on `STAFF_EMAILS` can work on reviews. A [requests-only sign-in](requests.md#requests-only-sign-ins) can't open them. It keeps the "Application is complete" button on the request's page, and it reads the letter there, like every other reply. Reviews aren't shared with [people's own AI agents](agents.md).
+Everyone on `STAFF_EMAILS` can work on reviews, and so can anyone whose [role](accounts.md) opens them, such as a review committee that sees nothing else. A [requests-only sign-in](requests.md#requests-only-sign-ins) can't open them. It keeps the "Application is complete" button on the request's page, and it reads the letter there, like every other reply. Reviews aren't shared with [people's own AI agents](agents.md).
 
 ## The list
 
@@ -33,7 +33,7 @@ A request's status, its replies and its files stay on the request's own page, `/
 
 ## An AI's first read
 
-When the site has Workers AI, a reviewer can ask for a first read: what looks missing, which rules apply and what to ask, with a citation for each point. It runs only when someone presses the button, and it's labeled as an AI's.
+When the site has Workers AI, a reviewer can ask for a first read: what looks missing, which rules apply and what to ask, with a citation for each point. It runs only when someone presses the button, and it's labeled as an AI's. It never gets a request [only the board](requests.md#only-the-board) sees.
 
 - It reads the document pages that the checklist lines link to and the law's limits, for this change and for every decision. When no line links to a page of the library, it searches the documents.
 - It gets the owner's answers, and what they wrote later, without names, addresses, phone numbers, emails or signatures. When the owner writes again after a read, the page says so. It can't see photos or files.

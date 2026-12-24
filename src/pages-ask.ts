@@ -87,8 +87,8 @@ const PROBLEMS: Record<AskProblem, (name: string) => string> = {
 // How to add a skill in each app, from their own help pages (checked Dec 24, 2026):
 // support.claude.com/en/articles/12512180, help.openai.com/en/articles/20001066, support.google.com/gemini/answer/17094296.
 const APPS: Array<[app: string, steps: string[], note: string]> = [
-  ['Claude', ['Open <strong>Plugins</strong> in the sidebar.', 'Choose <strong>Add</strong>, then <strong>Upload plugin</strong>, and pick the zip.'], 'If your sidebar says <strong>Customize</strong> instead, open that, then <strong>Skills</strong>, <strong>+</strong> and <strong>Upload a skill</strong>. Code execution has to be on: look under Settings, then Capabilities.'],
-  ['ChatGPT', ['Open <strong>Plugins</strong> in the sidebar, then the <strong>Skills</strong> tab.', 'Choose <strong>Add</strong>, then <strong>Upload from your computer</strong>, and pick the zip.'], 'If you don\'t see Skills, your plan may not have it. Use the text file instead.'],
+  ['Claude', ['Go to <a href="https://claude.ai/plugins">claude.ai/plugins</a> in a web browser, or open <strong>Plugins</strong> in the desktop app\'s sidebar.', 'Choose <strong>Add</strong>, then <strong>Upload plugin</strong>, and pick the zip.'], 'After that, it\'s in Claude on your phone too. The <strong>+</strong> in the phone app only adds connectors, which is why it asks for a link. If your sidebar says <strong>Customize</strong> instead of Plugins, open that, then <strong>Skills</strong>, <strong>+</strong> and <strong>Upload a skill</strong>. Code execution has to be on: look under Settings, then Capabilities.'],
+  ['ChatGPT', ['Go to chatgpt.com in a web browser and open <strong>Plugins</strong> in the sidebar, then the <strong>Skills</strong> tab.', 'Choose <strong>Add</strong>, then <strong>Upload from your computer</strong>, and pick the zip.'], 'If you don\'t see Skills, your plan may not have it. Use the text file instead.'],
   ['Gemini', ['Go to gemini.google.com in a web browser and open <strong>Customize</strong>, then <strong>Skills</strong>.', 'Choose <strong>Create</strong>, then <strong>Upload</strong>, and pick the zip.', 'Look it over and choose <strong>Create</strong>.'], 'Google asks that you be 18 or older.'],
 ];
 
@@ -98,7 +98,7 @@ function takeAway(pack: Pack, name: string): string {
   const { name: file, version } = pack.skill;
   const app = ([title, steps, note]: (typeof APPS)[number]) => `<details><summary>${title}</summary><ol style="margin-top:0">${steps.map((s) => `<li>${s}</li>`).join('')}</ol><p class="meta">${note}</p></details>`;
   return `<section class="card" id="add" aria-labelledby="h-add" style="margin-top:40px;max-width:780px"><h2 id="h-add" style="font-size:24px">Add ${name} to your own AI app</h2>
-<p>If you already use Claude, ChatGPT or Gemini, ${name} can answer there too. One download works in all three.</p>
+<p>If you already use Claude, ChatGPT or Gemini, ${name} can answer there too. One download works in all three. Add it on a computer, because the phone apps may not let you upload the file.</p>
 <p><a class="btn" href="/ask/helper.zip" download>Download ${name}</a></p>
 <p class="meta">Version ${e(version)}. The file is ${e(file)}.zip. Don't unzip it. If your computer does that by itself, compress the folder again.</p>
 ${APPS.map(app).join('\n')}

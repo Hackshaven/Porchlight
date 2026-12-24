@@ -2,7 +2,7 @@
 
 What the site tells everyone without being asked: announcements and weather alerts at the top of the home page, and a calendar of dates that people can keep in their own calendar app.
 
-Staff write both at **Staff desk, News and dates** (`/desk/news`). A sign-in that opens requests only can't open it.
+Staff write both at **Staff desk, News and dates** (`/desk/news`). It takes a [role](accounts.md) that opens News and dates.
 
 ## What people see
 

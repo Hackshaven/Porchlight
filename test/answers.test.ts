@@ -361,7 +361,7 @@ test('staff bring the answers in once, then the editor opens', async () => {
   assert.equal(all.length, file.answers.length);
   assert.equal((await logOf(db, BINS)).length, 1);
   assert.equal(all.find((a) => a.id === BINS)!.checkedBy, null, 'bringing them in is not checking them');
-  assert.match(await (await get(env, '/desk')).text(), /href="\/desk\/answers">Questions and answers/);
+  assert.match(await (await get(env, '/desk')).text(), /href="\/desk\/answers">Questions</);
 });
 
 test('staff write, preview, save, publish and restore an answer', async () => {

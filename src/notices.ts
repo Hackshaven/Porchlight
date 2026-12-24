@@ -41,6 +41,8 @@ export interface Notices {
   staff: string[];
   /** Who gets them for a request only the board sees: people who open the whole desk. */
   board: string[];
+  /** People with an account in the app who asked for these and may read this request. */
+  accounts?: (req: RequestRow) => Promise<string[]>;
   /** Whether the person who sent a request gets a receipt and updates. */
   requester: boolean;
   hourly: number;
@@ -58,7 +60,7 @@ function emailList(raw: string | undefined): string[] {
 }
 
 /** Reads NOTICES ("staff", "requester" or both, comma-separated). Returns null when emails are off. */
-export function noticesFrom(env: NoticeEnv, pack: Pack, origin: string): Notices | null {
+export function noticesFrom(env: NoticeEnv, pack: Pack, origin: string, accounts?: Notices['accounts']): Notices | null {
   const from = env.NOTICE_FROM || env.EMAIL_FROM;
   if (!env.EMAIL || !from) return null;
   const wanted = new Set((env.NOTICES || '').split(',').map((s) => s.trim().toLowerCase()));
@@ -66,7 +68,8 @@ export function noticesFrom(env: NoticeEnv, pack: Pack, origin: string): Notices
   // NOTICE_EMAILS may reach the manager, so a request kept to the board goes to the board's own list instead.
   const board = wanted.has('staff') ? emailList(staffList({ staffEmails: env.STAFF_EMAILS, requestStaffEmails: env.REQUEST_STAFF_EMAILS }).join(',')) : [];
   const requester = wanted.has('requester');
-  if (!staff.length && !board.length && !requester) return null;
+  const more = wanted.has('staff') ? accounts : undefined;
+  if (!staff.length && !board.length && !more && !requester) return null;
   const hourly = Number(env.NOTICE_HOURLY_LIMIT);
   return {
     mailer: env.EMAIL,
@@ -75,6 +78,7 @@ export function noticesFrom(env: NoticeEnv, pack: Pack, origin: string): Notices
     origin,
     staff,
     board,
+    accounts: more,
     requester,
     hourly: Number.isInteger(hourly) && hourly > 0 ? hourly : DEFAULT_NOTICE_HOURLY,
   };
@@ -177,14 +181,16 @@ export async function requesterAddress(db: Database, req: RequestRow): Promise<s
 }
 
 const staffFooter = (n: Notices) => `You get these emails because you're on the ${n.site} staff list.`;
-/** Who hears about this request. */
-const staffFor = (n: Notices, req: RequestRow) => (req.board_only ? n.board : n.staff);
-const boardOnlyLine = 'Only the board sees this request. The manager didn\'t get this email.';
+/** Who hears about this request: the lists in the settings, then people with an account here. */
+async function staffFor(n: Notices, req: RequestRow): Promise<string[]> {
+  return [...new Set([...(req.board_only ? n.board : n.staff), ...((await n.accounts?.(req)) || [])])].slice(0, MAX_STAFF);
+}
+const boardOnlyLine = 'Only the board sees this request. This email went only to people who can open it.';
 const noReplies = "Replies to this email aren't read.";
 
 /** A new request: staff hear about it, and the sender gets their private link. */
 export async function noticeNewRequest(db: Database, n: Notices, req: RequestRow, token: string): Promise<void> {
-  const staff = staffFor(n, req);
+  const staff = await staffFor(n, req);
   if (staff.length) {
     const urgent = req.urgency === 'urgent';
     const mail = compose(n, oneLine(`${urgent ? 'Urgent' : 'New'} request ${req.id}: ${req.title}`, 120), [
@@ -220,7 +226,7 @@ export async function noticeNewRequest(db: Database, n: Notices, req: RequestRow
 
 /** The sender added a message on their tracking page. */
 export async function noticeRequesterMessage(db: Database, n: Notices, req: RequestRow): Promise<void> {
-  const staff = staffFor(n, req);
+  const staff = await staffFor(n, req);
   if (!staff.length) return;
   const mail = compose(n, oneLine(`New message on ${req.id}: ${req.title}`, 120), [
     `The person who sent request ${req.id} added a message.`,

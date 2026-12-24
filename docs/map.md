@@ -32,7 +32,7 @@ The map as a whole has an `audience`, and so does every layer:
 | --- | --- | --- |
 | `everyone` | Anyone who can open the site | `/map` |
 | `residents` | People signed in and linked to a home (needs `community.signIn`) | `/map` |
-| `board` | Staff who can open the whole desk | `/desk/map` |
+| `board` | Staff whose [role](accounts.md) opens the board's map | `/desk/map` |
 
 Each level sees what the levels before it see. The rules are enforced by the Worker, not by the script in the browser:
 

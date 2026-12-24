@@ -16,10 +16,11 @@ import type axeCore from 'axe-core';
 import { chromium, type Browser, type Page } from 'playwright-core';
 
 /**
- * The pages to photograph. `signedIn` pages use the demo's made-up owner. `requestsOnly` pages use
- * the desk as someone who opens requests and nothing else. `status` is the answer to expect, if not 200.
+ * The pages to photograph. `signedIn` pages use the demo's made-up owner. `as` pages use the
+ * desk as someone with less access: the manager, the review committee, or someone who only looks.
+ * `status` is the answer to expect, if not 200.
  */
-const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boolean; requestsOnly?: boolean; status?: number }> = [
+const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boolean; as?: 'requests' | 'review' | 'look'; status?: number }> = [
   { name: 'home', title: 'Home', path: '/' },
   { name: 'explorer', title: 'Who fixes this?', path: '/explorer' },
   { name: 'explorer-part', title: 'Who fixes this? (gutters)', path: '/explorer?part=gutters' },
@@ -121,9 +122,16 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'board-records-new', title: 'Writing down the answer to a records request', path: '/desk/board/records/requests/new?from=D-0001' },
   { name: 'board-feedback', title: 'Board room feedback', path: '/desk/board/feedback' },
   { name: 'board-import', title: 'Bring in a spreadsheet', path: '/desk/board/import?kind=project' },
-  { name: 'requests-only', title: 'The desk with requests only', path: '/desk', requestsOnly: true },
-  { name: 'requests-only-request', title: 'A request, with requests only', path: '/desk/r/M-0002', requestsOnly: true },
-  { name: 'requests-only-closed', title: 'A staff page closed to requests only', path: '/desk/board', requestsOnly: true, status: 403 },
+  { name: 'accounts', title: 'Accounts and roles', path: '/desk/accounts' },
+  { name: 'account', title: "One person's access", path: '/desk/accounts/3' },
+  { name: 'account-ended', title: 'Someone whose access was taken away', path: '/desk/accounts/1' },
+  { name: 'account-new', title: 'Add someone to the desk', path: '/desk/accounts/new' },
+  { name: 'account-role', title: 'One role', path: '/desk/accounts/roles/board' },
+  { name: 'requests-only', title: 'The desk with requests only', path: '/desk', as: 'requests' },
+  { name: 'requests-only-request', title: 'A request, with requests only', path: '/desk/r/M-0002', as: 'requests' },
+  { name: 'requests-only-closed', title: 'A staff page closed to requests only', path: '/desk/board', as: 'requests', status: 403 },
+  { name: 'review-only', title: 'The desk for the review committee', path: '/desk/reviews', as: 'review' },
+  { name: 'look-only', title: 'The board room for someone who can only look', path: '/desk/board', as: 'look' },
   { name: 'not-found', title: 'Page not found', path: '/no-such-page', status: 404 },
   { name: 'about', title: 'About the demo', path: '/demo' },
   { name: 'me', title: 'Your home', path: '/me', signedIn: true },
@@ -228,13 +236,13 @@ async function photograph(browser: Browser, url: string, check = false): Promise
     const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, isMobile: size.name === 'phone', reducedMotion: 'reduce' });
     const page = await context.newPage();
     let signedIn = false;
-    let requestsOnly = false;
+    let as: string | undefined;
     for (const p of PAGES) {
-      if (Boolean(p.requestsOnly) !== requestsOnly) {
-        const switched = await page.goto(`${url}/demo/desk${p.requestsOnly ? '?as=requests' : ''}`);
+      if (p.as !== as) {
+        const switched = await page.goto(`${url}/demo/desk${p.as ? `?as=${p.as}` : ''}`);
         // The version before may not have this kind of sign-in, so it has no page to compare.
         if (!switched?.ok()) continue;
-        requestsOnly = !requestsOnly;
+        as = p.as;
       }
       if (p.signedIn && !signedIn) {
         await page.goto(`${url}/signin`);

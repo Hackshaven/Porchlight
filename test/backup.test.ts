@@ -56,6 +56,13 @@ test('a number given out before a backup is never given out again after it goes 
   assert.equal((await empty.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'announcements'").first<{ seq: number }>())!.seq, 1);
 });
 
+test('roles come back as the board left them, with none of the ones a new database starts with', async () => {
+  const [db, empty] = [testDatabase(), testDatabase()];
+  db.exec("DELETE FROM staff_roles WHERE id = 'review'; UPDATE staff_roles SET name = 'Director' WHERE id = 'board'");
+  empty.exec(`BEGIN;${(await backup(ask(db))).sql}COMMIT;`);
+  assert.deepEqual(await everything(empty, ['staff_roles']), await everything(db, ['staff_roles']));
+});
+
 test('a backup keeps every table, except what fills itself again', async () => {
   const db = testDatabase();
   const seen: string[] = [];

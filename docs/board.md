@@ -2,7 +2,7 @@
 
 The board room is a part of the staff desk, at `/desk/board`, for the board's own work: the projects it is tracking, the dates it must not miss, the decisions it makes, and what directors say about the board room itself. It suits a board best when directors have tried it on their own work first, so it can carry [a note and a feedback box](#settings-boardjson) on every page until the board has settled on it.
 
-Only staff signed in through Cloudflare Access can open it, like the rest of the desk. A [requests-only sign-in](requests.md#requests-only-sign-ins) can't. A read-only viewer token sees the pages without their forms.
+Only staff signed in through Cloudflare Access can open it, like the rest of the desk. It takes a [role](accounts.md) that opens the board room, and contracts, reports and money can be left out of one. A [requests-only sign-in](requests.md#requests-only-sign-ins) can't open any of it. A read-only viewer token sees the pages without their forms.
 
 ## What it shows
 
@@ -65,7 +65,7 @@ So a board can keep both for a while: edit in the board room and download for wh
 
 ## Live calendar links
 
-A live link is a secret address that Apple Calendar, Google Calendar or Outlook subscribes to, so the board calendar stays up to date there. Staff make one per person on `/desk/board/calendar/links` (linked from the calendar's "Add to your calendar" card), choosing everything or board meetings only. The page shows the new link once, with an "Open in Apple Calendar" button (a `webcal:` link) and how to add it to Google Calendar and Outlook. Only a hash of each link's secret is stored, so a lost link is turned off and a new one made. The list shows whose each link is, who made it, when it was last checked and who turned it off.
+A live link is a secret address that Apple Calendar, Google Calendar or Outlook subscribes to, so the board calendar stays up to date there. Staff make one per person on `/desk/board/calendar/links` (linked from the calendar's "Add to your calendar" card), choosing everything or board meetings only. The page shows the new link once, with an "Open in Apple Calendar" button (a `webcal:` link) and how to add it to Google Calendar and Outlook. Only a hash of each link's secret is stored, so a lost link is turned off and a new one made. A link works only while the person who made it can open the board room. The list shows whose each link is, who made it, when it was last checked and who turned it off.
 
 Calendar apps can't sign in, so the address itself is the key: anyone who has a link sees the calendar's dates and notes until it's turned off. The file is the same as the "Everything" or "Board meetings only" download, with a hint to check every hour. Apple Calendar lets each person choose how often it checks. Google Calendar picks its own schedule, usually within a day.
 

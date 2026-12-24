@@ -91,7 +91,7 @@ From now on, change things with a pull request: a branch, a green check, then me
    - `ACCESS_TEAM_DOMAIN`: `https://` and your team's domain, such as `https://maple-commons.cloudflareaccess.com` (under **Settings** in Zero Trust)
    - `ACCESS_AUD`: the application's Audience (AUD) tag, from its settings
    - `routes`: take the `//` off the front, and put in the same address as in the application
-5. **Say who is staff.** In **Workers & Pages**, open your Worker, then **Settings**, **Variables and Secrets**, **Add**. Choose the type **Secret**, name it `STAFF_EMAILS`, type the emails with commas between them, and press **Deploy**. A manager who should answer requests and see nothing else goes in `REQUEST_STAFF_EMAILS` instead ([requests.md](requests.md#requests-only-sign-ins)).
+5. **Say who has the keys.** In **Workers & Pages**, open your Worker, then **Settings**, **Variables and Secrets**, **Add**. Choose the type **Secret**, name it `STAFF_EMAILS`, type your email and one other person's with a comma between them, and press **Deploy**. These two open everything, and nobody can lock them out from the site. You add everyone else on the site, once it's open.
 6. **Turn on Always Use HTTPS** for the domain, under **SSL/TLS**, **Edge Certificates**.
 7. **Merge the change to `wrangler.jsonc`.** The address works a few minutes after the check is green.
 
@@ -103,8 +103,9 @@ Do these in order. An address with no application in front of it is open to anyo
 - Sign in with an email that isn't on the list. No code should come.
 - Sign in with one that is. The site opens, and so does `/desk`.
 - Send a test request from the site, then answer it from the desk.
+- Add everyone else who works on the desk at **Staff desk, Accounts and roles**: directors, the manager, a review committee. Each gets a role that says what they open ([accounts.md](accounts.md)).
 
-If `/desk` says it's for the board and the manager, your email is missing from `STAFF_EMAILS`, or `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD` isn't right.
+If `/desk` says it's for the board and the manager, your email is missing from `STAFF_EMAILS` and has no role, or `ACCESS_TEAM_DOMAIN` or `ACCESS_AUD` isn't right.
 
 ## 7. Before anyone else uses it
 
@@ -129,6 +130,7 @@ Each of these is a few lines in `wrangler.jsonc`, where the starter has them rea
 
 | To get | You need | Guide |
 | --- | --- | --- |
+| Adding people to Cloudflare's sign-in list from the site | A key for that one list | [accounts.md](accounts.md#letting-the-site-keep-the-sign-in-list) |
 | Photos and PDFs on requests | An R2 bucket, kept private | [requests.md](requests.md#photos-and-pdfs) |
 | Emails about requests | A domain set up for Email Sending. Workers Paid to reach people outside the board | [requests.md](requests.md#emails) |
 | Owners signing in to see their requests and home | The same, and `signIn` in `community.json` | [signin.md](signin.md) |

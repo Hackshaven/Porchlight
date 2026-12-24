@@ -12,6 +12,8 @@ import {
   type DisclosureList, type ItemValues, type ShareValues, type YearView,
 } from './disclosures.ts';
 import { addRecords, archivedRecords, archiveRecords, emptyRecords, getRecords, readRecords, recordsCsv, recordsValues, recordsView, recordsViews, RECORDS_FIELDS, sentValues, siteRequest, updateRecords, type RecordsRow, type RecordsValues, type SiteRequest } from './records.ts';
+import { findById } from './requests.ts';
+import { sharedOnly } from './roles.ts';
 import { itemAnchor, itemHref, itemPage, newRequestPage, noListPage, RECORDS, requestHref, requestPage, REQUESTS, requestsPage, yearHref, yearPage } from './pages-records.ts';
 
 const CSV = 'text/csv; charset=utf-8';
@@ -91,18 +93,25 @@ async function itemRoutes(form: FormData | null, url: URL, db: Database, pack: P
 }
 
 async function requestRoutes(form: FormData | null, url: URL, path: string, db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, now: Date): Promise<Response> {
+  // One that began as a request to only the board isn't here for someone whose role leaves those out.
+  const shared = Boolean(ctx.user && sharedOnly(ctx.user));
   if (path === REQUESTS || path === `${REQUESTS}.csv`) {
     if (form) return http.refused(405, 'Nothing to send here.');
-    const views = await recordsViews(db, pack, ctx.today);
+    const views = await recordsViews(db, pack, ctx.today, shared);
     if (path !== REQUESTS) return http.download(recordsCsv(pack, views), `records-requests-${ctx.today}.csv`, CSV);
     const year = /^(?:19|20)\d\d$/.exec(url.searchParams.get('year') || '')?.[0] || ctx.today.slice(0, 4);
-    return http.page(requestsPage(pack, ctx, views, await archivedRecords(db), year));
+    return http.page(requestsPage(pack, ctx, views, await archivedRecords(db, shared), year));
   }
   const show = async (id: number, problems: string[] = [], values?: RecordsValues, status = 200, checked?: RecordsRow) => {
     const whole = url.searchParams.get('history') === 'all';
     // A form to correct stays with the row it was checked against. The latest comes only when the page says it changed.
-    const fresh = checked || (await getRecords(db, id))!;
-    return http.page(requestPage(pack, ctx, await recordsView(db, pack, ctx.today, fresh), values || recordsValues(fresh), await changesFor(db, 'records', String(id), whole ? 0 : undefined), { problems, saved: !problems.length && url.searchParams.has('saved'), wholeHistory: whole }), status);
+    const fresh = checked || (await getRecords(db, id, shared));
+    if (!fresh) return http.notFound();
+    const view = await recordsView(db, pack, ctx.today, fresh);
+    const changes = await changesFor(db, 'records', String(id), whole ? 0 : undefined);
+    // Asked last: the board may have kept its request to itself meanwhile.
+    if (shared && !(await getRecords(db, id, true))) return http.notFound();
+    return http.page(requestPage(pack, ctx, view, values || recordsValues(fresh), changes, { problems, saved: !problems.length && url.searchParams.has('saved'), wholeHistory: whole }), status);
   };
   const read = (f: FormData, sent: SiteRequest | null) => {
     const known: Partial<RecordsValues> = sent ? sentValues(pack, sent) : {};
@@ -111,7 +120,7 @@ async function requestRoutes(form: FormData | null, url: URL, path: string, db: 
 
   if (path === `${REQUESTS}/new`) {
     const from = url.searchParams.get('from');
-    const sent = from ? await siteRequest(db, from.slice(0, 40)) : null;
+    const sent = from ? await siteRequest(db, from.slice(0, 40), shared) : null;
     if (from && !sent) return http.notFound();
     const logged = async () => sent && (await db.prepare('SELECT * FROM records_requests WHERE request_id = ?').bind(sent.id).first<RecordsRow>());
     const known = await logged();
@@ -128,25 +137,26 @@ async function requestRoutes(form: FormData | null, url: URL, path: string, db: 
     };
     if (known) return already(known);
     if (!row) return http.page(newRequestPage(pack, ctx, values, sent, problems), 422);
-    const id = await addRecords(db, row, sent?.id || null, ctx.staff, now);
+    const id = await addRecords(db, row, sent?.id || null, ctx.staff, now, shared);
     if (id) return http.redirect(`${requestHref(id)}?saved=1`);
+    if (sent && shared && !(await findById(db, sent.id, true))) return http.notFound();
     const other = await logged();
     return other ? already(other) : http.page(newRequestPage(pack, ctx, values, sent, ["Someone sorted this request as something else since you opened this page, so it can't go on the log. If it is a records request, change how it's sorted on its own page first."]), 409);
   }
 
   const id = /^[1-9]\d{0,9}$/.exec(path.slice(REQUESTS.length + 1));
-  const row = id && (await getRecords(db, Number(id[0])));
+  const row = id && (await getRecords(db, Number(id[0]), shared));
   if (!row) return http.notFound();
   if (!form) return show(row.id);
   const step = String(form.get('form-action') || '');
   if (step === 'archive' || step === 'restore') {
-    await archiveRecords(db, row.id, step === 'archive', ctx.staff, now);
-    if (step === 'restore' && (await getRecords(db, row.id))?.archived) return show(row.id, ["Its request is sorted as something else now, so this can't go back on the log. If it is a records request, change how it's sorted on its own page first."], undefined, 409);
+    await archiveRecords(db, row.id, step === 'archive', ctx.staff, now, shared);
+    if (step === 'restore' && (await getRecords(db, row.id, shared))?.archived) return show(row.id, ["Its request is sorted as something else now, so this can't go back on the log. If it is a records request, change how it's sorted on its own page first."], undefined, 409);
     return http.redirect(requestHref(row.id));
   }
   const { values, row: next, problems } = read(form, row.request_id ? await siteRequest(db, row.request_id) : null);
   if (String(form.get('form-seen')) !== String(row.revision)) return show(row.id, [STALE_EDIT, ...problems], values, 409);
   if (!next) return show(row.id, problems, values, 422, row);
-  if (!(await updateRecords(db, pack, row, next, ctx.staff, now))) return show(row.id, [STALE_EDIT], values, 409);
+  if (!(await updateRecords(db, pack, row, next, ctx.staff, now, shared))) return show(row.id, [STALE_EDIT], values, 409);
   return http.redirect(`${requestHref(row.id)}?saved=1`);
 }

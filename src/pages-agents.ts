@@ -52,7 +52,7 @@ ${pack.board?.records ? '<li>What owners get each year, and their requests to se
 <li><strong>Another agent:</strong> it needs to support remote MCP servers that ask for a sign-in.</li></ul>
 <p>What your agent reads goes to the company that runs it, under your account there. To stop, disconnect it in that app.</p></section>
 <section aria-labelledby="h-reads" style="margin-top:32px"><h2 id="h-reads">What agents have read</h2>
-<p class="meta">Everyone on the staff desk can see this list. It keeps ${READS_KEPT_DAYS} days. The words an agent searched for aren't kept. The app's name is what the app says it is.</p>
+<p class="meta">Everyone who opens the board room can see this list. It keeps ${READS_KEPT_DAYS} days. The words an agent searched for aren't kept. The app's name is what the app says it is.</p>
 ${readsTable(reads)}</section>`;
   return shell(pack, ctx, AGENTS, 'AI agents', inner, STYLE);
 }

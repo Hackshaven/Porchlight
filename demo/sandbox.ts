@@ -11,8 +11,9 @@ import { handle, type Env } from '../src/index.ts';
 import type { AiBinding } from '../src/ask.ts';
 import type { RateLimiter } from '../src/guard.ts';
 import { timeZoneOf } from '../src/requests.ts';
+import { readAccess, type DeskUser } from '../src/roles.ts';
 import { SESSION_COOKIE, SESSION_DAYS, cookie, createSession, readCookie, SIGNIN_COOKIE, stamp, type OutgoingEmail } from '../src/signin.ts';
-import { loadSamples, RESIDENT } from './samples.ts';
+import { ACCOUNTS, loadSamples, RESIDENT } from './samples.ts';
 import type { DemoWeather } from './weather.ts';
 import { inboxPage, SIDES, withDemoBar, type OutboxRow } from './pages.ts';
 
@@ -67,11 +68,14 @@ export type Copy = 'shared' | 'visitor' | 'new';
 /** On the answer when a visitor's copy has been erased. */
 export const GONE_HEADER = 'x-demo-gone';
 
-/** Which desk this browser asked for: the whole one, or the one a requests-only sign-in opens (docs/requests.md). */
+/** Which desk this browser asked for: the whole one, or what someone with less access opens (docs/accounts.md). */
 export const DESK_PATH = '/demo/desk';
 export const DESK_COOKIE = '__Host-demo-desk';
-export const REQUESTS_ONLY = 'this-browser-opens-requests-only';
-const requestsOnly = (request: Request) => readCookie(request, DESK_COOKIE) === REQUESTS_ONLY;
+/** The cookie's value for each choice, long enough to be read as one of the site's cookies. The last two sit in for the sample account with that role. */
+export const SEATS = { requests: 'this-browser-opens-requests-only', review: 'this-browser-opens-reviews-only', look: 'this-browser-can-only-look-around' } as const;
+type Seat = keyof typeof SEATS;
+export const seatNamed = (name: string | null): Seat | null => (name && Object.hasOwn(SEATS, name) ? (name as Seat) : null);
+const seatOf = (request: Request): Seat | null => seatNamed(Object.entries(SEATS).find(([, value]) => value === readCookie(request, DESK_COOKIE))?.[0] ?? null);
 
 export const COPY_HOURS = 24;
 const DEFAULT_ASK_DAILY = 150;
@@ -176,7 +180,7 @@ export class DemoSandbox {
       return new Response(null, { status: 303, headers: { location: '/me', 'cache-control': 'no-store', 'set-cookie': cookie(SESSION_COOKIE, token, SESSION_DAYS * 86_400) } });
     }
 
-    const response = await handle(request, this.appEnv(copy === 'shared'), pack, undefined, requestsOnly(request) ? { who: this.manager, canAct: true, requestsOnly: true } : { who: this.board, canAct: true });
+    const response = await handle(request, this.appEnv(copy === 'shared'), pack, undefined, await this.atDesk(seatOf(request)));
 
     // Remember the private link of a new request, so its desk page can point to the resident's side.
     const sent = /^\/r\/([A-Za-z0-9_-]{20,64})\?new=1$/.exec(response.headers.get('location') || '');
@@ -192,6 +196,14 @@ export class DemoSandbox {
     return new Response(withDemoBar(html, this.build.pack), {
       headers: { 'content-type': 'text/html; charset=utf-8', ...PAGE_HEADERS, 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow' },
     });
+  }
+
+  /** Who this visitor is on the desk. Someone whose sample account was taken away gets nowhere, as on a real site. */
+  private async atDesk(seat: Seat | null): Promise<DeskUser | undefined> {
+    if (!seat) return { who: this.board, canAct: true };
+    if (seat === 'requests') return { who: this.manager, canAct: true, requestsOnly: true };
+    const row = this.storage.sql.exec('SELECT a.email, a.role, r.access FROM staff_accounts a JOIN staff_roles r ON r.id = a.role WHERE a.email = ? AND a.ended_at IS NULL', ACCOUNTS.find((a) => a.role === seat)!.email).toArray()[0] as Record<string, string> | undefined;
+    return row && { who: row.email, canAct: true, access: readAccess(row.role, row.access) };
   }
 
   /** What the app runs with: this copy's database, and an outbox in place of email. */
@@ -255,7 +267,9 @@ export class DemoSandbox {
   /** What the bar says about this page. */
   private side(path: string, request: Request): string {
     const one = (sql: string, ...values: string[]) => this.storage.sql.exec(sql, ...values).toArray()[0] as Record<string, string> | undefined;
-    if (requestsOnly(request) && (path === '/desk' || path.startsWith('/desk/'))) return SIDES.requestsOnly;
+    const seat = seatOf(request);
+    if (seat && (path === '/desk' || path.startsWith('/desk/'))) return SIDES.seat[seat];
+    if (path === '/desk/accounts' || path.startsWith('/desk/accounts/')) return SIDES.accounts;
     if (path === '/request') return SIDES.request;
     if (path === '/forms' || path.startsWith('/forms/')) return SIDES.forms;
     if (path === '/desk/forms' || path.startsWith('/desk/forms/')) return SIDES.deskForms;

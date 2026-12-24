@@ -4,7 +4,7 @@
 
 import type { Pack } from './types.ts';
 import { escapeHtml as e, inline, messageHtml, phoneLinks } from './markdown.ts';
-import { layout } from './render.ts';
+import { layout, type MenuItem } from './render.ts';
 import { dayOf, daysBetween, showDate, today } from './clocks.ts';
 import {
   KINDS,
@@ -28,6 +28,8 @@ import { modelName } from './drafting.ts';
 import { gapIn, markGaps } from './gaps.ts';
 import { mayRead, promisesIn, type SuggestionRow } from './request-ai.ts';
 import { SPOT_STYLE, spotField, spotPicture, spotScript } from './pages-spot.ts';
+import { areaOf, AREAS, opens, type Area, type DeskUser, type Level } from './roles.ts';
+import { listWords } from './findings.ts';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
 
@@ -278,12 +280,47 @@ export function staffOnly(pack: Pack): string {
   return layout(pack, 'Staff only', '', main(`<h1>This page is for the board and the manager</h1><p>Sign in with an email on the staff list. If you should have access, ask the site's administrator.</p><p><a class="btn outline" href="/desk/sign-out">Sign in with another email</a></p>`));
 }
 
-/** For a requests-only sign-in at any other page of the staff desk. */
-export function requestsOnlyPage(pack: Pack): string {
-  return layout(pack, 'Requests only', '', main(`<h1>Your sign-in opens requests only</h1><p>This page isn't part of it. If you need it, ask the site's administrator.</p><p><a class="btn" href="/desk">Go to the requests</a></p><p><a class="btn outline" href="/desk/sign-out">Sign in with another email</a></p>`));
+/** The parts of the desk this person's role opens, besides requests. `short` is the name in the staff menu. */
+export function deskParts(pack: Pack, user: DeskUser): Array<[href: string, name: string, area: Area, short: string]> {
+  const parts: Array<[string, string, Area, string, unknown]> = [
+    ['/desk/reviews', 'Architectural reviews', 'reviews', 'Reviews', pack.reviews],
+    ['/desk/board', 'Board room', 'board', 'Board room', pack.board],
+    ['/desk/news', 'News and dates', 'news', 'News', true],
+    ['/desk/answers', 'Questions and answers', 'answers', 'Questions', true],
+    ['/desk/forms', 'Forms', 'forms', 'Forms', pack.forms],
+    ['/desk/people', 'People and homes', 'people', 'People', pack.community.signIn],
+    ['/desk/map', 'Map', 'map', 'Map', pack.map],
+    ['/desk/accounts', 'Accounts and roles', 'accounts', 'Accounts', true],
+  ];
+  return parts.filter(([, , area, , on]) => on && opens(user, area)).map(([href, name, area, short]) => [href, name, area, short]);
 }
 
-export function desk(pack: Pack, staff: string, rows: DeskRow[], show: 'open' | 'closed', withPeople = false, requestsOnly = false): string {
+/** The staff menu: what this person's role opens, with the part they're in marked. */
+export function staffMenu(pack: Pack, user: DeskUser, path: string): MenuItem[] {
+  const at = areaOf(path);
+  const parts: Array<[string, string, Area]> = deskParts(pack, user).map(([href, , area, short]) => [href, short, area]);
+  if (opens(user, 'requests')) parts.unshift(['/desk', 'Requests', 'requests']);
+  // The money pages are inside the board room.
+  return parts.map(([href, name, area]) => [href, name, href === path ? 'page' : area === (at === 'money' ? 'board' : at) ? 'true' : '']);
+}
+
+/** For someone at a page their role doesn't open. It says what does open. */
+export function closedPage(pack: Pack, user: DeskUser): string {
+  const parts = deskParts(pack, user);
+  const requests = opens(user, 'requests');
+  const [title, text] = requests && !parts.length
+    ? ['Your sign-in opens requests only', "This page isn't part of it."]
+    : ["Your sign-in doesn't open this page", `It opens ${listWords([...(requests ? ['Requests'] : []), ...parts.map(([, name]) => name)])}.`];
+  return layout(pack, title, '', main(`<h1>${title}</h1><p>${e(text)} If you need it, ask the site's administrator.</p><p><a class="btn" href="/desk">${requests ? 'Go to the requests' : 'Go to the staff desk'}</a></p><p><a class="btn outline" href="/desk/sign-out">Sign in with another email</a></p>`));
+}
+
+/** The desk's front page for someone who can't open requests: what they can open. */
+export function deskMenu(pack: Pack, user: DeskUser): string {
+  const cards = deskParts(pack, user).map(([href, name, area]) => `<li class="card"><h2 style="font-size:21px"><a href="${href}">${e(name)}</a></h2><p style="margin:0">${e(AREAS[area].about)}</p></li>`);
+  return layout(pack, 'Staff desk', '/desk', main(`<p class="label">Staff desk · ${atDesk(user.who)}</p><h1>What you can open</h1><ul class="hits">${cards.join('')}</ul>`));
+}
+
+export function desk(pack: Pack, user: DeskUser, rows: DeskRow[], show: 'open' | 'closed'): string {
   const tabs = `<ul class="seg" style="margin-bottom:16px"><li><a href="/desk"${show === 'open' ? ' aria-current="true"' : ''}>Open</a></li><li><a href="/desk?show=closed"${show === 'closed' ? ' aria-current="true"' : ''}>Closed</a></li></ul>`;
   const table = rows.length
     ? `<div class="table-wrap"><table><thead><tr><th scope="col">Request</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Urgency</th><th scope="col">Sent</th><th scope="col">Next deadline</th></tr></thead><tbody>${rows
@@ -293,9 +330,7 @@ export function desk(pack: Pack, staff: string, rows: DeskRow[], show: 'open' | 
         )
         .join('')}</tbody></table></div>`
     : `<p>No ${show} requests.</p>`;
-  const links = [pack.board ? '<a href="/desk/board">Board room</a>' : '', pack.reviews ? '<a href="/desk/reviews">Architectural reviews</a>' : '', withPeople ? '<a href="/desk/people">People and homes</a>' : '', pack.forms ? '<a href="/desk/forms">Forms</a>' : '', '<a href="/desk/answers">Questions and answers</a>', '<a href="/desk/news">News and dates</a>', pack.map ? '<a href="/desk/map">Map</a>' : ''].filter(Boolean);
-  const more = links.length && !requestsOnly ? `<p>${links.join(' · ')}</p>` : '';
-  const body = main(`<p class="label">Staff desk · ${atDesk(staff)}</p><div class="titlebar"><h1>Requests</h1>${more}</div>${tabs}${table}`);
+  const body = main(`<p class="label">Staff desk · ${atDesk(user.who)}</p><h1>Requests</h1>${tabs}${table}`);
   return layout(pack, 'Staff desk', '/desk', body);
 }
 
@@ -364,28 +399,30 @@ ${canAct ? `<details><summary>Move it or take it off</summary>${open ? `<p><a hr
 ${body}</section>`;
 }
 
-/** Who sees a request, and the button that changes it. Someone who opens requests only never gets here for one kept to the board. */
+/** Who sees a request, and the button that changes it. Someone whose role leaves out the board's own never gets here for one of them. */
 function audienceCard(req: RequestRow, canAct: boolean, access: DeskAccess): string {
-  if (access.requestsOnly || (!req.board_only && !access.sharedNotes)) return '';
+  if (!can(access, 'private') || (!req.board_only && !access.sharedNotes)) return '';
   const button = (action: string, label: string) => (canAct ? `<form method="post" action="/desk/r/${e(req.id)}"><input type="hidden" name="action" value="${action}"><button class="btn outline" type="submit">${label}</button></form>` : '');
   const inner =
     req.board_only === 'sender'
       ? '<p style="margin-bottom:0"><strong>Only the board.</strong> The person who sent this asked for that, so it can\'t be shared from here. Don\'t forward it to the manager without asking them.</p>'
       : req.board_only
-        ? `<p><strong>Only the board.</strong> Sign-ins that open requests only don't see it. If you share it, they can read everything on this page, internal notes included.</p>${button('share', 'Share it with the manager')}`
-        : `<p>Everyone on the staff desk, including sign-ins that open requests only. If you keep it to the board, they may already have read it or its email.</p>${button('board-only', 'Keep it to the board')}`;
+        ? `<p><strong>Only the board.</strong> Anyone whose role leaves these requests out doesn't see it, such as a manager with requests only. If you share it, they can read everything on this page, internal notes included.</p>${button('share', 'Share it with the manager')}`
+        : `<p>Everyone who opens requests, including the manager. If you keep it to the board, they may already have read it or its email.</p>${button('board-only', 'Keep it to the board')}`;
   return `<section class="card" aria-labelledby="h-who"><h2 id="h-who" style="font-size:21px">Who sees this</h2>${inner}</section>`;
 }
 
 /** What this person's sign-in changes on a request's page. */
 export interface DeskAccess {
-  /** They can open requests and nothing else on the staff desk. */
-  requestsOnly?: boolean;
-  /** Someone else can, so an internal note reaches further than the board. */
+  /** Who is looking. Without it, someone who opens everything. */
+  user?: DeskUser;
+  /** Someone on the desk can't open the board's own requests, so an internal note reaches further than the board. */
   sharedNotes?: boolean;
   /** A decision stands and its letter went out, so the clock can't start again until someone takes the request up again. */
   told?: boolean;
 }
+
+const can = (access: DeskAccess, area: Area, level?: Level) => !access.user || opens(access.user, area, level);
 
 /** The AI's part of a request's page, and what is in the reply box. */
 export interface DeskHelp {
@@ -449,7 +486,7 @@ ${canAct ? `<div class="inline-form" style="margin-top:12px">${reply ? `<a class
 }
 
 /** Whether this person works on the request on the review screen (docs/reviews.md) instead of its own page. */
-export const reviewedElsewhere = (pack: Pack, req: Pick<RequestRow, 'kind'>, who: { requestsOnly?: boolean }) => Boolean(pack.reviews) && req.kind === 'architectural' && !who.requestsOnly;
+export const reviewedElsewhere = (pack: Pack, req: Pick<RequestRow, 'kind'>, access: DeskAccess) => Boolean(pack.reviews) && req.kind === 'architectural' && can(access, 'reviews');
 
 export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: EventRow[], clocks: ClockRow[], problem = '', canAct = true, requester: Requester | null = null, emails: EmailLogRow[] = [], fileRows: FileRow[] = [], onMap: OnMap | null = null, access: DeskAccess = {}, help: DeskHelp = {}): string {
   const files = fileGroups(pack, fileRows, events, `/desk/r/${req.id}/f/`, { requestId: req.id, canAct });
@@ -481,7 +518,7 @@ ${problem ? `<div class="problems" role="alert">${e(problem)}</div>` : ''}
 ${reviewed ? '' : aiCard(pack, req, events, help, canAct)}
 ${canAct ? `<section aria-labelledby="h-reply"><h2 id="h-reply" style="font-size:21px">Reply or note</h2>
 ${help.drafted ? '<p class="callout">This is the AI\'s draft. Check each line, fill in what\'s in [square brackets], and change anything that isn\'t right. The sender sees only what you post.</p>' : ''}
-<form class="stack" method="post" action="/desk/r/${e(req.id)}"><div><label for="text">Message <span class="hint">A reply shows on the requester's tracking page. A note stays with staff${access.sharedNotes && !access.requestsOnly && !req.board_only ? ', including anyone whose sign-in opens requests only' : ''}.</span></label><textarea id="text" name="text" maxlength="5000" required data-editor="message">${e(help.text || '')}</textarea></div>
+<form class="stack" method="post" action="/desk/r/${e(req.id)}"><div><label for="text">Message <span class="hint">A reply shows on the requester's tracking page. A note stays with staff${access.sharedNotes && can(access, 'private') && !req.board_only ? ', including the manager and anyone else who opens requests' : ''}.</span></label><textarea id="text" name="text" maxlength="5000" required data-editor="message">${e(help.text || '')}</textarea></div>
 <div class="inline-form"><button class="btn" type="submit" name="action" value="reply">Post reply to requester</button><button class="btn outline" type="submit" name="action" value="note">Save internal note</button></div></form></section>` : '<p class="card"><strong>Read-only view.</strong> This sign-in can look at requests but not reply, add notes or change anything.</p>'}
 </div><aside>
 ${reviewed ? `<section class="card" aria-labelledby="h-review"><h2 id="h-review" style="font-size:21px">Review</h2><p>Check that it's complete, read the rules and past decisions, then record the decision and send the letter.</p><a class="btn" href="/desk/reviews/${e(req.id)}">Open the review</a></section>` : ''}
@@ -492,7 +529,7 @@ ${reviewed ? `<section class="card" aria-labelledby="h-review"><h2 id="h-review"
 ${req.where_text ? `<dt>Where</dt><dd>${e(req.where_text)}</dd>` : ''}
 ${part ? `<dt>Part</dt><dd><a href="/explorer?part=${e(part.id)}">${e(part.label)}</a></dd>` : ''}
 <dt>Contact</dt><dd>${contact || '<small>None given</small>'}</dd>
-${requester ? `<dt>Signed in</dt><dd>${access.requestsOnly ? e(requester.email) : `<a href="/desk/people/${e(requester.id)}">${e(requester.email)}</a>`}<br><small>${requester.homes.length ? requester.homes.map(e).join('<br>') : 'Not linked to a home'}</small></dd>` : ''}</dl>
+${requester ? `<dt>Signed in</dt><dd>${can(access, 'people') ? `<a href="/desk/people/${e(requester.id)}">${e(requester.email)}</a>` : e(requester.email)}<br><small>${requester.homes.length ? requester.homes.map(e).join('<br>') : 'Not linked to a home'}</small></dd>` : ''}</dl>
 ${canAct ? `<form method="post" action="/desk/r/${e(req.id)}" class="inline-form" style="margin-top:16px"><input type="hidden" name="action" value="status"><label for="status" class="sr">Status</label><select id="status" name="status">${statusOptions}</select><button class="btn outline" type="submit">Set status</button></form>` : ''}
 ${canAct && req.status !== 'closed' ? `<details><summary>Change how it's sorted</summary><p class="hint">The sender sees what it's about on their page. The number stays the same.</p>${sortForm(pack, req, { kind: req.kind, urgency: req.urgency, part: req.part_id || '' }, 'sort')}</details>` : ''}
 </section>
@@ -500,7 +537,7 @@ ${audienceCard(req, canAct, access)}
 <section class="card" aria-labelledby="h-clocks"><h2 id="h-clocks" style="font-size:21px">Deadlines</h2>${clockList(pack, clocks) || '<p>No deadlines running.</p>'}
 ${canStart ? `<form method="post" action="/desk/r/${e(req.id)}"><input type="hidden" name="action" value="start-clock"><p>When the application has everything the guidelines ask for, mark it complete. That starts the ${pack.community.clocks!.architecturalDecisionDays}-day decision clock.</p><button class="btn" type="submit">Application is complete</button></form>` : ''}
 ${stopButtons}</section>
-${onMap && access.requestsOnly ? spotCard(onMap) : onMap ? mapCard(pack, req, onMap, fileRows, requester?.homes || [], canAct) : ''}
+${onMap && !can(access, 'map') ? spotCard(onMap) : onMap ? mapCard(pack, req, onMap, fileRows, requester?.homes || [], canAct && can(access, 'map', 'change')) : ''}
 ${emailList(pack, emails)}
 <p><small>Signed in as ${e(staff)}.${canAct ? ' Every action is logged.' : ''}</small></p>
 </aside></div>`);

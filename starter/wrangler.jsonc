@@ -1,6 +1,6 @@
 // Cloudflare settings for this community's copy of Porchlight. Paths are relative to this file.
 // Porchlight's docs/setup.md says what to fill in, and when. Nothing secret goes in here:
-// STAFF_EMAILS and TURNSTILE_SECRET are secrets set on the Worker itself.
+// STAFF_EMAILS, TURNSTILE_SECRET and ACCESS_POLICY_TOKEN are secrets set on the Worker itself.
 {
   "$schema": "app/node_modules/wrangler/config-schema.json",
   "name": "your-community-app",
@@ -47,6 +47,8 @@
     "ACCESS_AUD": "",
 
     // Extras, each one explained in "Turning on more" in docs/setup.md:
+    // "ACCESS_ACCOUNT_ID": "",
+    // "ACCESS_POLICY_ID": "",
     // "EMAIL_FROM": "signin@example.org",
     // "NOTICES": "staff,requester",
     // "NOTICE_FROM": "requests@example.org",

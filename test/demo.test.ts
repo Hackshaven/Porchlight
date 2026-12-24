@@ -188,6 +188,28 @@ test('a visitor can see the desk the way a requests-only sign-in does, and go ba
   assert.deepEqual([...copies.keys()].map((k) => k.split('/')[1]), ['shared'], 'looking starts no private copy');
 });
 
+test('a visitor can change a role and see the desk the way someone with it does', async () => {
+  const v = visitor(setup().env);
+  assert.match((await v.go('/desk/accounts')).body, /href="\/demo\/desk\?as=review".*href="\/demo\/desk\?as=look"/);
+  await v.go('/demo/desk?as=look');
+  const look = (await v.go('/desk/board')).body;
+  assert.match(look, /This is the desk for Lee Novak/);
+  assert.match(look, /signed in as lee\.novak@example\.org/);
+  assert.equal((await v.go('/desk/news/new', { title: 'x' })).status, 403);
+  await v.go('/demo/desk?as=review');
+  assert.equal((await v.go('/desk')).location, '/desk/reviews');
+  assert.match((await v.go('/desk/forms')).body, /Your sign-in doesn't open this page/);
+
+  await v.go('/demo/desk');
+  assert.equal((await v.go('/desk/accounts/roles/review', { action: 'save', seen: '1', name: 'Review committee', 'area-reviews': 'change', 'area-forms': 'look' })).status, 303);
+  await v.go('/demo/desk?as=review');
+  assert.equal((await v.go('/desk/forms')).status, 200, 'the change counts at once');
+  await v.go('/demo/desk?as=anything');
+  assert.equal((await v.go('/desk/accounts/3', { action: 'end' })).status, 303);
+  await v.go('/demo/desk?as=review');
+  assert.equal((await v.go('/desk')).status, 403, 'and so does taking the access away');
+});
+
 test("the map shows residents' layers after signing in, and the board's on the desk", async () => {
   const ASSETS = { fetch: async (request: Request) => new Response(new URL(request.url).pathname) };
   const v = visitor(setup({ ASSETS }).env);

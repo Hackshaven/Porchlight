@@ -5,7 +5,7 @@
 import type { AiBinding, Source } from './ask.ts';
 import type { Database } from './db.ts';
 import type { LawLimit, Pack, ReviewItem } from './types.ts';
-import type { RequestRow } from './requests.ts';
+import { findById, type RequestRow } from './requests.ts';
 import { DEFAULT_MODEL, neuronsOf, replyText, withTimeout } from './ask.ts';
 import { answerText, plainWords, type Answer } from './forms.ts';
 import { getDocument, pageText, searchLibrary } from './library.ts';
@@ -19,13 +19,17 @@ const REQUEST_LENGTH = 4000;
 const LATER_LENGTH = 2500;
 
 export interface FirstRead {
-  status: 'done' | 'no-rules' | 'unavailable';
+  /** 'board-only': it never got the request, because only the board sees it. */
+  status: 'done' | 'no-rules' | 'unavailable' | 'board-only';
   /** The model's words, with citations like [2]. */
   text: string;
   sources: Array<{ label: string; href: string }>;
   model: string;
   neurons: number;
 }
+
+/** The request form promises this to the people who send one. */
+export const NOT_FOR_AI = "Only the board sees this request, so the AI doesn't read it.";
 
 /** Questions whose answers say who is asking, not what. */
 const PERSONAL = /\b(signature|sign(ed)? (it|here|below)|your (full |legal )?name|owner'?s name|e-?mail|phone|contact)\b/i;
@@ -155,6 +159,9 @@ export async function firstRead(o: { db: Database; ai: AiBinding; model?: string
   const passages = await passagesFor(o.db, facts, items, limits, words);
   const sources = passages.map(({ label, href }) => ({ label, href }));
   if (!passages.length) return { status: 'no-rules', text: '', sources, model, neurons: 0 };
+  // Asked last: someone may have kept it to the board since, and what's sent can't be taken back.
+  const now = await findById(o.db, req.id);
+  if (!now || now.board_only) return { status: 'board-only', text: '', sources: [], model, neurons: 0 };
   const type = o.pack.community.homeTypes.find((t) => t.id === facts.homeType)?.label;
   const about = [facts.changes.length ? `Kind of change: ${facts.changes.join(', ')}` : '', type ? `Kind of home: ${type}` : ''].filter(Boolean).join('\n');
   try {
