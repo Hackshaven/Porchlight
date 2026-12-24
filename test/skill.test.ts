@@ -161,6 +161,15 @@ test('a community with almost nothing in its pack still gets a whole helper', ()
   assert.match(JSON.parse(quoted!), /^Unofficial helper .*Example City: East Side/, 'a colon would end a plain line, so this one is quoted');
 });
 
+test('a manager with only an email or a phone is still a manager', () => {
+  for (const manager of [{ email: 'manager@example.org' }, { phone: '555-0100' }]) {
+    const { skill: built } = buildSkill({ ...pack, community: { ...pack.community, contacts: { ...pack.community.contacts, manager } } }, shared, []);
+    const main = textOf(built, 'SKILL.md');
+    assert.ok(main.includes(`where to go next: the manager, ${Object.values(manager)[0]}, or the owner portal`));
+    assert.match(main, /never send the person to the manager with it\. The link \{\{site\}\}\/request\?to=board/);
+  }
+});
+
 test("a community's notes go into the guide of the same name, and win", () => {
   const notes = [{ path: 'general.md', text: 'Ask {{manager}} about the pond.\n' }, { path: 'meetings.md', text: '- Meetings are at {{site}}/p/our-story.\n' }];
   const { skill: built, problems } = buildSkill(pack, shared, notes);

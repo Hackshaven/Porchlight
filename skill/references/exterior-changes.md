@@ -16,7 +16,7 @@ When someone plans a change to the outside of their home or lot:
 {{/paintChart}}
    - **Attachments to include,** fitted to the project: a plan or marked-up photo showing the location, with grade and drainage for anything that touches the ground; color samples or product sheets; drawings with dimensions and height for a structure; and the city or county permit's status, if one is needed.
    - Leave name, address, phone, email and signature for them to fill in. Don't ask for those.
-5. Tell them how to send it. {{#changeForm}}The association's form is {{changeFormTitle}}, at {{site}}{{changeForm}} : they paste in the parts you drafted, attach everything and send it themselves.{{#changeFormNote}} At the top of that form it says: "{{changeFormNote}}"{{/changeFormNote}}{{/changeForm}}{{^changeForm}}They use the request form at {{site}}/request?kind=architectural : they paste in the parts you drafted, attach everything and send it themselves.{{/changeForm}}
+5. Tell them how to send it. {{#changeForm}}The association's form is {{changeFormTitle}}, at {{site}}{{changeForm}} : they paste in the parts you drafted, add the attachments and send it themselves.{{#changeFormNote}} At the top of that form it says: "{{changeFormNote}}"{{/changeFormNote}}{{/changeForm}}{{^changeForm}}They use the request form at {{site}}/request?kind=architectural : they paste in the parts you drafted, add the attachments and send it themselves.{{/changeForm}} If the form has no place for files, {{manager}} can say where to send them.
 6. Remind them not to start work before written approval, and that the association's approval doesn't replace a city or county permit.
 
 {{notes}}
