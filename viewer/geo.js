@@ -149,3 +149,33 @@ export const inkOn = (hex) => {
   const [r, g, b] = rgb(hex).map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#000000' : '#ffffff';
 };
+
+/**
+ * Moves spots on the screen away from each other until they are about `gap` apart, so a pin next to
+ * another can still be tapped. Close spots share the way, and one that is `still` stays. Each result
+ * follows from where the spots are, so pins drift apart as the map zooms out instead of jumping.
+ */
+export function apart(spots, gap) {
+  const out = spots.map((s) => ({ ...s }));
+  for (let pass = 0; pass < 30; pass++) {
+    let close = false;
+    for (let j = 1; j < out.length; j++) {
+      for (let i = 0; i < j; i++) {
+        const [a, b] = [out[i], out[j]];
+        let [dx, dy] = [b.x - a.x, b.y - a.y];
+        let far = Math.hypot(dx, dy);
+        if (far >= gap - 0.1 || (a.still && b.still)) continue;
+        close = true;
+        const push = gap - far;
+        if (far < 0.01) [dx, dy, far] = [Math.cos(j * 2.4), Math.sin(j * 2.4), 1]; // on the same spot, so any way will do
+        const share = a.still ? 0 : b.still ? 1 : 0.5;
+        a.x -= (dx / far) * push * share;
+        a.y -= (dy / far) * push * share;
+        b.x += (dx / far) * push * (1 - share);
+        b.y += (dy / far) * push * (1 - share);
+      }
+    }
+    if (!close) break;
+  }
+  return out;
+}

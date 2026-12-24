@@ -51,6 +51,12 @@ export function shut() {
   unpick();
 }
 
+/** [name, value] rows as a list, without the empty ones. */
+function factList(rows) {
+  const said = rows.filter(([, value]) => value != null && value !== '');
+  return said.length ? [el('dl', { className: 'facts' }, ...said.flatMap(([name, value]) => [el('dt', { textContent: name }), el('dd', { textContent: value })]))] : [];
+}
+
 /** Opens the card: a small label saying what kind of thing it is, a title, [name, value] rows (empty values are skipped), then paragraphs and anything already built. */
 export function card(kind, title, rows = [], ...rest) {
   leave();
@@ -60,10 +66,8 @@ export function card(kind, title, rows = [], ...rest) {
   $('#stand').hidden = true;
   $('#card-kind').textContent = kind === title ? '' : kind;
   $('#card-title').textContent = title;
-  const list = el('dl', { className: 'facts' });
-  for (const [name, value] of rows) if (value != null && value !== '') list.append(el('dt', { textContent: name }), el('dd', { textContent: value }));
   const about = nextSubject();
-  const facts = list.children.length ? [list] : [];
+  const facts = factList(rows);
   const closeUp = about ? [ways(about)] : [];
   // the board's own buttons are always in sight at the bottom, so there the facts come first
   const board = rest.some((p) => p instanceof Node && p.matches('.inline-form'));
@@ -90,14 +94,14 @@ const wayThere = (spot) =>
 const notice = (n) =>
   el('article', { className: 'notice' }, el('p', { className: 'label', textContent: `${n.pin} · ${n.when}` }), el('h3', { textContent: n.title }), ...(n.text ? [el('p', { textContent: n.text })] : []), el('a', { href: n.href, textContent: n.href.startsWith('/calendar') ? 'See it on the calendar' : 'Read the announcement' }));
 
-/** A place or a home with news: what is going on there first, then what it is and how to get there. */
+/** A place or a home with news: what is going on there first, then what it is, how to get there and its measurements. */
 function spotCard(l, f) {
   const news = newsWith(f.properties.id)?.[1].properties.news || [];
   const [, place] = placeWith(f.properties.id) || [];
   const p = (place || f).properties;
   const { x, y } = heart(area, place || f);
   const t = place && now.solid.find((o) => o.userData.t && placeBy(area, o.userData.t.at)?.[1] === place)?.userData.t;
-  card(news.length ? 'Happening here' : l.name, p.title, [...(p.rows || []), ...thingRows(t)], ...news.map(notice), p.detail, t?.board?.detail, wayThere(p.arrive || degrees(area, x, y)));
+  card(news.length ? 'Happening here' : l.name, p.title, [], ...news.map(notice), p.detail, wayThere(p.arrive || degrees(area, x, y)), ...factList([...(p.rows || []), ...thingRows(t)]), t?.board?.detail);
 }
 
 /** What a small structure's card says. The board gets more. */
@@ -207,7 +211,7 @@ export function home(h, name) {
     ...Object.entries(paint?.parts || {}),
   ];
   const at = area.addresses.find((a) => a.name === name);
-  card('Home', name, rows, map.buildingNotes?.[h.note], at && wayThere(degrees(area, at.x, at.y)));
+  card('Home', name, [], at && wayThere(degrees(area, at.x, at.y)), ...factList(rows), map.buildingNotes?.[h.note]);
 }
 
 function tree(t) {

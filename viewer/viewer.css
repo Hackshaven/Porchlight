@@ -68,6 +68,7 @@
 /* what was picked */
 .there { margin-top: 14px; }
 .there .ways { margin: 6px 0 0; }
+.there + .facts { margin-top: 14px; }
 .notice { margin: 10px 0 14px; padding: 0 0 4px 12px; border-left: 4px solid var(--accent); }
 .notice h3 { margin: 0; font-size: 18px; }
 #card .notice .label, #card-body .notice p { margin: 0 0 4px; padding: 0; }
@@ -178,9 +179,10 @@
 .dot span { position: relative; }
 .dot.sel i { outline: 4px solid var(--highlight); }
 .dot svg, .pict svg { display: block; width: 20px; height: 20px; }
-/* a place's name is under its pin from close by; news always has its name */
+/* the name of a place, where scene.js finds room for it */
 .dot .tag { left: 50%; top: 40px; transform: translateX(-50%); font-size: 13px; }
-#marks:not(.named) .dot:not(.hot, .sel, :hover, :focus-visible) .tag { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); }
+.dot.above .tag { top: auto; bottom: 42px; }
+.dot:not(.titled, :hover, :focus-visible) .tag { opacity: 0; pointer-events: none; }
 .dot.hot i { inset: 3px; }
 .tag { position: absolute; left: 0; top: 0; white-space: nowrap; font: 700 12px/18px var(--body); padding: 1px 8px; border-radius: 999px; background: var(--raised); color: var(--brand); box-shadow: 0 1px 4px rgba(0, 0, 0, .3); }
 .tag.here { background: var(--brand); color: var(--on-brand); font-size: 15px; line-height: 22px; padding: 4px 14px; }

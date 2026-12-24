@@ -2,7 +2,7 @@
 // when something changes, so an open map doesn't run down a phone's battery.
 import * as T from 'three';
 import { $, cssVar } from './dom.js';
-import { groundAt, keepInside } from './geo.js';
+import { apart, groundAt, keepInside } from './geo.js';
 import { now } from './state.js';
 
 export const canvas = $('#view');
@@ -86,12 +86,18 @@ export function paint() {
   placeMarks();
 }
 
-/** Moves each HTML mark to its spot in the picture. A label that would cover another waits until you zoom in. */
+/** How far apart pins are kept on the screen, in pixels: enough to tap each one. */
+const PIN_GAP = 40;
+const CONTROLS = ['#areas', '#finder', '#tools'].map($);
+
+/** Moves each HTML mark to its spot in the picture. Pins make room for each other, and a label that would cover another waits until you zoom in. */
 function placeMarks() {
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
   const v = new T.Vector3();
-  const taken = [];
+  // the buttons over the picture cover what is behind them
+  const { left, top } = canvas.getBoundingClientRect();
+  const taken = CONTROLS.map((c) => c.getBoundingClientRect()).filter((c) => c.width).map((c) => [c.x + c.width / 2 - left, c.y + c.height / 2 - top, c.width / 2, c.height / 2]);
   const size = (m) => (m.half ??= [m.offsetWidth / 2 + 2, m.offsetHeight / 2 + 1]);
   const fits = (m, x, y) => {
     const [a, b] = size(m);
@@ -99,8 +105,9 @@ function placeMarks() {
     taken.push([x, y, a, b]);
     return true;
   };
-  // pins with news first, so no name covers them; then the chosen home and what is being measured, then house numbers, then names
-  const rank = (m) => (m.classList.contains('hot') ? 3 : m.matches('.here, .long') ? 2 : m.classList.contains('num') ? 1 : 0);
+  // pins first, so no label covers one: what is picked, then news; then the chosen home and what is being measured, then house numbers, then street names
+  const rank = (m) => (m.matches('.dot') ? (m.matches('.sel') ? 5 : m.matches('.hot') ? 4 : 3) : m.matches('.here, .long') ? 2 : m.matches('.num') ? 1 : 0);
+  const spots = [];
   for (const m of [...marks.children].sort((p, q) => rank(q) - rank(p))) {
     v.copy(m.at);
     if (sees && !sees(m, v)) {
@@ -108,17 +115,32 @@ function placeMarks() {
       continue;
     }
     v.project(cam);
-    let x = ((v.x + 1) * w) / 2;
-    const y = ((1 - v.y) * h) / 2;
+    const out = v.z > 1 || v.x < -1.05 || v.x > 1.05 || v.y < -1.05 || v.y > 1.1;
+    spots.push({ m, out, z: v.z, x: ((v.x + 1) * w) / 2, y: ((1 - v.y) * h) / 2, still: m.classList.contains('sel') });
+  }
+  const pins = new Map(apart(spots.filter((s) => !s.out && s.m.classList.contains('dot')), PIN_GAP).map((s) => [s.m, s]));
+  for (const { x, y } of pins.values()) taken.push([x, y, 17, 17]);
+  // the name of a place goes under its pin, or above it, or waits until there is room. From far away only news has its name.
+  for (const [m, { x, y }] of pins) {
+    const name = m.querySelector('.tag');
+    if (!name) continue;
+    const half = (m.wide ??= name.offsetWidth / 2);
+    const side = (m.matches('.hot, .sel') || marks.classList.contains('named')) && [28, -30].find((up) => !taken.some(([p, q, c, d]) => Math.abs(p - x) < half + c && Math.abs(q - y - up) < 9 + d));
+    m.classList.toggle('titled', Boolean(side));
+    m.classList.toggle('above', side < 0);
+    if (side) taken.push([x, y + side, half, 10]);
+  }
+  for (const s of spots) {
+    const { m, out, z } = s;
+    let { x, y } = pins.get(m) || s;
     const tag = m.classList.contains('tag');
     // a name at the edge of the screen moves in enough to be read
     const edge = w - covered;
     if (tag && x > 0 && x < edge + size(m)[0]) x = Math.min(edge - size(m)[0], Math.max(size(m)[0], x));
-    const off = (tag && x > edge) || v.z > 1 || v.x < -1.05 || v.x > 1.05 || v.y < -1.05 || v.y > 1.1;
-    m.style.visibility = off || (tag && !fits(m, x, y)) ? 'hidden' : 'visible';
-    if (!off && m.classList.contains('hot')) taken.push([x, y, 20, 20], [x, y + 28, (m.wide ??= m.lastChild.offsetWidth / 2), 10]); // the pin, and its name under it
+    const off = out || (tag && x > edge);
+    m.style.visibility = off || (tag && !fits(m, x, y) && !m.matches('.here, .long')) ? 'hidden' : 'visible';
     m.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)${tag ? ' translate(-50%,-50%)' : ''}`;
-    m.style.zIndex = Math.round((1 - v.z) * 1e5) + (m.classList.contains('sel') ? 2e5 : m.classList.contains('hot') ? 1e5 : 0); // what is picked, then news, then the closest
+    m.style.zIndex = Math.round((1 - z) * 1e5) + (m.classList.contains('sel') ? 2e5 : m.classList.contains('hot') ? 1e5 : 0); // what is picked, then news, then the closest
   }
 }
 

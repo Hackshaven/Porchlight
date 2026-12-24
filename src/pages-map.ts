@@ -192,8 +192,9 @@ ${waiting.length ? block('waiting', 'Open requests not on the map yet', '', wait
 
 const line = (map: BuiltMap, base: MapBase) => (i: MapItem) => {
   const near = i.near && !i.title.includes(i.near) ? `near ${i.near}` : '';
-  const facts = [...i.facts, near].filter(Boolean).join('; ');
   const spot = i.key ? map.spots?.[i.key] : undefined;
+  // what a place says is in sentences, so where it is comes first
+  const facts = (spot ? [near, ...i.facts] : [...i.facts, near]).filter(Boolean).join('; ');
   const name = spot ? `<a href="${base}?at=${e(i.key!)}"><strong>${e(i.title)}</strong></a>` : `<strong>${e(i.title)}</strong>`;
   const ways = spot ? ` Directions: ${directions(spot.arrive || spot.at).map(([app, href]) => `<a href="${e(href)}">${app}<span class="sr"> to ${e(i.title)}</span></a>`).join(', ')}.` : '';
   return `<li>${name}${i.count > 1 ? ` (${i.count})` : ''}${facts ? `: ${e(facts)}` : ''}${ways && facts && !/[.!?]$/.test(facts) ? '.' : ''}${ways}</li>`;

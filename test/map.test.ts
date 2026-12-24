@@ -4,7 +4,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
 import { linkHome } from '../src/homes.ts';
 import { buildMap } from '../src/map-build.ts';
-import { inkOn, inside, keepInside, onPolygon, shapeProblem, standsOn } from '../viewer/geo.js';
+import { apart, inkOn, inside, keepInside, onPolygon, shapeProblem, standsOn } from '../viewer/geo.js';
 import { heart, homeKey } from '../viewer/places.js';
 import { isCone } from '../viewer/treelists.js';
 import { along, crosses, sayArea, sayFill, sayLength, sayRise, trueGround, within } from '../viewer/sizes.js';
@@ -321,6 +321,18 @@ test('places and homes have keys that links and the plain list use', async () =>
   assert.ok(list.includes(`https://maps.apple.com/directions?destination=${lat},${lon}`));
   assert.doesNotMatch(await (await get('/map')).text(), /Your own layer/, 'opening a file is for staff');
   assert.match(await (await get('/desk/map', staff)).text(), /Your own layer/);
+});
+
+test('pins that are close on the screen move apart, and the chosen one stays', () => {
+  const near = (list: { x: number; y: number }[]) => Math.min(...list.flatMap((a, i) => list.slice(i + 1).map((b) => Math.hypot(a.x - b.x, a.y - b.y))));
+  const three = apart([{ x: 100, y: 100 }, { x: 104, y: 100 }, { x: 100, y: 110 }], 36);
+  assert.ok(near(three) > 34, String(near(three)));
+  assert.ok(near(apart([{ x: 50, y: 50 }, { x: 50, y: 50 }], 36)) > 34, 'two on the same spot');
+  const [chosen, other] = apart([{ x: 10, y: 10, still: true }, { x: 20, y: 10 }], 36);
+  assert.deepEqual([chosen.x, chosen.y], [10, 10]);
+  assert.ok(Math.abs(other.x - 46) < 0.2);
+  const far = [{ x: 0, y: 0 }, { x: 36, y: 0 }, { x: 0, y: 90 }];
+  assert.deepEqual(apart(far, 36), far, 'pins with room keep their spots');
 });
 
 test('the pin of a bent shape is on the shape', () => {
