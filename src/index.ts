@@ -414,11 +414,12 @@ const FILE_HEADERS: Record<string, string> = {
   ...PRIVATE_HEADERS,
 };
 
-async function serveFile(env: Env, db: Database, req: RequestRow, fileId: string, forStaff: boolean): Promise<Response> {
-  const row = env.FILES ? await findFile(db, req.id, fileId) : null;
+async function serveFile(env: Env, db: Database, req: RequestRow, fileId: string, forStaff: boolean, shared = false): Promise<Response> {
+  const row = env.FILES ? await findFile(db, req.id, fileId, shared) : null;
   if (!row || (!forStaff && row.public !== 1)) return refused(404, 'File not found.');
   const object = await env.FILES!.get(fileKey(req.id, row.id));
-  if (!object) return refused(404, 'File not found.');
+  // The board may have kept the request to itself while the file was fetched.
+  if (!object || (shared && !(await findFile(db, req.id, fileId, true)))) return refused(404, 'File not found.');
   const name = `${req.id}-${row.kind}-${row.id.slice(2, 8)}.${extensionFor(row.content_type)}`;
   return fileResponse(object, row, name);
 }
@@ -910,7 +911,7 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
     const req = isPost ? null : await findById(env.DB, file[1], shared);
     // Someone who works on reviews and not requests gets an application's files, and no others.
     const theirs = req && (opens(user, 'requests') || (pack.reviews && req.kind === 'architectural'));
-    return theirs ? serveFile(env, env.DB, req, file[2], true) : refused(404, 'File not found.');
+    return theirs ? serveFile(env, env.DB, req, file[2], true, shared) : refused(404, 'File not found.');
   }
   const one = /^\/desk\/r\/([A-Z]-\d{4,})$/.exec(path);
   if (one) {
@@ -929,7 +930,7 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
       const action = String(form.get('action') || '');
       if (action === 'remove-file') {
         // Removing a file that's already gone changes nothing, so a second click is harmless.
-        if (env.FILES) await removeFile(env.DB, env.FILES, id, String(form.get('file') || ''), staff);
+        if (env.FILES) await removeFile(env.DB, env.FILES, id, String(form.get('file') || ''), staff, new Date(), shared);
         return redirect(`/desk/r/${id}`);
       }
       if (onMap && action.startsWith('map-')) {
@@ -1136,7 +1137,9 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     if (env.CALENDAR_FEEDS !== 'on' || !env.DB || !pack.board) return html(notFound(pack), 404);
     if (isPost) return refused(405, 'Method not allowed');
     const row = await feedFor(env.DB, feed[1]);
-    if (!row) {
+    // A link is good for as long as the person who made it can open the board room.
+    const maker = row && (await everyone(accessSettings(env, pack), env.DB)).find((u) => u.who === row.created_by);
+    if (!row || !maker || !opens(maker, 'board')) {
       log({ event: 'feed', step: 'unknown' });
       return new Response('This calendar link is turned off or was never made.', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS, ...PRIVATE_HEADERS } });
     }

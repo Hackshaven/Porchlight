@@ -17,7 +17,7 @@ A community manager often answers requests but shouldn't read the board's own wo
 - **Where a request is:** they see the closest address and a link to the spot in Google Maps, instead of the board's map. Only someone whose role changes the map can move it.
 - **Internal notes are shared.** They read every note on every request, old ones included. Once someone like this is on the desk, the note box tells the board so. Read the notes already there before you add the first person.
 - **Someone on both settings lists** gets requests only, whatever role they have on the Accounts page. To see what a manager sees, add your own second address for a few minutes.
-- **Moving someone in the settings from one list to the other** doesn't turn off a [live calendar link](board.md#live-calendar-links) they made. Turn it off at `/desk/board/calendar/links`. A new role on the Accounts page does that by itself.
+- **Moving someone from `STAFF_EMAILS` to `REQUEST_STAFF_EMAILS`** stops any [live calendar link](board.md#live-calendar-links) they made, as a role without the board room does.
 
 To take the access away, use the person's page under Accounts and roles. For someone in the settings, remove the email from the list and from the Access application.
 

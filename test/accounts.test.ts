@@ -569,6 +569,43 @@ test("taking access away stops someone's calendar links and inbox address", asyn
   }
 });
 
+test('a calendar link made just as its maker loses the board room opens nothing', async () => {
+  const s = await site();
+  await add(s, PRIYA, 'board');
+  const id = await idOf(s.db, PRIYA);
+  const db = justBefore(s.db, 'INSERT INTO calendar_feeds', () => s.db.exec(`UPDATE staff_accounts SET ended_at = '2026-12-20T00:00:00Z' WHERE id = ${id}`));
+  const made = await handle(new Request(`${origin}/desk/board/calendar/links`, { method: 'POST', headers: { origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ 'form-action': 'make', label: 'Phone', only: 'all' }) }), { ...s.env, DB: db, DEV_STAFF_EMAIL: PRIYA }, pack);
+  const link = /\/feed\/board\/[A-Za-z0-9_-]+\.ics/.exec(await made.text())![0];
+  assert.equal((await handle(new Request(origin + link), s.env, pack)).status, 404);
+  assert.equal((await s.db.prepare('SELECT COUNT(*) AS n FROM calendar_feeds WHERE turned_off_at IS NULL').first<{ n: number }>())!.n, 1, 'it was made after the others were turned off');
+});
+
+test('a file is not sent or removed once the board kept its request to itself', async () => {
+  const s = await site({}, true);
+  const who = 'someone@example.org';
+  await withAccess(s, { requests: 'change' }, who);
+  const [id, file] = ['M-0002', 'f_1234567890abcdef'];
+  s.db.exec(`INSERT INTO request_files (id, request_id, added_by, kind, content_type, bytes, sha256, created_at) VALUES ('${file}', '${id}', 'requester', 'pdf', 'application/pdf', 4, 'x', '2026-12-01T00:00:00Z')`);
+  const only = (by: string | null) => s.db.exec(`UPDATE requests SET board_only = ${by ? `'${by}'` : 'NULL'} WHERE id = '${id}'`);
+  let [meanwhile, deleted] = [() => {}, 0];
+  s.env.FILES = { get: async () => (meanwhile(), { body: new Response('%PDF').body!, size: 4 }), put: async () => undefined, delete: async () => void deleted++ } as unknown as Env['FILES'];
+  const path = `/desk/r/${id}/f/${file}`;
+  assert.equal((await s.as(who).get(path)).status, 200);
+  meanwhile = () => only('board');
+  assert.equal((await s.as(who).get(path)).status, 404);
+  assert.equal((await s.as(BOARD).get(path)).status, 200, 'the board still gets it');
+
+  only(null);
+  const db = justBefore(s.db, 'FROM request_files f', () => only('board'));
+  const body = new URLSearchParams({ action: 'remove-file', file });
+  await handle(new Request(`${origin}/desk/r/${id}`, { method: 'POST', headers: { origin, 'content-type': 'application/x-www-form-urlencoded' }, body }), { ...s.env, DB: db, DEV_STAFF_EMAIL: who }, pack);
+  const left = async () => (await s.db.prepare('SELECT removed_at FROM request_files WHERE id = ?').bind(file).first<{ removed_at: string | null }>())!.removed_at;
+  assert.deepEqual([deleted, await left()], [0, null]);
+  await s.as(BOARD).post(`/desk/r/${id}`, { action: 'remove-file', file });
+  assert.equal(deleted, 1);
+  assert.ok(await left());
+});
+
 test('people with an account get request emails when they ask for them and may read the request', async () => {
   const s = await site();
   await add(s, PRIYA, 'board', { notices: '1' });

@@ -22,7 +22,7 @@ An administrator does both on the site, at **Staff desk, Accounts and roles**. [
 
 Someone already signed in can still see pages outside the desk until that sign-in ends, unless you edit the Access application and choose **Revoke existing tokens**, which signs everyone out. Then:
 
-- For someone in the settings, turn off any live calendar link they made, at `/desk/board/calendar/links`. For everyone else that happens by itself.
+- Any live calendar link they made has stopped by itself. A link they made for someone else needs a new one, at `/desk/board/calendar/links`.
 - If AI agents are on, take them off that application's policy too ([agents.md](agents.md)).
 - If they could open the Cloudflare account or the GitHub repository, remove them there, and replace the deploy key.
 - Their inbox in the board room stays private to their address. Ask them to file what the board needs before they go.
