@@ -62,10 +62,12 @@ export interface Community {
     intro?: string;
     /** A picture of the helper (a file in the pack's art folder), shown on its home page card and the Ask page. */
     avatar?: string;
-    /** Offers the helper as a download for people's own AI apps, from the pack's skill/ folder (docs/ask.md). */
+    /** Offers the helper as a download for people's own AI apps (docs/ask.md). The pack's skill/ folder adds to what it knows. */
     skill?: {
-      /** The day its files last changed, such as "2027-01-15", with a letter for a second version that day. Copies compare it with the site's. */
+      /** The day it last changed enough to be worth a new copy, such as "2027-01-15", with a letter for a second version that day. Copies compare it with the site's. */
       version: string;
+      /** The skill's name in an AI app. Defaults to the community's id with "-helper". A copy with another name isn't replaced by a new one. */
+      name?: string;
     };
   };
   /**

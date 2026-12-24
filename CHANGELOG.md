@@ -6,11 +6,11 @@ What each version of Porchlight changes, newest first, and whether there is anyt
 
 ## Unreleased
 
-- **The AI helper in people's own AI apps**: with a `skill/` folder in the pack, the Ask page offers the helper as a download for Claude, ChatGPT and Gemini, with the steps for each. The download always has today's published answers, and an older copy says when there is a newer one ([docs/ask.md](docs/ask.md#the-helper-in-peoples-own-ai-apps)).
+- **The AI helper in people's own AI apps**: the Ask page can offer the helper as a download for Claude, ChatGPT and Gemini, with the steps for each. Porchlight has the guides, your pack fills them in, and a few notes of your own add the rest. The download always has today's published answers, and an older copy says when there is a newer one ([docs/ask.md](docs/ask.md#the-helper-in-peoples-own-ai-apps)).
 - A link to the request form can also fill in the place and how soon ([docs/requests.md](docs/requests.md#how-it-works)). The helper uses it.
 - Headings that fold open have an arrow again, and links that look like buttons keep their text color under the pointer.
 
-**To do:** nothing. To offer it, add `skill/` and `assistant.skill` to your pack.
+**To do:** nothing. To offer it, add `assistant.skill` to `community.json`.
 
 ## [1.0.0]
 
