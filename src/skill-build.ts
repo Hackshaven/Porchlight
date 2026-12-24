@@ -49,8 +49,8 @@ function paint(pack: SkillPack): string {
 function words(pack: SkillPack, name: string): Record<string, string> {
   const c = pack.community;
   const { manager, portal, emergency } = c.contacts;
-  const person = manager?.name || manager?.org || '';
   const reach = [manager?.email, manager?.phone].filter(Boolean).join(', ');
+  const person = manager?.name || manager?.org || (reach && 'the manager');
   const own = pack.forms?.find((f) => f.becomes === 'request' && f.kind === 'architectural');
   const door = portal?.url ? `the ${(portal.name || 'owner portal').replace(/^the /i, '').replace(/^\w(?=[a-z])/, (l) => l.toLowerCase())} at ${portal.url}` : '';
   const contact = person && `${person}${manager?.name && manager.org ? ` (${manager.org})` : ''}${reach ? `, ${reach}` : ''}`;
