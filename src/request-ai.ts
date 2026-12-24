@@ -190,13 +190,16 @@ export async function suggest(o: SuggestOptions, req: RequestRow, events: EventR
 /** The draft as it goes in the reply box: without its citations, which mean nothing to the sender. */
 export const forReplyBox = (reply: string) => reply.replace(/[ \t]*\[\d{1,2}(?:\s*[,;]\s*\d{1,2})*\]/g, '').replace(/^[•*]\s+/gm, '- ').trim();
 
-/** Leaves out links, and anything in square brackets that isn't a citation or a gap. */
-const onlyGaps = (reply: string) => reply.replace(/\[([^\]]+)\]\([^)\s]*\)/g, '$1').replace(/[ \t]*\[(?!fill in\b|\d)[^\]]*\]/gi, '');
+const REMOVED = [NAME_REMOVED, ADDRESS_REMOVED, CONTACT_REMOVED].map((mark) => mark.slice(1, -1)).join('|');
+const GAP = String.raw`\[(?:fill in\b[^\]]*|${REMOVED})\]`;
+/** The first gap still in a reply: something for staff to fill in, or a mark where a name was taken out. The editor may escape a bracket. */
+export const gapIn = (text: string): string | null => new RegExp(GAP, 'i').exec(text.replace(/\\(?=[[\]])/g, ''))?.[0] ?? null;
+/** The draft's HTML with its gaps marked, so they're easy to see. */
+export const markGaps = (html: string): string => html.replace(new RegExp(GAP, 'gi'), '<mark>$&</mark>');
 
-const exactly = (text: string) => text.replace(/[[\]]/g, '\\$&');
-const GAP = new RegExp(String.raw`\\?\[fill in\b[^\]]*\]|${[NAME_REMOVED, ADDRESS_REMOVED, CONTACT_REMOVED].map((s) => `\\\\?${exactly(s)}`).join('|')}`, 'i');
-/** The first gap still in a reply: something for staff to fill in, or a mark where a name was taken out. */
-export const gapIn = (text: string): string | null => GAP.exec(text)?.[0].replace(/\\/g, '') ?? null;
+const STRAY = new RegExp(String.raw`[ \t]*\[(?!fill in\b|\d|(?:${REMOVED})\])[^\]]*\]`, 'gi');
+/** Leaves out links, and anything in square brackets that isn't a citation or a gap. */
+const onlyGaps = (reply: string) => reply.replace(/\[([^\]]+)\]\([^)\s]*\)/g, '$1').replace(STRAY, '');
 
 const PROMISE = /\b(?:we|the (?:board|manager|association|committee|crew))(?:['’]ll| will| are going to| is going to| plan to| plans to)\b/i;
 /** Sentences that say what someone will do. Only a person knows whether that's true. */
@@ -226,18 +229,19 @@ export async function suggestionFor(db: Database, id: string): Promise<Suggestio
 
 /** The requests the AI may read: open, and not kept to the board. */
 export const mayRead = (req: Pick<RequestRow, 'status' | 'board_only'>) => req.status !== 'closed' && !req.board_only;
-const MAY_READ = "FROM requests WHERE id = ? AND status <> 'closed' AND board_only IS NULL";
 
-/** Keeps what the AI suggested. False when the request was closed or kept to the board while the AI was reading. */
+/** Keeps what the AI suggested. False when someone replied, closed the request or kept it to the board while the AI was reading. */
 export async function saveSuggestion(db: Database, id: string, s: Suggested & { sorting: Sorting }, readTo: number, actor: string, now = new Date()): Promise<boolean> {
   const at = stamp(now);
   const { kind, urgency, part, why, danger, language } = s.sorting;
+  const still = `FROM requests WHERE id = ? AND status <> 'closed' AND board_only IS NULL
+    AND NOT EXISTS (SELECT 1 FROM request_events ev WHERE ev.request_id = requests.id AND ev.kind = 'reply' AND ev.id > ?)`;
   const [saved] = await db.batch([
-    db.prepare(`INSERT INTO request_suggestions (request_id, kind, urgency, part_id, why, danger, language, reply, sources, model, at, actor, read_to) SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? ${MAY_READ}
+    db.prepare(`INSERT INTO request_suggestions (request_id, kind, urgency, part_id, why, danger, language, reply, sources, model, at, actor, read_to) SELECT id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? ${still}
       ON CONFLICT(request_id) DO UPDATE SET kind = excluded.kind, urgency = excluded.urgency, part_id = excluded.part_id, why = excluded.why, danger = excluded.danger, language = excluded.language,
         reply = excluded.reply, sources = excluded.sources, model = excluded.model, at = excluded.at, actor = excluded.actor, read_to = excluded.read_to RETURNING request_id`)
-      .bind(kind, urgency, part, why || null, danger ? 1 : 0, language, s.reply || null, JSON.stringify(s.sources), s.model, at, actor, readTo, id),
-    db.prepare(`INSERT INTO audit_log (at, actor, action, target) SELECT ?, ?, 'ai-suggest', id ${MAY_READ}`).bind(at, actor, id),
+      .bind(kind, urgency, part, why || null, danger ? 1 : 0, language, s.reply || null, JSON.stringify(s.sources), s.model, at, actor, readTo, id, readTo),
+    db.prepare(`INSERT INTO audit_log (at, actor, action, target) SELECT ?, ?, 'ai-suggest', id ${still}`).bind(at, actor, id, readTo),
   ]);
   return saved.results.length > 0;
 }

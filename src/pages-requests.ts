@@ -25,7 +25,7 @@ import { FILE_ACCEPT, FILE_LIMITS, type FileRow } from './files.ts';
 import { answerText, formForKind, GENERAL_FORM, parseAnswers, type Answer } from './forms.ts';
 import { renderAnswer } from './ask.ts';
 import { modelName } from './drafting.ts';
-import { gapIn, mayRead, promisesIn, type SuggestionRow } from './request-ai.ts';
+import { gapIn, markGaps, mayRead, promisesIn, type SuggestionRow } from './request-ai.ts';
 import { SPOT_STYLE, spotField, spotPicture, spotScript } from './pages-spot.ts';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
@@ -422,7 +422,7 @@ function aiCard(pack: Pack, req: RequestRow, events: EventRow[], { ai, suggestio
     // Shown without its sources.
   }
   const reply = s.reply || '';
-  const html = renderAnswer(reply, sources.length).html.replace(/\[fill in\b[^\]]*\]/gi, '<mark>$&</mark>');
+  const html = markGaps(renderAnswer(reply, sources.length).html);
   const since = events.some((ev) => ev.public && ev.id > s.read_to && (ev.kind === 'message' || ev.kind === 'reply'));
   const same = s.kind === req.kind && s.urgency === req.urgency && (s.part_id || '') === (req.part_id || '');
   const due = s.kind === 'records' && req.kind !== 'records' ? recordsDue(pack, req.created_at) : null;

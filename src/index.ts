@@ -738,7 +738,7 @@ async function askForSuggestion(env: Env, db: Database, pack: Pack, id: string, 
   log({ event: 'request-suggest', status: !sorting ? 'unavailable' : rest.reply ? 'done' : 'no-reply', sources: rest.sources.length, neurons: Math.round(rest.neurons * 10) / 10 });
   if (!sorting) return ["The AI didn't answer. Try again in a minute, or go on without it.", 503];
   const saved = await saveSuggestion(db, id, { sorting, ...rest }, Math.max(0, ...events.map((ev) => ev.id)), user.who);
-  return saved ? null : ['The request was closed or kept to the board while the AI was reading, so nothing was kept.', 422];
+  return saved ? null : ['Someone replied, closed the request or kept it to the board while the AI was reading, so nothing was kept.', 422];
 }
 
 /**

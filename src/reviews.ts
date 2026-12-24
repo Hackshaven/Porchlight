@@ -499,6 +499,8 @@ export async function sendLetter(db: Database, pack: Pack, requestId: string, le
     db.prepare(`UPDATE clocks SET stopped_on = ? WHERE rule_id = '${DECISION_CLOCK}' AND stopped_on IS NULL AND request_id IN (SELECT id ${UNSENT})`).bind(day, requestId, seen),
     auditIf(db, at, actor, 'letter-sent', UNSENT, requestId, seen),
     db.prepare(`UPDATE requests SET status = 'decided', updated_at = ? WHERE id IN (SELECT id ${UNSENT})`).bind(at, requestId, seen),
+    // The letter is a reply, so a draft an AI wrote before it (request-ai.ts) is out of date.
+    db.prepare(`DELETE FROM request_suggestions WHERE request_id IN (SELECT id ${UNSENT})`).bind(requestId, seen),
     db.prepare(`UPDATE review_decisions SET letter = ?, sent_at = ?, sent_by = ?, revision = revision + 1, updated_at = ?, updated_by = ?
       WHERE replaced_at IS NULL AND request_id IN (SELECT id ${UNSENT}) RETURNING id`).bind(letter, at, actor, at, actor, requestId, seen),
   ];

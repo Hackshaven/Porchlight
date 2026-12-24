@@ -294,6 +294,14 @@ const maySort = (kind: Kind): Condition => ({
   otherwise: "This request can't be sorted as something else now. It's closed, its decision clock is running, a decision is recorded on it, or it's on the records log.",
 });
 
+const NO_DECISION_CLOCK = 'Only architectural requests have a decision clock.';
+/** The decision clock starts only on a request that's still architectural when it's saved: someone may be sorting it as something else. */
+const mayDecide = (also?: Condition): Condition => ({
+  sql: `kind = 'architectural'${also ? ` AND ${also.sql}` : ''}`,
+  values: also?.values ?? [],
+  otherwise: also?.otherwise ?? NO_DECISION_CLOCK,
+});
+
 /**
  * Applies one staff action and records who did it. Returns a problem to show, or null.
  * `requestsOnly`: the sign-in opens requests and nothing else, so it can't change one kept to the board.
@@ -302,7 +310,7 @@ export async function applyStaffAction(db: Database, pack: Pack, id: string, act
   const req = await findById(db, id, requestsOnly);
   if (!req) return GONE;
   const at = stamp(now);
-  const only = a.action === 'sort' ? maySort(a.kind) : also;
+  const only = a.action === 'sort' ? maySort(a.kind) : a.action === 'start-clock' ? mayDecide(also) : also;
   // Every statement looks for the request again. If the board kept it to itself since the line above, nothing is saved.
   const its = `FROM requests WHERE id = ?${requestsOnly ? ' AND board_only IS NULL' : ''}${only ? ` AND ${only.sql}` : ''}`;
   // What `its` needs. It comes last in every statement.
@@ -313,8 +321,13 @@ export async function applyStaffAction(db: Database, pack: Pack, id: string, act
   const touch = db.prepare(`UPDATE requests SET updated_at = ? WHERE id IN (SELECT id ${its}) RETURNING id`).bind(at, ...itself);
   // What an AI suggested (request-ai.ts) is used up once staff replied, and a closed request or one only the board sees keeps none.
   const forget = db.prepare(`DELETE FROM request_suggestions WHERE request_id IN (SELECT id ${its})`).bind(...itself);
-  /** Saves them together. The first one gives the request's id back if it was still there. */
-  const save = async (...statements: Statement[]) => ((await db.batch(statements))[0].results.length ? null : only?.otherwise ?? GONE);
+  /** Saves them together. The first one gives the request's id back if it was still there. If not, it says what changed. */
+  const save = async (...statements: Statement[]) => {
+    if ((await db.batch(statements))[0].results.length) return null;
+    const left = await findById(db, id, requestsOnly);
+    if (!left || !only) return GONE;
+    return a.action === 'start-clock' && left.kind !== 'architectural' ? NO_DECISION_CLOCK : only.otherwise;
+  };
   const move = (status: Status): Statement[] => [
     db.prepare(`UPDATE requests SET status = ?, updated_at = ?, closed_at = ? WHERE id IN (SELECT id ${its}) RETURNING id`).bind(status, at, status === 'closed' ? at : null, ...itself),
     event('status', true, status),
@@ -339,7 +352,7 @@ export async function applyStaffAction(db: Database, pack: Pack, id: string, act
     case 'start-clock': {
       // The architectural decision clock starts when the application is complete, which only staff can say.
       const days = pack.community.clocks?.architecturalDecisionDays;
-      if (req.kind !== 'architectural' || !days) return 'Only architectural requests have a decision clock.';
+      if (req.kind !== 'architectural' || !days) return NO_DECISION_CLOCK;
       const running = (await clocksFor(db, id)).some((c) => c.rule_id === DECISION_CLOCK && !c.stopped_on);
       if (running) return 'The decision clock is already running.';
       const day = today(timeZoneOf(pack), now);

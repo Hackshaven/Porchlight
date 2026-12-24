@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { DeskUser } from '../src/access.ts';
 import type { LibraryManifest, Pack } from '../src/types.ts';
+import type { Statement } from '../src/db.ts';
 import { handle, type Env } from '../src/index.ts';
+import { applyStaffAction } from '../src/requests.ts';
+import { saveDecision, sendLetter } from '../src/reviews.ts';
 import { dueDate, showDate, today } from '../src/clocks.ts';
 import { librarySql, loadDocument } from '../src/library-text.ts';
 import { forReplyBox, gapIn, promisesIn, readSorting, saveSuggestion, sortPrompt, suggestionFor } from '../src/request-ai.ts';
@@ -178,6 +181,35 @@ test('the AI never reads a request only the board sees or a closed one, and forg
   assert.equal((await call(board, here, { action: 'suggest' })).status, 422);
 });
 
+test('a draft that finishes after someone replied is dropped, so an answered request gets no old draft', async () => {
+  let meanwhile = async () => {};
+  const { ai } = fakeAi(REPAIR);
+  const slow = { run: async (...args: Parameters<typeof ai.run>) => (await meanwhile(), ai.run(...args)) } as typeof ai;
+  const { board, manager, db } = desks({ AI: slow });
+  const { id, here } = await send(board);
+  meanwhile = async () => {
+    meanwhile = async () => {};
+    assert.equal((await call(manager, here, { action: 'reply', text: 'Someone comes on Friday.' })).status, 303);
+  };
+  const res = await call(board, here, { action: 'suggest' });
+  assert.equal(res.status, 422);
+  assert.match(res.body, /Someone replied, closed the request or kept it to the board/);
+  assert.equal(await suggestionFor(db, id), null);
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM audit_log WHERE action = 'ai-suggest'").first<{ n: number }>())!.n, 0);
+  assert.equal((await call(board, here, { action: 'suggest' })).status, 303, 'asking again reads the reply too');
+});
+
+test('a mark where something was taken out stays in the draft, for a person to fill in', async () => {
+  const { ai } = fakeAi(REPAIR, 'Hello,\n\nPlease confirm [address removed]. [note: internal] Thank you.');
+  const { board } = desks({ AI: ai });
+  const { here } = await send(board);
+  await call(board, here, { action: 'suggest' });
+  const page = (await call(board, `${here}?draft=1`)).body;
+  assert.match(page, /<mark>\[address removed\]<\/mark>/);
+  assert.doesNotMatch(page, /note: internal/);
+  assert.equal((await call(board, here, { action: 'reply', text: 'Please confirm [address removed]. Thank you.' })).status, 422);
+});
+
 test('an AI that fails or rambles changes nothing, and a read-only sign-in cannot ask', async () => {
   const { asked, ai } = fakeAi('I would be happy to help!');
   const { board } = desks({ AI: ai });
@@ -274,6 +306,30 @@ test('a request keeps its kind while its decision clock runs, but not how soon',
   assert.match(res.body, /its decision clock is running/);
   assert.equal((await call(board, here, { action: 'sort', kind: 'architectural', urgency: 'soon', part: 'roof' })).status, 303);
   assert.deepEqual([(await row(board, id))!.kind, (await row(board, id))!.urgency], ['architectural', 'soon']);
+});
+
+test('a decision clock cannot start on a request that is being sorted as something else', async () => {
+  const { board, db } = desks();
+  const { id } = await send(board, { ...GUTTER, kind: 'architectural' });
+  // Someone sorts it between the moment it's read and the moment the clock is saved.
+  const racing = { ...db, batch: async <T>(statements: Statement[]) => (db.exec("UPDATE requests SET kind = 'question'"), db.batch<T>(statements)) };
+  assert.equal(await applyStaffAction(racing, pack, id, BOARD, { action: 'start-clock' }), 'Only architectural requests have a decision clock.');
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM clocks').first<{ n: number }>())!.n, 0);
+  assert.equal((await row(board, id))!.status, 'new');
+});
+
+test('the decision letter uses up a draft written before it', async () => {
+  const { ai } = fakeAi('KIND: architectural\nSOON: routine\nPART: none\nDANGER: no\nWHY: A shed.\nLANGUAGE: English\nSEARCH: shed');
+  const { board, manager, db } = desks({ AI: ai });
+  const { id, here } = await send(board, { ...GUTTER, kind: 'architectural', title: 'A shed' });
+  await call(manager, here, { action: 'suggest' });
+  assert.ok(await suggestionFor(db, id));
+  const now = new Date();
+  const decision = { outcome: 'approved', changes: [], about: 'A shed', place: null, decided_on: today(pack.community.timeZone || 'UTC', now), how: null, vote: null, conditions: null, reasons: null, variance: null, finish_by: null, source: null } as const;
+  assert.ok(await saveDecision(db, id, { ...decision, changes: [] }, 0, BOARD, now));
+  assert.ok(await suggestionFor(db, id), 'a decision nobody was told about uses nothing up');
+  assert.ok(await sendLetter(db, pack, id, 'Your request is approved.', 1, BOARD, now));
+  assert.equal(await suggestionFor(db, id), null);
 });
 
 test('an architectural request is read on the review screen, or here for a requests-only sign-in', async () => {
