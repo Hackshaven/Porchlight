@@ -229,11 +229,16 @@ test('questions are checked: from this site, a few words, not too long, and not 
 });
 
 test('the request form can be filled in from a link', async () => {
-  const res = await handle(new Request(`${origin}/request?kind=question&title=Fence%20height&body=How%20tall%3F`), { DB: demoLibrary() }, pack);
-  const body = await res.text();
+  const open = async (more = '') => (await handle(new Request(`${origin}/request?kind=question&title=Fence%20height&body=How%20tall%3F${more}`), { DB: demoLibrary() }, pack)).text();
+  const body = await open();
   assert.match(body, /value="question" checked/);
   assert.match(body, /id="title" name="title"[^>]*value="Fence height"/);
   assert.match(body, /<textarea id="body" name="body"[^>]*>How tall\?<\/textarea>/);
+  assert.match(body, /value="routine" checked/);
+  const more = await open('&where=By%20the%20%22kiosk%22&urgency=soon');
+  assert.match(more, /id="where" name="where"[^>]*value="By the &quot;kiosk&quot;"/);
+  assert.match(more, /value="soon" checked/);
+  for (const urgency of ['nope', 'toString']) assert.match(await open(`&urgency=${urgency}`), /value="routine" checked/, urgency);
 });
 
 test('a helper needs a short name', () => {

@@ -809,9 +809,9 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       if (own && (!part || fieldOf(own, 'part')) && !['title', 'body'].some((k) => url.searchParams.get(k))) {
         return redirect(`/forms/${own.id}${part ? `?part=${encodeURIComponent(part.slice(0, 64))}` : ''}`);
       }
-      // Links can fill in the form, such as the Ask page's "send your question".
+      // Links can fill in the form, such as the Ask page's "send your question" (docs/requests.md).
       const values: Record<string, string> = {};
-      for (const [k, max] of [['kind', 40], ['to', 8], ['part', 64], ['title', 140], ['body', 2000]] as const) {
+      for (const [k, max] of [['kind', 40], ['to', 8], ['part', 64], ['title', 140], ['body', 2000], ['where', 200], ['urgency', 10]] as const) {
         const v = url.searchParams.get(k);
         if (v) values[k] = v.slice(0, max);
       }

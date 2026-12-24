@@ -74,7 +74,7 @@ export function requestForm(pack: Pack, values: Record<string, string>, problems
     : '';
   const spot = spotField(pack, { name: 'spot', value: v('spot'), cls: '', legend: 'Mark the spot on a photo <span class="hint">Optional. Helps when the place has no address.</span>', note: '' });
   const urg = (Object.keys(URGENCIES) as Array<keyof typeof URGENCIES>)
-    .map((u) => `<label class="radio"><input type="radio" name="urgency" value="${u}"${(values.urgency || 'routine') === u ? ' checked' : ''}> ${e(URGENCIES[u])}</label>`)
+    .map((u) => `<label class="radio"><input type="radio" name="urgency" value="${u}"${(Object.hasOwn(URGENCIES, values.urgency || '') ? values.urgency : 'routine') === u ? ' checked' : ''}> ${e(URGENCIES[u])}</label>`)
     .join('');
   const to = values.to === 'board' ? 'board' : 'all';
   const who = offerBoardOnly
