@@ -8,7 +8,7 @@
 import type { Database } from './db.ts';
 import type { HomeType, Pack } from './types.ts';
 import { STOP } from './library.ts';
-import { escapeHtml, renderMarkdown, slugify } from './markdown.ts';
+import { escapeHtml, holdMarks, inline, linkAddresses, releaseMarks, renderMarkdown, slugify } from './markdown.ts';
 
 export interface AnswerText {
   question: string;
@@ -319,14 +319,14 @@ export const stemsOf = (text: string): string[] => wordsOf(text).filter((w) => !
 
 /** An answer's text without its Markdown, for snippets, counting and the helper. */
 export function plainBody(body: string): string {
-  return body
+  return releaseMarks(holdMarks(body)
     .replace(/^\s*\|?[\s:|-]+\|[\s:|-]*$/gm, '')
     .replace(/^\s*\|(.*)\|\s*$/gm, (_, row: string) => `${row.split('|').map((c) => c.trim()).filter(Boolean).join('; ')}.`)
     .replace(/\[([^\]]+)\]\([^)\s]+\)/g, '$1')
     .replace(/^\s*(#{1,6}|[-*]|\d+\.)\s+/gm, '')
     .replace(/[*`]/g, '')
     .replace(/\n{2,}/g, '\n')
-    .trim();
+    .trim());
 }
 
 export interface AnswerHit {
@@ -467,13 +467,8 @@ export function tagCounts(answers: AnswerText[]): Array<{ tag: string; slug: str
   return [...tags.values()].sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
 }
 
-/** Turns web addresses that are typed out into Markdown links. */
-export function linkAddresses(md: string): string {
-  return md.replace(/(?<!\]\()(?<![\w/])https:\/\/[^\s)<>|*`\]]*[^\s)<>|*`\].,;:!?'"]/g, (url) => `[${url}](${url})`);
-}
-
-/** An answer's Markdown as safe HTML. */
-export const bodyHtml = (body: string): string => renderMarkdown(linkAddresses(body)).html;
+/** An answer's Markdown as safe HTML. Addresses that are typed out become links. */
+export const bodyHtml = (body: string): string => renderMarkdown(body, (text) => inline(linkAddresses(text))).html;
 
 // ---- What staff do ---------------------------------------------------------------------------
 

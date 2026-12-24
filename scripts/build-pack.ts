@@ -16,11 +16,14 @@ import { buildMap } from '../src/map-build.ts';
 import { svgProblems, validateLibrary, validatePack } from '../src/validate.ts';
 import { ART_HEADERS, ART_MAX_BYTES, artPathProblem, artReferences, extension, flatReferences, imageSize } from '../src/art.ts';
 
-const READER_HEADERS = `
-/reader/*
+const scriptHeaders = (folder: string) => `
+/${folder}/*
   Cache-Control: public, max-age=31536000, immutable
   X-Content-Type-Options: nosniff
 `;
+
+// ProseMirror's files have no notice of their own, and its license asks for one.
+const EDITOR_CREDIT = '/*! Includes ProseMirror, Copyright (C) 2015-2017 by Marijn Haverbeke and others, MIT License: https://prosemirror.net */';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const packDir = resolve(process.env.PACK_DIR || join(root, 'packs', 'demo'));
@@ -156,7 +159,21 @@ if (mapSource) {
 // The board room's reader takes the text out of a PDF in the browser (reader/).
 if (pack.board) {
   pack.reader = bundleReader();
-  appendFileSync(join(publicDir, '_headers'), READER_HEADERS);
+  appendFileSync(join(publicDir, '_headers'), scriptHeaders('reader'));
+}
+
+// The editor for the staff desk's formatted text (editor/, docs/editor.md).
+pack.editor = bundleEditor();
+appendFileSync(join(publicDir, '_headers'), scriptHeaders('editor'));
+
+/** The editor's script, with its styles in it and a content hash in its name. */
+function bundleEditor(): { js: string } {
+  const dir = join(publicDir, 'editor');
+  mkdirSync(dir, { recursive: true });
+  const { outputFiles } = buildSync({ entryPoints: [join(root, 'editor', 'main.js')], bundle: true, minify: true, format: 'esm', target: 'es2022', loader: { '.css': 'text' }, banner: { js: EDITOR_CREDIT }, write: false });
+  const js = `editor-${createHash('sha256').update(outputFiles[0].contents).digest('hex').slice(0, 10)}.js`;
+  writeFileSync(join(dir, js), outputFiles[0].contents);
+  return { js };
 }
 
 /** The reader's script, and pdf.js's own worker file beside it, each with a content hash in its name. */

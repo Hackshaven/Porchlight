@@ -64,13 +64,13 @@ const crumb = (m: BoardItem) => `<p class="label"><a href="${meetingHref(m)}">${
 
 const sourceField = (value: string) => `<div><label for="p-source">Where the packet is kept<span class="hint">Optional. A link to the file, such as in the board's shared drive.</span></label><input id="p-source" name="source" type="text" maxlength="400" value="${e(value)}"></div>`;
 
-const FORMAT_HINT = 'Start a topic with #, something to decide with ! and a point with a dash. End each line with its page, such as (p. 3).';
+const FORMAT_HINT = '<span data-plain>Start a topic with #, something to decide with ! and a point with a dash.</span><span data-visual hidden>Use the buttons to say what each line is: a topic, a point or something to decide.</span> End each line with its page, such as (p. 3).';
 
 export function newPacketPage(pack: Pack, ctx: BoardContext, m: BoardItem, aiOn: boolean, byHand: boolean, values: { text?: string; summary?: string; source?: string } = {}, problems: string[] = []): string {
   if (byHand || !aiOn) {
     const inner = `${crumb(m)}<h1>Write a summary of the packet</h1>${problemsBox(problems)}
 <form method="post" action="${e(newPacketHref(m, 'hand'))}" class="stack"><input type="hidden" name="step" value="hand">
-<div><label for="p-summary">Summary<span class="hint">${FORMAT_HINT} Leave out owners' names.</span></label><textarea id="p-summary" name="summary" maxlength="${SUMMARY_MAX}" required style="min-height:320px">${e(values.summary || '')}</textarea></div>
+<div><label for="p-summary">Summary<span class="hint">${FORMAT_HINT} Leave out owners' names.</span></label><textarea id="p-summary" name="summary" maxlength="${SUMMARY_MAX}" required data-editor="summary" style="min-height:320px">${e(values.summary || '')}</textarea></div>
 ${sourceField(values.source || '')}<div><button class="btn" type="submit">Save the draft</button></div></form>`;
     return shell(pack, ctx, '/desk/board/calendar', 'Write a summary', inner, PACKET_STYLE);
   }
@@ -123,7 +123,7 @@ export function packetPage(pack: Pack, ctx: BoardContext, m: BoardItem | null, p
     : `<p class="callout">Checked by ${e(p.checked_by || '')} ${e(stampText(pack, p.checked_at || p.updated_at))}. It shows on the meeting's page.</p>`;
   const edit = ctx.canAct
     ? `<form method="post" action="${packetHref(p.id)}" class="stack"><input type="hidden" name="seen" value="${p.revision}">
-<div><label for="p-summary">${draft ? 'Fix the draft' : 'Change the summary'}<span class="hint">${FORMAT_HINT} Take out each [check: …] note once you've looked it up.</span></label><textarea id="p-summary" name="summary" maxlength="${SUMMARY_MAX}" required style="min-height:360px">${e(text)}</textarea></div>
+<div><label for="p-summary">${draft ? 'Fix the draft' : 'Change the summary'}<span class="hint">${FORMAT_HINT} Take out each <span data-plain>[check: …]</span><span data-visual hidden>"check"</span> note once you've looked it up.</span></label><textarea id="p-summary" name="summary" maxlength="${SUMMARY_MAX}" required data-editor="summary" style="min-height:360px">${e(text)}</textarea></div>
 <div class="actions"><button class="btn" type="submit" name="form-action" value="check">${draft ? "I've checked it" : 'Save, still checked'}</button><button class="btn outline" type="submit" name="form-action" value="save">Save as a draft</button></div></form>
 <details><summary>Delete this summary</summary><form method="post" action="${packetHref(p.id)}"><input type="hidden" name="form-action" value="remove"><p>The packet itself isn't touched.</p><button class="btn outline" type="submit">Delete it</button></form></details>`
     : '';

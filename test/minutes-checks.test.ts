@@ -8,7 +8,7 @@ import type { DeskUser } from '../src/access.ts';
 import { addItem, getItem } from '../src/board.ts';
 import { handle, type Env } from '../src/index.ts';
 import { fileTranscript } from '../src/intake.ts';
-import { addMinutes, getMinutes, MINUTES_MAX, minutesOutline } from '../src/minutes.ts';
+import { addMinutes, getMinutes, MINUTES_MAX, minutesOutline, minutesTopics } from '../src/minutes.ts';
 import { clearCheck, openChecks, type CheckStep, type Typed } from '../src/minutes-checks.ts';
 import type { Pack } from '../src/types.ts';
 import { testDatabase } from './helpers/d1.ts';
@@ -61,6 +61,18 @@ test('a fix changes the words and keeps what kind of line it is, who has it and 
   assert.match(clear(TEXT, 0, 'fix', { words: ' - ' }), /^PROBLEM: Write what the line should say/);
   assert.match(clear('Called to order at [check: the time].', 0, 'fix', { words: 'Called to order at ____.' }), /^PROBLEM: Fill in the blank/);
   assert.equal(clear('Called to order at [check: the time].', 0, 'fix', { words: 'Called to order at 6:04 PM.' }), 'Called to order at 6:04 PM.');
+});
+
+test('a minus in front of a number stays', () => {
+  const at = (text: string, words: string) => minutesTopics(clear(text, 0, 'fix', { words }))[0].lines.map((l) => [l.kind, l.text]);
+  assert.deepEqual(at('# Roof\n- Cold [check: how cold]', '-5 degrees at noon'), [['point', '-5 degrees at noon']]);
+  assert.deepEqual(at('# Roof\nCold [check: how cold]', '-5 degrees at noon'), [['point', '-5 degrees at noon']], 'plain words that start with a mark become a point');
+  assert.deepEqual(at('# Roof\n- Cold [check: how cold]', '- It was cold'), [['point', 'It was cold']], 'a typed mark still goes');
+});
+
+test('a first heading with nothing under it goes without touching the rest', () => {
+  const text = '# Roof [check: nothing was said about this]\n\n# Gate\n- The gate works.\n- The last line.';
+  assert.equal(clear(text, 0, 'out'), '# Gate\n- The gate works.\n- The last line.');
 });
 
 test('taking out the last line under a heading takes the heading too', () => {

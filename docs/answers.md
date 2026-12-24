@@ -10,14 +10,14 @@
 - **`/faq?view=all`** is everything on one page, for reading through or printing.
 - **`/faq.md`** is the published answers as one Markdown file, for other tools and for a copy to keep. Search engines are told not to list it. If the site is behind a sign-in, open this one address to let a tool outside the sign-in read the same answers.
 
-Pages run no script. An edit shows as soon as it's published.
+These pages run no script. An edit shows as soon as it's published.
 
 ## What staff do
 
 **Staff desk > Questions and answers** (`/desk/answers`):
 
 - **Bring in the answers.** A new site reads the pack's `faq.md`. One button copies those answers into the records database. Nothing changes for readers. From then on the desk is where the answers live, and the file is only a starting copy.
-- **Edit.** Change the words, topic, tags, search words, sources and kinds of homes. Preview it, save it as a draft or publish it. A draft waits beside the text on the site until someone publishes it.
+- **Edit.** The boxes have [an editor with buttons](editor.md) for bold, links, lists and tables, so nobody has to know Markdown. Change the words, topic, tags, search words, sources and kinds of homes. Preview it, save it as a draft or publish it. A draft waits beside the text on the site until someone publishes it.
 - **Every text is kept.** The history lists who saved what and when, and any earlier text can come back as a draft. Taking an answer off the site doesn't erase it.
 - **Two people at once.** If someone else changed the answer while you were typing, your save stops, your text stays in the form, and you can look at what they did first. That covers every step, such as taking the answer off the site, not only new words.
 - **Check dates.** Each answer shows when a person last checked it: publishing counts, and so does the "Still right" button. Give one a "check again" date and the desk lists it that day, and its page says it's due. A date saved with a draft counts once the draft is published. The desk also lists answers nobody has checked and answers with no source.
