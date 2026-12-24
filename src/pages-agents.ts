@@ -37,6 +37,7 @@ export function agentsPage(pack: Pack, ctx: BoardContext, address: string, reads
 <li>Anyone's inbox, filed email, recordings and transcripts</li>
 <li>Drafts of minutes and summaries</li>
 <li>Requests, and anything on the People page</li>
+<li>Vendor contracts</li>
 ${reports}
 <li>Archived projects and dates</li>
 <li>What a project said before someone changed it</li></ul></section>

@@ -1,7 +1,8 @@
 // What a person's own AI agent can read in the board room (docs/agents.md). Every tool here only
 // reads, and each names the few records it reads: nothing here opens an inbox, a filed email, a
-// transcript, a recording, a draft, a request, a resident's details or the manager's reports.
-// A new kind of record stays closed to agents until someone adds it here.
+// transcript, a recording, a draft, a request, a resident's details, a vendor
+// contract or the manager's reports. A new kind of record stays closed to agents until someone adds
+// it here.
 
 import type { Database } from './db.ts';
 import type { Pack } from './types.ts';
