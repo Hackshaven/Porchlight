@@ -15,8 +15,11 @@ export const AREAS = {
   news: { name: 'News and dates', about: "Announcements and the residents' calendar. Change: publish both." },
   forms: { name: 'Forms', about: 'Forms residents fill in, with every answer. Change: start and close forms, add answers from paper.' },
   map: { name: "The board's map", about: 'Pins, fence conditions and where requests are. Change: add and move them.' },
-  board: { name: 'Board room', about: 'Projects, calendar, meetings, decisions, minutes and records. Change: edit them. Each person has an inbox of their own there.' },
-  money: { name: 'Money, reports and contracts', about: "Budget, reserves, insurance, the manager's reports and vendor contracts. Part of the board room." },
+  board: { name: 'Board room', about: "The board's own work: projects, calendar, decisions, minutes, records and filed email. Change: edit them. Each person has an inbox of their own there." },
+  meetings: { name: 'Meetings and packets', about: "When the board meets, and each meeting's packet on one page. Change: add a packet and check its summary." },
+  reports: { name: "The manager's reports", about: 'The monthly financial and management reports. Change: add them.' },
+  money: { name: 'Money', about: 'Budget, reserves, insurance and bank accounts. Change: keep them up to date.' },
+  contracts: { name: 'Contracts and questions for the manager', about: "What vendors charge, the manager included, what stands out in the reports, and what the board hasn't asked yet. The manager's role leaves this closed." },
   accounts: { name: 'Accounts and roles', about: 'Who gets in and what they can do.' },
 } as const;
 
@@ -55,11 +58,14 @@ export function accessOf(user: DeskUser): Access {
 
 export const opens = (user: DeskUser, area: Area, wanted: Level = 'look'): boolean => atLeast(accessOf(user)[area], wanted);
 
+/** The parts of the board room, in the order its menu has them. A role can open some without the rest. */
+export const BOARD_AREAS: Area[] = ['board', 'meetings', 'reports', 'money', 'contracts'];
+
 /** The board room's pages, by the first part of their address. Each is named, so a new one starts closed. */
 const BOARD_PAGES: Record<string, Area> = {
-  '': 'board', projects: 'board', 'projects.csv': 'board', calendar: 'board', 'calendar.csv': 'board', 'calendar.ics': 'board', meeting: 'board', decisions: 'board', minutes: 'board', recordings: 'board',
-  packets: 'board', records: 'board', climate: 'board', inbox: 'board', filed: 'board', agents: 'board', feedback: 'board', import: 'board',
-  contracts: 'money', 'contracts.csv': 'money', reports: 'money', money: 'money',
+  '': 'board', projects: 'board', 'projects.csv': 'board', calendar: 'board', 'calendar.csv': 'board', 'calendar.ics': 'board', decisions: 'board', minutes: 'board', recordings: 'board',
+  records: 'board', climate: 'board', inbox: 'board', filed: 'board', agents: 'board', feedback: 'board', import: 'board',
+  meetings: 'meetings', meeting: 'meetings', packets: 'meetings', reports: 'reports', money: 'money', contracts: 'contracts', 'contracts.csv': 'contracts',
 };
 const DESK_PAGES: Record<string, Area> = { reviews: 'reviews', people: 'people', answers: 'answers', news: 'news', forms: 'forms', map: 'map', accounts: 'accounts' };
 const REQUEST = /^\/desk\/r\/[A-Z]-\d{4,}$/;
@@ -68,8 +74,10 @@ export const REQUEST_FILE = /^\/desk\/r\/[A-Z]-\d{4,}\/f\/[^/]+$/;
 /** The area an address on the desk belongs to, or null when it isn't in one. */
 export function areaOf(path: string): Area | null {
   if (path === '/desk' || REQUEST.test(path) || REQUEST_FILE.test(path)) return 'requests';
-  const [, desk, page, sub = ''] = path.split('/');
+  const [, desk, page, sub = '', below] = path.split('/');
   if (desk !== 'desk') return null;
+  // Kept with the reports, and closed to the manager who writes them.
+  if (page === 'board' && sub === 'reports' && below === 'questions') return 'contracts';
   if (page === 'board') return Object.hasOwn(BOARD_PAGES, sub) ? BOARD_PAGES[sub] : null;
   return page && Object.hasOwn(DESK_PAGES, page) ? DESK_PAGES[page] : null;
 }
@@ -111,10 +119,9 @@ export function readAccess(id: string, json: string): Access {
   return settled(access);
 }
 
-/** Closes what makes no sense alone: the money pages are in the board room, and private requests are requests. */
+/** Closes what makes no sense alone: requests sent to only the board are requests. */
 export function settled(access: Access): Access {
   const out = { ...access };
-  if (out.board === 'none') out.money = 'none';
   if (out.requests === 'none' && out.reviews === 'none') out.private = 'none';
   if (out.private === 'look') out.private = 'change';
   return out;

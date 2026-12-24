@@ -9,7 +9,7 @@ import { contractLabel, contractViews, listContracts, type ContractView } from '
 import { disclosureLabel, disclosureNeeds } from './disclosures.ts';
 import { moneyLabel, type MoneyKind } from './money-records.ts';
 import { recordsLabel, recordsNeeds } from './records.ts';
-import { mayOpenDesk, opens, sharedOnly, type DeskUser } from './roles.ts';
+import { mayOpenDesk, opens, sharedOnly, type Area, type DeskUser } from './roles.ts';
 import type { CalendarEvent } from './ics.ts';
 import { dayLabel, listWords, monthLabel } from './findings.ts';
 import { openMinutes } from './minutes.ts';
@@ -1128,12 +1128,12 @@ export async function boardSummary(db: Database, pack: Pack, day: string, user?:
   };
 }
 
-/** What a change is about when it isn't money or a contract. Anything else needs the role to open those. */
-const OPEN_KINDS: ChangeKind[] = ['project', 'date', 'disclosure', 'records'];
+/** The part of the desk each kind of change is from, so nobody hears of one their role doesn't open. */
+const KIND_AREAS: Record<ChangeKind, Area> = { project: 'board', date: 'board', disclosure: 'board', records: 'board', contract: 'contracts', fund: 'money', work: 'money', cover: 'money', account: 'money' };
 
 /** One line for each thing that changed since `since` (YYYY-MM-DD), newest first. With `user`, only what their role opens. */
 export async function recentChanges(db: Database, pack: Pack, since: string, user?: DeskUser): Promise<string[]> {
-  const kinds = user && !opens(user, 'money') ? ` AND kind IN (${OPEN_KINDS.map((k) => `'${k}'`).join(', ')})` : '';
+  const kinds = user ? ` AND kind IN (${(Object.keys(KIND_AREAS) as ChangeKind[]).filter((k) => opens(user, KIND_AREAS[k])).map((k) => `'${k}'`).join(', ')})` : '';
   const lines: Array<{ at: string; text: string }> = [];
   const changes = await db
     .prepare(`SELECT kind, item_id, what, MAX(at) AS at, GROUP_CONCAT(field) AS fields, COUNT(DISTINCT item_id) AS items, MAX(via) AS via,

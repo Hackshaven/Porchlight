@@ -1,6 +1,7 @@
 import { afterEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { ACCOUNTS, loadSamples } from '../demo/samples.ts';
 import { handle, type Env } from '../src/index.ts';
 import { accessWords, areaOf, AREA_IDS, AREAS, atPath, EVERYTHING, mayOpenDesk, openLinks, readAccess, ROLE_AREAS, type Access, type Area, type DeskUser } from '../src/roles.ts';
@@ -83,9 +84,12 @@ test('every page of the desk belongs to an area, and an address that belongs to 
 
 test('a role opens its own part of the desk and no other, and no page leads to a closed one', async () => {
   const s = await site({}, true);
-  // Money is part of the board room, so its role has both.
-  const roles: Array<[Area, Partial<Access>]> = [...ROLE_AREAS.filter((a) => a !== 'private').map((a): [Area, Partial<Access>] => [a, a === 'money' ? { board: 'change', money: 'change' } : { [a]: 'change' }]), ['people', { people: 'look', news: 'look' }]];
-  for (const [, access] of roles) {
+  const roles: Array<Partial<Access>> = [
+    ...ROLE_AREAS.filter((a) => a !== 'private').map((a) => ({ [a]: 'change' })),
+    { people: 'look', news: 'look' }, { board: 'change', reports: 'look' }, { board: 'look', meetings: 'change' }, { meetings: 'look', reports: 'look', contracts: 'look' },
+    { requests: 'change', meetings: 'change', reports: 'change', money: 'look' },
+  ];
+  for (const access of roles) {
     const me = await withAccess(s, access);
     const user: DeskUser = { who: 'x', canAct: true, access: readAccess('test', JSON.stringify(access)) };
     const name = JSON.stringify(access);
@@ -107,7 +111,8 @@ test('a role opens its own part of the desk and no other, and no page leads to a
       const html = await res.text();
       for (const link of deskLinks(html)) assert.ok(link === '/desk/sign-out' || mayOpenDesk(user, link), `${name} ${path} leads to ${link}`);
       if (access[area] === 'look') {
-        assert.doesNotMatch(html, /<form[^>]*method="post"/, `${name} ${path} has a form`);
+        // The pages for adding something aren't linked to for them, and turn away what's sent.
+        if (!/\/(new|add|import)$/.test(bare)) assert.doesNotMatch(html, /<form[^>]*method="post"/, `${name} ${path} has a form`);
         assert.equal((await me.post(bare, { action: 'x' })).status, 403, `${name} POST ${path}`);
       }
     }
@@ -208,6 +213,82 @@ test('money stays out of the board room for a role without it', async () => {
   assert.doesNotMatch(home, /contract|reserve fund|board\/(money|reports|contracts)/i);
 });
 
+test("the manager opens the packets, the reports and the money, and nothing of the board's own on those pages", async () => {
+  const s = await site({}, true);
+  const [me, board] = [s.as('jamie.cole@example.org'), s.as(BOARD)];
+  assert.deepEqual(menuOn(await me.text('/desk')), ['Requests*', 'Meetings', 'Reports', 'Money', 'Main site']);
+  assert.match(await me.text('/desk/board'), /It opens Requests, Meetings and packets, The manager(&#39;|')s reports and Money\./);
+  for (const path of ['/desk/board', '/desk/board/calendar', '/desk/board/projects', '/desk/board/minutes', '/desk/board/contracts', '/desk/board/contracts.csv', '/desk/board/reports/questions', '/desk/board/reports/questions/1/f/x']) {
+    assert.equal((await me.get(path)).status, 403, path);
+  }
+
+  // Whatever the board wrote, looked for on every page the manager opens.
+  await board.post('/desk/board/reports/questions', { 'form-action': 'own', text: 'Why did the made-up gutter bill double?' });
+  await board.post('/desk/board/decisions', { decided_on: '2026-01-05', text: 'Ask two other companies for a price', result: 'Approved' });
+  const words = async (sql: string) => (await s.db.prepare(sql).all<{ t: string }>()).results.map((r) => r.t).filter((t) => t && t.length > 5);
+  const own = [
+    ...await words("SELECT title AS t FROM board_items WHERE kind = 'project'"), ...await words('SELECT text AS t FROM board_decisions'), ...await words('SELECT text AS t FROM board_questions'),
+    ...await words('SELECT title AS t FROM board_filed'), ...await words('SELECT text AS t FROM feedback'), ...await words("SELECT json_extract(fields, '$.note') AS t FROM board_items WHERE kind = 'date'"),
+  ];
+  assert.ok(own.length > 15, `${own.length} things to look for`);
+  const vendors = await words('SELECT vendor AS t FROM board_contracts');
+  const escaped = (t: string) => t.replace(/&/g, '&amp;').replace(/'/g, '&#39;').replace(/"/g, '&quot;');
+  let [mine, seen] = [0, 0];
+  const user: DeskUser = { who: 'x', canAct: true, access: readAccess('manager', (await s.db.prepare("SELECT access FROM staff_roles WHERE id = 'manager'").first<{ access: string }>())!.access) };
+  for (const path of [...PAGES, '/desk/board/meeting/2026-01-05', '/desk/board/reports/1'].filter((p) => p.startsWith('/desk/board') && mayOpenDesk(user, p.replace(/\?.*$/, '')))) {
+    const [html, whole] = [await me.text(path), await board.text(path)];
+    mine++;
+    for (const t of own) {
+      if (whole.includes(escaped(t.split('\n')[0]))) seen++;
+      assert.ok(!html.includes(escaped(t.split('\n')[0])), `${path} shows "${t}"`);
+    }
+    if (path.startsWith('/desk/board/money')) for (const v of vendors) assert.ok(!html.includes(escaped(v)), `${path} names ${v}`);
+    assert.doesNotMatch(html, /Worth asking about|suggested question|ready to send|Matched to the board|Decisions recorded|h-minutes|h-filed|Take this report off/, path);
+  }
+  assert.ok(mine >= 15 && seen >= 5, `${mine} pages, and the board sees its own words on them ${seen} times`);
+
+  // They add a packet, and can't change the money or take a report away.
+  const added = await me.post('/desk/board/packets/new?meeting=D-2&by=hand', { step: 'hand', summary: '# Budget\n- The draft budget (p. 3)', source: '' });
+  assert.match(added.headers.get('location') || '', /^\/desk\/board\/packets\/\d+$/);
+  assert.match(await me.text('/desk/board/reports/add'), /<form method="post" action="\/desk\/board\/reports\/add/);
+  assert.equal((await me.post('/desk/board/reports/5', { 'form-action': 'remove' })).status, 403);
+  assert.equal((await board.get('/desk/board/reports/5')).status, 200);
+  assert.equal((await me.post('/desk/board/money/insurance/new', { name: 'x' })).status, 403);
+  assert.equal((await board.post('/desk/board/reports/5', { 'form-action': 'remove' })).status, 303);
+});
+
+test("splitting the board room leaves each role with what it had, and opens the manager's only when nobody has it", () => {
+  const files = readdirSync(new URL('../migrations/', import.meta.url)).filter((f) => f.endsWith('.sql')).sort();
+  const at = files.findIndex((f) => f.startsWith('0028'));
+  const sql = (f: string) => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8');
+  const after = (more = '') => {
+    const db = new DatabaseSync(':memory:');
+    for (const f of files.slice(0, at)) db.exec(sql(f));
+    db.exec(`INSERT INTO staff_roles (id, name, access) VALUES
+      ('no-money', 'A', '{"requests":"look","board":"change"}'), ('treasurer', 'B', '{"board":"look","money":"change"}'), ('odd', 'C', '{"news":"look","money":"change"}'), ('broken', 'D', 'not json');${more}`);
+    db.exec(sql(files[at]));
+    return (id: string) => {
+      const row = db.prepare('SELECT access, rev FROM staff_roles WHERE id = ?').get(id) as { access: string; rev: number };
+      const access = readAccess(id, row.access);
+      return [AREA_IDS.filter((a) => access[a] !== 'none').map((a) => `${a}:${access[a]}`).join(' '), row.rev];
+    };
+  };
+  const role = after();
+  assert.deepEqual(role('no-money'), ['requests:look board:change meetings:change', 2]);
+  assert.deepEqual(role('treasurer'), ['board:look meetings:look reports:change money:change contracts:change', 2]);
+  assert.deepEqual(role('odd'), ['news:look', 2]);
+  assert.deepEqual(role('broken'), ['', 1]);
+  assert.deepEqual(role('review'), ['reviews:change', 1]);
+  assert.equal(role('board')[0], ROLE_AREAS.map((a) => `${a}:change`).join(' '));
+  assert.equal(role('look')[0], ROLE_AREAS.filter((a) => a !== 'private').map((a) => `${a}:look`).join(' '));
+  const opened = 'requests:change meetings:change reports:change money:look';
+  assert.deepEqual(role('manager'), [opened, 2]);
+  const has = (ended: string) => `INSERT INTO staff_accounts (email, role, added_at, added_by, ended_at) VALUES ('m@example.org', 'manager', 'x', 'x', ${ended});`;
+  assert.deepEqual(after(has('NULL'))('manager'), ['requests:change', 1], 'someone has it');
+  assert.deepEqual(after(has("'x'"))('manager'), [opened, 2], 'someone had it');
+  assert.deepEqual(after(`UPDATE staff_roles SET rev = 2 WHERE id = 'manager';`)('manager'), ['requests:change', 2], 'the board looked it over');
+});
+
 test('someone who works on reviews gets an application with its files, and no other request', async () => {
   const s = await site({}, true);
   const ellis = s.as(ELLIS);
@@ -224,7 +305,7 @@ test('what a role opens reads as a sentence, and what is written wrong is closed
   assert.equal(accessWords(readAccess('x', '{"requests":"change"}')), 'Requests.');
   assert.equal(accessWords(readAccess('x', '{"requests":"change","forms":"look"}')), 'Requests. Can look at Forms.');
   assert.equal(accessWords(readAccess('x', '{}')), 'Nothing.');
-  for (const bad of ['', 'null', '[]', '{"requests":"all"}', '{"accounts":"change"}', '{"money":"change"}', '{"private":"change"}']) {
+  for (const bad of ['', 'null', '[]', '{"requests":"all"}', '{"accounts":"change"}', '{"private":"change"}']) {
     assert.ok(AREA_IDS.every((a) => readAccess('x', bad)[a] === 'none'), bad);
   }
 });
@@ -353,7 +434,6 @@ test('a role can be changed, added from another one, and deleted when nobody has
   for (const [fields, says] of [
     [{ name: 'design committee', 'area-forms': 'look' }, /Another role has that name/],
     [{ name: 'Nothing' }, /Open at least one part/],
-    [{ name: 'Treasurer', 'area-money': 'change' }, /inside the board room/],
     [{ name: 'Odd', 'area-private': 'change', 'area-forms': 'look' }, /needs/],
   ] as Array<[Record<string, string>, RegExp]>) {
     const res = await board.post('/desk/accounts/roles/new', { action: 'save', ...fields });

@@ -6,7 +6,7 @@ import { escapeHtml as e } from './markdown.ts';
 import { showDate } from './clocks.ts';
 import { draftedBy } from './drafting.ts';
 import { meetingHref, type BoardItem } from './board.ts';
-import { clip, problemsBox, shell, type BoardContext } from './pages-board.ts';
+import { clip, meetingsHome, problemsBox, shell, type BoardContext } from './pages-board.ts';
 import { stampText } from './pages-requests.ts';
 import { leftOut, readerBox, takenOut } from './pages-reports.ts';
 import { mayName } from './private-text.ts';
@@ -26,8 +26,6 @@ export const PACKET_STYLE = `
 .pages{list-style:none;margin:0 0 16px;padding:0}
 .pages li{border-bottom:1px solid var(--line);padding:6px 0}
 .pages details{margin:0 0 8px 32px}
-.pages summary::before{content:'+';flex:none;width:18px;font-weight:700}
-.pages details[open]>summary::before{content:'\\2212'}
 .check{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:700}
 .check input{width:22px;height:22px;flex:none}
 #reader-status:empty{display:none}
@@ -72,7 +70,7 @@ export function newPacketPage(pack: Pack, ctx: BoardContext, m: BoardItem, aiOn:
 <form method="post" action="${e(newPacketHref(m, 'hand'))}" class="stack"><input type="hidden" name="step" value="hand">
 <div><label for="p-summary">Summary<span class="hint">${FORMAT_HINT} Leave out owners' names.</span></label><textarea id="p-summary" name="summary" maxlength="${SUMMARY_MAX}" required data-editor="summary" style="min-height:320px">${e(values.summary || '')}</textarea></div>
 ${sourceField(values.source || '')}<div><button class="btn" type="submit">Save the draft</button></div></form>`;
-    return shell(pack, ctx, '/desk/board/calendar', 'Write a summary', inner, PACKET_STYLE);
+    return shell(pack, ctx, meetingsHome(ctx)[0], 'Write a summary', inner, PACKET_STYLE);
   }
   const reader = readerBox(pack, 'packet', true);
   const inner = `${crumb(m)}<h1>Summarize the packet</h1>${problemsBox(problems)}
@@ -83,7 +81,7 @@ ${reader.box}
 ${sourceField(values.source || '')}
 <div><button class="btn" type="submit">Look at the pages</button></div></form>
 <p><a href="${e(newPacketHref(m, 'hand'))}">Write the summary yourself instead</a></p>${reader.script}`;
-  return shell(pack, ctx, '/desk/board/calendar', 'Summarize the packet', inner, PACKET_STYLE);
+  return shell(pack, ctx, meetingsHome(ctx)[0], 'Summarize the packet', inner, PACKET_STYLE);
 }
 
 const pageName = (p: ReportPage) => `${p.doc ? `${p.doc}, page` : 'Page'} ${p.page}`;
@@ -112,7 +110,7 @@ ${figs}${report}
 <form method="post" action="${e(newPacketHref(m))}"><input type="hidden" name="step" value="draft"><input type="hidden" name="source" value="${e(source)}"><ul class="pages">${list}</ul>
 <p>It can take up to ${reader ? 'three minutes' : 'a minute and a half'}. The draft stays a draft until someone has checked it.</p>
 <div class="actions"><button class="btn" type="submit">Write the draft</button><a class="btn outline" href="${e(newPacketHref(m))}">Start over</a></div></form>`;
-  return shell(pack, ctx, '/desk/board/calendar', 'Choose the pages', inner, PACKET_STYLE);
+  return shell(pack, ctx, meetingsHome(ctx)[0], 'Choose the pages', inner, PACKET_STYLE);
 }
 
 export function packetPage(pack: Pack, ctx: BoardContext, m: BoardItem | null, p: PacketRow, problems: string[] = [], typed?: string, notice = ''): string {
@@ -127,9 +125,10 @@ export function packetPage(pack: Pack, ctx: BoardContext, m: BoardItem | null, p
 <div class="actions"><button class="btn" type="submit" name="form-action" value="check">${draft ? "I've checked it" : 'Save, still checked'}</button><button class="btn outline" type="submit" name="form-action" value="save">Save as a draft</button></div></form>
 <details><summary>Delete this summary</summary><form method="post" action="${packetHref(p.id)}"><input type="hidden" name="form-action" value="remove"><p>The packet itself isn't touched.</p><button class="btn outline" type="submit">Delete it</button></form></details>`
     : '';
-  const inner = `${m ? crumb(m) : '<p class="label"><a href="/desk/board/calendar">Calendar</a></p>'}<h1>The packet on one page</h1>${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}${problemsBox(problems)}
+  const [home, homeName] = meetingsHome(ctx);
+  const inner = `${m ? crumb(m) : `<p class="label"><a href="${home}">${homeName}</a></p>`}<h1>The packet on one page</h1>${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}${problemsBox(problems)}
 ${state}<h2 class="sr">The summary</h2>${summaryHtml(p.summary)}
 <p class="meta">${draftedBy(p)} ${e(stampText(pack, p.created_at))} for ${e(p.created_by)}.${p.docs.length ? ` From ${e(docsText(p.docs))}.` : ''}${p.source ? ` <a href="${e(p.source)}" rel="noreferrer">Open the packet</a>.` : ''}</p>
 ${edit}`;
-  return shell(pack, ctx, '/desk/board/calendar', 'The packet on one page', inner, PACKET_STYLE);
+  return shell(pack, ctx, meetingsHome(ctx)[0], 'The packet on one page', inner, PACKET_STYLE);
 }

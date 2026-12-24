@@ -8,7 +8,7 @@ Residents have [their own sign-in](signin.md) and aren't part of this.
 
 - **Board and manager sign-in** is at the foot of every public page. Everyone sees it, and it opens only for people with access.
 - **Your home** has an **Open the staff desk** button for someone whose email opens the desk. The desk still asks for its own sign-in.
-- **The staff menu** is at the top of every page of the desk, in place of the residents' menu: requests, reviews, the board room, news, questions, forms, people, the map and accounts. Each person sees only the parts their role opens. On a phone it folds into one line that says where you are. **Main site** goes back.
+- **The staff menu** is at the top of every page of the desk, in place of the residents' menu: requests, reviews, the board room, news, questions, forms, people, the map and accounts. Each person sees only the parts their role opens. Someone who opens meetings, reports or money without the board room has those in the menu by name. On a phone it folds into one line that says where you are. **Main site** goes back.
 
 ## Who gets in
 
@@ -29,7 +29,7 @@ A role gives each part of the desk a level: **Closed**, **Look**, or **Look and 
 | --- | --- |
 | Administrator | Everything, and this page. It can't be changed, and it opens parts of the desk added later |
 | Board member | Everything except this page |
-| Community manager | Requests, without the ones sent to only the board |
+| Community manager | Requests, without the ones sent to only the board. Meetings and packets, and the manager's reports. Can look at money. For the company that writes the reports and puts the packet together |
 | Review committee | Architectural reviews |
 | Look only | Reads everything except this page and requests sent to only the board. Changes nothing |
 
@@ -47,11 +47,15 @@ What the parts are:
 | News and dates | [Announcements and the residents' calendar](news.md) |
 | Forms | [Forms](forms.md) with every answer |
 | The board's map | [Pins, conditions](map.md) and where requests are |
-| Board room | [Projects, calendar, meetings, decisions, minutes](board.md) and [records](records.md) |
-| Money, reports and contracts | [Budget, reserves, insurance](money.md), [the manager's reports](reports.md) and vendor contracts. It's inside the board room, so a role needs that too |
+| Board room | The board's own work: [projects, calendar, decisions, minutes](board.md), [records](records.md), filed email and each person's inbox |
+| Meetings and packets | When the board meets, and each meeting's [packet on one page](reports.md#a-packet-on-one-page). Without the board room, a meeting's page leaves out its notes, projects, decisions, minutes and filed email |
+| The manager's reports | [The monthly financial and management reports](reports.md), and adding them. Taking one off the list also needs the board room, since the board checks each month against the ones before |
+| Money | [Budget, reserves, insurance and bank accounts](money.md) |
+| Contracts and questions for the manager | [What each vendor charges](board.md#contracts), the manager included. What stands out in the reports, and [the questions](reports.md#questions-for-the-manager) before they're sent |
 
 - **New parts start closed.** When an update adds a page, only administrators open it until someone gives it to a role.
-- **Pages show only what the person may open.** The board room's front page leaves out money for a role without it, and links to closed pages aren't shown.
+- **Pages show only what the person may open.** The budget leaves out vendors' names and prices for a role without contracts, the board room's front page leaves out money for a role without that, and links to closed pages aren't shown.
+- **A manager who already had the role keeps what it opened.** Before the board room was split into parts, Community manager opened requests alone. An update opens the rest only on a site where nobody has the role and nobody has changed it. Anywhere else, an administrator can open the parts on the role's page.
 - **Accounts come only with Administrator**, because whoever gives out roles could give themselves any of them.
 
 ## Adding someone
@@ -97,7 +101,7 @@ What the site does with it: it reads the list when an administrator opens the pa
 ## For developers
 
 - `src/roles.ts` has the parts of the desk, which address belongs to which part, and what a role's levels mean. An address that belongs to none is closed to everyone who doesn't open everything. `src/index.ts` checks it before any staff page runs.
-- `src/accounts.ts` keeps `staff_accounts` and `staff_roles` in the database (migration 0027), and `signin_list_turn`, which lets one change to Cloudflare's list go at a time. `src/signin-list.ts` is the only code that talks to Cloudflare's API.
+- `src/accounts.ts` keeps `staff_accounts` and `staff_roles` in the database (migrations 0027 and 0028), and `signin_list_turn`, which lets one change to Cloudflare's list go at a time. `src/signin-list.ts` is the only code that talks to Cloudflare's API.
 - A new page on the desk needs a line in `DESK_PAGES` or `BOARD_PAGES`, and a place in `PAGES` in `scripts/screenshots.ts`. `test/accounts.test.ts` then opens it with every role, and fails if a page links to one the role can't open.
 - `asStaff` in `src/index.ts` puts the staff menu on every page of the desk, so a new page gets it without doing anything. A new part of the desk needs a line in `deskParts` in `src/pages-requests.ts`.
 - Hiding a link isn't enough. If a page shows something from another part, such as a request on the map, leave it out of the query for people who can't open that part.

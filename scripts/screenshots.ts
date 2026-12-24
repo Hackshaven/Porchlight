@@ -20,7 +20,7 @@ import { chromium, type Browser, type Page } from 'playwright-core';
  * desk as someone with less access: the manager, the review committee, or someone who only looks.
  * `status` is the answer to expect, if not 200.
  */
-const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boolean; as?: 'requests' | 'review' | 'look'; status?: number }> = [
+const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boolean; as?: 'requests' | 'manager' | 'review' | 'look'; status?: number }> = [
   { name: 'home', title: 'Home', path: '/' },
   { name: 'explorer', title: 'Who fixes this?', path: '/explorer' },
   { name: 'explorer-part', title: 'Who fixes this? (gutters)', path: '/explorer?part=gutters' },
@@ -131,6 +131,10 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'requests-only', title: 'The desk with requests only', path: '/desk', as: 'requests' },
   { name: 'requests-only-request', title: 'A request, with requests only', path: '/desk/r/M-0002', as: 'requests' },
   { name: 'requests-only-closed', title: 'A staff page closed to requests only', path: '/desk/board', as: 'requests', status: 403 },
+  { name: 'manager-meetings', title: 'Meetings, for the management company', path: '/desk/board/meetings', as: 'manager' },
+  { name: 'manager-meeting', title: 'A meeting, for the management company', path: '/desk/board/meeting/next', as: 'manager' },
+  { name: 'manager-reports', title: 'Reports, for the management company', path: '/desk/board/reports', as: 'manager' },
+  { name: 'manager-money', title: 'The budget, for the management company', path: '/desk/board/money', as: 'manager' },
   { name: 'review-only', title: 'The desk for the review committee', path: '/desk/reviews', as: 'review' },
   { name: 'look-only', title: 'The board room for someone who can only look', path: '/desk/board', as: 'look' },
   { name: 'not-found', title: 'Page not found', path: '/no-such-page', status: 404 },

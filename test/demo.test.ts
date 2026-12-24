@@ -196,6 +196,9 @@ test('a visitor can change a role and see the desk the way someone with it does'
   assert.match(look, /This is the desk for Lee Novak/);
   assert.match(look, /signed in as lee\.novak@example\.org/);
   assert.equal((await v.go('/desk/news/new', { title: 'x' })).status, 403);
+  await v.go('/demo/desk?as=manager');
+  assert.match((await v.go('/desk/board/reports')).body, /This is the desk for Jamie Cole/);
+  assert.equal((await v.go('/desk/board')).status, 403);
   await v.go('/demo/desk?as=review');
   assert.equal((await v.go('/desk')).location, '/desk/reviews');
   assert.match((await v.go('/desk/forms')).body, /Your sign-in doesn't open this page/);

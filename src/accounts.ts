@@ -287,7 +287,6 @@ export function roleProblems(t: RoleText, others: Role[]): string[] {
   if (t.name.length > ACCOUNT_MAX.role) problems.push(`Keep the name to ${ACCOUNT_MAX.role} characters.`);
   if (t.about.length > ACCOUNT_MAX.about) problems.push(`Keep the description to ${ACCOUNT_MAX.about} characters.`);
   if (others.some((r) => r.name.toLowerCase() === t.name.toLowerCase())) problems.push('Another role has that name.');
-  if (t.access.money !== 'none' && t.access.board === 'none') problems.push(`"${AREAS.money.name}" is inside the board room, so let this role look at the board room too.`);
   if (t.access.private !== 'none' && t.access.requests === 'none' && t.access.reviews === 'none') problems.push(`"${AREAS.private.name}" needs "${AREAS.requests.name}" or "${AREAS.reviews.name}" as well.`);
   if (ROLE_AREAS.every((a) => t.access[a] === 'none')) problems.push('Open at least one part of the desk.');
   return problems;

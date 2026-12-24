@@ -10,7 +10,7 @@ import { deskHead } from './pages-forms.ts';
 import { problemsBox } from './pages-requests.ts';
 import { layout, SOURCE_URL } from './render.ts';
 import { timeZoneOf } from './requests.ts';
-import { accessWords, ADMIN, AREA_IDS, AREAS, ROLE_AREAS, YES_NO, type Area, type DeskUser, type Level } from './roles.ts';
+import { accessWords, ADMIN, AREA_IDS, AREAS, BOARD_AREAS, ROLE_AREAS, YES_NO, type Area, type DeskUser, type Level } from './roles.ts';
 
 export const ACCOUNTS = '/desk/accounts';
 const GUIDE = `${SOURCE_URL}/blob/main/docs/accounts.md#letting-the-site-keep-the-sign-in-list`;
@@ -42,7 +42,9 @@ export interface AccountsContext {
 
 /** The parts of the desk this site uses, so nobody is asked about one it doesn't have. */
 function areasOn(pack: Pack): Area[] {
-  const off: Partial<Record<Area, boolean>> = { reviews: !pack.reviews, people: !pack.community.signIn, forms: !pack.forms, map: !pack.map, board: !pack.board, money: !pack.board };
+  const off: Partial<Record<Area, boolean>> = { reviews: !pack.reviews, people: !pack.community.signIn, forms: !pack.forms, map: !pack.map };
+  if (!pack.board) for (const a of BOARD_AREAS) off[a] = true;
+  if (!pack.board?.reports) off.reports = off.money = true;
   return AREA_IDS.filter((a) => !off[a]);
 }
 
