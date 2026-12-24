@@ -300,6 +300,8 @@ function editorFor(box) {
   const height = getComputedStyle(box).minHeight;
   let opened;
   let linking = false;
+  /** The words the link form is about, and where they are now. */
+  let target = null;
 
   const bar = el('div', { class: 'ed-bar', role: 'group', 'aria-label': setup.lines ? 'What this line is' : 'How the words look' });
   const pop = el('div', { class: 'ed-pop', role: 'group', hidden: true });
@@ -385,13 +387,22 @@ function editorFor(box) {
 
   function closeLink(focus = true) {
     linking = false;
+    target = null;
     shown = '';
     showPop(view.state);
     if (focus) view.focus();
   }
 
+  /** The text changed with the link form open: the form stays with its words, or closes if they changed. */
+  function follow(tr) {
+    const [from, to] = [tr.mapping.map(target.from, 1), tr.mapping.map(target.to, -1)];
+    if (from <= to && view.state.doc.textBetween(from, to) === target.words) target = { ...target, from, to };
+    else closeLink(false);
+  }
+
   function removeLink() {
-    const link = linkAt(view.state);
+    const link = target || linkAt(view.state);
+    target = null;
     if (link) view.dispatch(view.state.tr.removeMark(link.from, link.to, schema.marks.link));
     closeLink();
   }
@@ -429,6 +440,8 @@ function editorFor(box) {
       }
       const { tr } = view.state;
       const type = schema.marks.link;
+      const { from, to } = target;
+      target = null;
       if (typed === words) tr.removeMark(from, to, type).addMark(from, to, type.create({ href }));
       else tr.replaceWith(from, to, schema.text(typed, type.create({ href }).addToSet(type.removeFromSet(view.state.doc.resolve(from).marks()))));
       const end = from + (typed === words ? to - from : typed.length);
@@ -437,6 +450,7 @@ function editorFor(box) {
       pop.hidden = true;
     }
     linking = true;
+    target = { from, to, words };
     pop.classList.remove('ed-wide');
     pop.setAttribute('aria-label', link ? 'Change the link' : 'Add a link');
     pop.replaceChildren(
@@ -454,11 +468,11 @@ function editorFor(box) {
 
   // ---- Pasting
 
-  /** Text from somewhere else, as pieces of this document. Its marks count, and in an answer each line is its own paragraph. */
+  /** Text from somewhere else, as pieces of this document. Its marks count, and in an answer each line is its own paragraph and each heading goes under the question. */
   function pasted(text) {
     if (setup.lines) return kind.read(text);
     const lines = linesOf(text);
-    return kind.read(format === 'links' ? text : blocksOf(lines).map((b) => lines.slice(b.from, b.to).join(b.kind === 'text' ? '\n\n' : '\n')).join('\n\n'));
+    return kind.read(format === 'links' ? text : blocksOf(lines).map((b) => (b.kind === 'heading' ? `#### ${b.text}` : lines.slice(b.from, b.to).join(b.kind === 'text' ? '\n\n' : '\n'))).join('\n\n'));
   }
   function handlePaste(_, ev) {
     const text = ev.clipboardData?.getData('text/plain') || '';
@@ -507,6 +521,7 @@ function editorFor(box) {
     dispatchTransaction(tr) {
       view.updateState(view.state.apply(tr));
       if (tr.docChanged) {
+        if (target) follow(tr);
         box.value = opened.write(view.state.doc);
         showLength();
       }

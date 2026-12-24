@@ -82,8 +82,8 @@ export interface Typed {
   kind: string;
 }
 
-/** Typed words as one line, without a mark in front that would make it something else. */
-const oneLine = (typed: string) => typed.replace(/\s+/g, ' ').trim().replace(/^(?:[#!>*•-]+\s*)+/, '');
+/** Typed words as one line, without a mark in front that would make it something else. The minus in "-5 degrees" isn't one. */
+const oneLine = (typed: string) => typed.replace(/\s+/g, ' ').trim().replace(/^(?:[#!>*•-]+(?:\s+|$))+/, '');
 
 /** The place in the recording that a note says no line comes from, for the line that's written now. */
 function placeMissed(raw: string): string {
@@ -115,7 +115,9 @@ function instead(line: OpenCheck, step: CheckStep, typed: Typed): string[] | str
   if (said.some((s) => /_{2,}/.test(s))) return `Fill in the blank (${BLANK}).`;
   if (kind === 'action' && who.length < 2) return 'Say who has the task. It can be "The board".';
   const places = step === 'fix' ? (raw.match(PLACE) || []).map((p) => ` ${p.trim()}`).join('') : placeMissed(raw);
-  return said.map((s) => `${MARKS[kind]}${kind === 'action' ? `${who}: ` : ''}${s}${places}`);
+  // Plain words can't start with one of the marks, so those become a point.
+  const mark = (s: string) => (kind === 'text' && /^[#!>*•-]/.test(s) ? MARKS.point : MARKS[kind]);
+  return said.map((s) => `${mark(s)}${kind === 'action' ? `${who}: ` : ''}${s}${places}`);
 }
 
 /**

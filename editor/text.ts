@@ -41,29 +41,54 @@ interface Grammar {
   look(node: Node): string;
 }
 
+const children = (node: Node): Node[] => {
+  const out: Node[] = [];
+  node.forEach((n) => out.push(n));
+  return out;
+};
 const keyOf = (node: Node) => JSON.stringify(node.toJSON());
 
 function textKind({ schema, pieces, fresh, gap, apart, look }: Grammar): TextKind {
   const docOf = (nodes: Node[]) => schema.topNodeType.createAndFill(null, nodes)!;
   const read = (text: string) => docOf(pieces(text).map((p) => p.node));
   const writer = (known: Piece[]) => {
-    const kept = new Map<string, Array<Piece & { after: string }>>();
-    known.forEach((p, i) => {
-      const key = keyOf(p.node);
-      kept.set(key, [...(kept.get(key) || []), { ...p, after: i ? keyOf(known[i - 1].node) : '' }]);
-    });
+    const places = new Map(known.map((p, i) => [p.node, i]));
+    const alike = new Map<string, number[]>();
+    known.forEach((p, i) => alike.set(keyOf(p.node), [...(alike.get(keyOf(p.node)) || []), i]));
+    /** Which piece each part of the document was, or -1 for a new one. No piece is used twice. */
+    const matched = (nodes: Node[]) => {
+      const used = new Set<number>();
+      const use = (i: number | undefined) => {
+        if (i === undefined || used.has(i)) return -1;
+        used.add(i);
+        return i;
+      };
+      // One that nobody touched is still the same node. One that came back, such as by undo, says the same.
+      const found = nodes.map((n) => use(places.get(n)));
+      let last = -1;
+      nodes.forEach((n, at) => {
+        if (found[at] < 0) {
+          const free = (alike.get(keyOf(n)) || []).filter((i) => !used.has(i));
+          found[at] = use(free.find((i) => i > last) ?? free[0]);
+        }
+        if (found[at] >= 0) last = found[at];
+      });
+      return found;
+    };
     return (doc: Node) => {
+      const nodes = children(doc);
+      const found = matched(nodes);
       let out = '';
-      let before: Node | null = null;
-      doc.forEach((node) => {
-        const key = keyOf(node);
-        const was = kept.get(key);
-        const raw = was ? was[0].raw : fresh(node);
+      let before = -1;
+      nodes.forEach((node, at) => {
+        const i = found[at];
+        const raw = i < 0 ? fresh(node) : known[i].raw;
         if (!raw.trim()) return;
-        // The same two pieces keep what was between them, and so does one whose neighbor changed.
-        const next = before && (was?.find((p) => p.after === keyOf(before!)) || was?.find((p) => p.after && apart(p.gap)));
-        out += (next ? next.gap : before ? gap(before, node) : '') + raw;
-        before = node;
+        // Two pieces that are still neighbors keep what was between them, and so does one whose neighbor changed.
+        const kept = i > 0 && ((before >= 0 && found[before] === i - 1) || apart(known[i].gap));
+        if (before >= 0) out += kept ? known[i].gap : gap(nodes[before], node);
+        out += raw;
+        before = at;
       });
       return out;
     };
@@ -138,8 +163,10 @@ const articleSchema = new Schema({
     paragraph,
     heading: {
       group: 'block', content: 'inline*', defining: true,
-      parseDOM: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map((tag) => ({ tag })),
-      toDOM: () => ['h4', 0],
+      // A heading someone adds goes under the question. One that was there stays at its level.
+      attrs: { level: { default: 4 } },
+      parseDOM: ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].map((tag) => ({ tag, getAttrs: (h: any) => ({ level: Number(h.getAttribute('data-level')) || 4 }) })),
+      toDOM: (n) => ['h4', { 'data-level': n.attrs.level }, 0],
     },
     bullet_list: { group: 'block', content: 'list_item+', parseDOM: [{ tag: 'ul' }], toDOM: () => ['ul', 0] },
     ordered_list: { group: 'block', content: 'list_item+', parseDOM: [{ tag: 'ol' }], toDOM: () => ['ol', 0] },
@@ -236,11 +263,6 @@ const inlineLook = (node: Node) =>
     ['code', (t) => around(t, '<code>', '</code>')],
   ], (r) => escapeHtml(r.text));
 
-const children = (node: Node): Node[] => {
-  const out: Node[] = [];
-  node.forEach((n) => out.push(n));
-  return out;
-};
 /** What a paragraph starts with that would make it something else. */
 const STARTS = /^(#{1,4}(?=\s)|[-*](?=\s)|\d+(?=\.\s)|(?=\|))/;
 
@@ -248,7 +270,7 @@ function blockText(node: Node, careful: boolean): string {
   const text = (n: Node) => inlineText(n, careful);
   switch (node.type.name) {
     case 'heading':
-      return text(node) && `#### ${text(node)}`;
+      return text(node) && `${'#'.repeat(node.attrs.level)} ${text(node)}`;
     case 'bullet_list':
     case 'ordered_list':
       return children(node).flatMap(children).map(text).filter(Boolean).map((t, i) => `${node.type.name === 'bullet_list' ? '-' : `${i + 1}.`} ${t}`).join('\n');
@@ -266,7 +288,7 @@ function blockLook(node: Node): string {
   const tag = (name: string, inner: string) => inner && `<${name}>${inner}</${name}>`;
   switch (node.type.name) {
     case 'heading':
-      return tag('h4', inlineLook(node));
+      return tag(`h${node.attrs.level}`, inlineLook(node));
     case 'bullet_list':
     case 'ordered_list':
       return tag(node.type.name === 'bullet_list' ? 'ul' : 'ol', children(node).flatMap(children).map((p) => tag('li', inlineLook(p))).join(''));
@@ -281,11 +303,11 @@ function blockLook(node: Node): string {
 
 function articlePieces(text: string): Piece[] {
   const s = articleSchema;
-  const words = (type: string, t: string) => s.node(type, null, inlineNodes(s, t));
+  const words = (type: string, t: string, attrs: Attrs | null = null) => s.node(type, attrs, inlineNodes(s, t));
   const lines = linesOf(text);
   let after = 0;
   return blocksOf(lines).map((b) => {
-    const node = b.kind === 'heading' ? words('heading', b.text)
+    const node = b.kind === 'heading' ? words('heading', b.text, { level: b.level })
       : b.kind === 'list' ? s.node(b.ordered ? 'ordered_list' : 'bullet_list', null, b.items.map((t) => s.node('list_item', null, words('paragraph', t))))
         : b.kind === 'table' ? s.node('table', null, b.rows.map((row) => s.node('table_row', null, row.map((t) => s.node('table_cell', null, words('paragraph', t))))))
           : words('paragraph', b.text);
@@ -367,7 +389,9 @@ function lineKind(names: string[], chips: RegExp): TextKind {
   const textIn = (node: Node) => oneLine(node.textBetween(0, node.content.size, ' ', (n) => n.attrs.raw));
   const fresh = (node: Node) => {
     const text = textIn(node);
-    return text && [LINE_MARKS[node.type.name], text].filter(Boolean).join(' ');
+    // Plain words that start with a mark, such as "-5 degrees", would lose it, so they become a point.
+    const mark = LINE_MARKS[node.type.name] || (/^[#!>*•-]/.test(text) ? LINE_MARKS.point : '');
+    return text && [mark, text].filter(Boolean).join(' ');
   };
   return textKind({
     schema: s,

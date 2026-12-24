@@ -58,8 +58,8 @@ test('changing one piece leaves the others as they were', () => {
   const { doc, write } = KINDS.article.open(ANSWER);
   const blocks: any[] = [];
   doc.forEach((b) => blocks.push(b));
-  blocks[1] = n.heading.create(null, say('What goes where'));
-  assert.equal(write(n.doc.create(null, blocks)), ANSWER.replace('\n### What goes in', '#### What goes where').trimEnd(), 'and what was after it');
+  blocks[1] = n.heading.create(blocks[1].attrs, say('What goes where'));
+  assert.equal(write(n.doc.create(null, blocks)), ANSWER.replace('\n### What goes in', '### What goes where').trimEnd(), 'and what was after it');
   blocks.splice(1, 2);
   assert.equal(write(n.doc.create(null, blocks)), ANSWER.replace(/\n\n\n### [\s\S]*?library\/bins\)/, '').trimEnd());
 
@@ -74,11 +74,25 @@ test('changing one piece leaves the others as they were', () => {
   assert.equal(close.write(n.doc.create(null, [p(say('Bins')), close.doc.child(1)])), 'Bins\n\nOut at six.');
 });
 
+test('two pieces that say the same each stay as they were', () => {
+  const edit = (text: string, change: (blocks: any[]) => any[]) => {
+    const { doc, write } = KINDS.article.open(text);
+    const blocks: any[] = [];
+    doc.forEach((b) => blocks.push(b));
+    return write(doc.type.create(null, change(blocks)));
+  };
+  const text = '- Same\n\nOne\n\n\n*  Same\n\nTwo\n\n- Same';
+  assert.equal(edit(text, (b) => [...b.slice(0, 3), p(say('New')), b[4]]), text.replace('Two', 'New'));
+  assert.equal(edit(text, (b) => b.slice(1)), text.slice(8), 'the first of them is gone');
+  assert.equal(edit(text, (b) => [...b.slice(0, 2), b[2].copy(b[2].content), ...b.slice(3)]), text, 'one that came back by undo');
+  assert.equal(edit('# Bins\n\nOne\n\n## Bins\n\nTwo', (b) => [b[0], p(say('New')), b[2], b[3]]), '# Bins\n\nNew\n\n## Bins\n\nTwo', 'a heading keeps its level');
+});
+
 // ---- Answers
 
 test('the editor shows an answer the way its page does', () => {
   // A paragraph's lines run together on the page too, and the page escapes the same characters.
-  const tidy = (html: string) => html.replace(/<h[1-6][^>]*>/g, '<h4>').replace(/<\/h[1-6]>/g, '</h4>').replace(/<\/?(?:div|thead|tbody)[^>]*>/g, '').replace(/<(\/?)th[^>]*>/g, '<$1td>').replace(/\n/g, '');
+  const tidy = (html: string) => html.replace(/<(h[1-6])[^>]*>/g, '<$1>').replace(/<\/?(?:div|thead|tbody)[^>]*>/g, '').replace(/<(\/?)th[^>]*>/g, '<$1td>').replace(/\n/g, '');
   const odd = ['5*3*2 and 5\\*3', '**a *b* c**', '`x` [y](javascript:alert(1)) [z](/a)', '<b>no</b> & "so"', '- a\n1. b', '| a \\| b | c |\n| --- | --- |\n| 1 | 2 |', '[https://example.org/a](/b)', 'See https://example.org/a_b*c.'];
   for (const text of [ANSWER, ...odd, ...packAnswers(pack).answers.map((a) => a.body)]) {
     assert.equal(KINDS.article.look(KINDS.article.read(text)).replace(/\n/g, ''), tidy(bodyHtml(text)), text);
@@ -151,6 +165,8 @@ test('a note to check and a place in the recording are each one solid thing', ()
   assert.deepEqual(chips('minutes', text), ['place [3:15 to 6:18]', 'note [check: the vote]', 'place [From 1:02:03]', 'place [Part 2]']);
   assert.deepEqual(chips('summary', text), ['note [check: the vote]'], 'a summary has no recording');
   const { chip, decision } = KINDS.minutes.schema.nodes;
+  const { words } = KINDS.minutes.schema.nodes;
+  assert.equal(KINDS.minutes.write(KINDS.minutes.schema.topNodeType.create(null, words.create(null, KINDS.minutes.schema.text('-5 degrees held the crew up')))), '- -5 degrees held the crew up', 'a minus stays');
   assert.equal(KINDS.minutes.write(KINDS.minutes.schema.topNodeType.create(null, decision.create(null, [KINDS.minutes.schema.text('Passed. '), chip.create({ raw: '[check: the vote]' })]))), '! Passed. [check: the vote]');
 });
 
