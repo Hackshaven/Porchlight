@@ -32,6 +32,8 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'our-story', title: 'Our story', path: '/p/our-story' },
   { name: 'map', title: 'Map', path: '/map' },
   { name: 'map-flood', title: 'Map with the flood zones on', path: '/map?layer=flood' },
+  { name: 'map-home', title: 'A home on the map', path: '/map' },
+  { name: 'map-walk', title: 'Walking on the map', path: '/map' },
   { name: 'map-list', title: 'Map as a list', path: '/map/list' },
   { name: 'library', title: 'Documents', path: '/library' },
   { name: 'library-search', title: 'Documents (search)', path: '/library?q=fence' },
@@ -251,6 +253,15 @@ async function photograph(browser: Browser, url: string, check = false): Promise
       }
       // The 3D map draws after the page loads. Its message goes away when it is ready.
       if (await page.$('canvas#view')) await page.waitForSelector('#load', { state: 'hidden', timeout: 60_000 });
+      if (p.name === 'map-home' && (await page.$('#find'))) {
+        await page.selectOption('#find', { index: 1 });
+        await page.waitForSelector('#card', { state: 'visible' });
+      }
+      if (p.name === 'map-walk' && (await page.$('[data-do=walk]'))) {
+        await page.click('[data-do=walk]');
+        await page.click('#stand-here');
+        await page.waitForSelector('.map.walking');
+      }
       shots.set(`${p.name}-${size.name}`, {
         status: response?.status() ?? 0,
         png: await page.screenshot({ fullPage: true, animations: 'disabled' }),

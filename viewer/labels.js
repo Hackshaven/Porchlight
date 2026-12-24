@@ -26,7 +26,7 @@ export function pin(at, x, y, { color = '#555555', text, label, f, open }) {
   m.at = at;
   m.f = f;
   m.onclick = () => {
-    aim(at);
+    aim(at, { x, y, r: 6, h: 0 });
     open(m);
   };
   marks.append(m);
