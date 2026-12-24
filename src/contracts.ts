@@ -243,7 +243,8 @@ export interface ContractView {
   look: Look | null;
 }
 
-const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** Whether two names are the same one, typed a little differently. */
+export const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** The day a contract counts from: its start, or the first day of the year its price is for. */
 export const startOf = (c: VendorContract): string | null => c.starts_on || (c.price_year ? `${c.price_year}-01-01` : null);
@@ -263,6 +264,13 @@ function comesAfter(c: VendorContract, all: VendorContract[]): VendorContract | 
     return Boolean(o.ends_on);
   });
   return later.sort((a, b) => orderOf(a).localeCompare(orderOf(b)))[0] || null;
+}
+
+/** Whether a contract runs at some point in a year, as far as anyone knows. With no end known, it runs until the next one starts. */
+export function runsIn({ contract: c, next }: ContractView, year: string): boolean {
+  const [start, then] = [startOf(c), next && startOf(next)];
+  if (start && start > `${year}-12-31`) return false;
+  return c.ends_on ? c.ends_on >= `${year}-01-01` : !then || then > `${year}-01-01`;
 }
 
 function lookAt(v: Omit<ContractView, 'look'>, day: string): Look | null {

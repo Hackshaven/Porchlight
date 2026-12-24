@@ -195,10 +195,18 @@ test('a line shows the contracts that name it and run that year', async () => {
   const priced = (vendor: string, price_year: number, cost_cents: number) => add(vendor, { service: 'Pruning', budget_line: '6000', price_year, cost_cents, cost_per: 'term' });
   await priced('Old Limb', 2023, 90_00);
   await priced('Tall Oak', 2025, 100_00);
-  await priced('Tall Oak', 2027, 120_00);
+  await priced('tall oak', 2027, 120_00);
   const pruning = async (year: string) => budgetYear([month(`${year}-06`, line({ spent: 1_00 }))], await listContracts(db)).spending[0].rows[0].contracts
     .filter((c) => c.contract.service === 'Pruning').map((c) => [c.contract.vendor, c.contract.price_year]);
-  assert.deepEqual([await pruning('2024'), await pruning('2026'), await pruning('2027')], [[['Old Limb', 2023]], [['Tall Oak', 2025]], [['Tall Oak', 2027]]], 'a price holds until a newer one takes over');
+  assert.deepEqual([await pruning('2024'), await pruning('2026'), await pruning('2027')], [[['Old Limb', 2023]], [['Tall Oak', 2025]], [['tall oak', 2027]]], 'a price holds until a newer one takes over');
+
+  // The one that took over ended, or is paid from another line.
+  await add('Slow Drip', { service: 'Irrigation', budget_line: '6000', price_year: 2023 });
+  await add('Quick Drip', { service: 'irrigation', budget_line: '6000', starts_on: '2024-01-01', ends_on: '2024-12-31' });
+  await add('Old Bloom', { service: 'Flowers', budget_line: '6000', price_year: 2024 });
+  await add('New Bloom', { service: 'Flowers', budget_line: '7000', price_year: 2025 });
+  const vendors = async (year: string) => budgetYear([month(`${year}-06`, line({ spent: 1_00 }))], await listContracts(db)).spending[0].rows[0].contracts.map((c) => c.contract.vendor).filter((v) => /Drip|Bloom/.test(v)).sort();
+  assert.deepEqual([await vendors('2023'), await vendors('2024'), await vendors('2026')], [['Slow Drip'], ['Old Bloom', 'Quick Drip'], []], 'an old price does not come back');
 });
 
 test('the budget page and its spreadsheet agree with the report', async () => {
@@ -390,6 +398,19 @@ test("a policy shows its own year's budget once, and what was written down befor
   const check = /From before the policy that began [^<]*2026\. Check it\./;
   for (const name of ['Theft', 'Cyber']) assert.match(html.match(new RegExp(`>${name}</a>.*?</(?:th|li)>`, 's'))![0], check, name);
   for (const name of ['Dents', 'Volunteers']) assert.doesNotMatch(html.match(new RegExp(`>${name}</a>.*?</li>`, 's'))![0], check, name);
+
+  // Someone looked it up in the new policy, and it's still right.
+  const theft = `${page}/insurance/1`;
+  assert.match(await text(env, theft), /This is from before the policy.*It still holds<\/button>/s);
+  assert.doesNotMatch(await text(env, theft, viewer), /It still holds<\/button>/);
+  assert.equal((await post(env, theft, { 'form-action': 'checked', 'form-seen': '9' })).status, 409);
+  assert.equal((await post(env, theft, { 'form-action': 'checked', 'form-seen': '1' })).status, 303);
+  assert.doesNotMatch(await text(env, theft), /This is from before the policy/);
+  assert.doesNotMatch((await text(env, `${page}/insurance`)).match(/>Theft<\/a>.*?<\/th>/s)![0], check);
+  const kept = (await getMoney(db, 'cover', 1))!;
+  assert.deepEqual([kept.name, kept.state, kept.checked_on], ['Theft', 'yes', now], 'nothing else changed');
+  assert.deepEqual((await changesFor(db, 'cover', '1')).filter((c) => c.what === 'changed').map((c) => c.field), ['checked_on']);
+  assert.doesNotMatch(await text(env, `${page}/insurance/4`), /This is from before the policy/, 'nobody knows, so there is nothing to check');
 });
 
 test('accounts at one bank share its insurance limit, and a bank nobody wrote down stays unknown', () => {

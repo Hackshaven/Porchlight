@@ -4,7 +4,7 @@
 
 import type { BudgetLine, FinancialData } from './financials.ts';
 import { monthsOf } from './financial-checks.ts';
-import { startOf, yearlyCents, type VendorContract } from './contracts.ts';
+import { contractViews, runsIn, same, startOf, yearlyCents, type ContractView, type VendorContract } from './contracts.ts';
 import { codesIn, isLine } from './reserves.ts';
 import { toCsv } from './csv.ts';
 
@@ -67,15 +67,15 @@ function paidOnce(year: FinancialData[], l: BudgetLine): boolean {
 }
 
 /** Whether a contract is for this budget line and runs at some point in that year. */
-export const isFor = (c: VendorContract, l: BudgetLine, year: string): boolean =>
-  codesIn(c.budget_line).some((code) => isLine(l, code)) && (startOf(c) || '') <= `${year}-12-31` && (c.ends_on || '9999') >= `${year}-01-01`;
+export const isFor = (v: ContractView, l: BudgetLine, year: string): boolean => codesIn(v.contract.budget_line).some((code) => isLine(l, code)) && runsIn(v, year);
 
-function contractsFor(l: BudgetLine, contracts: VendorContract[], year: string): LineContract[] {
-  return contracts
-    .filter((c) => isFor(c, l, year))
+function contractsFor(l: BudgetLine, views: ContractView[], year: string): LineContract[] {
+  return views
+    .filter((v) => isFor(v, l, year))
+    .map((v) => v.contract)
     .sort((a, b) => (startOf(a) || '').localeCompare(startOf(b) || ''))
-    // A vendor's newest one says enough about a year that two of them share. One with no dates is over when anyone's newer one begins.
-    .filter((c, i, all) => !all.slice(i + 1).some((later) => later.service === c.service && (later.vendor === c.vendor || !(c.starts_on || c.ends_on))))
+    // A vendor's newest one says enough about a year that two of them share.
+    .filter((c, i, all) => !all.slice(i + 1).some((later) => same(later.vendor, c.vendor) && same(later.service, c.service)))
     .map((contract) => ({ contract, yearly: yearlyCents(contract), shared: codesIn(contract.budget_line).filter((code) => !isLine(l, code)) }));
 }
 
@@ -83,12 +83,14 @@ function contractsFor(l: BudgetLine, contracts: VendorContract[], year: string):
 export function budgetYear(year: FinancialData[], contracts: VendorContract[]): BudgetYear {
   const latest = year[year.length - 1];
   const over = latest.period.endsWith('-12');
+  // Which one replaces which comes from all of them, before any is left out for its year or its line.
+  const views = contractViews(contracts, latest.asOf);
   const row = (line: BudgetLine): BudgetRow => {
     const once = !over && paidOnce(year, line);
     const left = line.annual - line.year[1];
     // Money that moves out is budgeted as a minus, and so is what's left of it.
     const rest = over || once ? 0 : line.annual < 0 ? Math.min(0, left) : Math.max(0, left);
-    return { line, spent: line.year[0], byNow: line.year[1], annual: line.annual, ends: line.year[0] + rest, once, contracts: contractsFor(line, contracts, latest.period.slice(0, 4)) };
+    return { line, spent: line.year[0], byNow: line.year[1], annual: line.annual, ends: line.year[0] + rest, once, contracts: contractsFor(line, views, latest.period.slice(0, 4)) };
   };
   const groups = (lines: BudgetLine[]): BudgetGroup[] =>
     [...new Set(lines.map((l) => l.group))].map((name) => {

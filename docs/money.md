@@ -25,7 +25,7 @@ Only staff can open these pages, a read-only viewer token sees them without the 
 
 Money moved from operating into reserves is listed apart from income, because some reports show it there as a minus.
 
-A contract shows under each line it names in its **Budget lines** box on the [Contracts page](board.md#contracts), with its price for a year. One with no dates counts from the [year of its price](board.md#price-history) until a newer one takes over.
+A contract shows under each line it names in its **Budget lines** box on the [Contracts page](board.md#contracts), with its price for a year. One with no dates counts from the [year of its price](board.md#price-history) until a newer one for the same thing takes over.
 
 ## Reserves
 
@@ -60,7 +60,7 @@ With the balance the last study planned for a coming year, the page also says ho
 
 Below them the board writes down what is covered, one row for each thing, with what the policy pays up to and what the association pays first. A deductible is an amount or a share of the limit. For a share, the page works out what it comes to if all of it were lost, which is often far more than people expect of a wind and hail deductible.
 
-Two more lists matter as much: **what isn't covered**, and **what nobody has found out**, to ask the agent. When a policy starts after something here was last looked at, covered or not, the page asks for another look.
+Two more lists matter as much: **what isn't covered**, and **what nobody has found out**, to ask the agent. When a policy starts after something here was last looked at, covered or not, the page asks for another look. Open the row, find it in the policy, and change it or press **It still holds**, which records the day.
 
 The policy decides what is paid. This page is a summary to find the right page of it faster.
 

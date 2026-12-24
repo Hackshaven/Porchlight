@@ -61,6 +61,8 @@ export interface Cover extends Saved {
   deductible_cents: number | null;
   deductible_bp: number | null;
   deductible_note: string | null;
+  /** When someone last held it against the policy. */
+  checked_on: string | null;
   links: string | null;
   note: string | null;
 }
@@ -140,6 +142,7 @@ export const MONEY_FIELDS: Record<MoneyKind, MoneyField[]> = {
     { key: 'deductible_cents', label: 'Deductible', type: 'amount', hint: 'What the association pays first.' },
     { key: 'deductible_bp', label: 'Or a share of the limit', type: 'percent', hint: 'Wind and hail deductibles are often a percent.' },
     { key: 'deductible_note', label: 'About the deductible', type: 'line' },
+    { key: 'checked_on', label: 'Last checked', type: 'day', hint: 'The day someone last held this against the policy.' },
     ...PAPERS,
   ],
   account: [

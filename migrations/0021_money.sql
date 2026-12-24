@@ -58,6 +58,7 @@ CREATE TABLE money_cover (
   deductible_cents INTEGER,
   deductible_bp INTEGER,           -- a share of the limit, as wind and hail deductibles often are
   deductible_note TEXT,
+  checked_on TEXT,                 -- YYYY-MM-DD: when someone last held this row against the policy
   links TEXT,
   note TEXT,
   revision INTEGER NOT NULL DEFAULT 1,

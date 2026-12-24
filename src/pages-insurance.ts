@@ -12,13 +12,20 @@ import { costWords, PAPER, startOf, startWords, type ContractView } from './cont
 import type { ChangeRow } from './board.ts';
 import { isFor } from './budget.ts';
 import type { FinancialData } from './financials.ts';
-import { COVER_STATE, moneyValues, percentText, type Cover } from './money-records.ts';
+import { COVER_STATE, moneyLabel, moneyValues, percentText, type Cover } from './money-records.ts';
 import { archivedList, fact, INSURANCE, MONEY, moneyForm, moneyShell, papers, recordEnd, under, unknown, type EditOptions } from './pages-money.ts';
 
 export const coverHref = (id: number) => `${INSURANCE}/${id}`;
 
 /** Contracts for insurance, by what they're called: the ones running or coming, and one that ended with nothing after it. */
 export const policiesIn = (views: ContractView[]) => views.filter((v) => /\binsur/i.test(v.contract.service) && (v.phase !== 'ended' || !v.next));
+
+/** The day the policy now running began, when that's known. */
+export const policyBegan = (views: ContractView[]): string | null =>
+  policiesIn(views).filter((v) => v.phase === 'current').map((v) => startOf(v.contract)).filter((day) => day !== null).sort().pop() || null;
+
+/** What was last looked at before the policy now running began may be about the one before it. What nobody knows is still to be asked either way. */
+const isOld = (pack: Pack, c: Cover, began: string | null) => Boolean(began && c.state !== 'unknown' && dayOf(timeZoneOf(pack), c.updated_at) < began);
 
 function limitWords(c: Cover): string {
   if (c.limit_cents !== null) return `${e(dollars(c.limit_cents))}${under(c.limit_note || '')}`;
@@ -35,7 +42,7 @@ function deductibleWords(c: Cover): string {
 function policyCard(v: ContractView, latest: FinancialData | undefined): string {
   const c = v.contract;
   // A policy that hasn't begun, or that ended before the year did, has nothing to do with the year's budget.
-  const lines = latest && (startOf(c) || '') <= latest.asOf ? latest.budget.filter((l) => l.part === 'expense' && isFor(c, l, latest.period.slice(0, 4))) : [];
+  const lines = latest && (startOf(c) || '') <= latest.asOf ? latest.budget.filter((l) => l.part === 'expense' && isFor(v, l, latest.period.slice(0, 4))) : [];
   const [spent, annual] = [lines.reduce((s, l) => s + l.year[0], 0), lines.reduce((s, l) => s + l.annual, 0)];
   const when = c.starts_on && c.ends_on ? `${dayLabel(c.starts_on)} to ${dayLabel(c.ends_on)}` : c.ends_on ? `Until ${dayLabel(c.ends_on)}` : startWords(c).replace(/^f/, 'F') || 'Dates unknown';
   const paid = lines.length ? `<p>The budget has ${e(dollars(annual))} for it in ${latest!.period.slice(0, 4)}, and ${e(dollars(spent))} was spent through ${e(monthLabel(latest!.period).split(' ')[0])}.</p>` : '';
@@ -44,18 +51,15 @@ function policyCard(v: ContractView, latest: FinancialData | undefined): string 
 
 export function insurancePage(pack: Pack, ctx: BoardContext, covers: Cover[], policies: ContractView[], latest: FinancialData | undefined, archived: Cover[]): string {
   const add = ctx.canAct ? `<a class="btn" href="${INSURANCE}/new">Add coverage</a>` : '';
-  const zone = timeZoneOf(pack);
-  // What was last looked at before the policy now running began may be about the one before it.
-  const began = policies.filter((v) => v.phase === 'current').map((v) => startOf(v.contract)).filter((day) => day !== null).sort().pop();
-  const old = (c: Cover) => Boolean(began && dayOf(zone, c.updated_at) < began);
+  const began = policyBegan(policies);
   const by = (state: Cover['state']) => covers.filter((c) => c.state === state);
-  const recheck = (c: Cover) => (old(c) ? under(`From before the policy that began ${dayLabel(began!)}. Check it.`) : '');
+  const recheck = (c: Cover) => (isOld(pack, c, began) ? under(`From before the policy that began ${dayLabel(began!)}. Check it.`) : '');
   const have = by('yes');
   const table = have.length
     ? `<div class="table-wrap"><table><caption class="sr">What is covered</caption><thead><tr><th scope="col">Covers</th><th scope="col">Pays up to</th><th scope="col">The association pays first</th></tr></thead><tbody>${have.map((c) => `<tr><th scope="row" class="text"><a href="${coverHref(c.id)}">${e(c.name)}</a>${recheck(c)}</th><td class="text">${limitWords(c)}</td><td class="text">${deductibleWords(c)}</td></tr>`).join('')}</tbody></table></div>`
     : '<p>Nothing is listed yet. The policy or its certificate has the limits and the deductibles.</p>';
   const gap = (id: string, title: string, say: string, list: Cover[]) => (list.length
-    ? `<section class="card" aria-labelledby="${id}"><h2 id="${id}">${title}</h2><p>${say}</p><ul>${list.map((c) => `<li><a href="${coverHref(c.id)}">${e(c.name)}</a>${c.note ? `. ${e(firstLine(c.note))}` : ''}${c.state === 'no' ? recheck(c) : ''}</li>`).join('')}</ul></section>`
+    ? `<section class="card" aria-labelledby="${id}"><h2 id="${id}">${title}</h2><p>${say}</p><ul>${list.map((c) => `<li><a href="${coverHref(c.id)}">${e(c.name)}</a>${c.note ? `. ${e(firstLine(c.note))}` : ''}${recheck(c)}</li>`).join('')}</ul></section>`
     : '');
   const inner = `<div class="titlebar"><h1>Insurance</h1><div class="actions">${add}</div></div>
 <section aria-labelledby="h-pol" style="margin-top:0"><h2 id="h-pol">Policies</h2>${policies.length ? `<ul class="cards">${policies.map((v) => policyCard(v, latest)).join('')}</ul><p class="meta">Policies are kept with the <a href="/desk/board/contracts">contracts</a>, where <a href="${PRICES}">Price history</a> has what earlier ones cost. The budget figures come from the <a href="${MONEY}">latest financial report</a>.</p>` : '<p>No contract here is called insurance. <a href="/desk/board/contracts/new">Add the policy as a contract</a> to see its dates and price.</p>'}</section>
@@ -67,18 +71,22 @@ ${archivedList(archived.map((c) => ({ name: c.name, href: coverHref(c.id) })))}`
 
 const firstLine = (note: string) => note.split('\n')[0];
 
-export function coverPage(pack: Pack, ctx: BoardContext, c: Cover, changes: ChangeRow[], options: EditOptions = {}): string {
+export function coverPage(pack: Pack, ctx: BoardContext, c: Cover, began: string | null, changes: ChangeRow[], options: EditOptions = {}): string {
   const { problems = [], values, saved, wholeHistory } = options;
   const here = coverHref(c.id);
   const facts = [
     fact('Covered?', e(COVER_STATE[c.state])),
     c.state === 'yes' ? fact('Pays up to', limitWords(c)) + fact('The association pays first', deductibleWords(c)) : '',
+    c.checked_on ? fact(moneyLabel('cover', 'checked_on'), e(dayLabel(c.checked_on))) : '',
     papers(c),
   ].join('');
+  const recheck = !c.archived && isOld(pack, c, began)
+    ? `<div class="callout"><p style="margin-top:0">This is from before the policy that began ${e(dayLabel(began!))}. Look it up in the policy, then change it here${ctx.canAct ? ' or say that it still holds' : ''}.</p>${ctx.canAct ? `<form method="post" action="${here}"><input type="hidden" name="form-action" value="checked"><input type="hidden" name="form-seen" value="${c.revision}"><button class="btn" type="submit">It still holds</button></form>` : ''}</div>`
+    : '';
   const edit = ctx.canAct ? `<details${problems.length ? ' open' : ''}><summary>Change this</summary>${problemsBox(problems)}${moneyForm('cover', values || moneyValues('cover', c), here, 'Save changes', c.revision)}</details>` : '';
   const inner = `<p class="label"><a href="${INSURANCE}">Insurance</a></p><h1>${e(c.name)}</h1>
 ${c.archived ? '<p class="callout">This is archived.</p>' : ''}${saved ? '<p role="status" class="callout">Saved.</p>' : ''}
-<section class="card"><dl class="facts">${facts}</dl></section>${edit}
+${recheck}<section class="card"><dl class="facts">${facts}</dl></section>${edit}
 ${recordEnd(pack, ctx, 'cover', here, c.archived, changes, wholeHistory)}`;
   return moneyShell(pack, ctx, 'insurance', c.name, inner);
 }

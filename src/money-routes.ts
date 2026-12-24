@@ -14,7 +14,7 @@ import { addMoney, archiveMoney, getMoney, listMoney, moneyValues, readMoney, re
 import { amountNeeded, assumptionsOf, fundBalance, leftOutOf, looseReserves, project, type Assumptions } from './reserves.ts';
 import { accountHref, accountPage, ACCOUNTS, accountsPage, accountViews, budgetPage, INSURANCE, MONEY, newMoneyPage, RESERVES, type EditOptions } from './pages-money.ts';
 import { fundCsv, fundHref, fundPage, reservesPage, TRIES, workHref, workPage, type FundView, type Trial } from './pages-reserves.ts';
-import { coverHref, coverPage, insurancePage, policiesIn } from './pages-insurance.ts';
+import { coverHref, coverPage, insurancePage, policiesIn, policyBegan } from './pages-insurance.ts';
 
 const CSV = 'text/csv; charset=utf-8';
 
@@ -35,7 +35,9 @@ export async function moneyRoutes(form: FormData | null, url: URL, path: string,
       await archiveMoney(db, kind, row.id, step === 'archive', ctx.staff, now);
       return http.redirect(here);
     }
-    const { values, row: next, problems } = readMoney(kind, field);
+    // One press says that a row still holds, with nothing else in the form.
+    const kept: MoneyValues | null = step === 'checked' && kind === 'cover' ? { ...moneyValues(kind, row), checked_on: ctx.today } : null;
+    const { values, row: next, problems } = readMoney(kind, kept ? (key) => kept[key] : field);
     // Said before what's wrong with the form: the page that comes back carries the latest revision, so
     // the next save would go over the other person's changes without a word.
     const stale = async () => http.page(await show((await getMoney(db, kind, row.id))!, { problems: [STALE_EDIT, ...problems], values }), 409);
@@ -111,7 +113,8 @@ export async function moneyRoutes(form: FormData | null, url: URL, path: string,
   if (path.startsWith(`${INSURANCE}/`)) {
     const cover = await byId(db, 'cover', path.slice(INSURANCE.length + 1));
     if (!cover) return http.notFound();
-    const show = async (fresh: typeof cover, options: EditOptions) => coverPage(pack, ctx, fresh, await history('cover', fresh.id), options);
+    const began = policyBegan(contractViews(await listContracts(db), ctx.today));
+    const show = async (fresh: typeof cover, options: EditOptions) => coverPage(pack, ctx, fresh, began, await history('cover', fresh.id), options);
     return form ? change('cover', cover, coverHref(cover.id), show) : http.page(await show(cover, seen));
   }
 
