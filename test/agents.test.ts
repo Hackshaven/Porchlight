@@ -365,7 +365,7 @@ test('notes about collections or a lawyer stay out, and a search can\'t find wha
     await updateItem(env.DB, 'project', 'G-1', { next: text }, staff);
     return (await call(env, 'list_projects', { show: 'all' })).data.projects.find((p: { id: string }) => p.id === 'G-1').next_step;
   };
-  for (const text of ['Collections update: review the account at lot 4.', 'Ask the collection agency for a report.', 'The lawyer called.', 'They may be sued.', 'A hardship request came in.']) assert.equal(await next(text), LEFT_OUT, text);
+  for (const text of ['Collections update: review the account at lot 4.', 'Ask the collection agency for a report.', 'The lawyer called.', 'The attorneys recommend accepting it.', 'Discuss the lawsuits.', 'Two closed sessions came of it.', 'They may be sued.', 'A hardship request came in.']) assert.equal(await next(text), LEFT_OUT, text);
   for (const text of ['Move trash collection to Fridays.', 'Pay the pump invoice.']) assert.equal(await next(text), text);
   const led = async (lead: string) => (await call(env, 'list_projects', { show: 'all', lead })).data.projects.map((p: { id: string }) => p.id);
   assert.deepEqual(await led('casey'), ['L-1']);
@@ -384,6 +384,13 @@ test('old decisions and minutes are found however many came after', async () => 
   const last = (await env.DB.prepare('SELECT meeting_id AS id FROM board_minutes WHERE id = ?').bind(old).first<{ id: string }>())!.id;
   for (let i = 0; i < 201; i++) await addMinutes(env.DB, { meetingId: last, details: { time: '', place: '', present: '', absent: '', ended: '', next: '' }, text: 'x', by: 'person' }, staff);
   assert.match((await call(env, 'get_minutes', { id: old })).data.text, /APPROVEDMINUTES/);
+  const { minutes, drafts_being_checked } = (await call(env, 'list_minutes')).data;
+  assert.deepEqual([minutes.length, drafts_being_checked], [2, 202]);
+
+  // Off the calendar, the meeting's name and day go from minutes the board hasn't approved, which keep their own.
+  await setArchived(env.DB, 'date', last, true, staff);
+  const named = (await call(env, 'list_minutes')).data.minutes.map((m: any) => [/^Approved/.test(m.state), m.meeting, m.date]);
+  assert.deepEqual(named.sort(), [[false, null, null], [true, 'Quarterly board meeting', day(-80)]]);
 });
 
 test('a wrong question gets words the agent can use', async () => {

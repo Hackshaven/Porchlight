@@ -11,7 +11,7 @@ import { calendarEntries, changesFor, columnLabel, columnsFor, getItem, isMeetin
 import { dayOf, daysBetween, dueDate, today } from './clocks.ts';
 import { getDocument, pageText, searchLibrary } from './library.ts';
 import { ToolProblem, type Tool } from './mcp.ts';
-import { getMinutes, listMinutes, meetingFor, type MinutesRow } from './minutes.ts';
+import { countDrafts, getMinutes, listMinutes, meetingFor, type MinutesRow } from './minutes.ts';
 import { packetsFor } from './packets.ts';
 import { soundsPrivate, withoutContacts } from './private-text.ts';
 import { timeZoneOf } from './requests.ts';
@@ -31,7 +31,7 @@ export const LEFT_OUT = '[left out: this may be about a legal or collections mat
  * More words that keep a box from agents. Leaving out too much costs little, since a director can still
  * read it. "Collection" alone is as often about trash or leaves.
  */
-const PRIVATE_TOO = /\b(?:collections|collection (?:accounts?|actions?|agency|agencies|cases?|letters?|matters?|notices?|process)|lawyers?|legal advice|sued|suing|hardship|garnish\w*|arrears)\b/i;
+const PRIVATE_TOO = /\b(?:attorneys|lawsuits|litigat\w*|legal (?:actions?|claims?|counsels?|disputes?|matters?|opinions?)|(?:executive|closed) sessions|payment plans|collections|collection (?:accounts?|actions?|agency|agencies|cases?|letters?|matters?|notices?|process)|lawyers?|legal advice|sued|suing|hardship|garnish\w*|arrears)\b/i;
 
 /** The board's own words, as an agent may read them. */
 function shown<T extends string | null>(text: T): T | string {
@@ -94,13 +94,11 @@ type Open = MinutesRow & { status: 'checked' | 'approved' };
 /** Drafts stay with the people checking them: an AI may have misheard who said what. */
 const mayRead = (m: MinutesRow): m is Open => m.status === 'checked' || m.status === 'approved';
 
+/** Which meeting they're from. Approved minutes keep its name and day. Others lose them once it's off the calendar. */
 function minutesLine(c: AgentContext, m: Open, dates: BoardItem[]): Out {
   const meeting = meetingFor(m, dates.find((d) => d.id === m.meeting_id) || null);
   return { id: m.id, meeting: meeting?.title ? shown(meeting.title) : null, date: meeting?.on_date ?? null, state: MINUTES_STATE[m.status], approved_on: m.approved_on, ...link(c, minutesPath(m.id)) };
 }
-
-/** Every date, those taken off the calendar too, so old minutes can still say which meeting they're from. */
-const allDates = async (db: Database) => [...(await listItems(db, 'date')), ...(await listItems(db, 'date', true))];
 
 const SHOW = ['open', 'active', 'waiting', 'done', 'all'];
 const CALENDAR_DAYS = 120;
@@ -123,7 +121,6 @@ export const AGENT_TOOLS: Tool<AgentContext>[] = [
       const next = meetingOn(c.pack, projects, dates, day);
       const soon = dueDate(day, 30, 'calendar');
       const horizon = dueDate(day, 45, 'calendar');
-      const minutes = await listMinutes(c.db);
       return {
         community: c.pack.community.name,
         today: day,
@@ -132,8 +129,8 @@ export const AGENT_TOOLS: Tool<AgentContext>[] = [
         late: open.filter((p) => p.on_date && p.on_date < day).map((p) => projectLine(c, p)),
         due_within_30_days: open.filter((p) => p.on_date && p.on_date >= day && p.on_date <= soon).map((p) => projectLine(c, p)),
         coming_dates: dates.filter((d) => d.on_date && d.on_date >= day && d.on_date <= horizon).map((d) => dateLine(c, d)),
-        minutes_waiting_for_approval: minutes.filter((m) => m.status === 'checked').map((m) => m.id),
-        draft_minutes_being_checked: minutes.filter((m) => m.status === 'draft').length,
+        minutes_waiting_for_approval: (await listMinutes(c.db, undefined, ['checked'])).map((m) => m.id),
+        draft_minutes_being_checked: await countDrafts(c.db),
       };
     },
   },
@@ -249,10 +246,10 @@ export const AGENT_TOOLS: Tool<AgentContext>[] = [
     title: 'List minutes',
     description: 'The minutes a person has checked or the board has approved, newest first. Drafts are only counted.',
     async run(_, c) {
-      const minutes = await listMinutes(c.db);
-      const dates = await allDates(c.db);
+      const minutes = await listMinutes(c.db, undefined, ['checked', 'approved']);
+      const dates = await listItems(c.db, 'date');
       const lines = minutes.filter(mayRead).map((m) => minutesLine(c, m, dates));
-      return { minutes: lines.sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))), drafts_being_checked: minutes.filter((m) => m.status === 'draft').length };
+      return { minutes: lines.sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))), drafts_being_checked: await countDrafts(c.db) };
     },
   },
   {
@@ -265,7 +262,7 @@ export const AGENT_TOOLS: Tool<AgentContext>[] = [
       const m = await getMinutes(c.db, Number(args.id));
       if (!m) throw new ToolProblem('There are no minutes with that number. list_minutes has them all.');
       if (!mayRead(m)) throw new ToolProblem('Those minutes are still a draft someone is checking, so agents can\'t read them yet.');
-      return { ...minutesLine(c, m, await allDates(c.db)), details: Object.fromEntries(Object.entries(m.details).filter(([, v]) => v).map(([k, v]) => [k, withoutContacts(v)])), text: withoutContacts(m.text) };
+      return { ...minutesLine(c, m, await listItems(c.db, 'date')), details: Object.fromEntries(Object.entries(m.details).filter(([, v]) => v).map(([k, v]) => [k, withoutContacts(v)])), text: withoutContacts(m.text) };
     },
   },
   {
