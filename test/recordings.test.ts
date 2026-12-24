@@ -4,6 +4,7 @@ import test from 'node:test';
 import { SAMPLE_DETAILS, SAMPLE_TRANSCRIPT } from '../demo/minutes.ts';
 import { addItem, getItem } from '../src/board.ts';
 import type { BoardHttp } from '../src/board-routes.ts';
+import { today } from '../src/clocks.ts';
 import type { FileStore } from '../src/files.ts';
 import { handle, type Env } from '../src/index.ts';
 import { fileTranscript } from '../src/intake.ts';
@@ -12,13 +13,15 @@ import { startOf } from '../src/minutes-words.ts';
 import type { BoardContext } from '../src/pages-board.ts';
 import { recordingRoutes } from '../src/recording-routes.ts';
 import { audioType, RECORDING_MAX, rangeOf } from '../src/recordings.ts';
+import { timeZoneOf } from '../src/requests.ts';
 import type { Pack } from '../src/types.ts';
 import { testDatabase } from './helpers/d1.ts';
 
 const pack = JSON.parse(readFileSync('src/generated/pack.json', 'utf8')) as Pack;
 const origin = 'http://localhost:8787';
 const staff = 'manager@example.org';
-const today = new Date().toISOString().slice(0, 10);
+// The community's own day, which isn't UTC's in the evening.
+const now = today(timeZoneOf(pack));
 
 /** A bucket that keeps what it's given, and can be told to fail. */
 function bucket() {
@@ -191,11 +194,11 @@ test('each note on a draft plays from its own time, and approval deletes the rec
   await press(env, draft, { seen: '1', present: SAMPLE_DETAILS.present, text: '! Motion to adjourn.', 'form-action': 'check' });
   assert.match(await read(env, draft), /This also deletes the meeting's recording from the app\./);
   files.broken.delete = true;
-  await press(env, draft, { seen: '2', on: today, 'form-action': 'approve' });
+  await press(env, draft, { seen: '2', on: now, 'form-action': 'approve' });
   assert.match(await read(env, draft), new RegExp(`Approved by the board[\\s\\S]*The recording is still kept too: <a href="${page}#h-recording">`), 'the approval stands when the bucket is down');
   files.broken.delete = false;
   await press(env, draft, { 'form-action': 'reopen' });
-  await press(env, draft, { seen: '4', on: today, 'form-action': 'approve' });
+  await press(env, draft, { seen: '4', on: now, 'form-action': 'approve' });
   assert.equal(files.items.size, 0);
   assert.doesNotMatch(await read(env, draft), /recording is still kept/);
 });
