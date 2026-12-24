@@ -110,6 +110,7 @@ test('a role opens its own part of the desk and no other, and no page leads to a
       if (!res.headers.get('content-type')!.startsWith('text/html')) continue;
       const html = await res.text();
       for (const link of deskLinks(html)) assert.ok(link === '/desk/sign-out' || mayOpenDesk(user, link), `${name} ${path} leads to ${link}`);
+      assert.equal(menuOn(html).filter((n) => n.endsWith('*')).length, 1, `${name} ${path} marks where it is`);
       if (access[area] === 'look') {
         // The pages for adding something aren't linked to for them, and turn away what's sent.
         if (!/\/(new|add|import)$/.test(bare)) assert.doesNotMatch(html, /<form[^>]*method="post"/, `${name} ${path} has a form`);
@@ -176,6 +177,21 @@ test('every page of the desk has the staff menu, with only what the role opens',
   // Someone at a page that's closed to them still gets a way on.
   assert.deepEqual(menuOn(await manager.text('/desk/board')), ['Requests']);
   assert.deepEqual(menuOn(await (await handle(new Request(`${origin}/desk`), { ...s.env, STAFF_EMAILS: '', REQUEST_STAFF_EMAILS: MANAGER, DEV_STAFF_EMAIL: MANAGER }, pack)).text()), ['Requests*']);
+});
+
+test("no page's own styles reach into the menu", async () => {
+  const s = await site({}, true);
+  const styleOf = (html: string) => /<style>([\s\S]*?)<\/style>/.exec(html)![1];
+  const shared = styleOf(await s.as(BOARD).text('/no-such-page'));
+  for (const path of [...LISTED, '/', '/faq', '/library', '/request', '/forms', '/paint', '/explorer', '/calendar']) {
+    const html = await s.as(BOARD).text(path);
+    const style = styleOf(html);
+    assert.ok(style.startsWith(shared), path);
+    const menu = [...html.matchAll(/<nav class="(?:side|main)"[\s\S]*?<\/nav>/g)].join('');
+    const classes = new Set([...menu.matchAll(/ class="([^"]+)"/g)].flatMap((m) => m[1].split(' ')).filter((c) => c !== 'icon'));
+    // A selector that starts with one of the menu's class names would change the menu on this page alone.
+    for (const name of classes) assert.doesNotMatch(style.slice(shared.length), new RegExp(`(?:^|[{},])\\s*\\.${name}(?![\\w-])`), `.${name} on ${path}`);
+  }
 });
 
 test('the staff menu says what waits, on every page, to someone who opens it', async () => {
