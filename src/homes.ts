@@ -91,6 +91,15 @@ export function splitAddress(label: string): { number: string; street: string } 
   return street ? { number: m[1], street } : null;
 }
 
+/** An address down to the unit, for telling homes apart: "16 Maple Court Apt 2" and "16 maple ct #2" are one home, and "Apt 1" is another. */
+export function homeKey(label: string): string | null {
+  const text = cleanAddress(label);
+  const address = splitAddress(text);
+  if (!address) return null;
+  const unit = /(?:#|\b(?:unit|apt|apartment|suite)\b\.?)\s*#?\s*([a-z0-9-]+)/i.exec(text)?.[1] || /^\d+([a-z])\s/i.exec(text)?.[1] || '';
+  return `${address.number} ${address.street} ${unit.toLowerCase()}`.trim();
+}
+
 /** The paint group whose address list holds this address, from the pack's paint.json. */
 export function paintGroupFor(pack: Pack, label: string): string | null {
   const address = splitAddress(label);

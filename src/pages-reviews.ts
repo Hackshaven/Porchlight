@@ -12,7 +12,7 @@ import { answerList, atDesk, boardOnlyBadge, dueText, fileGroups, problemsBox, s
 import { layout } from './render.ts';
 import { DECISION_CLOCK, STATUSES, timeZoneOf, type ClockRow, type EventRow, type RequestRow } from './requests.ts';
 import {
-  answerFor, askDraft, changeOptions, checkSeen, draftLetter, earliestDue, itemsFor, limitsFor, listOf, OUTCOMES, REVIEW_MAX, sameHome, similarTo, stageOf, STAGES, valuesOf, VIEWS,
+  answerFor, askDraft, changeOptions, checkSeen, draftLetter, earliestDue, itemsFor, lastRevision, limitsFor, listOf, OUTCOMES, ownWords, REVIEW_MAX, sameHome, similarTo, stageOf, STAGES, valuesOf, VIEWS,
   type CheckRow, type DecisionRow, type DecisionValues, type Facts, type Outcome, type QueueRow, type ReviewRow, type Stage, type View, type ViewRow,
 } from './reviews.ts';
 
@@ -301,14 +301,15 @@ export function reviewPage(pack: Pack, v: ReviewView): string {
   };
   const step = (id: StepId, n: number, title: string, inner: string) => `<section class="step" id="${id}" aria-labelledby="h-${id}"><h2 id="h-${id}">${n}. ${title}</h2>${news(id)}${inner}</section>`;
   const form = (action: string, at: StepId, inner: string, cls = 'stack') => `<form method="post" action="${here}#${at}" class="${cls}"><input type="hidden" name="action" value="${action}">${inner}</form>`;
-  const seen = `<input type="hidden" name="seen" value="${decision?.revision ?? 0}">`;
+  const seen = `<input type="hidden" name="seen" value="${lastRevision(v.decisions)}">`;
 
   // What kind of change it is.
   const kinds = `${facts.changes.length ? facts.changes.map((c) => `<span class="badge">${e(c)}</span>`).join(' ') : '<strong>The kind of change isn\'t set yet.</strong>'}${homeType ? ` <span class="badge ask">${e(homeType.label)}</span>` : ''}`;
   const factsForm = canEdit
     ? `<details${facts.changes.length && homeType ? '' : ' open'}><summary>${facts.changes.length ? 'Change this' : 'Say what kind of change it is'}</summary>${form('facts', 'about', `<p class="hint" style="margin:0">The checks below depend on it.</p>${checkboxes(options, facts.changes, 'Kind of change')}<div><label for="home-type">Kind of home</label><select id="home-type" name="home_type"><option value="">Not sure</option>${pack.community.homeTypes.map((t) => `<option value="${e(t.id)}"${t.id === facts.homeType ? ' selected' : ''}>${e(t.label)}</option>`).join('')}</select></div><div><button class="btn outline" type="submit">Save</button></div>`)}</details>`
     : '';
-  const asked = facts.answers.length ? `<div class="card">${answerList(pack, facts.answers)}</div>` : `<div class="card pre">${e(req.body)}</div>`;
+  const wrote = ownWords(req, facts.answers);
+  const asked = [wrote === null ? '' : `<div class="card pre">${e(wrote)}</div>`, facts.answers.length ? `<div class="card">${answerList(pack, facts.answers)}</div>` : ''].filter(Boolean).join('<div style="height:12px"></div>');
 
   // 1. Complete?
   const askForm = missing.length && !clock && !decision

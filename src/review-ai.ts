@@ -9,8 +9,8 @@ import type { RequestRow } from './requests.ts';
 import { DEFAULT_MODEL, neuronsOf, replyText, withTimeout } from './ask.ts';
 import { answerText, plainWords, type Answer } from './forms.ts';
 import { getDocument, pageText, searchLibrary } from './library.ts';
-import { cleanTexts, NAME_REMOVED } from './private-text.ts';
-import type { Facts } from './reviews.ts';
+import { ADDRESS_REMOVED, cleanTexts, NAME_REMOVED, STREETS, withoutContacts } from './private-text.ts';
+import { ownWords, type Facts } from './reviews.ts';
 
 /** The most document pages it reads, and how much of each. */
 const MAX_PAGES = 7;
@@ -29,19 +29,39 @@ export interface FirstRead {
 /** Questions whose answers say who is asking, not what. */
 const PERSONAL = /\b(signature|sign(ed)? (it|here|below)|your (full |legal )?name|owner'?s name|e-?mail|phone|contact)\b/i;
 
-/** The request as the AI reads it: the answers about the change, without names, addresses or contact details. */
-export function requestWords(pack: Pack, req: Pick<RequestRow, 'body' | 'contact_name' | 'where_text'>, answers: Answer[]): string {
-  const lines = answers.length
-    ? answers.filter((a) => a.type !== 'agree' && a.type !== 'spot' && !PERSONAL.test(a.label)).map((a) => `${plainWords(a.label)} ${answerText(a)}`)
-    : [req.body];
+/** Names that are also everyday words in a request. In lowercase, "paint the door green" stays, even when the sender's name is Green. */
+const ALSO_A_WORD = new Set(
+  `april art august banks bay berry bill black brick brook brooks brown bush carpenter chase cliff cook dale dawn day dean field fields fisher flowers forest frank gates glass glen grace grant gray green grey grove hall hill hills holly hope iris ivy
+  joy june lake lane lily little long marble mark mason may miller moss olive park parks penny pool post rail reed rich rose rusty sandy short shore singer small snow stone summer teal violet wall walls walker ward waters weaver west white will wood woods young`.split(/\s+/),
+);
+const exactly = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Finds words wherever they stand whole, whatever the spaces between them. */
+const whole = (words: string[], flags: string) => new RegExp(`(?<![\\p{L}\\d])${words.map(exactly).join('\\s+')}(?![\\p{L}\\d])`, flags);
+
+/** Takes out this sender's own name and address, whatever the rules in private-text.ts made of them and however they're typed. */
+function withoutSender(text: string, name: string, place: string): string {
+  const parts = name.split(/\s+/).filter(Boolean);
+  let out = text;
+  // The whole name, then the first and last alone, then each part.
+  for (const full of [parts, [parts[0], parts[parts.length - 1]]]) if (parts.length > 1) out = out.replace(whole(full, 'giu'), NAME_REMOVED);
+  for (const part of parts.filter((w) => w.length > 2)) out = out.replace(whole([part], 'giu'), (found) => (found === found.toLowerCase() && ALSO_A_WORD.has(found) ? found : NAME_REMOVED));
+  // The number and the street's first word are enough, so "16 old mill" is found for a home at 16 Old Mill Road.
+  const [, number, street] = /^\s*(\d+)[a-z]?\s+([^,#]+)/iu.exec(place) || [];
+  const [first, ...more] = (street || '').split(/\s+/).filter(Boolean);
+  if (first) out = out.replace(new RegExp(`(?<![\\p{L}\\d])${number}[a-z]?\\s+${exactly(first)}(?![\\p{L}\\d])(?:\\s+(?:${[...more, ...STREETS].map(exactly).join('|')})(?![\\p{L}\\d]))*`, 'giu'), ADDRESS_REMOVED);
+  return out;
+}
+
+/** The request as the AI reads it: what it says about the change, without names, addresses or contact details. */
+export function requestWords(pack: Pack, req: Pick<RequestRow, 'body' | 'form_id' | 'contact_name' | 'where_text'>, answers: Answer[]): string {
+  const lines = [
+    ownWords(req, answers) ?? '',
+    ...answers.filter((a) => a.type !== 'agree' && a.type !== 'spot' && !PERSONAL.test(a.label)).map((a) => `${plainWords(a.label)} ${answerText(a)}`),
+  ].filter(Boolean);
   // Paint colors and the community's own name can look like a person's.
   const known = [pack.community.name, pack.community.shortName, ...(pack.paint?.colors || []).map((c) => c.name), ...(pack.community.homeTypes || []).map((t) => t.label)];
-  let text = cleanTexts([lines.join('\n')], { known })[0].text;
-  // The sender's own name goes wherever it stands, whatever the rules made of it.
-  for (const part of [req.contact_name || '', ...(req.contact_name || '').split(/\s+/)].filter((w) => w.length > 2)) {
-    text = text.replace(new RegExp(`(?<![\\p{L}])${part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'gu'), NAME_REMOVED);
-  }
-  return text.slice(0, REQUEST_LENGTH);
+  const [{ text }] = cleanTexts([withoutContacts(lines.join('\n'))], { known });
+  return withoutSender(text, req.contact_name || '', req.where_text || '').slice(0, REQUEST_LENGTH);
 }
 
 const DECIDED = '(?:approved|denied|rejected|granted|refused)';

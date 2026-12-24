@@ -12,7 +12,7 @@ import { emailsFor, noticeUpdate, requesterAddress, type Notices } from './notic
 import { applyStaffAction, clocksFor, eventsFor, findById, timeZoneOf } from './requests.ts';
 import { firstRead } from './review-ai.ts';
 import {
-  changedChecks, changeOptions, checksOf, decisionsOf, decisionTable, draftLetter, earlierDecision, factsOf, itemsFor, lastFromSender, limitsFor, othersAt, pastDecisions, readDecision, removeEarlier, reopenDecision,
+  BEFORE_LETTER, changedChecks, changeOptions, checksOf, decisionsOf, decisionTable, draftLetter, earlierDecision, factsOf, itemsFor, lastFromSender, limitsFor, othersAt, pastDecisions, readDecision, removeEarlier, reopenDecision,
   REVIEW_MAX, reviewOf, reviewQueue, saveChecks, saveDecision, saveEarlier, saveFirstRead, saveLetter, saveView, searchDecisions, sendLetter, setFacts, setFinished, viewsOf, VIEWS, type ReviewRow, type View,
 } from './reviews.ts';
 import { DECISIONS, decisionsPage, DONE, earlierPage, letterPage, reviewHref, reviewPage, REVIEWS, reviewsPage, type DoneKey, type FirstReadView, type ReviewView, type StepId } from './pages-reviews.ts';
@@ -111,11 +111,13 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
   const saved = (done: DoneKey) => http.redirect(`${reviewHref(id)}?done=${done}#${DONE[done][0]}`);
   const wrong = (at: StepId, list: string[], typed: ReviewView['typed'] = {}, status = 422) => show({ problems: { at, list }, typed }, status);
 
+  /** The letter went out, or the request closed, after this person opened the page. What they typed is shown again to copy. */
+  const late = (words = '') => wrong('letter', [BEFORE_LETTER.otherwise], words ? { lost: words } : {}, 409);
+
   if (action === 'finish') {
     const on = text('day');
     if (on && (!isDay(on) || on > day)) return wrong('letter', ["Give the day the work was finished. It can't be in the future."]);
-    await setFinished(db, id, on || null, user.who, now);
-    return saved('finished');
+    return (await setFinished(db, id, on || null, user.who, now)) ? saved('finished') : wrong('letter', [STALE], {}, 409);
   }
   if (req.status === 'closed') return wrong('about', ['This request is closed, so nothing was saved. Open it again on its request page first.'], {}, 409);
   const facts = factsOf(pack, req, await reviewOf(db, id));
@@ -135,19 +137,19 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
       const picked = form.getAll('changes');
       const type = text('home_type');
       if (type && !pack.community.homeTypes.some((t) => t.id === type)) return wrong('about', ['Pick a kind of home from the list.']);
-      await setFacts(db, id, changeOptions(pack).filter((o) => picked.includes(o)), type || null, user.who, now);
-      return saved('facts');
+      return (await setFacts(db, id, changeOptions(pack).filter((o) => picked.includes(o)), type || null, user.who, now)) ? saved('facts') : late();
     }
     case 'checks': {
       const which = form.get('list') === 'complete' ? 'complete' : 'rules';
       const { checks, problems, lines } = changedChecks(form, itemsFor(pack.reviews![which], facts));
       // The good lines are saved either way, so one slip doesn't lose the rest.
-      await saveChecks(db, id, checks, user.who, now);
+      if (!(await saveChecks(db, id, checks, user.who, now))) return late(checks.map((c) => c.note).filter(Boolean).join('\n'));
       return problems.length ? wrong(which, problems, { lines }) : saved(which);
     }
     case 'ask': {
       const words = text('text');
-      const problem = await applyStaffAction(db, pack, id, user.who, { action: 'reply', text: words, status: 'waiting' }, now);
+      const problem = await applyStaffAction(db, pack, id, user.who, { action: 'reply', text: words, status: 'waiting' }, now, false, BEFORE_LETTER);
+      if (problem === BEFORE_LETTER.otherwise) return late(words);
       if (problem) return wrong('complete', [problem], { text: words });
       if (tools.notices?.requester) await tools.later(noticeUpdate(db, tools.notices, id, { kind: 'reply', text: words }));
       return saved('asked');
@@ -157,7 +159,8 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
       const checks = await checksOf(db, id);
       const missing = itemsFor(pack.reviews!.complete, facts).filter((i) => checks.get(i.id)?.answer === 'no');
       if (missing.length) return wrong('complete', [`${missing.length === 1 ? 'One line is' : `${missing.length} lines are`} marked missing. Ask for ${missing.length === 1 ? 'it' : 'them'}, or change the line if it doesn't apply.`], { on });
-      const problem = await applyStaffAction(db, pack, id, user.who, { action: 'start-clock', on }, now);
+      const problem = await applyStaffAction(db, pack, id, user.who, { action: 'start-clock', on }, now, false, BEFORE_LETTER);
+      if (problem === BEFORE_LETTER.otherwise) return late();
       if (problem) return wrong('complete', [problem], { on });
       if (tools.notices?.requester) await tools.later(noticeUpdate(db, tools.notices, id, { kind: 'clock' }));
       return saved('clock');
@@ -170,16 +173,14 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
       tools.log({ event: 'review-read', status: read.status, sources: read.sources.length, neurons: Math.round(read.neurons * 10) / 10 });
       if (read.status === 'no-rules') return wrong('rules', ['No rules were found for it to read. Say what kind of change it is, or check that the documents are loaded.']);
       if (read.status === 'unavailable') return wrong('rules', ["The AI didn't answer. Try again in a minute, or go on without it."], {}, 503);
-      await saveFirstRead(db, id, read, user.who, now);
-      return saved('read');
+      return (await saveFirstRead(db, id, read, user.who, now)) ? saved('read') : late();
     }
     case 'view': {
       const view = text('view');
       const comment = text('comment');
       if (!Object.hasOwn(VIEWS, view)) return wrong('views', ['Pick what you think.'], { view, comment });
       if (comment.length > REVIEW_MAX.comment) return wrong('views', [`Keep it under ${REVIEW_MAX.comment.toLocaleString('en-US')} characters.`], { view, comment });
-      await saveView(db, id, user.who, view as View, comment || null, now);
-      return saved('view');
+      return (await saveView(db, id, user.who, view as View, comment || null, now)) ? saved('view') : late(comment);
     }
     case 'decision': {
       const { values, row, problems } = readDecision(form, [], day, dayOf(timeZoneOf(pack), req.created_at));

@@ -6,9 +6,9 @@ import type { Database, Statement } from './db.ts';
 import type { LawLimit, Pack, ReviewItem } from './types.ts';
 import { stemsOf } from './answers.ts';
 import { dayOf, dueDate, isDay, showDate } from './clocks.ts';
-import { answerText, formForKind, parseAnswers, plainWords, type Answer } from './forms.ts';
-import { splitAddress } from './homes.ts';
-import { DECISION_CLOCK, timeZoneOf, type EventRow, type RequestRow, type Status } from './requests.ts';
+import { answerText, formForKind, GENERAL_FORM, parseAnswers, plainWords, type Answer } from './forms.ts';
+import { homeKey } from './homes.ts';
+import { DECISION_CLOCK, timeZoneOf, type Condition, type EventRow, type RequestRow, type Status } from './requests.ts';
 import { stamp } from './signin.ts';
 
 export const OUTCOMES = { approved: 'Approved', conditions: 'Approved with conditions', part: 'Approved in part', denied: 'Not approved' } as const;
@@ -119,6 +119,9 @@ export function factsOf(pack: Pack, req: Pick<RequestRow, 'answers'>, review: Pi
   return { changes, homeType: review?.home_type || said || types.find((t) => t.id === review?.linked_type)?.id, answers };
 }
 
+/** What the sender wrote in their own words, when the answers don't already say it. The general form's only answer is the spot they marked. */
+export const ownWords = (req: Pick<RequestRow, 'body' | 'form_id'>, answers: Answer[]): string | null => (!answers.length || req.form_id === GENERAL_FORM ? req.body : null);
+
 /** The lines of a checklist that apply to this request. While the kind of home isn't known, lines for one kind stay in. */
 export function itemsFor(items: ReviewItem[], { changes, homeType }: Pick<Facts, 'changes' | 'homeType'>): ReviewItem[] {
   return items.filter((i) => (!i.for || i.for.some((c) => changes.includes(c))) && (!i.homes || !homeType || i.homes.includes(homeType)));
@@ -224,21 +227,33 @@ export async function decisionsOf(db: Database, id: string): Promise<DecisionRow
 
 /** What someone does here counts only while the request is open. */
 const OPEN = "FROM requests WHERE id = ? AND kind = 'architectural' AND status <> 'closed'";
+const SENT = 'EXISTS (SELECT 1 FROM review_decisions d WHERE d.request_id = requests.id AND d.replaced_at IS NULL AND d.sent_at IS NOT NULL)';
+/** Once a letter goes out, what was checked and said before it is the record of that decision, so nothing more is added to it. */
+const UNTOLD = `${OPEN} AND NOT ${SENT}`;
+/** The same, for what the request page's own actions save. */
+export const BEFORE_LETTER: Condition = { sql: `status <> 'closed' AND NOT ${SENT}`, otherwise: 'While you had this open, someone sent the letter or closed the request, so nothing was saved or sent.' };
 
 const audit = (db: Database, at: string, actor: string, action: string, target: string) => db.prepare('INSERT INTO audit_log (at, actor, action, target) VALUES (?, ?, ?, ?)').bind(at, actor, `review:${action}`, target);
 /** The same, for something that's saved only while `holds` is true of the request. */
 const auditIf = (db: Database, at: string, actor: string, action: string, holds: string, ...values: unknown[]) => db.prepare(`INSERT INTO audit_log (at, actor, action, target) SELECT ?, ?, ?, id ${holds}`).bind(at, actor, `review:${action}`, ...values);
+/** The highest revision of the request's decisions, replaced ones too. A new decision goes one higher, so no two ever share a revision. */
+const LAST = 'COALESCE((SELECT MAX(d.revision) FROM review_decisions d WHERE d.request_id = requests.id), 0)';
+export const lastRevision = (decisions: Array<Pick<DecisionRow, 'revision'>>) => Math.max(0, ...decisions.map((d) => d.revision));
 /** The request's decision is the one this person was looking at (its revision), and its letter hasn't gone out. */
 const UNSENT = `${OPEN} AND EXISTS (SELECT 1 FROM review_decisions d WHERE d.request_id = requests.id AND d.replaced_at IS NULL AND d.sent_at IS NULL AND d.revision = ?)`;
-const UNDECIDED = `${OPEN} AND NOT EXISTS (SELECT 1 FROM review_decisions d WHERE d.request_id = requests.id AND d.replaced_at IS NULL)`;
+/** No decision stands, and none was made since this person looked. */
+const UNDECIDED = `${OPEN} AND NOT EXISTS (SELECT 1 FROM review_decisions d WHERE d.request_id = requests.id AND d.replaced_at IS NULL) AND ${LAST} = ?`;
+
+/** Saves them together. False when the first one saved nothing, because the letter went out or the request was closed. */
+const savedAll = async (db: Database, statements: Statement[]) => (await db.batch(statements))[0].results.length > 0;
 
 /** Staff say what kind of change it is, when the form didn't ask or the answer was wrong. */
-export async function setFacts(db: Database, id: string, changes: string[], homeType: string | null, actor: string, now: Date): Promise<void> {
+export async function setFacts(db: Database, id: string, changes: string[], homeType: string | null, actor: string, now: Date): Promise<boolean> {
   const at = stamp(now);
-  await db.batch([
-    db.prepare(`INSERT INTO reviews (request_id, changes, home_type) SELECT id, ?, ? ${OPEN}
-      ON CONFLICT(request_id) DO UPDATE SET changes = excluded.changes, home_type = excluded.home_type`).bind(JSON.stringify(changes), homeType, id),
-    auditIf(db, at, actor, 'facts', OPEN, id),
+  return savedAll(db, [
+    db.prepare(`INSERT INTO reviews (request_id, changes, home_type) SELECT id, ?, ? ${UNTOLD}
+      ON CONFLICT(request_id) DO UPDATE SET changes = excluded.changes, home_type = excluded.home_type RETURNING request_id`).bind(JSON.stringify(changes), homeType, id),
+    auditIf(db, at, actor, 'facts', UNTOLD, id),
   ]);
 }
 
@@ -274,34 +289,34 @@ export function changedChecks(form: FormData, items: ReviewItem[]): { checks: Ne
 /** What a line's form fields hold, to tell later whether someone changed it. */
 export const checkSeen = (c: CheckRow | undefined) => `${c?.answer || ''}|${c?.note || ''}`;
 
-export async function saveChecks(db: Database, id: string, checks: NewCheck[], actor: string, now: Date): Promise<void> {
-  if (!checks.length) return;
+export async function saveChecks(db: Database, id: string, checks: NewCheck[], actor: string, now: Date): Promise<boolean> {
+  if (!checks.length) return true;
   const at = stamp(now);
-  await db.batch([
+  return savedAll(db, [
     ...checks.map((c) =>
-      db.prepare(`INSERT INTO review_checks (request_id, item_id, answer, note, at, actor) SELECT id, ?, ?, ?, ?, ? ${OPEN}
-        ON CONFLICT(request_id, item_id) DO UPDATE SET answer = excluded.answer, note = excluded.note, at = excluded.at, actor = excluded.actor`).bind(c.item, c.answer, c.note, at, actor, id),
+      db.prepare(`INSERT INTO review_checks (request_id, item_id, answer, note, at, actor) SELECT id, ?, ?, ?, ?, ? ${UNTOLD}
+        ON CONFLICT(request_id, item_id) DO UPDATE SET answer = excluded.answer, note = excluded.note, at = excluded.at, actor = excluded.actor RETURNING request_id`).bind(c.item, c.answer, c.note, at, actor, id),
     ),
-    auditIf(db, at, actor, 'checks', OPEN, id),
+    auditIf(db, at, actor, 'checks', UNTOLD, id),
   ]);
 }
 
-export async function saveView(db: Database, id: string, who: string, view: View, comment: string | null, now: Date): Promise<void> {
+export async function saveView(db: Database, id: string, who: string, view: View, comment: string | null, now: Date): Promise<boolean> {
   const at = stamp(now);
-  await db.batch([
-    db.prepare(`INSERT INTO review_views (request_id, who, view, comment, at) SELECT id, ?, ?, ?, ? ${OPEN}
-      ON CONFLICT(request_id, who) DO UPDATE SET view = excluded.view, comment = excluded.comment, at = excluded.at`).bind(who, view, comment, at, id),
-    auditIf(db, at, who, 'view', OPEN, id),
+  return savedAll(db, [
+    db.prepare(`INSERT INTO review_views (request_id, who, view, comment, at) SELECT id, ?, ?, ?, ? ${UNTOLD}
+      ON CONFLICT(request_id, who) DO UPDATE SET view = excluded.view, comment = excluded.comment, at = excluded.at RETURNING request_id`).bind(who, view, comment, at, id),
+    auditIf(db, at, who, 'view', UNTOLD, id),
   ]);
 }
 
-export async function saveFirstRead(db: Database, id: string, read: { text: string; sources: Array<{ label: string; href: string }>; model: string }, actor: string, now: Date): Promise<void> {
+export async function saveFirstRead(db: Database, id: string, read: { text: string; sources: Array<{ label: string; href: string }>; model: string }, actor: string, now: Date): Promise<boolean> {
   const at = stamp(now);
-  await db.batch([
-    db.prepare(`INSERT INTO reviews (request_id, ai_text, ai_sources, ai_model, ai_at, ai_by) SELECT id, ?, ?, ?, ?, ? ${OPEN}
-      ON CONFLICT(request_id) DO UPDATE SET ai_text = excluded.ai_text, ai_sources = excluded.ai_sources, ai_model = excluded.ai_model, ai_at = excluded.ai_at, ai_by = excluded.ai_by`)
+  return savedAll(db, [
+    db.prepare(`INSERT INTO reviews (request_id, ai_text, ai_sources, ai_model, ai_at, ai_by) SELECT id, ?, ?, ?, ?, ? ${UNTOLD}
+      ON CONFLICT(request_id) DO UPDATE SET ai_text = excluded.ai_text, ai_sources = excluded.ai_sources, ai_model = excluded.ai_model, ai_at = excluded.ai_at, ai_by = excluded.ai_by RETURNING request_id`)
       .bind(read.text, JSON.stringify(read.sources), read.model, at, actor, id),
-    auditIf(db, at, actor, 'ai-read', OPEN, id),
+    auditIf(db, at, actor, 'ai-read', UNTOLD, id),
   ]);
 }
 
@@ -383,20 +398,20 @@ const columnValues = (d: NewDecision) => COLUMNS.map((c) => (c === 'changes' ? J
 
 /**
  * Records a decision on a request, or changes the one that's there until its letter goes out.
- * `seen` is the revision the person had in front of them, 0 when there was none. False means someone
- * else was first, and nothing was saved.
+ * `seen` is the last revision the person had in front of them, 0 when there was no decision yet. False
+ * means someone else was first, and nothing was saved.
  */
 export async function saveDecision(db: Database, requestId: string, d: NewDecision, seen: number, actor: string, now: Date): Promise<boolean> {
   const at = stamp(now);
-  const [, { results }] = await db.batch<{ id: number }>([
-    auditIf(db, at, actor, `decision:${d.outcome}`, seen ? UNSENT : UNDECIDED, requestId, ...(seen ? [seen] : [])),
-    seen
-      ? db.prepare(`UPDATE review_decisions SET ${COLUMNS.map((c) => `${c} = ?`).join(', ')}, letter = NULL, revision = revision + 1, updated_at = ?, updated_by = ?
-          WHERE replaced_at IS NULL AND request_id IN (SELECT id ${UNSENT}) RETURNING id`).bind(...columnValues(d), at, actor, requestId, seen)
-      : db.prepare(`INSERT INTO review_decisions (request_id, ${COLUMNS.join(', ')}, created_at, created_by, updated_at, updated_by)
-          SELECT id, ${COLUMNS.map(() => '?').join(', ')}, ?, ?, ?, ? ${UNDECIDED} RETURNING id`).bind(...columnValues(d), at, actor, at, actor, requestId),
+  // At most one of the two finds its row: the first changes the decision that stands, the second adds one when none does.
+  const [, changed, added] = await db.batch<{ id: number }>([
+    auditIf(db, at, actor, `decision:${d.outcome}`, `${UNTOLD} AND ${LAST} = ?`, requestId, seen),
+    db.prepare(`UPDATE review_decisions SET ${COLUMNS.map((c) => `${c} = ?`).join(', ')}, letter = NULL, revision = revision + 1, updated_at = ?, updated_by = ?
+      WHERE replaced_at IS NULL AND request_id IN (SELECT id ${UNSENT}) RETURNING id`).bind(...columnValues(d), at, actor, requestId, seen),
+    db.prepare(`INSERT INTO review_decisions (request_id, ${COLUMNS.join(', ')}, revision, created_at, created_by, updated_at, updated_by)
+      SELECT id, ${COLUMNS.map(() => '?').join(', ')}, ${LAST} + 1, ?, ?, ?, ? ${UNDECIDED} RETURNING id`).bind(...columnValues(d), at, actor, at, actor, requestId, seen),
   ]);
-  return results.length > 0;
+  return changed.results.length + added.results.length > 0;
 }
 
 const LONG_DATE = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' });
@@ -481,12 +496,12 @@ export async function reopenDecision(db: Database, requestId: string, why: strin
   return results[results.length - 1].results.length > 0;
 }
 
-/** The day the approved work was finished, or null to take it back. Works after the request is closed too. */
-export async function setFinished(db: Database, requestId: string, day: string | null, actor: string, now: Date): Promise<void> {
+/** The day the approved work was finished, or null to take it back. Works after the request is closed too. False when no approval stands. */
+export async function setFinished(db: Database, requestId: string, day: string | null, actor: string, now: Date): Promise<boolean> {
   const at = stamp(now);
-  await db.batch([
-    db.prepare("UPDATE review_decisions SET finished_on = ?, updated_at = ?, updated_by = ? WHERE request_id = ? AND replaced_at IS NULL AND sent_at IS NOT NULL AND outcome <> 'denied'").bind(day, at, actor, requestId),
-    audit(db, at, actor, day ? 'finished' : 'not-finished', requestId),
+  return savedAll(db, [
+    db.prepare("UPDATE review_decisions SET finished_on = ?, updated_at = ?, updated_by = ? WHERE request_id = ? AND replaced_at IS NULL AND sent_at IS NOT NULL AND outcome <> 'denied' RETURNING id").bind(day, at, actor, requestId),
+    auditIf(db, at, actor, day ? 'finished' : 'not-finished', `FROM requests WHERE id = ? AND ${SENT}`, requestId),
   ]);
 }
 
@@ -543,15 +558,15 @@ export function similarTo(rows: DecisionRow[], changes: string[], requestId: str
   return rows.filter((d) => d.request_id !== requestId && shared(d) > 0).sort((a, b) => shared(b) - shared(a));
 }
 
-/** Whether two places are the same home. */
+/** Whether two places are the same home, down to the unit. */
 export function sameHome(a: string | null, b: string | null): boolean {
-  const [x, y] = [a, b].map((p) => (p ? splitAddress(p) : null));
-  return Boolean(x && y && x.number === y.number && x.street === y.street);
+  const [x, y] = [a, b].map((p) => (p ? homeKey(p) : null));
+  return x !== null && x === y;
 }
 
 /** Other architectural requests from the same home. */
 export async function othersAt(db: Database, req: Pick<RequestRow, 'id' | 'where_text'>): Promise<Array<Pick<RequestRow, 'id' | 'title' | 'status' | 'created_at' | 'where_text'>>> {
-  if (!req.where_text || !splitAddress(req.where_text)) return [];
+  if (!req.where_text || !homeKey(req.where_text)) return [];
   const { results } = await db.prepare("SELECT id, title, status, created_at, where_text FROM requests WHERE kind = 'architectural' AND id <> ? AND where_text IS NOT NULL ORDER BY created_at DESC LIMIT 1000").bind(req.id).all<Pick<RequestRow, 'id' | 'title' | 'status' | 'created_at' | 'where_text'>>();
   return results.filter((r) => sameHome(r.where_text, req.where_text));
 }

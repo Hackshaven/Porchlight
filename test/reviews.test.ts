@@ -6,6 +6,7 @@ import { handle, type Env } from '../src/index.ts';
 import type { OutgoingEmail } from '../src/signin.ts';
 import type { LibraryManifest, Pack } from '../src/types.ts';
 import { dueDate, showDate, today } from '../src/clocks.ts';
+import type { Answer } from '../src/forms.ts';
 import { plainMarks, requestWords, withoutVerdict } from '../src/review-ai.ts';
 import { draftLetter, itemsFor, limitsFor, sameHome, searchDecisions, stageOf, type DecisionRow } from '../src/reviews.ts';
 import { validatePack } from '../src/validate.ts';
@@ -73,6 +74,13 @@ const FENCE: Fields = { action: 'facts', changes: ['Fence or gate'], home_type: 
 const DECISION: Fields = { action: 'decision', seen: '0', outcome: 'approved', about: 'Cedar fence in the back yard', place: '16 Maple Court', decided_on: day(), how: 'at the monthly meeting', vote: '3 to 0' };
 const row = (d: Db, id = 'A-0001') => d.prepare('SELECT * FROM review_decisions WHERE request_id = ? AND replaced_at IS NULL').bind(id).first<DecisionRow>();
 const count = async (d: Db, sql: string) => (await d.prepare(sql).first<{ n: number }>())!.n;
+
+/** Puts the demo's documents in, for the AI to read. */
+function loadLibrary(d: Db): void {
+  const demo = new URL('../packs/demo/', import.meta.url);
+  const { documents } = JSON.parse(readFileSync(new URL('library.json', demo), 'utf8')) as LibraryManifest;
+  d.exec(librarySql(documents.map((x) => loadDocument(x, readFileSync(new URL(x.file, demo), 'utf8'))), 'test'));
+}
 
 test('without reviews.json there is no review screen, and the desk keeps its own button', async () => {
   const { priya } = setup();
@@ -342,7 +350,7 @@ test('taking a request up again keeps the old decision on the record', async () 
   assert.match((await call(priya, HERE)).body, /The plan changed/);
   assert.doesNotMatch((await call(priya, link)).body, /The plan changed/, 'the reason is for staff');
   assert.doesNotMatch((await call(priya, '/desk/reviews/decisions')).body, /Cedar fence/, "a replaced decision isn't a past decision to follow");
-  assert.equal((await call(priya, HERE, { ...DECISION, outcome: 'denied', reasons: 'Too tall.' })).status, 303);
+  assert.equal((await call(priya, HERE, { ...DECISION, seen: '3', outcome: 'denied', reasons: 'Too tall.' })).status, 303);
   assert.equal(await count(db, 'SELECT COUNT(*) AS n FROM review_decisions'), 2);
 });
 
@@ -396,9 +404,7 @@ test('the AI reads the request without its sender, cites rules, and never says h
     },
   };
   const { priya, db } = setup({ AI: AI as unknown as Env['AI'] });
-  const demo = new URL('../packs/demo/', import.meta.url);
-  const { documents } = JSON.parse(readFileSync(new URL('library.json', demo), 'utf8')) as LibraryManifest;
-  db.exec(librarySql(documents.map((d) => loadDocument(d, readFileSync(new URL(d.file, demo), 'utf8'))), 'test'));
+  loadLibrary(db);
   const link = await send(priya, { ...REQUEST, body: 'Pat Moss at 16 Maple Court here, 555-0100. A cedar fence, five feet tall.' });
   await call(priya, HERE, FENCE);
   assert.match((await call(priya, HERE)).body, /Get a first read/);
@@ -429,12 +435,91 @@ test('sentences about how to decide are dropped, and plain rules are kept', () =
   assert.equal(withoutVerdict('- Panels need a layout [1]. This should be approved.'), '- Panels need a layout [1].');
   // Only a passage's number stays in brackets, where the page turns it into a link.
   assert.equal(plainMarks('* [3.1] Fences need approval [1][2]. The fence is five feet tall [Request].'), '* 3.1 Fences need approval [1][2]. The fence is five feet tall.');
-  const words = requestWords(pack, { body: '', contact_name: 'Pat Moss', where_text: '16 Maple Court' }, [
+});
+
+test('the AI never gets the name, address or contact details of who is asking, however they are typed', () => {
+  const pat = { body: '', form_id: 'exterior-change', contact_name: 'Pat Q. Moss', where_text: '16 Maple Court' };
+  const words = requestWords(pack, pat, [
     { id: 'a', label: 'What is it?', type: 'long', value: 'A fence for Pat' },
     { id: 'b', label: "Owner's signature", type: 'text', value: 'P. Q. Moss' },
   ]);
   assert.match(words, /A fence for/);
   assert.doesNotMatch(words, /Pat|Moss/);
+  const say = (body: string, who = {}) => requestWords(pack, { ...pat, form_id: null, body, ...who }, []);
+  for (const contact of ['5550100123', '555 010 0123', '(555) 010 0123', '555.010.0123', '555-0100', 'pat at example.org or PAT@EXAMPLE.ORG']) assert.doesNotMatch(say(`Call ${contact} about the fence, five feet tall.`), /\d{3}|@/, contact);
+  for (const typed of ['pat moss', 'PAT MOSS', 'pat q. moss', 'Pat  Moss', '16 maple ct', '16 MAPLE COURT', '16  maple', '16b Maple Ct.']) assert.doesNotMatch(say(`This is ${typed}. A cedar fence.`), /pat|moss|maple|\b16/i, typed);
+  assert.match(say('A fence 16 feet long and 5 feet tall, by the maple.'), /^A fence 16 feet long and 5 feet tall, by the maple\.$/, 'what it says about the change stays');
+  assert.equal(say('We will paint the door green.', { contact_name: 'Will Green' }), 'We will paint the door green.', 'a word that is also a name stays in lowercase');
+  assert.doesNotMatch(say('will green here. Green asked.', { contact_name: 'Will Green' }), /green/i);
+  assert.equal(say('At 16 old mill road.', { where_text: '16 Old Mill Road' }), 'At [address removed].');
+});
+
+test('a request on the general form keeps its words when it came with a spot on the map', async () => {
+  const spot: Answer = { id: 'spot', label: 'Where is it?', type: 'spot', value: '40.1,-105.1' };
+  assert.equal(requestWords(pack, { body: 'A cedar fence.', form_id: '/request', contact_name: null, where_text: null }, [spot]), 'A cedar fence.');
+  const { priya, db } = setup();
+  await send(priya);
+  await db.prepare("INSERT INTO request_answers (request_id, form_id, answers) VALUES ('A-0001', '/request', ?)").bind(JSON.stringify([spot])).run();
+  const { body } = await call(priya, HERE);
+  assert.match(body, /Five feet tall, cedar\./);
+  assert.match(body, /Where is it\?/);
+});
+
+test('nothing is added to a review after its letter goes out, even by someone who had it open', async () => {
+  const { priya, sam, db, sent } = setup();
+  await send(priya);
+  await call(priya, HERE, FENCE);
+  await call(priya, HERE, { action: 'checks', list: 'complete', 'c-drawing': 'yes', 'was-drawing': '|' });
+  await call(priya, HERE, DECISION);
+  loadLibrary(db);
+  // Sam's page finds no letter, and Priya sends it before Sam's change is saved.
+  const now = async () => JSON.stringify(await Promise.all(['requests', 'reviews', 'review_checks', 'review_views', 'review_decisions', 'clocks', 'request_events', 'audit_log'].map(async (t) => (await db.prepare(`SELECT * FROM ${t}`).all()).results)));
+  const racing = (then: () => Promise<void>): Env => {
+    let ready = true;
+    const batch: Db['batch'] = async (statements) => {
+      if (ready) {
+        ready = false;
+        await then();
+      }
+      return db.batch(statements) as never;
+    };
+    return { ...sam, AI: { run: async () => ({ response: 'Fences may be five feet tall [1].' }) } as unknown as Env['AI'], DB: { prepare: (sql: string) => db.prepare(sql), batch } as Env['DB'] };
+  };
+  let before = '';
+  const late: Fields[] = [FENCE, { action: 'checks', list: 'complete', 'c-drawing': 'no', 'n-drawing': 'No scale', 'was-drawing': 'yes|' }, { action: 'view', view: 'deny', comment: 'Wait, no' }, { action: 'ask', text: 'One more drawing, please.' }, { action: 'complete', on: day(3) }, { action: 'read' }];
+  for (const [i, fields] of late.entries()) {
+    const res = await call(racing(async () => {
+      if (!i) assert.equal((await call(priya, HERE, { action: 'send', seen: '1', text: 'Approved.' })).status, 303);
+      else await db.prepare("UPDATE review_decisions SET sent_at = '2027-01-01T00:00:00Z'").run();
+      sent.length = 0;
+      before = await now();
+    }), HERE, fields);
+    assert.equal(res.status, 409, String(fields.action));
+    assert.match(res.body, /someone sent the letter or closed the request, so nothing was saved/);
+    if (fields.text || fields.comment) assert.ok(res.body.includes(String(fields.text || fields.comment)), 'what they wrote is there to copy');
+    assert.equal(await now(), before, String(fields.action));
+    assert.equal(sent.length, 0);
+    await db.prepare('UPDATE review_decisions SET sent_at = NULL').run();
+  }
+});
+
+test("a letter for an old decision can't go out for the one that replaced it", async () => {
+  const { priya, sam, db, sent } = setup();
+  await send(priya);
+  await call(priya, HERE, DECISION);
+  // Sam has the approval's letter open while Priya takes it back and records a denial.
+  await call(priya, HERE, { action: 'reopen', seen: '1', why: 'Read the plan again' });
+  const again = Number(/name="seen" value="(\d+)"/.exec((await call(priya, HERE)).body)![1]);
+  assert.equal((await call(sam, HERE, DECISION)).status, 409, 'a page from before the first decision is out of date, too');
+  assert.equal((await call(priya, HERE, { ...DECISION, seen: String(again), outcome: 'denied', reasons: 'Too tall.' })).status, 303);
+  sent.length = 0;
+  for (const seen of ['0', '1', String(again)]) {
+    for (const fields of [{ action: 'send', text: 'Your request is approved.' }, { action: 'send', text: 'Approved.', step: 'save' }, { action: 'rewrite' }, { action: 'reopen', why: 'x' }, DECISION] as Fields[]) assert.equal((await call(sam, HERE, { ...fields, seen })).status, 409, `${fields.action} ${seen}`);
+  }
+  assert.equal(sent.length, 0);
+  const stands = (await row(db))!;
+  assert.deepEqual([stands.outcome, stands.sent_at, stands.letter], ['denied', null, null]);
+  assert.equal((await call(sam, HERE, { action: 'send', seen: String(stands.revision), text: 'Not approved.' })).status, 303);
 });
 
 test('the parts: stages, homes, letters and search', () => {
@@ -446,6 +531,9 @@ test('the parts: stages, homes, letters and search', () => {
   assert.ok(sameHome('16 Maple Court', '16 Maple Ct'));
   assert.ok(!sameHome('16 Maple Court', '6 Maple Court'));
   assert.ok(!sameHome('The green', 'The green'));
+  assert.ok(sameHome('16 Maple Court Apt 2', '16 maple ct., unit #2, Example City, CO 80000'));
+  for (const other of ['16 Maple Court Apt 1', '16 Maple Court', '16 Maple Court #12', '16A Maple Court']) assert.ok(!sameHome('16 Maple Court Apt 2', other), other);
+  assert.ok(sameHome('16A Maple Court', '16 Maple Ct Unit A'));
   const letter = draftLetter(pack, { id: 'A-0009', contact_name: null }, { outcome: 'part', about: 'Fence and shed', place: null, decided_on: '2027-01-05', how: null, vote: '2 to 1', conditions: null, reasons: 'The shed is too tall.', variance: null, finish_by: null, source: 'x' }, '2027-01-06');
   assert.match(letter, /^January 6, 2027\n\nRequest A-0009: Fence and shed\n\nHello,\n\nThe Architectural Committee decided on your request on January 5, 2027\./);
   assert.match(letter, /What isn't approved, and why:\n\nThe shed is too tall\./);

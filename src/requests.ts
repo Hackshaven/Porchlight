@@ -265,6 +265,12 @@ export type StaffAction =
 
 const GONE = 'That request no longer exists.';
 
+/** Something else that has to be true of the request when the action is saved: SQL for its row in `requests`, and what to say when it isn't. */
+export interface Condition {
+  sql: string;
+  otherwise: string;
+}
+
 /** The clock for deciding an architectural request. It runs from a complete application. */
 export const DECISION_CLOCK = 'architectural-decision';
 
@@ -272,18 +278,18 @@ export const DECISION_CLOCK = 'architectural-decision';
  * Applies one staff action and records who did it. Returns a problem to show, or null.
  * `requestsOnly`: the sign-in opens requests and nothing else, so it can't change one kept to the board.
  */
-export async function applyStaffAction(db: Database, pack: Pack, id: string, actor: string, a: StaffAction, now = new Date(), requestsOnly = false): Promise<string | null> {
+export async function applyStaffAction(db: Database, pack: Pack, id: string, actor: string, a: StaffAction, now = new Date(), requestsOnly = false, only?: Condition): Promise<string | null> {
   const req = await findById(db, id, requestsOnly);
   if (!req) return GONE;
   const at = stamp(now);
   // Every statement looks for the request again. If the board kept it to itself since the line above, nothing is saved.
-  const its = `FROM requests WHERE id = ?${requestsOnly ? ' AND board_only IS NULL' : ''}`;
+  const its = `FROM requests WHERE id = ?${requestsOnly ? ' AND board_only IS NULL' : ''}${only ? ` AND ${only.sql}` : ''}`;
   const event = (kind: EventRow['kind'], isPublic: boolean, detail: string) =>
     db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) SELECT id, ?, ?, ?, ?, ? ${its}`).bind(at, actor, kind, isPublic ? 1 : 0, detail, id);
   const audit = (action: string) => db.prepare(`INSERT INTO audit_log (at, actor, action, target) SELECT ?, ?, ?, id ${its}`).bind(at, actor, action, id);
   const touch = db.prepare(`UPDATE requests SET updated_at = ? WHERE id IN (SELECT id ${its}) RETURNING id`).bind(at, id);
   /** Saves them together. The first one gives the request's id back if it was still there. */
-  const save = async (...statements: Statement[]) => ((await db.batch(statements))[0].results.length ? null : GONE);
+  const save = async (...statements: Statement[]) => ((await db.batch(statements))[0].results.length ? null : only?.otherwise ?? GONE);
   const move = (status: Status): Statement[] => [
     db.prepare(`UPDATE requests SET status = ?, updated_at = ?, closed_at = ? WHERE id IN (SELECT id ${its}) RETURNING id`).bind(status, at, status === 'closed' ? at : null, id),
     event('status', true, status),

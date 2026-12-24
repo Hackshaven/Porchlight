@@ -61,6 +61,7 @@ CREATE TABLE review_decisions (
   sent_at TEXT,
   sent_by TEXT,
   finished_on TEXT,
+  -- Goes up with every change, and never repeats among one request's decisions, so an old form can't act on a new one.
   revision INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,
   created_by TEXT NOT NULL,

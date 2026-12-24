@@ -78,7 +78,7 @@ const GIVEN = words(`
   sabrina sally sam samantha samuel sandra sara sarah scott sean sergio seth shane shannon sharon shaun shawn sheila shelby shelley sherri sherry shirley sidney skyler sophia stacey stacy stanley stella stephanie stephen steve steven stuart sue susan suzanne sylvia tamara tammy tanya tara taylor ted teresa terrance terri terry thelma theodore theresa thomas tiffany tim timothy tina todd tom tommy toni tony tonya tracey tracy travis trevor tricia troy tyler valerie vanessa vera vernon veronica vicki vickie victor victoria vincent viola violet virginia vivian walter wanda warren wayne wendy wesley whitney william willie yolanda yvonne zachary zoe
 `);
 
-const STREETS = 'street st lane ln circle cir drive dr road rd avenue ave court ct way place pl boulevard blvd terrace ter trail trl parkway pkwy loop'.split(' ');
+export const STREETS = 'street st lane ln circle cir drive dr road rd avenue ave court ct way place pl boulevard blvd terrace ter trail trl parkway pkwy loop'.split(' ');
 const IS_STREET = new Set(STREETS);
 const STREET = `(?:${STREETS.flatMap((s) => [s, s[0].toUpperCase() + s.slice(1), s.toUpperCase()]).join('|')})`;
 const CAPITALIZED = String.raw`\p{Lu}[\p{L}'’-]+`;
