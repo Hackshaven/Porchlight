@@ -4,7 +4,7 @@
 
 import type { BudgetLine, FinancialData } from './financials.ts';
 import { monthsOf } from './financial-checks.ts';
-import { yearlyCents, type VendorContract } from './contracts.ts';
+import { startOf, yearlyCents, type VendorContract } from './contracts.ts';
 import { codesIn, isLine } from './reserves.ts';
 import { toCsv } from './csv.ts';
 
@@ -68,14 +68,14 @@ function paidOnce(year: FinancialData[], l: BudgetLine): boolean {
 
 /** Whether a contract is for this budget line and runs at some point in that year. */
 export const isFor = (c: VendorContract, l: BudgetLine, year: string): boolean =>
-  codesIn(c.budget_line).some((code) => isLine(l, code)) && (c.starts_on || '') <= `${year}-12-31` && (c.ends_on || '9999') >= `${year}-01-01`;
+  codesIn(c.budget_line).some((code) => isLine(l, code)) && (startOf(c) || '') <= `${year}-12-31` && (c.ends_on || '9999') >= `${year}-01-01`;
 
 function contractsFor(l: BudgetLine, contracts: VendorContract[], year: string): LineContract[] {
   return contracts
     .filter((c) => isFor(c, l, year))
-    .sort((a, b) => (a.starts_on || '').localeCompare(b.starts_on || ''))
-    // A vendor's newest one says enough about a year that two of them share.
-    .filter((c, i, all) => !all.slice(i + 1).some((later) => later.vendor === c.vendor && later.service === c.service))
+    .sort((a, b) => (startOf(a) || '').localeCompare(startOf(b) || ''))
+    // A vendor's newest one says enough about a year that two of them share. One with no dates is over when anyone's newer one begins.
+    .filter((c, i, all) => !all.slice(i + 1).some((later) => later.service === c.service && (later.vendor === c.vendor || !(c.starts_on || c.ends_on))))
     .map((contract) => ({ contract, yearly: yearlyCents(contract), shared: codesIn(contract.budget_line).filter((code) => !isLine(l, code)) }));
 }
 

@@ -139,8 +139,12 @@ function meter(s: BudgetSum, spending: boolean): string {
   return `<span class="meter" title="${e(`${used} of the year's budget, with ${Math.round((s.byNow / s.annual) * 100)}% budgeted by now`)}"><i${spending && s.spent > s.annual ? ' class="past"' : ''} style="width:${pct(s.spent)}"></i>${s.byNow === s.annual ? '' : `<b style="left:${pct(s.byNow)}"></b>`}</span><small>${used}<span class="sr"> of the year's budget</span></small>`;
 }
 
+/** One price for a whole job says the year it was for, which may be an earlier one. */
+const yearWords = ({ contract: c, yearly }: LineContract) =>
+  (yearly === null ? '' : `${dollars(yearly)} ${c.cost_per === 'term' && c.price_year && !(c.starts_on && c.ends_on) ? `in ${c.price_year}` : 'a year'}`);
+
 const contractWords = (c: LineContract) =>
-  `<small><a href="${contractHref(c.contract.id)}">${e(c.contract.vendor)}</a>${c.yearly === null ? '' : `, ${e(dollars(c.yearly))} a year`}${c.shared.length ? `, with ${e(listWords(c.shared))}` : ''}</small>`;
+  `<small><a href="${contractHref(c.contract.id)}">${e(c.contract.vendor)}</a> ${e([yearWords(c), c.shared.length ? `with ${listWords(c.shared)}` : ''].filter(Boolean).join(', '))}</small>`;
 
 /** Smaller differences aren't worth a color, or a line at the top. */
 const WORTH_NAMING = 250_00;

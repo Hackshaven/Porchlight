@@ -182,7 +182,7 @@ test('money moved into reserves is kept apart from income', () => {
 
 test('a line shows the contracts that name it and run that year', async () => {
   const db = testDatabase();
-  const NONE = { starts_on: null, ends_on: null, at_end: null, notice_days: null, notice: null, cost_cents: null, cost_per: null, cost_note: null, budget_line: null, paper: 'none' as const, links: null, note: null };
+  const NONE = { starts_on: null, ends_on: null, at_end: null, notice_days: null, notice: null, cost_cents: null, cost_per: null, price_year: null as number | null, cost_note: null, budget_line: null, paper: 'none' as const, links: null, note: null };
   const add = (vendor: string, more: object) => addContract(db, { service: 'Landscaping', vendor, ...NONE, ...more }, staff);
   await add('Last Year', { budget_line: '6000', ends_on: '2025-12-31' });
   await add('Green Row', { budget_line: '6000, 6100', starts_on: '2026-01-01', ends_on: '2026-10-31', cost_cents: 100_00, cost_per: 'month' });
@@ -190,6 +190,15 @@ test('a line shows the contracts that name it and run that year', async () => {
   await add('Elsewhere', { budget_line: '7000' });
   const [r] = budgetYear([month('2026-06', line({ spent: 1_00 }))], await listContracts(db)).spending[0].rows;
   assert.deepEqual(r.contracts.map((c) => [c.contract.vendor, c.yearly, c.shared]), [['Green Row', 1_320_00, []]], "a vendor's newest one, by the line's number or its name");
+
+  // Prices with only their year.
+  const priced = (vendor: string, price_year: number, cost_cents: number) => add(vendor, { service: 'Pruning', budget_line: '6000', price_year, cost_cents, cost_per: 'term' });
+  await priced('Old Limb', 2023, 90_00);
+  await priced('Tall Oak', 2025, 100_00);
+  await priced('Tall Oak', 2027, 120_00);
+  const pruning = async (year: string) => budgetYear([month(`${year}-06`, line({ spent: 1_00 }))], await listContracts(db)).spending[0].rows[0].contracts
+    .filter((c) => c.contract.service === 'Pruning').map((c) => [c.contract.vendor, c.contract.price_year]);
+  assert.deepEqual([await pruning('2024'), await pruning('2026'), await pruning('2027')], [[['Old Limb', 2023]], [['Tall Oak', 2025]], [['Tall Oak', 2027]]], 'a price holds until a newer one takes over');
 });
 
 test('the budget page and its spreadsheet agree with the report', async () => {
@@ -368,6 +377,7 @@ test("a policy shows its own year's budget once, and what was written down befor
   const policy = (service: string, vendor: string, starts_on: string, ends_on: string) => addContract(db, { ...blank, service, vendor, starts_on, ends_on, budget_line: '5500, Property and Liability' }, staff);
   await policy('Insurance', 'Prairie Mutual', '2026-01-01', '2099-12-31');
   await policy('Flood insurance', 'High Water Mutual', '2025-01-01', '2025-12-31');
+  await addContract(db, { ...blank, service: 'Cyber insurance', vendor: 'Meadow Mutual', starts_on: null, ends_on: null, price_year: 2099, budget_line: '5500' }, staff);
   for (const [name, state, at] of [['Theft', 'yes', '2025-06-01'], ['Cyber', 'no', '2025-06-01'], ['Dents', 'no', '2026-02-01'], ['Volunteers', 'unknown', '2025-06-01']]) {
     await addMoney(db, 'cover', row('cover', { name, state }), staff, new Date(`${at}T18:00:00Z`));
   }
@@ -375,6 +385,8 @@ test("a policy shows its own year's budget once, and what was written down befor
   const card = (vendor: string) => html.match(new RegExp(`${vendor}</a>.*?</li>`, 's'))![0];
   assert.match(card('Prairie Mutual'), /The budget has \$22,200 for it in 2026, and \$5,550 was spent through March/, 'a line named by its number and its name counts once');
   assert.doesNotMatch(card('High Water Mutual'), /The budget has/, 'it ended before the year began');
+  assert.match(card('Meadow Mutual'), /<p>For 2099<\/p>/);
+  assert.doesNotMatch(card('Meadow Mutual'), /The budget has/, "next year's policy");
   const check = /From before the policy that began [^<]*2026\. Check it\./;
   for (const name of ['Theft', 'Cyber']) assert.match(html.match(new RegExp(`>${name}</a>.*?</(?:th|li)>`, 's'))![0], check, name);
   for (const name of ['Dents', 'Volunteers']) assert.doesNotMatch(html.match(new RegExp(`>${name}</a>.*?</li>`, 's'))![0], check, name);

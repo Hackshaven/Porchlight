@@ -25,7 +25,7 @@ Only staff can open these pages, a read-only viewer token sees them without the 
 
 Money moved from operating into reserves is listed apart from income, because some reports show it there as a minus.
 
-A contract shows under each line it names in its **Budget lines** box on the [Contracts page](board.md#contracts), with its price for a year.
+A contract shows under each line it names in its **Budget lines** box on the [Contracts page](board.md#contracts), with its price for a year. One with no dates counts from the [year of its price](board.md#price-history) until a newer one takes over.
 
 ## Reserves
 
