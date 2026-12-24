@@ -91,6 +91,7 @@ import {
 } from './homes.ts';
 import { SIGNIN_NOTICES, SIGNIN_PROBLEMS, codePage, homePage, linkPage, signinOff, signinPage } from './pages-signin.ts';
 import { waitingForms } from './pages-forms.ts';
+import { moved } from './address.ts';
 import { agentAddress, agentDoor, isAgentHost } from './agents.ts';
 import { peopleList, personPage } from './pages-people.ts';
 import { manifestFor, mayFetch, mayOpen, sameForAll, type BuiltMap, type MapAudience } from './map.ts';
@@ -206,8 +207,10 @@ export interface Env {
   AGENT_ACCESS_AUD?: string;
   /** Optional Workers rate limiter for agents, keyed by the person who signed the agent in. */
   AGENT_LIMIT?: RateLimiter;
-  /** The site's own address, such as https://hoa.example.org, so what agents read can link to its page. */
+  /** The site's own address, such as https://hoa.example.org, for links in what agents read, calendars and the helper's download. */
   SITE_URL?: string;
+  /** Comma-separated hostnames the site had before, such as app.example.org. They forward to SITE_URL (docs/running.md). */
+  OLD_HOSTS?: string;
   /** Answers in place of api.weather.gov: the demo's made-up alert, or a test's. No setting turns it on. */
   WEATHER_ALERTS?: Fetcher;
 }
@@ -1008,7 +1011,10 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
  * sign-in. Only the demo in demo/ passes it, over made-up records; no setting turns it on.
  */
 export async function handle(request: Request, env: Env = {}, pack: Pack = builtPack, waitUntil?: (work: Promise<unknown>) => void, demoStaff?: DeskUser): Promise<Response> {
-  const url = new URL(request.url);
+  const asked = new URL(request.url);
+  const move = moved(env, asked);
+  // A file an old address answers for itself is the new address's file, links and all.
+  const url = move?.inPlace ? new URL(move.to) : asked;
   const method = request.method;
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const isPost = method === 'POST';
@@ -1017,6 +1023,9 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
   if (method !== 'GET' && method !== 'HEAD' && !isPost) {
     return new Response('Method not allowed', { status: 405, headers: { allow: 'GET, HEAD, POST', ...SECURITY_HEADERS } });
   }
+  if (move && isPost) return refused(409, `This site has moved to ${new URL(move.to).origin}, so nothing was sent. Go back to copy what you wrote, then send it from there.`);
+  // Browsers keep a permanent forward for good unless it says for how long, and a site may have to move back.
+  if (move && !move.inPlace) return new Response(null, { status: 301, headers: { location: move.to, ...SECURITY_HEADERS, 'cache-control': 'private, max-age=3600' } });
   if (isPost && !sameOrigin(request, url)) return refused(403, 'This form must be sent from this site.');
   const db = env.DB;
   const notices = db ? noticesFrom(env, pack, url.origin, (req) => accountsToTell(accessSettings(env, pack), db, req)) : null;
