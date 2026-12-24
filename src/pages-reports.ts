@@ -66,7 +66,8 @@ const TABS: Array<[Tab, string, string]> = [['latest', '/desk/board/reports', 'L
 
 function page(pack: Pack, ctx: BoardContext, tab: Tab, title: string, inner: string, script = ''): string {
   const tabs = `<nav class="subnav" aria-label="Reports"><ul class="seg">${TABS.filter(([, href]) => !ctx.user || mayOpenDesk(ctx.user, href)).map(([id, href, label]) => `<li><a href="${href}"${id === tab ? ' aria-current="page"' : ''}>${label}</a></li>`).join('')}</ul></nav>`;
-  return shell(pack, ctx, '/desk/board/reports', title, tabs + inner + script, REPORT_STYLE);
+  // The questions go with the contracts, so someone may open them without the reports.
+  return shell(pack, ctx, has(ctx, 'reports') ? '/desk/board/reports' : '/desk/board/contracts', title, tabs + inner + script, REPORT_STYLE);
 }
 
 export const reportHref = (id: number) => `/desk/board/reports/${id}`;

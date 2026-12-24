@@ -44,10 +44,10 @@ nav.main summary{color:var(--on-brand);gap:8px;padding:0 16px 0 12px;border:1px 
 nav.main summary::before,nav.main details:not([open]) summary .icon+.icon,nav.main details[open] summary .icon:first-child{display:none}
 .sheet{position:absolute;left:0;right:0;top:100%;padding:12px 24px 16px;background:var(--header);border-bottom:1px solid rgba(255,255,255,.14);box-shadow:0 12px 24px rgba(0,0,0,.3)}
 .groups{columns:2;column-gap:20px}
-.pages{break-inside:avoid;padding-bottom:12px}
-.pages p,.pages ul{margin:0;padding:0;list-style:none}
-.pages p{font-size:12px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;padding:8px 0 2px}
-.pages a{justify-content:space-between;gap:8px;width:100%}
+.menu-part{break-inside:avoid;padding-bottom:12px}
+.menu-part p,.menu-part ul{margin:0;padding:0;list-style:none}
+.menu-part p{font-size:12px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;padding:8px 0 2px}
+.menu-part a{justify-content:space-between;gap:8px;width:100%}
 .count{background:var(--warm);color:var(--ink);border-radius:999px;padding:0 8px;font-size:13px}
 .sheet p{color:var(--tint)}
 .sheet .foot{display:flex;flex-wrap:wrap;gap:0 24px;padding-top:8px;border-top:1px solid rgba(255,255,255,.14)}
@@ -58,7 +58,7 @@ nav.side{display:none}
 .desk .frame{display:grid;grid-template-columns:232px minmax(0,1fr);max-width:1440px;margin:0 auto}
 .desk .page .wrap{padding:0 32px}
 nav.side{display:block;align-self:start;position:sticky;top:0;max-height:100vh;overflow-y:auto;padding:24px 12px 20px;font-size:15px}
-nav.side .pages{padding-bottom:8px}nav.side .pages p{padding:6px 12px 4px;color:var(--muted)}
+nav.side .menu-part{padding-bottom:8px}nav.side .menu-part p{padding:6px 12px 4px;color:var(--muted)}
 nav.side a{display:flex;align-items:center;min-height:32px;padding:0 12px;border-radius:6px;color:var(--ink);text-decoration:none;font-weight:700}
 nav.side a:hover{background:var(--tint)}nav.side a[aria-current]{background:var(--brand);color:var(--on-brand)}
 nav.side .foot{margin-top:4px;padding-top:10px;border-top:1px solid var(--line)}nav.side .foot p{padding:4px 12px;color:var(--muted)}nav.side .foot span{display:block}nav.side .away{display:none}}
@@ -327,7 +327,7 @@ export interface MenuGroup {
 /** A menu's groups. `id` keeps the names apart when a page has the menu twice, for wide and narrow windows. */
 function menuGroups(groups: MenuGroup[], id: string): string {
   return groups
-    .map((g, i) => `<div class="pages"><p id="${id}${i}">${e(g.name)}</p><ul aria-labelledby="${id}${i}">${g.pages
+    .map((g, i) => `<div class="menu-part"><p id="${id}${i}">${e(g.name)}</p><ul aria-labelledby="${id}${i}">${g.pages
       .map((p) => `<li><a href="${e(p.href)}"${p.here ? ` aria-current="${p.here}"` : ''}>${e(p.label)}${p.count ? ` <span class="count" aria-label="${p.count} ${e(p.waiting || '')}">${p.count}</span>` : ''}</a></li>`)
       .join('')}</ul></div>`)
     .join('');
