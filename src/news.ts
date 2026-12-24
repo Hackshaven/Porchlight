@@ -5,7 +5,7 @@
 import type { Database } from './db.ts';
 import type { Pack } from './types.ts';
 import type { CalendarEvent } from './ics.ts';
-import { clockWords, dateTime, eventTimes, isMeeting, readTime, type BoardItem } from './board.ts';
+import { clockWords, dateTime, DEFAULT_MINUTES, eventTimes, isMeeting, readTime, type BoardItem } from './board.ts';
 import { dueDate, isDay } from './clocks.ts';
 import { timeZoneOf } from './requests.ts';
 
@@ -132,10 +132,12 @@ export async function deleteDraft(db: Database, id: number, seen: number): Promi
   return Boolean(await db.prepare('DELETE FROM announcements WHERE id = ? AND rev = ? AND draft = 1 RETURNING id').bind(id, seen).first());
 }
 
-const INSERT_DATE = 'INSERT INTO public_dates (title, on_date, time, place, note, board_date, created_at, created_by, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+// A meeting goes in once for its day, even when two people share it at the same moment.
+const INSERT_DATE = `INSERT INTO public_dates (title, on_date, time, place, note, board_date, created_at, created_by, updated_at, updated_by)
+  SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?7, ?8 WHERE NOT EXISTS (SELECT 1 FROM public_dates WHERE board_date = ?6 AND on_date = ?2)`;
 
 export async function addDates(db: Database, dates: Array<DateText & { board_date?: string }>, { actor, at }: By): Promise<void> {
-  if (dates.length) await db.batch(dates.map((d) => db.prepare(INSERT_DATE).bind(d.title, d.on_date, d.time, d.place, d.note, d.board_date ?? null, at, actor, at, actor)));
+  if (dates.length) await db.batch(dates.map((d) => db.prepare(INSERT_DATE).bind(d.title, d.on_date, d.time, d.place, d.note, d.board_date ?? null, at, actor)));
 }
 
 export async function saveDate(db: Database, id: number, seen: number, d: DateText, { actor, at }: By): Promise<boolean> {
@@ -165,9 +167,11 @@ export function drift(d: PublicDate, b: BoardItem | null | undefined, showDay: (
   if (!d.board_date) return '';
   if (!b || b.archived) return "It's off the board calendar.";
   if (b.on_date !== d.on_date) return b.on_date ? `The board calendar says ${showDay(b.on_date)}.` : 'It has no day on the board calendar now.';
-  // Only when both name a time: residents may get one the board's calendar doesn't have.
-  const [theirs, ours] = [dateTime(b)?.time.start, readTime(d.time)?.start];
-  return theirs !== undefined && ours !== undefined && theirs !== ours ? `The board calendar says ${timeWords(b)}.` : '';
+  // Only what the board's calendar says: residents may get a time, or an end, that it doesn't have.
+  const [theirs, ours] = [dateTime(b)?.time, readTime(d.time)];
+  if (!theirs || !ours) return '';
+  const ends = ours.end ?? ours.start + DEFAULT_MINUTES;
+  return theirs.start !== ours.start || (theirs.end !== null && theirs.end !== ends) ? `The board calendar says ${timeWords(b)}.` : '';
 }
 
 /** The residents' dates that came from this board date. */

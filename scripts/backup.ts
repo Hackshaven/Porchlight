@@ -114,6 +114,10 @@ async function readAll(query: Query, now: Date): Promise<Backup> {
     left = [...more, ...left.slice(8)];
   }
 
+  // The last number each table gave out. Without it, a new row could take the number of one deleted
+  // before the copy, and a calendar app would take a new date for the old one.
+  const given = tables.some((t) => t.name === 'sqlite_sequence') ? (await query(['SELECT name, seq FROM sqlite_sequence ORDER BY name']))[0].filter((s) => found.has(String(s.name))) : [];
+
   const rows = Object.fromEntries([...found].filter(([, r]) => r.length).map(([t, r]) => [t, r.length]));
   const of = (t: string) => (found.get(t) || []).filter((r) => !r.removed_at);
   return {
@@ -122,6 +126,7 @@ async function readAll(query: Query, now: Date): Promise<Backup> {
       '-- To put them back, see "Backups" in docs/running.md.',
       'PRAGMA defer_foreign_keys = true;',
       ...[...found].flatMap(([t, r]) => r.flatMap((row) => rowSql(t, row))),
+      ...given.flatMap((s) => [`DELETE FROM sqlite_sequence WHERE name = ${literal(s.name)};`, `INSERT INTO sqlite_sequence (name, seq) VALUES (${literal(s.name)}, ${literal(s.seq)});`]),
       '',
     ].join('\n'),
     rows,

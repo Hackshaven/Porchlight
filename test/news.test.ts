@@ -134,6 +134,18 @@ test('board meetings reach residents only when someone picks them, in words mean
   assert.match(await text(e, '/desk/board/calendar/D-1'), /Residents see this on their calendar/);
 });
 
+test('a meeting two people share at the same moment is on the calendar once', async () => {
+  const e = env();
+  await boardDate(e, 'D-1', ahead(20), { time: '6 PM', category: 'Meeting' });
+  const share = () => post(e, '/desk/news/dates/meetings', { pick: 'D-1', title: 'Board meeting' });
+  assert.deepEqual((await Promise.all([share(), share()])).map((r) => r.headers.get('location')), ['/desk/news?did=added', '/desk/news?did=added']);
+  assert.equal((await datesFrom(e.DB!, day)).length, 1);
+  // Two things typed in by hand can be alike: say, two walks on one day.
+  const walk = { title: 'Garden walk', on_date: ahead(3), time: '', place: '', note: '' };
+  await addDates(e.DB!, [walk, walk], by);
+  assert.equal((await datesFrom(e.DB!, day)).length, 3);
+});
+
 test('staff are told when the board moves a date residents still see', async () => {
   const e = env();
   await boardDate(e, 'D-1', ahead(20), { time: '6 PM', category: 'Meeting' });
@@ -149,6 +161,11 @@ test('staff are told when the board moves a date residents still see', async () 
   assert.equal(drift(shared, board({}), String), '');
   assert.equal(drift(shared, board({ fields: {} }), String), '', 'a time only residents have is fine');
   assert.match(drift(shared, board({ fields: { time: '7 PM' } }), String), /7 PM/);
+  const until = (time: string) => board({ fields: { time } });
+  assert.match(drift({ ...shared, time: '6 to 7 PM' }, until('6 to 8 PM'), String), /6 PM to 8 PM/, 'only the end moved');
+  assert.match(drift(shared, until('6 to 8 PM'), String), /6 PM to 8 PM/, 'a calendar app shows an hour when no end is written');
+  assert.equal(drift(shared, until('6 to 7 PM'), String), '');
+  assert.equal(drift({ ...shared, time: '6 to 8 PM' }, until('6 PM'), String), '', 'an end only residents have is fine');
   assert.match(drift(shared, null, String), /off the board calendar/);
   assert.equal(drift({ ...shared, board_date: null }, null, String), '');
 });

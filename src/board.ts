@@ -104,7 +104,7 @@ export interface TimeOfDay {
 }
 
 /** How long something with a start time and no end lasts. */
-const DEFAULT_MINUTES = 60;
+export const DEFAULT_MINUTES = 60;
 
 const CLOCK = String.raw`(\d{1,2})(?::([0-5]\d))?\s*(a\.?m\.?|p\.?m\.?)?`;
 const TIME_RANGE = new RegExp(String.raw`(?<![\d:.])${CLOCK}\s*(?:-|–|—|to|until)\s*${CLOCK}(?![a-z\d])`, 'gi');
