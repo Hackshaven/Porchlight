@@ -22,7 +22,18 @@ Once something is picked, turning goes around it, and its card offers "Zoom to i
 
 **Walk** shows the map from eye level. Tap where to stand, or start in the middle. If something is picked, the walk starts in front of it. Drag to look around, tap the ground to go there, and use the arrow buttons (or the arrow keys, or W, A, S and D) to stroll. Homes are solid; fences and trees are not. A walk can go out on the streets drawn around the community, where many homes are seen from, but not onto a neighbor's `lot`. "Back to the map", or Escape, rises above the same spot. On a phone a walk fills the screen. The view is only as good as the map: walls with nothing drawn on them look plain, and the ground is a photo from above, so it blurs close up.
 
-The gestures are in `viewer/moves.js`, the walk is in `viewer/walk.js`, and the camera itself is in `viewer/scene.js`.
+**Measure** says how far and how big. Tap two spots or more for a distance, or three corners or more for an area. The tap can land on the ground, a home or a mail shelter.
+
+| Measuring | What it says |
+| --- | --- |
+| Distance | The length, how much higher the end is than the start, and the slope. If either end is on a roof or a wall, only the height difference: a spot on the ground and one on the roof above it give the roof's height. |
+| Area | Square feet (and acres from a quarter acre up), the length around the edge, and how many cubic yards of mulch or rock cover it at the depth picked. |
+
+"Use the middle" takes the spot under the mark in the middle of the picture, which is easier than tapping when the spot is small: move the map until the mark is on it. With the map selected, the arrow keys move it, Enter takes the spot under the mark and Backspace takes the last one away. The spots stay when the panel closes, until "Start over", another area or leaving the page. Nothing is saved or sent.
+
+Lengths and areas are flat, the way a site plan shows them. The viewer corrects for the map projection, so they are as good as the map itself. With a sharp photo from above, expect about a foot either way on a distance and about 5% on an area the size of a lawn. That is enough to compare bids and order mulch, but it is not a survey: don't use it for property lines, or for anything that has changed since the photo was taken.
+
+The gestures are in `viewer/moves.js`, the walk is in `viewer/walk.js`, measuring is in `viewer/measure.js` with its sums in `viewer/sizes.js`, and the camera itself is in `viewer/scene.js`.
 
 ## Who sees what
 

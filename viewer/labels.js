@@ -7,6 +7,7 @@ import { linesOf } from './fence.js';
 import { inkOn, local, singles } from './geo.js';
 import { colorOf, here, valueOf } from './layers.js';
 import { section, show } from './details.js';
+import { drawMeasure } from './measure.js';
 import { aim, cam, ctl, distance, height, marks } from './scene.js';
 import { area, isOn, layers, now } from './state.js';
 
@@ -99,6 +100,7 @@ export function points() {
     else if (l.kind === 'points' || l.kind === 'shapes') singles(l.geo).filter((f) => f.geometry.type === 'Point' && here(f)).forEach((f, i) => pointPin(l, f, i));
   }
   drawDraft();
+  drawMeasure();
 }
 
 // ---------- names and numbers

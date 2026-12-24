@@ -6,6 +6,7 @@ import { $, base, el, get, since } from './dom.js';
 import { card, nearest, pickOut, section, shut, spotAt } from './details.js';
 import { local, lonlat, startsIn } from './geo.js';
 import { middle, pin, points } from './labels.js';
+import { stop } from './measure.js';
 import { flagOf, refresh } from './layers.js';
 import { goTo, items, panel, say, turnOn, visit, visitPoint } from './panel.js';
 import { aim, canvas, cardBelow, ctl, distance, draw, fly, height } from './scene.js';
@@ -126,6 +127,7 @@ export function leave() {
 }
 
 function begin(onSpot) {
+  stop();
   taken = onSpot;
   box.classList.add('placing');
   redraw();
@@ -152,9 +154,16 @@ function ask(what, onSpot, onCancel = dismiss) {
   begin(onSpot);
 }
 
-const target = new T.Vector3();
+/** The spot on the ground in the middle of the picture. */
+export const target = new T.Vector3();
 const center = () => target.set(ctl.target.x, ctl.target.y, height(now, ctl.target.x, ctl.target.y));
-ctl.addEventListener('change', () => asking() && center());
+ctl.addEventListener('change', () => now && center());
+/** The mark that stays over that spot while one is being chosen. */
+export function cross() {
+  const mark = el('div', { className: 'cross' });
+  mark.at = center();
+  return mark;
+}
 
 /** Picks the spot under the mark in the middle of the picture. */
 export async function useMiddle() {
@@ -171,9 +180,7 @@ export function drawDraft() {
     const [x, y] = draft.spot;
     pin(new T.Vector3(x, y, height(now, x, y) + 14), x, y, { color: draft.color, text: draft.id ?? '+', label: 'The pin you are placing', open: () => {} }).classList.add('sel');
   } else if (asking()) {
-    const cross = el('div', { className: 'cross' });
-    cross.at = center();
-    $('#marks').append(cross);
+    $('#marks').append(cross());
   }
 }
 
