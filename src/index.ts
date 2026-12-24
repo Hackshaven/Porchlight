@@ -7,10 +7,10 @@ import packJson from './generated/pack.json' with { type: 'json' };
 import type { Pack } from './types.ts';
 import type { Database } from './db.ts';
 import { playRecording } from './recordings.ts';
-import { customPage, explorer, hasForms, notFound, paint, porch } from './render.ts';
+import { customPage, explorer, hasForms, notFound, paint, porch, withStaffMenu } from './render.ts';
 import { isAccountsPath, staffAccountRoutes } from './account-routes.ts';
-import { accountsToTell, everyone, inboxOwners, keptFromManager, roleOf } from './accounts.ts';
-import { canKeepToBoard, deskUser, type AccessSettings } from './access.ts';
+import { accountFor, accountsToTell, everyone, inboxOwners, keptFromManager, roleOf } from './accounts.ts';
+import { canKeepToBoard, deskUser, listedUser, type AccessSettings } from './access.ts';
 import { atPath, mayOpenDesk, openLinks, opens, seesAll, sharedOnly, type DeskUser } from './roles.ts';
 import { signInList } from './signin-list.ts';
 import { FEED_PATH, feedFor } from './feeds.ts';
@@ -41,7 +41,7 @@ import {
   type Urgency,
 } from './requests.ts';
 import { clearSuggestion, forReplyBox, mayRead, saveSuggestion, suggest, suggestionFor } from './request-ai.ts';
-import { closedPage, desk, deskMenu, deskParts, deskRequest, notSetUp, reviewedElsewhere, requestForm, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
+import { closedPage, desk, deskMenu, deskParts, deskRequest, notSetUp, reviewedElsewhere, requestForm, staffMenu, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
 import { getDocument, lastChecked, listDocuments, readPage, searchLibrary } from './library.ts';
 import { documentPage, libraryEmpty, libraryHome, pageView } from './pages-library.ts';
 import { askLibrary, QUESTION_MAX, type AiBinding } from './ask.ts';
@@ -617,7 +617,9 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
     }
     const notice = url.searchParams.has('saved') ? 'Your details are saved.' : '';
     const homes = await homesFor(db, person.id);
-    return privateHtml(homePage(pack, person, homes, await requestsFor(db, person.id), notice, waitingForms(await waitingFor(db, pack, person.id, homes, now))));
+    // Someone on the board or the manager may start here. The desk still checks its own sign-in.
+    const staff = Boolean(listedUser(accessSettings(env, pack), person.email) || (await accountFor(db, person.email)));
+    return privateHtml(homePage(pack, person, homes, await requestsFor(db, person.id), notice, waitingForms(await waitingFor(db, pack, person.id, homes, now)), staff));
   }
 
   const [, id, fileId] = /^\/me\/r\/([A-Z]-\d{4,})(?:\/f\/(.+))?$/.exec(path) || [];
@@ -827,10 +829,11 @@ async function mapAdded(request: Request, db: Database | undefined, map: BuiltMa
  * The staff desk, for someone signed in to it. Every address belongs to an area of the desk
  * (src/roles.ts), and from here on `user.canAct` says what they may do in the area at hand.
  */
-/** A desk page without links to what this person can't open. Files and downloads go as they are. */
-async function onlyOpenLinks(res: Response, user: DeskUser): Promise<Response> {
-  if (seesAll(user) || res.headers.has('content-disposition') || !res.headers.get('content-type')?.startsWith('text/html')) return res;
-  return new Response(openLinks(await res.text(), user), res);
+/** A desk page as this person gets it: with the staff menu, and without links to what they can't open. Files and downloads go as they are. */
+async function asStaff(res: Response, pack: Pack, user: DeskUser, path: string): Promise<Response> {
+  if (res.headers.has('content-disposition') || !res.headers.get('content-type')?.startsWith('text/html')) return res;
+  const html = withStaffMenu(await res.text(), staffMenu(pack, user, path));
+  return new Response(seesAll(user) ? html : openLinks(html, user), res);
 }
 
 /** The staff desk. Everything here is closed until a role opens it. */
@@ -1150,7 +1153,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
   if (path === '/desk' || path.startsWith('/desk/')) {
     const user = demoStaff ?? await deskUser(request, accessSettings(env, pack));
     if (!user) return privateHtml(staffOnly(pack), 403);
-    return onlyOpenLinks(await deskRoutes(request, url, path, env, pack, user, notices, later), user);
+    return asStaff(await deskRoutes(request, url, path, env, pack, user, notices, later), pack, user, path);
   }
 
   // The knowledge base: questions and answers from the records database, or the pack until staff bring them in.

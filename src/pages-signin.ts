@@ -3,7 +3,7 @@
 
 import type { Pack } from './types.ts';
 import { escapeHtml as e } from './markdown.ts';
-import { hasFixes, layout, swatch, WHO_LABEL } from './render.ts';
+import { hasFixes, layout, staffDoor, swatch, WHO_LABEL } from './render.ts';
 import { KINDS, type DeskRow } from './requests.ts';
 import { boardOnlyBadge, dueText, stampText, statusBadge } from './pages-requests.ts';
 import { HOME_ROLES, type HomeRow } from './homes.ts';
@@ -54,7 +54,8 @@ ${problemBox(options.problem || '')}
 ${options.check || ''}
 <div><button class="btn" type="submit">Email me a code</button></div>
 </form>
-<p style="max-width:720px;margin-top:24px"><small>No password. We email you a six-digit code and a link, and either one signs you in. You don't need to sign in to read this site or to send a request.</small></p>`);
+<p style="max-width:720px;margin-top:24px"><small>No password. We email you a six-digit code and a link, and either one signs you in. You don't need to sign in to read this site or to send a request.</small></p>
+<p style="max-width:720px"><small>${staffDoor(pack)}: <a href="/desk">the staff desk has its own sign-in</a>.</small></p>`);
   return layout(pack, 'Sign in', '/me', body);
 }
 
@@ -144,7 +145,7 @@ function requestList(pack: Pack, rows: DeskRow[]): string {
     .join('')}</ul>`;
 }
 
-export function homePage(pack: Pack, person: Person, homes: HomeRow[], requests: DeskRow[], notice = '', waiting = ''): string {
+export function homePage(pack: Pack, person: Person, homes: HomeRow[], requests: DeskRow[], notice = '', waiting = '', staff = false): string {
   const portal = pack.community.contacts.portal;
   const body = main(`<div class="titlebar"><div><p class="label">Signed in as ${e(person.email)}</p><h1>Your home</h1></div>
 <form method="post" action="/signout"><button class="btn outline" type="submit">Sign out</button></form></div>
@@ -156,7 +157,7 @@ ${homes.length ? homes.map((h, i) => homeCard(pack, h, i)).join('') : notLinked(
 ${requestList(pack, requests)}
 <p><a class="btn" href="/request">Send a request</a></p></section>
 </div><aside>
-<section class="card" aria-labelledby="h-details">${h2('h-details', 'Your details')}
+${staff ? `<section class="card" aria-labelledby="h-staff">${h2('h-staff', 'Staff desk')}<p>Your email also opens the pages for the ${pack.community.contacts.manager ? 'board and the manager' : 'board'}. They have their own sign-in.</p><p style="margin:0"><a class="btn" href="/desk">Open the staff desk</a></p></section>\n` : ''}<section class="card" aria-labelledby="h-details">${h2('h-details', 'Your details')}
 <p><small>Used to fill in your requests. Only the board and the manager see them.</small></p>
 <form class="stack" method="post" action="/me">
 <input type="hidden" name="action" value="details">

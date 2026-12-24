@@ -41,8 +41,7 @@ const STYLE = `
 .board-nav a:hover{background:var(--tint)}
 .board-nav a[aria-current]{background:var(--brand);color:var(--on-brand)}
 .board-nav .count{background:var(--warm);color:var(--ink);border-radius:999px;padding:0 8px;font-size:13px}
-.board-nav .sep{border-top:1px solid var(--line);margin:8px 0}
-@media (max-width:820px){.board{grid-template-columns:minmax(0,1fr);gap:16px}.board-nav{position:static;flex-direction:row;flex-wrap:wrap}.board-nav .sep{display:none}}
+@media (max-width:820px){.board{grid-template-columns:minmax(0,1fr);gap:16px}.board-nav{position:static;flex-direction:row;flex-wrap:wrap}}
 .proto{background:var(--warm);border-radius:6px;padding:8px 20px;margin:8px 0 16px}
 .proto p{margin:10px 0}
 .proto form{margin:4px 0 16px}
@@ -179,7 +178,7 @@ export function shell(pack: Pack, ctx: BoardContext, active: string, title: stri
 <p class="label"><a href="/desk">Staff desk</a> · Board room · ${atDesk(ctx.staff)}</p>
 ${prototypeNote(pack, ctx)}
 <div class="board">
-<nav class="board-nav" aria-label="Board room">${nav}<span class="sep" aria-hidden="true"></span>${has(ctx, 'requests') ? '<a href="/desk">Requests</a>' : ''}${pack.map && has(ctx, 'map') ? '<a href="/desk/map">Map</a>' : ''}</nav>
+<nav class="board-nav" aria-label="Board room">${nav}</nav>
 <div class="board-main">${inner}</div>
 </div></div></main>`;
   return layout(pack, `${title} · Board room`, '/desk', body, undefined, STYLE + style);

@@ -4,7 +4,7 @@
 
 import type { Pack } from './types.ts';
 import { escapeHtml as e, inline, messageHtml, phoneLinks } from './markdown.ts';
-import { layout } from './render.ts';
+import { layout, type MenuItem } from './render.ts';
 import { dayOf, daysBetween, showDate, today } from './clocks.ts';
 import {
   KINDS,
@@ -28,7 +28,7 @@ import { modelName } from './drafting.ts';
 import { gapIn, markGaps } from './gaps.ts';
 import { mayRead, promisesIn, type SuggestionRow } from './request-ai.ts';
 import { SPOT_STYLE, spotField, spotPicture, spotScript } from './pages-spot.ts';
-import { AREAS, opens, type Area, type DeskUser, type Level } from './roles.ts';
+import { areaOf, AREAS, opens, type Area, type DeskUser, type Level } from './roles.ts';
 import { listWords } from './findings.ts';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
@@ -280,19 +280,28 @@ export function staffOnly(pack: Pack): string {
   return layout(pack, 'Staff only', '', main(`<h1>This page is for the board and the manager</h1><p>Sign in with an email on the staff list. If you should have access, ask the site's administrator.</p><p><a class="btn outline" href="/desk/sign-out">Sign in with another email</a></p>`));
 }
 
-/** The parts of the desk this person's role opens, besides requests. */
-export function deskParts(pack: Pack, user: DeskUser): Array<[href: string, name: string, area: Area]> {
-  const parts: Array<[string, string, Area, unknown]> = [
-    ['/desk/board', 'Board room', 'board', pack.board],
-    ['/desk/reviews', 'Architectural reviews', 'reviews', pack.reviews],
-    ['/desk/people', 'People and homes', 'people', pack.community.signIn],
-    ['/desk/forms', 'Forms', 'forms', pack.forms],
-    ['/desk/answers', 'Questions and answers', 'answers', true],
-    ['/desk/news', 'News and dates', 'news', true],
-    ['/desk/map', 'Map', 'map', pack.map],
-    ['/desk/accounts', 'Accounts and roles', 'accounts', true],
+/** The parts of the desk this person's role opens, besides requests. `short` is the name in the staff menu. */
+export function deskParts(pack: Pack, user: DeskUser): Array<[href: string, name: string, area: Area, short: string]> {
+  const parts: Array<[string, string, Area, string, unknown]> = [
+    ['/desk/reviews', 'Architectural reviews', 'reviews', 'Reviews', pack.reviews],
+    ['/desk/board', 'Board room', 'board', 'Board room', pack.board],
+    ['/desk/news', 'News and dates', 'news', 'News', true],
+    ['/desk/answers', 'Questions and answers', 'answers', 'Questions', true],
+    ['/desk/forms', 'Forms', 'forms', 'Forms', pack.forms],
+    ['/desk/people', 'People and homes', 'people', 'People', pack.community.signIn],
+    ['/desk/map', 'Map', 'map', 'Map', pack.map],
+    ['/desk/accounts', 'Accounts and roles', 'accounts', 'Accounts', true],
   ];
-  return parts.filter(([, , area, on]) => on && opens(user, area)).map(([href, name, area]) => [href, name, area]);
+  return parts.filter(([, , area, , on]) => on && opens(user, area)).map(([href, name, area, short]) => [href, name, area, short]);
+}
+
+/** The staff menu: what this person's role opens, with the part they're in marked. */
+export function staffMenu(pack: Pack, user: DeskUser, path: string): MenuItem[] {
+  const at = areaOf(path);
+  const parts: Array<[string, string, Area]> = deskParts(pack, user).map(([href, , area, short]) => [href, short, area]);
+  if (opens(user, 'requests')) parts.unshift(['/desk', 'Requests', 'requests']);
+  // The money pages are inside the board room.
+  return parts.map(([href, name, area]) => [href, name, href === path ? 'page' : area === (at === 'money' ? 'board' : at) ? 'true' : '']);
 }
 
 /** For someone at a page their role doesn't open. It says what does open. */
@@ -321,9 +330,7 @@ export function desk(pack: Pack, user: DeskUser, rows: DeskRow[], show: 'open' |
         )
         .join('')}</tbody></table></div>`
     : `<p>No ${show} requests.</p>`;
-  const links = deskParts(pack, user).map(([href, name]) => `<a href="${href}">${e(name)}</a>`);
-  const more = links.length ? `<p>${links.join(' · ')}</p>` : '';
-  const body = main(`<p class="label">Staff desk · ${atDesk(user.who)}</p><h1>Requests</h1>${more}${tabs}${table}`);
+  const body = main(`<p class="label">Staff desk · ${atDesk(user.who)}</p><h1>Requests</h1>${tabs}${table}`);
   return layout(pack, 'Staff desk', '/desk', body);
 }
 

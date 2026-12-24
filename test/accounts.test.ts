@@ -119,11 +119,64 @@ test('the front of the desk goes to the one part someone opens, or lists them', 
   assert.equal((await s.as(ELLIS).get('/desk')).headers.get('location'), '/desk/reviews');
   const two = await (await withAccess(s, { forms: 'look', news: 'change' })).text('/desk');
   assert.match(two, /What you can open/);
-  assert.deepEqual(deskLinks(two).filter((l) => l !== '/desk/sign-out' && l !== '/desk'), ['/desk/forms', '/desk/news']);
+  assert.deepEqual(deskLinks(two.slice(two.indexOf('<main'))).filter((l) => l !== '/desk/sign-out' && l !== '/desk'), ['/desk/news', '/desk/forms']);
   const look = await s.as('lee.novak@example.org').get('/desk');
   assert.equal(look.status, 200);
   assert.match(await s.as('lee.novak@example.org').text('/desk/accounts'), /Your sign-in doesn&#39;t open this page|Your sign-in doesn't open this page/);
   assert.equal((await s.as('nobody@example.org').get('/desk')).status, 403);
+});
+
+/** The staff menu on a page: the names in it, with a star at the one it marks. It's there twice, for wide and narrow windows. */
+function menuOn(html: string): string[] {
+  const nav = /<nav class="main staff"[\s\S]*?<\/nav>/.exec(html)?.[0] || '';
+  const rows = [/<div class="row">([\s\S]*?)<\/div>/, /<\/summary><div>([\s\S]*?)<\/div>/].map((r) => [...(r.exec(nav)?.[1] || '').matchAll(/<a([^>]*)>([^<]*)<\/a>/g)].map((m) => m[2] + (m[1].includes('aria-current') ? '*' : '')));
+  assert.deepEqual(rows[0], rows[1]);
+  return rows[0];
+}
+
+test('every page of the desk has the staff menu, with only what the role opens', async () => {
+  const s = await site({}, true);
+  const all = ['Requests', 'Reviews', 'Board room', 'News', 'Questions', 'Forms', 'People', 'Map', 'Accounts', 'Main site'];
+  const board = s.as(BOARD);
+  for (const path of PAGES) {
+    const res = await board.get(path);
+    if (res.status !== 200 || !res.headers.get('content-type')!.startsWith('text/html')) continue;
+    const html = await res.text();
+    assert.deepEqual(menuOn(html).map((n) => n.replace('*', '')), all, path);
+    assert.equal(menuOn(html).filter((n) => n.endsWith('*')).length, 1, `${path} marks where it is`);
+    assert.doesNotMatch(html, /aria-label="Main"/, `${path} has the residents' menu too`);
+    assert.doesNotMatch(html, /class="door"/, path);
+  }
+  const marked = async (path: string) => menuOn(await board.text(path)).find((n) => n.endsWith('*'));
+  assert.equal(await marked('/desk/r/C-0002'), 'Requests*');
+  assert.equal(await marked('/desk/board/money'), 'Board room*', 'money is inside the board room');
+  assert.match(await board.text('/desk/news'), /<a href="\/desk\/news" aria-current="page">News<\/a>/);
+  assert.match(await board.text('/desk/news/new'), /<a href="\/desk\/news" aria-current="true">News<\/a>/);
+  assert.match(await board.text('/desk/news/new'), /<summary>Staff menu: News<\/summary>/);
+
+  assert.deepEqual(menuOn(await s.as(PRIYA).text('/desk')), ['Requests*', ...all.slice(1).filter((n) => n !== 'Accounts')]);
+  assert.deepEqual(menuOn(await s.as(ELLIS).text('/desk/reviews')), ['Reviews*', 'Main site']);
+  const manager = await withAccess(s, { requests: 'change' });
+  assert.deepEqual(menuOn(await manager.text('/desk')), ['Requests*', 'Main site']);
+  // Someone at a page that's closed to them still gets a way on.
+  assert.deepEqual(menuOn(await manager.text('/desk/board')), ['Requests', 'Main site']);
+  assert.deepEqual(menuOn(await (await handle(new Request(`${origin}/desk`), { ...s.env, STAFF_EMAILS: '', REQUEST_STAFF_EMAILS: MANAGER, DEV_STAFF_EMAIL: MANAGER }, pack)).text()), ['Requests*', 'Main site']);
+});
+
+test('the way in to the desk is at the foot of every public page, the same for everyone', async () => {
+  const s = await site({}, true);
+  for (const path of ['/', '/request', '/faq', '/forms', '/signin', '/no-such-page']) {
+    const html = await s.as(BOARD).text(path);
+    assert.match(html, /<footer[\s\S]*<a class="door" href="\/desk">Board and manager sign-in<\/a>[\s\S]*<\/footer>/, path);
+    assert.equal(html, await s.as('nobody@example.org').text(path), `${path} doesn't change with who is looking`);
+    assert.doesNotMatch(html, /Staff menu/, path);
+  }
+  const alone = structuredClone(pack);
+  delete alone.community.contacts.manager;
+  assert.match(await (await handle(new Request(origin), s.env, alone)).text(), /<a class="door" href="\/desk">Board sign-in<\/a>/);
+  // Someone the desk doesn't know learns nothing about it.
+  const closed = await s.as('nobody@example.org').text('/desk');
+  assert.doesNotMatch(closed, /Staff menu|\/desk\/(?!sign-out)/);
 });
 
 test("a request sent to only the board shows nowhere to a role that leaves those out", async () => {

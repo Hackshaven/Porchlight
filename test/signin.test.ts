@@ -137,6 +137,19 @@ test('the emailed code signs you in, once, and only in the browser that asked', 
   assert.equal((await call(env, '/signin', { jar: signedIn })).headers.get('location'), '/me');
 });
 
+test('someone on the board or the manager finds the staff desk from their own page, and nobody else does', async () => {
+  const { env, db, mailer } = setup();
+  assert.match(await (await call(env, '/signin')).text(), /Board and manager: <a href="\/desk">the staff desk has its own sign-in<\/a>/);
+  const button = /<a class="btn[^"]*" href="\/desk">Open the staff desk<\/a>/;
+  const home = async (email: string) => (await call(env, '/me', { jar: await signIn(env, mailer, email) })).text();
+  assert.match(await home('manager@example.org'), button, 'in the settings');
+  assert.doesNotMatch(await home('owner@example.org'), button);
+  db.exec("INSERT INTO staff_accounts (email, role, added_at, added_by) VALUES ('new@example.org', 'board', '2026-12-01T00:00:00Z', 'manager@example.org'), ('former@example.org', 'board', '2026-12-01T00:00:00Z', 'manager@example.org')");
+  db.exec("UPDATE staff_accounts SET ended_at = '2026-12-02T00:00:00Z', ended_by = 'manager@example.org' WHERE email = 'former@example.org'");
+  assert.match(await home('new@example.org'), button, 'on the Accounts page');
+  assert.doesNotMatch(await home('former@example.org'), button, 'access taken away');
+});
+
 test('the emailed link needs a button press and works once', async () => {
   const { env, mailer } = setup();
   await call(env, '/signin', { fields: { email: 'owner@example.org' } });

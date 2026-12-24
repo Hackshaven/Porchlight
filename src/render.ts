@@ -36,7 +36,9 @@ header.site a:hover,header.site a[aria-current]{text-decoration:underline;text-u
 nav.main{order:3;flex-basis:100%;display:flex;flex-wrap:wrap;gap:0 28px;margin-top:12px;padding:2px 0;border-top:1px solid rgba(255,255,255,.14);font-size:15px}
 nav.main a{display:inline-flex;align-items:center;min-height:44px}
 header.site a.pill{order:2}
-@media (max-width:820px){header.site .wrap{gap:8px 16px}nav.main{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;gap:0 18px;margin-top:4px}}
+nav.staff .row{display:contents}nav.staff .away{margin-left:auto}nav.staff details{display:none}
+@media (max-width:820px){header.site .wrap{gap:8px 16px}nav.main{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;gap:0 18px;margin-top:4px}nav.staff .row{display:none}nav.staff details{display:block;width:100%}nav.staff summary{color:inherit;font-size:16px}
+nav.staff details div{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;padding-bottom:8px}nav.staff .away{margin:0}}
 header.site a.pill,.hero a.pill{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--tint);border-radius:999px;font-weight:400;font-size:15px}
 .hero{position:relative;overflow:hidden;background:var(--header);color:var(--on-brand);padding:48px 0 150px}
 .hero.plain{padding-bottom:64px}
@@ -100,6 +102,7 @@ footer.site{background:var(--brand);color:var(--tint);padding:28px 0;font-size:1
 footer.site a{color:var(--on-brand)}
 footer.site .wrap{display:flex;flex-wrap:wrap;gap:8px 32px;justify-content:space-between}
 footer.site p{margin:0 0 8px;max-width:760px}
+footer.site .door{display:inline-flex;align-items:center;min-height:44px;font-weight:700}
 mark{background:var(--warm);color:inherit}
 form.stack{display:grid;gap:18px;max-width:720px}
 form.stack label{display:block;font-weight:700;margin-bottom:6px}
@@ -279,6 +282,25 @@ function scrollableTables(body: string): string {
   });
 }
 
+const MENU = /<nav class="main"[\s\S]*?<\/nav>/;
+
+/** An address, its name in the menu, and whether the page is there or somewhere under it. */
+export type MenuItem = [href: string, name: string, here: 'page' | 'true' | ''];
+
+/**
+ * Gives a page of the staff desk the staff menu in place of the residents' one. The two share names such
+ * as "Forms" that lead to different pages, so only one shows at a time. A phone gets it folded, in one
+ * line that says where they are, because a row of this many would run off its side.
+ */
+export function withStaffMenu(html: string, items: MenuItem[]): string {
+  const links = [...items.map(([href, name, here]) => `<a href="${e(href)}"${here ? ` aria-current="${here}"` : ''}>${e(name)}</a>`), '<a class="away" href="/">Main site</a>'].join('');
+  const now = items.find(([, , here]) => here)?.[1];
+  return html.replace(MENU, () => `<nav class="main staff" aria-label="Staff desk"><div class="row">${links}</div><details><summary>Staff menu${now ? `: ${e(now)}` : ''}</summary><div>${links}</div></details></nav>`);
+}
+
+/** What the way in to the staff desk is called, for a community with or without a manager. */
+export const staffDoor = (pack: Pack): string => (pack.community.contacts.manager ? 'Board and manager' : 'Board');
+
 export function layout(pack: Pack, title: string, path: string, body: string, head?: PageHead, style = ''): string {
   const c = pack.community;
   const nav: Array<[string, string]> = [['/', 'Home'], ['/request', 'Send a request']];
@@ -322,7 +344,7 @@ ${icons}${fonts}
 <a class="skip" href="#content">Skip to content</a>
 <header class="site"><div class="wrap"><a class="brandname" href="/">${logo}<span>${e(c.name)}</span></a><nav class="main" aria-label="Main">${navHtml}</nav>${portalPill}${homePill}</div></header>
 ${head ? pageHead(pack, head) : ''}${scrollableTables(body)}
-${pack.theme.art?.footer ? picture(pack, pack.theme.art.footer.file, '', 'class="footer-sky" loading="lazy"') : ''}<footer class="site"><div class="wrap"><p>${e(c.disclaimer)}${portal}</p>${contact}<p>Runs on <a href="${SOURCE_URL}">Porchlight</a>${path.startsWith('/desk') && pack.version ? ` ${e(pack.version)}` : ''}, open-source software for neighborhood associations.</p></div></footer>
+${pack.theme.art?.footer ? picture(pack, pack.theme.art.footer.file, '', 'class="footer-sky" loading="lazy"') : ''}<footer class="site"><div class="wrap"><p>${e(c.disclaimer)}${portal}</p>${contact}<p>Runs on <a href="${SOURCE_URL}">Porchlight</a>${path.startsWith('/desk') && pack.version ? ` ${e(pack.version)}` : ''}, open-source software for neighborhood associations.</p>${path.startsWith('/desk') ? '' : `<p><a class="door" href="/desk">${staffDoor(pack)} sign-in</a></p>`}</div></footer>
 </body>
 </html>`;
 }
