@@ -88,7 +88,7 @@ test('a request form asks its own questions and becomes a request with a number,
   assert.match(row.body, /Describe the change\nA cedar fence\nwith one gate\./, 'the plain words are there for anything that reads requests');
   const desk = await call(env, '/desk/r/A-0001');
   assert.match(desk.body, /Four feet, cedar/);
-  assert.match(desk.body, /Application is complete/, 'the decision clock still starts on the desk');
+  assert.match(desk.body, /href="\/desk\/reviews\/A-0001"/, 'its review starts from the desk');
 });
 
 test('a request form takes files where its question asks for them, and prints as a paper form', async () => {

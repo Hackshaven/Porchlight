@@ -4,7 +4,7 @@
 
 import type { Database, Statement } from './db.ts';
 import type { Pack } from './types.ts';
-import { dueDate, showDate, today } from './clocks.ts';
+import { dayOf, dueDate, isDay, showDate, today } from './clocks.ts';
 
 export const KINDS = {
   maintenance: { prefix: 'M', label: 'Something needs fixing' },
@@ -253,32 +253,52 @@ export async function openedEventId(db: Database, id: string): Promise<number | 
 }
 
 export type StaffAction =
-  | { action: 'reply'; text: string }
+  /** `status`: what the request becomes with this reply, such as "waiting" when it asks for something. */
+  | { action: 'reply'; text: string; status?: Status }
   | { action: 'note'; text: string }
   | { action: 'status'; status: Status }
-  | { action: 'start-clock' }
+  /** `on`: the day the last missing piece came in, when that wasn't today. */
+  | { action: 'start-clock'; on?: string }
   | { action: 'stop-clock'; clockId: number }
   | { action: 'board-only' }
   | { action: 'share' };
 
 const GONE = 'That request no longer exists.';
 
+/** Something else that has to be true of the request when the action is saved: SQL for its row in `requests`, and what to say when it isn't. */
+export interface Condition {
+  sql: string;
+  /** For the question marks in `sql`. */
+  values?: unknown[];
+  otherwise: string;
+}
+
+/** The clock for deciding an architectural request. It runs from a complete application. */
+export const DECISION_CLOCK = 'architectural-decision';
+
 /**
  * Applies one staff action and records who did it. Returns a problem to show, or null.
  * `requestsOnly`: the sign-in opens requests and nothing else, so it can't change one kept to the board.
  */
-export async function applyStaffAction(db: Database, pack: Pack, id: string, actor: string, a: StaffAction, now = new Date(), requestsOnly = false): Promise<string | null> {
+export async function applyStaffAction(db: Database, pack: Pack, id: string, actor: string, a: StaffAction, now = new Date(), requestsOnly = false, only?: Condition): Promise<string | null> {
   const req = await findById(db, id, requestsOnly);
   if (!req) return GONE;
   const at = stamp(now);
   // Every statement looks for the request again. If the board kept it to itself since the line above, nothing is saved.
-  const its = `FROM requests WHERE id = ?${requestsOnly ? ' AND board_only IS NULL' : ''}`;
+  const its = `FROM requests WHERE id = ?${requestsOnly ? ' AND board_only IS NULL' : ''}${only ? ` AND ${only.sql}` : ''}`;
+  // What `its` needs. It comes last in every statement.
+  const itself = [id, ...(only?.values ?? [])];
   const event = (kind: EventRow['kind'], isPublic: boolean, detail: string) =>
-    db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) SELECT id, ?, ?, ?, ?, ? ${its}`).bind(at, actor, kind, isPublic ? 1 : 0, detail, id);
-  const audit = (action: string) => db.prepare(`INSERT INTO audit_log (at, actor, action, target) SELECT ?, ?, ?, id ${its}`).bind(at, actor, action, id);
-  const touch = db.prepare(`UPDATE requests SET updated_at = ? WHERE id IN (SELECT id ${its}) RETURNING id`).bind(at, id);
+    db.prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) SELECT id, ?, ?, ?, ?, ? ${its}`).bind(at, actor, kind, isPublic ? 1 : 0, detail, ...itself);
+  const audit = (action: string) => db.prepare(`INSERT INTO audit_log (at, actor, action, target) SELECT ?, ?, ?, id ${its}`).bind(at, actor, action, ...itself);
+  const touch = db.prepare(`UPDATE requests SET updated_at = ? WHERE id IN (SELECT id ${its}) RETURNING id`).bind(at, ...itself);
   /** Saves them together. The first one gives the request's id back if it was still there. */
-  const save = async (...statements: Statement[]) => ((await db.batch(statements))[0].results.length ? null : GONE);
+  const save = async (...statements: Statement[]) => ((await db.batch(statements))[0].results.length ? null : only?.otherwise ?? GONE);
+  const move = (status: Status): Statement[] => [
+    db.prepare(`UPDATE requests SET status = ?, updated_at = ?, closed_at = ? WHERE id IN (SELECT id ${its}) RETURNING id`).bind(status, at, status === 'closed' ? at : null, ...itself),
+    event('status', true, status),
+    audit(`status:${status}`),
+  ];
 
   switch (a.action) {
     case 'reply':
@@ -286,32 +306,33 @@ export async function applyStaffAction(db: Database, pack: Pack, id: string, act
       const text = a.text.trim();
       if (!text) return 'Write something first.';
       if (text.length > 5000) return 'Keep it under 5,000 characters.';
-      return save(touch, event(a.action, a.action === 'reply', text), audit(a.action));
+      const then = a.action === 'reply' && a.status && a.status !== req.status ? move(a.status) : [];
+      return save(touch, event(a.action, a.action === 'reply', text), audit(a.action), ...then);
     }
     case 'status': {
       if (!(a.status in STATUSES)) return 'Pick a status from the list.';
       if (a.status === req.status) return null;
-      return save(
-        db.prepare(`UPDATE requests SET status = ?, updated_at = ?, closed_at = ? WHERE id IN (SELECT id ${its}) RETURNING id`).bind(a.status, at, a.status === 'closed' ? at : null, id),
-        event('status', true, a.status),
-        audit(`status:${a.status}`),
-      );
+      return save(...move(a.status));
     }
     case 'start-clock': {
       // The architectural decision clock starts when the application is complete, which only staff can say.
       const days = pack.community.clocks?.architecturalDecisionDays;
       if (req.kind !== 'architectural' || !days) return 'Only architectural requests have a decision clock.';
-      const running = (await clocksFor(db, id)).some((c) => c.rule_id === 'architectural-decision' && !c.stopped_on);
+      const running = (await clocksFor(db, id)).some((c) => c.rule_id === DECISION_CLOCK && !c.stopped_on);
       if (running) return 'The decision clock is already running.';
-      const start = today(timeZoneOf(pack), now);
+      const day = today(timeZoneOf(pack), now);
+      const start = a.on ?? day;
+      if (!isDay(start) || start > day || start < dayOf(timeZoneOf(pack), req.created_at)) return 'Pick a day between the day the request came in and today.';
       const due = dueDate(start, days, 'calendar');
       return save(
         touch,
         db
           .prepare(`INSERT INTO clocks (request_id, rule_id, label, citation, started_on, due_on) SELECT id, ?, ?, ?, ?, ? ${its}`)
-          .bind('architectural-decision', 'Architectural decision', `${days} days from a complete application`, start, due, id),
-        event('clock', true, `Application marked complete. Decision due by ${showDate(due)}.`),
+          .bind(DECISION_CLOCK, 'Architectural decision', `${days} days from a complete application`, start, due, ...itself),
+        event('clock', true, `${start === day ? 'Application marked complete.' : `Application complete as of ${showDate(start)}.`} Decision due by ${showDate(due)}.`),
         audit('clock:start'),
+        // A complete application isn't waiting for its sender any more.
+        ...(req.status === 'new' || req.status === 'waiting' ? move('reviewing') : []),
       );
     }
     case 'stop-clock': {
@@ -319,7 +340,7 @@ export async function applyStaffAction(db: Database, pack: Pack, id: string, act
       if (!clock) return 'That clock is not running.';
       return save(
         touch,
-        db.prepare(`UPDATE clocks SET stopped_on = ? WHERE id = ? AND request_id IN (SELECT id ${its})`).bind(today(timeZoneOf(pack), now), clock.id, id),
+        db.prepare(`UPDATE clocks SET stopped_on = ? WHERE id = ? AND request_id IN (SELECT id ${its})`).bind(today(timeZoneOf(pack), now), clock.id, ...itself),
         event('clock', false, `${clock.label} clock stopped.`),
         audit('clock:stop'),
       );

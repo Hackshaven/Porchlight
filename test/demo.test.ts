@@ -102,8 +102,12 @@ test('the desk starts with the made-up requests, with deadlines ahead', async ()
 test("a visitor's changes show on both sides and stay out of everyone else's demo", async () => {
   const { env } = setup();
   const v = visitor(env);
-  const first = await v.go('/desk/r/A-0002', { action: 'start-clock' });
+  // Two drawings are marked missing, so the clock can't start until they're in.
+  const missing = { 'c-roof-layout': 'yes', 'was-roof-layout': 'no|', 'c-attachment': 'yes', 'was-attachment': 'no|' };
+  const first = await v.go('/desk/reviews/A-0002', { action: 'checks', list: 'complete', ...missing });
   assert.equal(first.status, 303, first.body);
+  const started = await v.go('/desk/r/A-0002', { action: 'start-clock' });
+  assert.equal(started.status, 303, started.body);
   assert.ok(v.jar.has('__Host-demo'));
   await v.go('/desk/r/A-0002', { action: 'reply', text: 'The drawings are in.' });
   const desk = await v.go('/desk/r/A-0002');
@@ -337,6 +341,27 @@ test('the sample money pages have something to show', async () => {
     assert.match((await go('/desk/board/money/accounts')).body, /Within the \$250,000 limit/);
   } finally {
     mock.timers.reset();
+  }
+});
+
+test('the sample disclosures and records requests fit the time of year', async () => {
+  for (const [now, title, says] of [
+    ['2027-01-20T18:00:00Z', '2027 disclosures', /Same as last year[\s\S]*Not yet\. Once they have them/],
+    ['2027-07-20T18:00:00Z', '2027 disclosures', /Given to owners<\/span><strong>February 21, 2027/],
+  ] as const) {
+    mock.timers.enable({ apis: ['Date'], now: new Date(now) });
+    try {
+      const { go } = visitor(setup().env);
+      const page = await go('/desk/board/records');
+      assert.match(page.body, new RegExp(`<h1>${title}</h1>`));
+      assert.match(page.body, says);
+      const requests = await go('/desk/board/records/requests?year=2027');
+      assert.match(requests.body, /The contract with the manager[\s\S]*2027 in numbers/);
+      assert.match((await go('/desk/board')).body, /Answer an owner who asked to see records/);
+      assert.match((await go('/desk/board/records/requests/2')).body, /Two bids for the second half of the work/);
+    } finally {
+      mock.timers.reset();
+    }
   }
 });
 

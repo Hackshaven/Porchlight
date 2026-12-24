@@ -13,10 +13,11 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 | `pages/*.md` | no | Custom pages listed in `community.json` |
 | `library.json` | no | Public documents for the Documents page and its cited search (text goes to the records database, see below) |
 | `forms.json` | no | Forms people fill in online, such as an exterior change request, an RSVP or a poll (see [forms.md](forms.md)) |
+| `reviews.json` | no | Turns on the review screen for architectural requests: what an application needs, the rules to check for each kind of change, and what every decision letter says (see [reviews.md](reviews.md)) |
 | `logo.svg` | no | Square mark shown beside the name in the header (served at `/logo.svg`) |
 | `hero.svg` | no | Wide artwork along the bottom of the home page banner (served at `/hero.svg`) |
 | `art/` | no | Pictures named in `theme.json`, `maintenance.json`, `timeline.json`, `community.json` or a custom page (see [Pictures](#pictures)) |
-| `board.json` | no | Turns on the board room on the staff desk, with the columns of the board's project tracker and calendar (see [board.md](board.md)) and when the manager's reports are expected, which also turns on the money pages (see [reports.md](reports.md) and [money.md](money.md)) |
+| `board.json` | no | Turns on the board room on the staff desk, with the columns of the board's project tracker and calendar (see [board.md](board.md)) and when the manager's reports are expected, which also turns on the money pages (see [reports.md](reports.md) and [money.md](money.md)). It can also turn on the yearly disclosures and the records request log (see [records.md](records.md)) |
 | `weather.json` | no | The community's location and snow agreements. Puts snow and hail days on the board calendar and adds a climate page, both filled from public records (see [climate.md](climate.md)). Needs `board.json` |
 | `map/` | no | A 3D map of the community's land, homes, trees and more, with layers that can be for everyone, residents or the board (see [map.md](map.md)) |
 
@@ -53,7 +54,7 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 
 `signIn` is optional. It turns on resident sign-in by emailed code and the "Your home" page (`/me`), and adds a **Your home** link to the header. `{}` is enough; `intro` replaces the first paragraph of the sign-in page (400 characters at most). It needs the records database and an email binding; see [signin.md](signin.md).
 
-`lawPack` names a folder under `packs/law/`, which supplies legal clocks such as records-request deadlines.
+`lawPack` names a folder under `packs/law/`, which supplies legal clocks such as records-request deadlines, and what owners have to get each year ([records.md](records.md#law-packs)).
 
 ## theme.json
 

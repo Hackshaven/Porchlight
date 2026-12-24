@@ -148,5 +148,33 @@
       ],
       "source": "Maple Commons collection policy, section 4"
     }
+  },
+  "records": {
+    "sources": {
+      "disclosures": "Bylaws 8.2",
+      "requests": "Bylaws 8.3"
+    },
+    "items": [
+      {
+        "id": "rules",
+        "library": [
+          "rules"
+        ]
+      },
+      {
+        "id": "declaration",
+        "group": "Governing documents",
+        "label": "The declaration of covenants",
+        "about": "The law leaves it out. The bylaws add it.",
+        "citation": "Bylaws 8.2",
+        "standing": true,
+        "library": [
+          "declaration"
+        ]
+      }
+    ],
+    "leaveOut": [
+      "reserve-study"
+    ]
   }
 }

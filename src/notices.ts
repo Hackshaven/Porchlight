@@ -135,8 +135,9 @@ async function sentLastHour(db: Database, now: Date, kind: NoticeKind): Promise<
   return row?.n ?? 0;
 }
 
-/** Sends one email to each address and logs each try. Never throws: an email must not break the request. */
-async function deliver(db: Database, n: Notices, requestId: string, kind: NoticeKind, to: string[], mail: { subject: string; text: string; html: string }): Promise<void> {
+/** Sends one email to each address and logs each try. True when every one went out. Never throws: an email must not break the request. */
+async function deliver(db: Database, n: Notices, requestId: string, kind: NoticeKind, to: string[], mail: { subject: string; text: string; html: string }): Promise<boolean> {
+  let all = true;
   for (const address of to) {
     const now = new Date();
     let ok = 0;
@@ -150,6 +151,7 @@ async function deliver(db: Database, n: Notices, requestId: string, kind: Notice
     } catch (err) {
       error = errorCode(err);
     }
+    if (!ok) all = false;
     try {
       await db.prepare('INSERT INTO email_log (at, request_id, kind, ok, error) VALUES (?, ?, ?, ?, ?)').bind(stamp(now), requestId, kind, ok, error).run();
     } catch {
@@ -158,6 +160,7 @@ async function deliver(db: Database, n: Notices, requestId: string, kind: Notice
     // Never the address or the text.
     console.log(JSON.stringify({ event: 'notice', kind, ok: Boolean(ok), ...(error ? { error } : {}) }));
   }
+  return all;
 }
 
 /**
@@ -228,18 +231,20 @@ export async function noticeRequesterMessage(db: Database, n: Notices, req: Requ
   await deliver(db, n, req.id, 'staff-message', staff, mail);
 }
 
-export type Change = { kind: 'reply'; text: string } | { kind: 'status'; status: Status } | { kind: 'clock' };
+export type Change = { kind: 'reply'; text: string } | { kind: 'decision'; text: string } | { kind: 'status'; status: Status } | { kind: 'clock' };
 
-/** Staff replied, changed the status or started the decision clock: tell the sender. */
-export async function noticeUpdate(db: Database, n: Notices, requestId: string, change: Change): Promise<void> {
-  if (!n.requester) return;
+/** Staff replied, sent a decision, changed the status or started the decision clock: tell the sender. Says whether the email went out, or null when there was none to send. */
+export async function noticeUpdate(db: Database, n: Notices, requestId: string, change: Change): Promise<boolean | null> {
+  if (!n.requester) return null;
   const req = await db.prepare('SELECT * FROM requests WHERE id = ?').bind(requestId).first<RequestRow>();
-  if (!req) return;
+  if (!req) return null;
   const to = await requesterAddress(db, req);
-  if (!to) return;
+  if (!to) return null;
   const blocks: Block[] = [];
   if (change.kind === 'reply') {
     blocks.push(`${n.site} replied to your request ${req.id}:`, { quote: change.text });
+  } else if (change.kind === 'decision') {
+    blocks.push(`There is a decision on your request ${req.id}:`, { quote: change.text });
   } else if (change.kind === 'status') {
     blocks.push(`Your request ${req.id} is now: ${STATUSES[change.status]}.`);
   } else {
@@ -247,7 +252,7 @@ export async function noticeUpdate(db: Database, n: Notices, requestId: string, 
       .prepare(`SELECT due_on FROM clocks WHERE request_id = ? AND rule_id = 'architectural-decision' AND stopped_on IS NULL ORDER BY id DESC LIMIT 1`)
       .bind(req.id)
       .first<{ due_on: string }>();
-    if (!clock) return;
+    if (!clock) return null;
     blocks.push(`Your application ${req.id} is complete. The decision is due by ${showDate(clock.due_on)}.`);
   }
   blocks.push(
@@ -256,8 +261,8 @@ export async function noticeUpdate(db: Database, n: Notices, requestId: string, 
       : 'To see the whole request or answer, open the private link from your first email about it.',
     noReplies,
   );
-  const subject = change.kind === 'status' && change.status === 'closed' ? `Your request ${req.id} is closed` : `Update on your request ${req.id}`;
-  await deliver(db, n, req.id, 'update', [to], compose(n, subject, blocks));
+  const subject = change.kind === 'decision' ? `The decision on your request ${req.id}` : change.kind === 'status' && change.status === 'closed' ? `Your request ${req.id} is closed` : `Update on your request ${req.id}`;
+  return deliver(db, n, req.id, 'update', [to], compose(n, subject, blocks));
 }
 
 export interface EmailLogRow {

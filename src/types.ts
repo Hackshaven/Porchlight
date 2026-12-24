@@ -266,6 +266,84 @@ export interface LawPack {
   asOf: string;
   clocks: LawClock[];
   notes?: string[];
+  /** What the law keeps an association from refusing, from limits.json. Shown on the review screen (docs/reviews.md). */
+  limits?: LawLimit[];
+  /** The day the limits were last checked at the source. */
+  limitsChecked?: string;
+  /** What owners have to be given each year (records.json). */
+  disclosures?: DisclosureRules;
+  /** What an owner who asks for records can see, and what stays back (records.json). */
+  requests?: RecordsRequestRules;
+}
+
+/** One limit in a law pack, in plain words, with where to read it. */
+export interface LawLimit {
+  /** What it's about, such as "ev". A community's reviews.json says which kinds of change that is. "any" is for every request. */
+  topic: string;
+  label: string;
+  text: string;
+  citation: string;
+  url: string;
+}
+
+/** One thing owners have to be given each year. */
+export interface DisclosureItem {
+  id: string;
+  /** The heading it goes under. */
+  group: string;
+  /** {this} and {last} turn into the fiscal year that has started and the one before it. */
+  label: string;
+  about?: string;
+  /** The rule that asks for it. */
+  citation?: string;
+  /** Where to read that rule, when it isn't on the page of the whole list's. */
+  link?: string;
+  /** Rarely changes from one year to the next, so last year's can be used again with one press. */
+  standing?: boolean;
+  /** The part of the board room that helps with it. */
+  from?: (typeof DISCLOSURE_FROM)[number];
+  /** Documents in library.json that are it. */
+  library?: string[];
+}
+export const DISCLOSURE_FROM = ['budget', 'insurance', 'minutes'] as const;
+
+/** A way of giving it all to owners. `tell` is for one where owners have to be told where to look. */
+export interface DisclosureWay {
+  id: string;
+  label: string;
+  about?: string;
+  tell?: boolean;
+}
+
+export interface DisclosureRules {
+  /** Calendar days after the end of a fiscal year. */
+  days: number;
+  citation: string;
+  link?: string;
+  about?: string;
+  items: DisclosureItem[];
+  ways: DisclosureWay[];
+}
+
+/** A reason to hold records back. `citation` is the part of the law's section. */
+export interface HoldReason {
+  id: string;
+  label: string;
+  /** A shorter label, for lists. */
+  short?: string;
+  citation?: string;
+}
+
+/** The deadline is the law pack's clock "records-request". */
+export interface RecordsRequestRules {
+  citation: string;
+  link?: string;
+  rules?: string[];
+  /** What follows when a request that came by certified mail goes unanswered this many calendar days. */
+  certified?: { days: number; text: string };
+  /** What the association may hold back, and what it has to. */
+  may?: HoldReason[];
+  must?: HoldReason[];
 }
 
 /** What a library document is, for grouping on the Documents page. */
@@ -356,6 +434,22 @@ export interface NamedVotes {
   source: string;
 }
 
+/** The community's own changes to what the law pack asks for. An empty group takes the law pack's lists as they are. */
+export interface BoardRecordsPack {
+  /** The first day of the fiscal year, as "MM-DD". Default: "01-01". */
+  yearStarts?: string;
+  /** Calendar days after the end of a fiscal year, when the community's own rule is shorter or the law pack has none. */
+  days?: number;
+  /** Where the community's own documents say the same, or more. */
+  sources?: { disclosures?: string; requests?: string };
+  /** Things to add. One with a law pack item's id changes that item. */
+  items?: Array<Partial<DisclosureItem> & { id: string }>;
+  /** Law pack items that don't apply here. */
+  leaveOut?: string[];
+  /** Takes the place of the law pack's list. */
+  ways?: DisclosureWay[];
+}
+
 export interface BoardPack {
   /** Shows this note, with a feedback box, at the top of every board page while the board tries it out. */
   prototype?: string;
@@ -379,6 +473,8 @@ export interface BoardPack {
     /** Decisions the minutes have to record with each director's vote by name (docs/minutes.md). */
     namedVotes?: NamedVotes;
   };
+  /** What owners get each year, and their requests to see records (docs/records.md). Without it those pages are off. */
+  records?: BoardRecordsPack;
   /** Ideas that aren't built yet, each shown with a way to say whether it would help. */
   coming?: Array<{ id: string; title: string; text: string }>;
 }
@@ -492,10 +588,46 @@ export interface FormsPack {
   forms: FormDef[];
 }
 
+/** One line of a reviewer's checklist. */
+export interface ReviewItem {
+  id: string;
+  /** What to check, as something that's true or not: "It's no taller than five feet". */
+  label: string;
+  hint?: string;
+  /** The kinds of change it's for: answers from the request form's subject question. Leave out for every request. */
+  for?: string[];
+  /** The kinds of home it's for, by home type id. Leave out for all. */
+  homes?: string[];
+  /** Where the rule is written. */
+  source?: { label: string; href?: string };
+  /** A question on the request form whose answer helps with this. It's shown beside the line. */
+  field?: string;
+}
+
+/** reviews.json: the review screen for architectural requests. */
+export interface ReviewsPack {
+  /** Who decides, as a letter names them: "the Architectural Committee". */
+  reviewer: string;
+  /** What a reviewer should know first. May hold links. */
+  note?: string;
+  /** How a decision is made: the vote it takes, and what an email vote needs. May hold links. */
+  voting?: string;
+  /** What a complete application has. */
+  complete: ReviewItem[];
+  /** What the rules ask of the change itself. */
+  rules: ReviewItem[];
+  /** Which kinds of change each topic in the law pack's limits is about. */
+  law?: Record<string, string[]>;
+  /** Paragraphs for the end of a decision letter. May hold links. */
+  letter?: { approved?: string; denied?: string };
+}
+
 export interface Pack {
   community: Community;
   /** The community's forms, when the pack has a forms.json (docs/forms.md). */
   forms?: FormDef[];
+  /** The architectural review screen, when the pack has a reviews.json (docs/reviews.md). */
+  reviews?: ReviewsPack;
   /** The board room, when the pack has a board.json. */
   board?: BoardPack;
   /** Weather in the board room, when the pack has a weather.json. */

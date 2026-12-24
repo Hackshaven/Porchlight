@@ -1,7 +1,8 @@
-import { CLIMATE_SECTIONS, FIELD_TYPES, LIBRARY_KINDS, SPOTS, TEXT_FROM, type BoardPack, type FieldType, type FormDef, type FormField, type LibraryManifest, type OnlyWhen, type Pack, type WeatherPack, type Who } from './types.ts';
+import { CLIMATE_SECTIONS, DISCLOSURE_FROM, FIELD_TYPES, LIBRARY_KINDS, SPOTS, TEXT_FROM, type BoardPack, type DisclosureItem, type DisclosureWay, type FieldType, type FormDef, type FormField, type HoldReason, type LibraryManifest, type OnlyWhen, type Pack, type RecordsRequestRules, type WeatherPack, type Who } from './types.ts';
 import { ABOUT_KEYS, FORM_MAX, perHome } from './forms.ts';
 import { readAnswerFile } from './answers.ts';
 import { pagePictures } from './art.ts';
+import { isDay } from './clocks.ts';
 import { KINDS } from './requests.ts';
 
 const WHO: Who[] = ['association', 'owner', 'shared', 'ask'];
@@ -182,17 +183,109 @@ export function validatePack(pack: Pack): string[] {
   }
 
   if (pack.board) errors.push(...boardProblems(pack.board));
+  if (pack.board?.records !== undefined) errors.push(...recordsProblems(pack));
   if (pack.weather) {
     errors.push(...weatherProblems(pack.weather));
     if (!pack.board) errors.push('weather.json shows in the board room, so the pack needs a board.json too');
   }
   if (pack.forms !== undefined) errors.push(...formProblems(pack));
 
+  if (pack.reviews !== undefined) errors.push(...reviewProblems(pack));
+
   if (pack.law) {
+    for (const l of pack.law.limits || []) {
+      if (!str(l?.topic) || !str(l.label) || !str(l.text) || !str(l.citation) || !/^https:\/\//.test(String(l.url))) errors.push(`law limit "${l?.label}" needs a topic, a label, text, a citation and an https url`);
+    }
     for (const clock of pack.law.clocks || []) {
       if (!(clock.days > 0) || !str(clock.citation)) errors.push(`law clock "${clock.id}" needs days and a citation`);
     }
+    const { disclosures, requests } = pack.law;
+    if (disclosures) {
+      if (!wholeDays(disclosures.days) || !str(disclosures.citation)) errors.push('the law pack\'s disclosures need days and a citation');
+      if (disclosures.about !== undefined && !str(disclosures.about)) errors.push('law disclosures: about must be text');
+      errors.push(...itemProblems('law disclosures', disclosures.items, []), ...wayProblems('law disclosures', disclosures.ways));
+    }
+    if (requests) errors.push(...requestProblems(requests));
+    for (const link of [disclosures?.link, requests?.link]) if (link !== undefined && !/^https:\/\//.test(String(link))) errors.push(`law link "${link}" must start with https://`);
   }
+  return errors;
+}
+
+const wholeDays = (n: unknown): boolean => Number.isInteger(n) && Number(n) > 0 && Number(n) <= 366;
+
+/** Checks a list of things owners get each year. One whose id is in `known` changes that item, so it can leave things out. */
+function itemProblems(where: string, items: unknown, known: string[]): string[] {
+  if (!Array.isArray(items) || items.length > 80) return [`${where}: items must be a list of up to 80`];
+  const errors: string[] = [];
+  const seen = new Set<string>();
+  for (const i of items as Array<Partial<DisclosureItem> | null>) {
+    if (!i || !str(i.id) || !SLUG.test(i.id)) {
+      errors.push(`${where}: "${i?.id}" needs an id of lower case letters, digits and dashes`);
+      continue;
+    }
+    const bad = (text: string) => errors.push(`${where}: "${i.id}" ${text}`);
+    if (seen.has(i.id)) bad('is listed twice');
+    seen.add(i.id);
+    for (const [key, max] of [['label', 160], ['group', 60]] as const) {
+      if (i[key] === undefined && known.includes(i.id)) continue;
+      if (!str(i[key]) || i[key].length > max) bad(`needs a ${key} of ${max} characters or fewer`);
+    }
+    for (const [, word] of String(i.label || '').matchAll(/\{([^}]*)\}/g)) if (word !== 'this' && word !== 'last') bad(`has {${word}} in its label. Only {this} and {last} turn into years`);
+    if (i.about !== undefined && (!str(i.about) || i.about.length > 400)) bad('needs an about of 400 characters or fewer, or none');
+    if (i.citation !== undefined && (!str(i.citation) || i.citation.length > 160)) bad('needs a citation of 160 characters or fewer, or none');
+    if (i.link !== undefined && !/^https:\/\//.test(String(i.link))) bad('link must start with https://');
+    if (i.standing !== undefined && typeof i.standing !== 'boolean') bad('standing must be true or false');
+    if (i.from !== undefined && !DISCLOSURE_FROM.includes(i.from)) bad(`from must be ${DISCLOSURE_FROM.join(', ')}`);
+    if (i.library !== undefined && (!Array.isArray(i.library) || !i.library.every(str))) bad('library must be a list of document ids');
+  }
+  return errors;
+}
+
+function wayProblems(where: string, ways: unknown): string[] {
+  if (!Array.isArray(ways) || ways.length > 8) return [`${where}: ways must be a list of up to 8`];
+  const errors = (ways as Array<DisclosureWay | null>).filter((w) => !w || !str(w.id) || !SLUG.test(w.id) || !str(w.label) || w.label.length > 120 || (w.about !== undefined && !str(w.about))).map((w) => `${where}: way "${w?.id}" needs an id and a label of 120 characters or fewer`);
+  for (const w of ways as Array<DisclosureWay | null>) if (w?.tell !== undefined && typeof w.tell !== 'boolean') errors.push(`${where}: way "${w.id}" tell must be true or false`);
+  if (new Set((ways as DisclosureWay[]).map((w) => w?.id)).size < ways.length) errors.push(`${where}: two ways have the same id`);
+  return errors;
+}
+
+/** Checks a law pack's rules for answering records requests. */
+function requestProblems(r: RecordsRequestRules): string[] {
+  const errors: string[] = [];
+  if (!str(r.citation)) errors.push("the law pack's rules for records requests need a citation");
+  if (r.rules !== undefined && (!Array.isArray(r.rules) || !r.rules.every(str))) errors.push('law records requests: rules must be a list of sentences');
+  if (r.certified !== undefined && (!isGroup(r.certified) || !wholeDays(r.certified.days) || !str(r.certified.text))) errors.push('law records requests: certified needs days and a text');
+  const seen = new Set<string>();
+  for (const key of ['may', 'must'] as const) {
+    const reasons: unknown = r[key] ?? [];
+    if (!Array.isArray(reasons)) errors.push(`law records requests: ${key} must be a list of reasons`);
+    else for (const x of reasons as Array<Partial<HoldReason> | null>) {
+      if (!x || !str(x.id) || !SLUG.test(x.id) || !str(x.label) || [x.short, x.citation].some((t) => t !== undefined && !str(t))) errors.push(`law records request reason "${x?.id}" needs an id and a label, and any short label or citation has to be text`);
+      else if (seen.has(x.id)) errors.push(`law records request reason "${x.id}" is listed twice`);
+      else seen.add(x.id);
+    }
+  }
+  return errors;
+}
+
+/** Checks board.records against the law pack's lists. */
+export function recordsProblems(pack: Pack): string[] {
+  const own = pack.board!.records!;
+  if (!isGroup(own)) return ['board.records must be a group of settings, such as {}'];
+  const errors: string[] = [];
+  const law = pack.law?.disclosures;
+  // A mistake in the law pack's own list is named where that list is checked.
+  const known = (Array.isArray(law?.items) ? law.items : []).map((i) => i?.id).filter(str);
+  if (own.yearStarts !== undefined && !isDay(`2027-${own.yearStarts}`)) errors.push('board.records.yearStarts must be a month and day such as "07-01"');
+  if (own.days !== undefined && !wholeDays(own.days)) errors.push('board.records.days must be a number of days');
+  if (own.sources !== undefined && (!isGroup(own.sources) || !Object.entries(own.sources).every(([k, v]) => (k === 'disclosures' || k === 'requests') && str(v) && v.length <= 160))) errors.push('board.records.sources can have "disclosures" and "requests", each 160 characters or fewer');
+  if (own.items !== undefined) errors.push(...itemProblems('board.records', own.items, known));
+  if (own.ways !== undefined) errors.push(...wayProblems('board.records', own.ways));
+  if (own.leaveOut !== undefined) {
+    if (!Array.isArray(own.leaveOut)) errors.push('board.records.leaveOut must be a list of ids');
+    else for (const id of own.leaveOut) if (!known.includes(id)) errors.push(`board.records.leaveOut: "${id}" isn't in the law pack's list`);
+  }
+  if (own.items?.length && !own.days && !law) errors.push('board.records needs days, the time after a fiscal year ends to give these to owners');
   return errors;
 }
 
@@ -360,6 +453,62 @@ export function formProblems(pack: Pack): string[] {
       continue;
     }
     fieldProblems(f, bad, { parts: Boolean(pack.maintenance?.parts?.length), photos: Boolean(pack.map?.manifest.flat) });
+  }
+  return errors;
+}
+
+/** Checks reviews.json. */
+export function reviewProblems(pack: Pack): string[] {
+  const r = pack.reviews!;
+  if (!isGroup(r)) return ['reviews.json must be a group of settings'];
+  const errors: string[] = [];
+  const words = (name: string, value: unknown, max: number, required = false) => {
+    if (value === undefined && !required) return;
+    if (!str(value) || value.length > max) return void errors.push(`${name} must be words, ${max} characters or fewer`);
+    for (const [, href] of value.matchAll(LINKS)) if (!linkOk(href) && !/^(mailto|tel):/.test(href)) errors.push(`${name} links to "${href}"; use an address on this site such as /library, or https`);
+  };
+  words('reviews.reviewer', r.reviewer, 80, true);
+  words('reviews.note', r.note, 600);
+  words('reviews.voting', r.voting, 600);
+  words('reviews.letter.approved', r.letter?.approved, 1500);
+  words('reviews.letter.denied', r.letter?.denied, 1500);
+  const form = (Array.isArray(pack.forms) ? pack.forms : []).find((f) => f?.kind === 'architectural' && f.becomes === 'request');
+  const questions = (Array.isArray(form?.sections) ? form.sections : []).flatMap((s) => (Array.isArray(s?.fields) ? s.fields : []));
+  const changes = questions.find((q) => q.id === form?.subject)?.options;
+  const types = (pack.community.homeTypes || []).map((t) => t.id);
+  const kinds = (name: string, list: unknown) => {
+    if (!Array.isArray(list) || !list.length || !list.every(str)) errors.push(`${name} must be a list of kinds of change`);
+    else if (!changes) errors.push(`${name} names kinds of change, so forms.json needs an architectural request form whose subject is a choice question`);
+    else for (const c of list) if (!changes.includes(c)) errors.push(`${name} has "${c}", which isn't an answer to "${form!.subject}" on the "${form!.id}" form`);
+  };
+  const seen = new Set<string>();
+  for (const which of ['complete', 'rules'] as const) {
+    const items = r[which];
+    if (!Array.isArray(items) || !items.length) {
+      errors.push(`reviews.${which} must be a list with at least one line`);
+      continue;
+    }
+    for (const i of items) {
+      const name = `reviews.${which} "${i?.id}"`;
+      if (!str(i?.id) || !SLUG.test(i.id)) {
+        errors.push(`${name} needs an id of lower case letters, digits and dashes`);
+        continue;
+      }
+      if (seen.has(i.id)) errors.push(`${name} is listed twice`);
+      seen.add(i.id);
+      words(`${name} label`, i.label, 300, true);
+      words(`${name} hint`, i.hint, 400);
+      if (i.for !== undefined) kinds(`${name} "for"`, i.for);
+      if (i.homes !== undefined && (!Array.isArray(i.homes) || !i.homes.length || !i.homes.every((h) => types.includes(h)))) errors.push(`${name} "homes" must be ids from community.homeTypes`);
+      if (i.source !== undefined && (!str(i.source?.label) || i.source.label.length > 80 || (i.source.href !== undefined && !linkOk(String(i.source.href))))) errors.push(`${name} "source" needs a label of 80 characters or fewer, and any href must be an address on this site or https`);
+      if (i.field !== undefined && !questions.some((q) => q.id === i.field)) errors.push(`${name} has field "${i.field}", which isn't a question on the architectural request form`);
+    }
+  }
+  if (r.law !== undefined && !isGroup(r.law)) errors.push('reviews.law must be a group: a topic from the law pack, and the kinds of change it is about');
+  const topics = new Set((pack.law?.limits || []).map((l) => l.topic));
+  for (const [topic, list] of Object.entries(isGroup(r.law) ? r.law! : {})) {
+    if (topic === 'any' || !topics.has(topic)) errors.push(`reviews.law has "${topic}", which isn't a topic in the law pack's limits${topic === 'any' ? '; those show on every request' : ''}`);
+    else kinds(`reviews.law.${topic}`, list);
   }
   return errors;
 }

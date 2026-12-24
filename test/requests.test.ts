@@ -120,7 +120,9 @@ test('the architectural clock starts only when staff mark the application comple
   const link = await send(env, { kind: 'architectural', title: 'New front door', body: 'Fiberglass, same color.', urgency: 'routine' });
   let one = await (await get(env, '/desk/r/A-0001')).text();
   assert.match(one, /No deadlines running/);
-  assert.match(one, /Application is complete/);
+  assert.match(one, /href="\/desk\/reviews\/A-0001">Open the review</, 'the review screen asks first what is missing');
+  const plain = await (await handle(new Request(`${origin}/desk/r/A-0001`), env, { ...pack, reviews: undefined })).text();
+  assert.match(plain, /Application is complete/, 'without the review screen the button is here');
   assert.equal((await post(env, '/desk/r/A-0001', { action: 'start-clock' })).status, 303);
   const again = await post(env, '/desk/r/A-0001', { action: 'start-clock' });
   assert.equal(again.status, 422);

@@ -1,0 +1,33 @@
+{
+  "reviewer": "the Architectural Committee",
+  "note": "The committee has 45 days to decide once an application is complete. After that, the owner can take it to the Board ([Declaration 3.2](/library/declaration/3)).",
+  "voting": "The committee decides at a meeting, or by email when all three members vote yes.",
+  "complete": [
+    { "id": "described", "label": "It says what will change, where on the home, how big it is and what it's made of", "field": "describe", "source": { "label": "Declaration 3.1", "href": "/library/declaration/3" } },
+    { "id": "drawing", "label": "A drawing or a marked photo that shows where it goes", "for": ["Fence or gate", "Solar panels", "Windows or doors", "Plants, trees or grading"] },
+    { "id": "colors", "label": "The name and code of every color", "for": ["Paint"], "field": "paint-colors", "source": { "label": "Paint colors", "href": "/paint" } },
+    { "id": "roof-layout", "label": "The installer's roof layout", "hint": "How many panels, where they sit, and how far they stand from the edges.", "for": ["Solar panels"], "field": "solar-count" },
+    { "id": "attachment", "label": "How the panels attach to the roof", "for": ["Solar panels"] },
+    { "id": "neighbor", "label": "The neighbor's agreement in writing, if it's on the line between two lots", "for": ["Fence or gate"], "field": "fence-shared" }
+  ],
+  "rules": [
+    { "id": "fence-height", "label": "The fence is no taller than five feet", "for": ["Fence or gate"], "field": "fence-height", "source": { "label": "Declaration 3.3", "href": "/library/declaration/3" } },
+    { "id": "fence-style", "label": "It's the cedar style in the design guide", "for": ["Fence or gate"], "source": { "label": "Declaration 3.3", "href": "/library/declaration/3" } },
+    { "id": "fence-front", "label": "No part of it is in the front yard", "for": ["Fence or gate"], "source": { "label": "Declaration 3.3", "href": "/library/declaration/3" } },
+    { "id": "paint-sheet", "label": "The colors are on the approved sheet for this building", "for": ["Paint"], "field": "paint-approved", "source": { "label": "Paint colors", "href": "/paint" } },
+    { "id": "rowhome-paint", "label": "The association isn't already due to paint it", "hint": "It repaints rowhome siding, trim and front doors about every eight years.", "for": ["Paint"], "homes": ["rowhome"], "source": { "label": "Declaration 2.1", "href": "/library/declaration/2" } },
+    { "id": "solar-roof", "label": "It's settled who takes the panels off and puts them back when the association replaces the shingles", "for": ["Solar panels"], "homes": ["rowhome"], "source": { "label": "Declaration 2.1", "href": "/library/declaration/2" } },
+    { "id": "grading", "label": "It doesn't change the slope or where water drains, on this lot or the next one", "for": ["Plants, trees or grading", "Fence or gate"], "source": { "label": "Declaration 2.5", "href": "/library/declaration/2" } },
+    { "id": "old-maple", "label": "Nothing touches the old maple or its roots", "for": ["Plants, trees or grading"], "source": { "label": "Declaration 2.6", "href": "/library/declaration/2" } },
+    { "id": "fits-in", "label": "It fits with the homes around it in size, color and materials" }
+  ],
+  "law": {
+    "energy-devices": ["Solar panels"],
+    "landscaping": ["Plants, trees or grading"],
+    "fire": ["Fence or gate"]
+  },
+  "letter": {
+    "approved": "This approval isn't a building permit. Please get any permit the city asks for before the work starts, and tell us if anything about the plan changes.",
+    "denied": "You're welcome to change the plan and ask again. You can also ask the Board to look at this decision by writing back to this request."
+  }
+}

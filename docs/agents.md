@@ -12,7 +12,7 @@ The agent connects to an address of its own, such as `https://agents.example.org
 | The calendar, and what comes to each meeting | Recordings and transcripts |
 | Decisions, with the result and the vote | Drafts of minutes and packet summaries. It's told how many draft minutes there are |
 | Minutes a person has checked, marked as not approved, and minutes the board approved | Requests, their files, and everything about residents and homes |
-| Packet summaries a person has checked | Vendor contracts, the manager's reports, the money pages and the questions for the manager |
+| Packet summaries a person has checked | Vendor contracts, the manager's reports, the money pages, the records pages, architectural reviews and the questions for the manager |
 | Published answers and the documents in the library | Feedback, calendar links and pins on the map |
 | | Archived projects and dates, and what a project said before someone changed it |
 

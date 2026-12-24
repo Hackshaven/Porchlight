@@ -102,6 +102,11 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'board-money-fund', title: 'A reserve fund', path: '/desk/board/money/reserves/1' },
   { name: 'board-money-insurance', title: 'Insurance', path: '/desk/board/money/insurance' },
   { name: 'board-money-accounts', title: 'Accounts', path: '/desk/board/money/accounts' },
+  { name: 'board-disclosures', title: 'What owners get each year', path: '/desk/board/records' },
+  { name: 'board-disclosure', title: 'One thing owners get each year', path: '/desk/board/records/2027/minutes' },
+  { name: 'board-records', title: 'Records requests', path: '/desk/board/records/requests' },
+  { name: 'board-records-request', title: 'A records request', path: '/desk/board/records/requests/2' },
+  { name: 'board-records-new', title: 'Writing down the answer to a records request', path: '/desk/board/records/requests/new?from=D-0001' },
   { name: 'board-feedback', title: 'Board room feedback', path: '/desk/board/feedback' },
   { name: 'board-import', title: 'Bring in a spreadsheet', path: '/desk/board/import?kind=project' },
   { name: 'requests-only', title: 'The desk with requests only', path: '/desk', requestsOnly: true },
@@ -112,6 +117,13 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'me', title: 'Your home', path: '/me', signedIn: true },
   { name: 'form-poll', title: 'A straw poll, signed in', path: '/forms/poll/new-mailbox-kiosks', signedIn: true },
   { name: 'inbox', title: "The demo's emails", path: '/demo/inbox', signedIn: true },
+  { name: 'reviews', title: 'Architectural reviews', path: '/desk/reviews' },
+  { name: 'review', title: 'A review that is ready to decide', path: '/desk/reviews/A-0001' },
+  { name: 'review-missing', title: 'A review with pieces missing', path: '/desk/reviews/A-0002' },
+  { name: 'review-sent', title: 'A review whose letter went out', path: '/desk/reviews/A-0003' },
+  { name: 'review-letter', title: 'A decision letter to print', path: '/desk/reviews/A-0003/letter' },
+  { name: 'review-decisions', title: 'Past architectural decisions', path: '/desk/reviews/decisions' },
+  { name: 'review-earlier', title: 'Add an earlier decision', path: '/desk/reviews/decisions/new' },
 ];
 
 const SIZES = [

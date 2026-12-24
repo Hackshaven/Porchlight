@@ -14,6 +14,8 @@ import { deskFormRoutes, FORM_PATH, formRoutes, type FormHttp, type Sending } fr
 import { fieldOf, formForKind, generalSpot, SPOT_PROBLEM, waitingFor } from './forms.ts';
 import { receiveEmail, type InboundMessage } from './intake-email.ts';
 import { boardCalendarFile, boardRoutes, ICS_TYPE, type BoardHttp } from './board-routes.ts';
+import { isReviewPath, reviewRoutes } from './review-routes.ts';
+import { BEFORE_LETTER, letterSent, readyForClock } from './reviews.ts';
 import {
   addRequesterMessage,
   applyStaffAction,
@@ -901,6 +903,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     }
     if (pack.forms && (path === '/desk/forms' || path.startsWith('/desk/forms/'))) return deskFormRoutes(request, url, path, env.DB, pack, user, formHttp(pack, env));
     if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return deskAnswerRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), { ai: env.AI, model: env.AI_MODEL, log });
+    if (pack.reviews && isReviewPath(path)) return reviewRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), { ai: env.AI, model: env.AI_MODEL, notices, later, log });
     if (path === '/desk' && !isPost) {
       const show = url.searchParams.get('show') === 'closed' ? 'closed' : 'open';
       return privateHtml(desk(pack, staff, await listForDesk(env.DB, show, user.requestsOnly), show, Boolean(pack.community.signIn), user.requestsOnly));
@@ -983,7 +986,12 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
         else if ((action === 'board-only' || action === 'share') && !user.requestsOnly) a = { action };
         else if (action === 'stop-clock') a = { action, clockId: Number(form.get('clock')) };
         const before = a?.action === 'status' ? (await findById(env.DB, id, user.requestsOnly))?.status : undefined;
-        if (!problem) problem = a ? (await applyStaffAction(env.DB, pack, id, staff, a, new Date(), user.requestsOnly)) || '' : 'Unknown action.';
+        // The clock runs from a complete application, so what reviewers marked missing holds it here too.
+        const starting = !problem && a?.action === 'start-clock' ? await findById(env.DB, id, user.requestsOnly) : null;
+        const ready = starting && (await readyForClock(env.DB, pack, starting));
+        if (ready && (await letterSent(env.DB, id))) problem = BEFORE_LETTER.otherwise;
+        else if (ready?.missing.length) problem = "A reviewer marked something missing from this application, so the decision clock can't start yet.";
+        if (!problem) problem = a ? (await applyStaffAction(env.DB, pack, id, staff, a, new Date(), user.requestsOnly, ready?.only)) || '' : 'Unknown action.';
         if (!problem && a && notices?.requester) {
           // Tell the sender about what they can see: replies, status changes and a started clock.
           const change: Change | null =
@@ -1004,7 +1012,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       const req = await findById(env.DB, id, user.requestsOnly);
       if (!req) return privateHtml(notFound(pack), 404);
       const requester = req.opened_by ? await requesterSummary(env.DB, req.opened_by) : null;
-      return staffHtml(pack, deskRequest(pack, staff, req, events, clocks, problem, user.canAct, requester, emails, files, place, { requestsOnly: user.requestsOnly, sharedNotes: Boolean(env.REQUEST_STAFF_EMAILS?.trim()) }), problem ? 422 : 200);
+      return staffHtml(pack, deskRequest(pack, staff, req, events, clocks, problem, user.canAct, requester, emails, files, place, { requestsOnly: user.requestsOnly, sharedNotes: Boolean(env.REQUEST_STAFF_EMAILS?.trim()), told: await letterSent(env.DB, id) }), problem ? 422 : 200);
     }
     return privateHtml(notFound(pack), 404);
   }
