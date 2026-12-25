@@ -304,7 +304,7 @@ const NOW_STYLE = `.now{margin:28px 0 0;padding:12px 18px 6px;width:fit-content;
 .hero .now p{color:var(--on-brand);margin:0 0 2px}.now b{font-family:var(--display);font-size:30px;line-height:1.1;margin-right:8px}
 .now a{color:var(--on-brand)}.now .row{display:flex;flex-wrap:wrap;gap:0 20px}.now .row>*{display:inline-flex;align-items:center;gap:8px;min-height:44px}.now input{width:20px;height:20px;margin:0;accent-color:var(--highlight)}
 .now .warn a{display:inline-flex;align-items:center;min-height:44px;font-weight:700}
-@media (min-width:1100px){.now{position:absolute;top:0;right:24px;margin:0;max-width:300px}}
+@media (min-width:1100px){.now{position:absolute;top:0;right:24px;margin:0;max-width:330px}}
 `;
 
 /** "5:15 PM", in the community's time zone. */
