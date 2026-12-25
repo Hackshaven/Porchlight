@@ -23,15 +23,48 @@ const FILES_MAX = 5;
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”', hellip: '…', bull: '•', middot: '·' };
 
-/** An email's HTML as plain text, for the ones that come with no text of their own. */
+/** Parts of an email whose words aren't part of the message. */
+const HIDDEN: Record<string, RegExp> = { style: /<\/style\s*>/gi, script: /<\/script\s*>/gi, head: /<\/head\s*>/gi, title: /<\/title\s*>/gi };
+const NEW_LINE = new Set(['br', 'p', 'div', 'tr', 'table', 'ul', 'ol', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote']);
+
+/**
+ * An email's HTML as plain text, for the ones that come with no text of their own. It goes through the
+ * message once, from start to end, so an odd or damaged one takes no longer than a tidy one.
+ */
 export function htmlText(html: string): string {
-  return html
-    .replace(/<!--[\s\S]*?-->|<(style|script|head|title)\b[\s\S]*?<\/\1\s*>/gi, '')
-    .replace(/\s+/g, ' ')
-    .replace(/<li\b[^>]*>/gi, '\n- ')
-    .replace(/<\/(?:td|th)\s*>/gi, ' ')
-    .replace(/<(?:br|\/?(?:p|div|tr|table|ul|ol|h[1-6]|blockquote))\b[^>]*>/gi, '\n')
-    .replace(/<[^>]*>/g, '')
+  const out: string[] = [];
+  const ends = new Map<RegExp, { at: number; after: number } | null>();
+  // Where the next match starts and ends. Each kind is looked for from where the last search stopped.
+  const next = (what: RegExp, from: number) => {
+    const last = ends.get(what);
+    if (last === null || (last && last.at >= from)) return last;
+    what.lastIndex = from;
+    const m = what.exec(html);
+    const found = m && { at: m.index, after: m.index + m[0].length };
+    ends.set(what, found);
+    return found;
+  };
+  const tag = /<(?:!--|(\/?)([a-z][a-z0-9]*)|[/!?])/gi;
+  const closing = />/g;
+  const commentEnd = /-->/g;
+  const words = (from: number, to: number) => out.push(html.slice(from, to).replace(/\s+/g, ' '));
+  let at = 0;
+  for (;;) {
+    tag.lastIndex = at;
+    const m = tag.exec(html);
+    const end = m && next(closing, m.index);
+    if (!m || !end) break;
+    words(at, m.index);
+    const name = m[1] === undefined ? '' : m[2].toLowerCase();
+    const hidden = m[0] === '<!--' ? commentEnd : m[1] === '' && Object.hasOwn(HIDDEN, name) ? HIDDEN[name] : null;
+    at = (hidden && next(hidden, m.index + m[0].length)?.after) || end.after;
+    if (name === 'li' && !m[1]) out.push('\n- ');
+    else if ((name === 'td' || name === 'th') && m[1]) out.push(' ');
+    else if (NEW_LINE.has(name)) out.push('\n');
+  }
+  words(at, html.length);
+  return out
+    .join('')
     .replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|(\w{2,8}));/gi, (all, dec?: string, hex?: string, name?: string) => {
       if (name) return ENTITIES[name.toLowerCase()] ?? all;
       const code = dec ? Number(dec) : parseInt(hex!, 16);

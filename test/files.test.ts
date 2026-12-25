@@ -162,6 +162,29 @@ test('PDFs with scripts, launch actions, attachments or passwords are refused', 
   assert.equal(await pdfProblem(pdf('4 0 obj\n<< /Length 12 >>\nstream\nBT /JS 12 Tf\nendstream\nendobj\n')), null, 'page drawing text is not mistaken for a script');
 });
 
+test('object streams are opened however their names are written, and refused when they cannot be', async () => {
+  const script = '<< /Type /Catalog /OpenAction << /S /JavaScript /JS (app.alert(1)) >> >>';
+  const packed = (dict: string, inner = script, pack = (b: Buffer) => b, end = '\n') => {
+    const data = pack(deflateSync(Buffer.from(`1 0 ${inner}`)));
+    return pdf(`3 0 obj\n<< ${dict.replace('LENGTH', String(data.length))} >>\nstream\n`, new Uint8Array(data), `${end}endstream\nendobj\n`);
+  };
+  const usual = '/Type /ObjStm /N 1 /First 4 /Length LENGTH /Filter';
+  const plain = '<< /Type /Catalog /Pages 2 0 R >>';
+  assert.equal(await pdfProblem(packed(`${usual} /FlateDecode`, plain)), null);
+  assert.equal(await pdfProblem(packed(`${usual} [ /FlateDecode ]`, plain, undefined, '\r\n')), null);
+  assert.equal(await pdfProblem(packed('/Type /ObjStm /N 1 /First 4 /Length 9 0 R /Filter /FlateDecode', plain, undefined, '\r\n')), null, 'a length kept elsewhere is fine');
+  assert.equal(await pdfProblem(packed('/Type /Obj#53tm /N 1 /First 4 /Length LENGTH /Filter /FlateDecode')), 'active');
+  assert.equal(await pdfProblem(packed('/N 1 /First 4 /Length LENGTH /Filter /FlateDecode')), 'active', 'one that leaves out its type');
+  assert.equal(await pdfProblem(packed(`${usual} /Flate#44ecode`)), 'active');
+  assert.equal(await pdfProblem(packed(`/Type /ObjStm /Pad (${'x'.repeat(5000)}) /N 1 /First 4 /Length LENGTH /Filter /FlateDecode`)), 'active', 'one with a long dictionary');
+  assert.equal(await pdfProblem(packed(`${usual} [ /ASCIIHexDecode /FlateDecode ]`, plain, (b) => Buffer.from(`${b.toString('hex')}>`))), 'unreadable');
+  assert.equal(await pdfProblem(packed(`${usual} /FlateDecode`, plain, (b) => b.subarray(0, -9))), 'unreadable', 'one that is cut short');
+  assert.equal(await pdfProblem(pdf(`3 0 obj\n<< /Type /ObjStm /N 1 /First 4 >>\nstream\n1 0 ${script}\nendstream\nendobj\n`)), 'active', 'one that is not compressed');
+  assert.equal(await pdfProblem(pdf(`3 0 obj\n<< /X (>>stream\n) /OpenAction << /S /JavaScript /JS (x) >> /Y (endstream) >>\nendobj\n`)), 'active', 'words that look like a stream');
+  assert.equal(await pdfProblem(pdf('4 0 obj\n<< /Length 40 >>\nstream\nBT (Kickoff/Launch at the pool) Tj\nendstream\nendobj\n')), null, 'words on a page can say anything');
+  assert.match((await prepareFiles([file(packed(`${usual} /LZWDecode`, plain), 'scan.pdf')])).problems[0], /"scan\.pdf" is saved in a way this site can't check\. Print it to a new PDF/);
+});
+
 test('the checks speak plainly and refuse what the site does not take', async () => {
   const heic = await prepareFiles([file(new Uint8Array([0, 0, 0, 24, ...enc('ftypheic'), 0, 0]), 'IMG_0001.HEIC')]);
   assert.match(heic.problems[0], /"IMG_0001.HEIC" is an iPhone HEIC photo/);
@@ -217,6 +240,43 @@ async function postFiles(env: Env, path: string, fields: Record<string, string>,
 }
 
 const get = (env: Env, path: string) => handle(new Request(`${origin}${path}`), env, pack);
+
+test('a sender over the limit is told before their files are read', async () => {
+  let asked = 0;
+  let answer = false;
+  const env = { ...envWithFiles(), FORM_LIMIT: { limit: async () => (asked++, { success: answer }) } };
+  const photo = file(new Uint8Array([...phoneJpeg(), ...new Uint8Array(100_000)]), 'big.jpg');
+  /** Posts a form with a big file, and says whether any of it was read. */
+  const send = async (path: string) => {
+    const form = new FormData();
+    for (const [k, v] of Object.entries({ ...fields, message: 'Here it is.' })) form.append(k, v);
+    form.append('files', photo);
+    const encoded = new Response(form);
+    const bytes = new Uint8Array(await encoded.arrayBuffer());
+    let read = false;
+    const body = new ReadableStream({ pull: (c) => ((read = true), c.enqueue(bytes), c.close()) }, { highWaterMark: 0 });
+    const headers = { origin, 'content-type': encoded.headers.get('content-type')!, 'content-length': String(bytes.length) };
+    asked = 0;
+    const res = await handle(new Request(`${origin}${path}`, { method: 'POST', headers, body, duplex: 'half' } as RequestInit), env, pack);
+    return { res, read };
+  };
+  for (const path of ['/request', '/forms/repair']) {
+    const { res, read } = await send(path);
+    assert.equal(res.status, 429, path);
+    assert.match(await res.text(), /several forms in the last minute[\s\S]*Back button brings back what you typed/);
+    assert.equal(read, false, path);
+  }
+  answer = true;
+  const sent = await send('/request');
+  assert.equal(sent.res.status, 303);
+  assert.equal(asked, 1, 'one post counts once');
+  const link = sent.res.headers.get('location')!.split('?')[0];
+  answer = false;
+  const more = await send(link);
+  assert.equal(more.res.headers.get('location'), `${link}?slow=1`);
+  assert.equal(more.read, false);
+});
+
 const fields = { kind: 'maintenance', title: 'Cracked siding', body: 'A board split near the door.', urgency: 'routine' };
 
 test('without a file store the forms take no files', async () => {

@@ -394,13 +394,24 @@ const TOO_BIG_PROBLEM = `The files add up to more than ${FILE_LIMITS.totalBytes 
 const CHOOSE_AGAIN = 'Please choose your files again. Browsers let go of them when a form comes back with a problem.';
 const SAVE_FAILED = "The files couldn't be saved just now. Please try adding them again.";
 
-/** Reads a form that may carry files. `tooBig` says it was over the limit, so the page can explain. */
-async function readUploadForm(request: Request): Promise<{ form: FormData | null; tooBig: boolean }> {
+/** Whether this address may send another form now. It's asked at most once for each post. */
+function formLimit(request: Request, env: Env, form: string): () => Promise<boolean> {
+  let answer: Promise<boolean> | undefined;
+  return () => (answer ??= underFormLimit(env, request, form));
+}
+
+/**
+ * Reads a form that may carry files. `tooBig` says it was over the limit, so the page can explain. One that
+ * brings files is read only if `allowed` says so, and `tooMany` means it didn't.
+ */
+async function readUploadForm(request: Request, allowed?: () => Promise<boolean>): Promise<{ form: FormData | null; tooBig: boolean; tooMany?: boolean }> {
   const type = request.headers.get('content-type') || '';
   if (!type.startsWith('multipart/form-data')) return { form: await readForm(request), tooBig: false };
   const length = Number(request.headers.get('content-length'));
   if (!length) return { form: null, tooBig: false };
   if (length > UPLOAD_MAX) return { form: null, tooBig: true };
+  // Words alone are small. They're read either way, so the page can give them back.
+  if (length > 64_000 && allowed && !(await allowed())) return { form: null, tooBig: false, tooMany: true };
   try {
     return { form: await request.formData(), tooBig: false };
   } catch {
@@ -453,13 +464,14 @@ function fileResponse(object: { body: ReadableStream; size: number }, file: { ki
  * The sender's "add details" form: a message, files, or both. Returns what happened, or
  * the problems to show beside the form.
  */
-async function addFromSender(request: Request, env: Env, db: Database, req: RequestRow, form: FormData | null, tooBig: boolean, notices: Notices | null, later: Later): Promise<'added' | 'slow' | 'empty' | string[]> {
+async function addFromSender(env: Env, db: Database, req: RequestRow, { form, tooBig, tooMany }: Awaited<ReturnType<typeof readUploadForm>>, allowed: () => Promise<boolean>, notices: Notices | null, later: Later): Promise<'added' | 'slow' | 'empty' | string[]> {
   if (tooBig) return [TOO_BIG_PROBLEM];
+  if (tooMany) return 'slow';
   if (!form || req.status === 'closed') return 'empty';
   const text = String(form.get('message') || '').trim();
   const chosen = env.FILES ? chosenFiles(form) : [];
   if ((!text && !chosen.length) || text.length > 5000) return 'empty';
-  if (!(await underFormLimit(env, request, 'message'))) return 'slow';
+  if (!(await allowed())) return 'slow';
   let prepared: PreparedFile[] = [];
   if (chosen.length) {
     const checked = await prepareFiles(chosen);
@@ -661,8 +673,9 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
   const action = `/me/r/${req.id}`;
   let problems: string[] = [];
   if (isPost) {
-    const { form, tooBig } = env.FILES ? await readUploadForm(request) : { form: await readForm(request), tooBig: false };
-    const result = await addFromSender(request, env, db, req, form, tooBig, notices, later);
+    const allowed = formLimit(request, env, 'message');
+    const posted = env.FILES ? await readUploadForm(request, allowed) : { form: await readForm(request), tooBig: false };
+    const result = await addFromSender(env, db, req, posted, allowed, notices, later);
     if (result === 'added') return redirect(`${action}?added=1`);
     if (result === 'slow') return redirect(`${action}?slow=1`);
     if (result === 'empty') return redirect(action);
@@ -685,6 +698,7 @@ async function sending(request: Request, env: Env, db: Database, pack: Pack, sig
   const siteKey = turnstileKey(env);
   const check = siteKey && !person ? turnstileField(siteKey) : '';
   const uploads = Boolean(env.FILES);
+  const allowed = formLimit(request, env, 'request');
   const chosen = (form: FormData) => (uploads ? chosenFiles(form) : []);
   return {
     person,
@@ -693,15 +707,15 @@ async function sending(request: Request, env: Env, db: Database, pack: Pack, sig
     filesOff: filesOff(env),
     emailsSender: Boolean(notices?.requester),
     aiHelps: Boolean(env.AI),
-    tooBigProblems: [TOO_BIG_PROBLEM, 'Please fill in the form again.'],
     chooseAgain: (form) => (chosen(form).length ? [CHOOSE_AGAIN] : []),
     async read() {
-      const { form, tooBig } = uploads ? await readUploadForm(request) : { form: await readForm(request), tooBig: false };
-      if (tooBig) return { form: null, tooBig: true };
+      const { form, tooBig, tooMany = false } = uploads ? await readUploadForm(request, allowed) : { form: await readForm(request), tooBig: false };
+      if (tooBig) return { form: null, problems: [TOO_BIG_PROBLEM, 'Please fill in the form again.'], status: 413 };
+      if (tooMany) return { form: null, problems: [FORM_LIMIT_PROBLEM, "Your browser's Back button brings back what you typed."], status: 429 };
       if (!form || String(form.get('website') || '')) return refused(400, 'That form could not be read.');
-      return { form, tooBig: false };
+      return { form };
     },
-    tooMany: async () => ((await underFormLimit(env, request, 'request')) ? [] : [FORM_LIMIT_PROBLEM]),
+    tooMany: async () => ((await allowed()) ? [] : [FORM_LIMIT_PROBLEM]),
     noPerson: async (form) => (!check || (await passesTurnstile(env, request, form)) ? [] : [TURNSTILE_PROBLEM]),
     async files(form) {
       const files = chosen(form);
@@ -1141,7 +1155,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     }
     const got = await s.read();
     if (got instanceof Response) return got;
-    if (got.tooBig) return formPage({}, s.tooBigProblems, 413);
+    if (!got.form) return formPage({}, got.problems, got.status);
     const typed = Object.fromEntries([...got.form.entries()].filter(([, v]) => typeof v === 'string').map(([k, v]) => [k, String(v)]));
     const again = s.chooseAgain(got.form);
     const tooMany = await s.tooMany();
@@ -1176,12 +1190,13 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
     const person = signinOn ? await currentPerson(env.DB, request) : null;
     let problems: string[] = [];
     if (isPost) {
-      const { form, tooBig } = env.FILES ? await readUploadForm(request) : { form: await readForm(request), tooBig: false };
-      if (String(form?.get('action') || '') === 'claim') {
+      const allowed = formLimit(request, env, 'message');
+      const posted = env.FILES ? await readUploadForm(request, allowed) : { form: await readForm(request), tooBig: false };
+      if (String(posted.form?.get('action') || '') === 'claim') {
         if (person) await claimRequest(env.DB, req.id, person.id);
         return redirect(`/r/${token}?claimed=1`);
       }
-      const result = await addFromSender(request, env, env.DB, req, form, tooBig, notices, later);
+      const result = await addFromSender(env, env.DB, req, posted, allowed, notices, later);
       if (result === 'added') return redirect(`/r/${token}?added=1`);
       if (result === 'slow') return redirect(`/r/${token}?slow=1`);
       if (result === 'empty') return redirect(`/r/${token}`);

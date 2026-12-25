@@ -306,13 +306,39 @@ export function cleanWebp(b: Uint8Array): { bytes: Uint8Array; details: CameraDe
 // PDF names that run scripts, start programs or carry other files.
 const ACTIVE = new Set(['JavaScript', 'JS', 'Launch', 'EmbeddedFile', 'EmbeddedFiles', 'RichMedia', 'XFA', 'GoToE', 'ImportData']);
 
+const NAME = /\/([^\s/[\]()<>{}%]+)/g;
+const plainName = (name: string) => (name.includes('#') ? name.replace(/#([0-9a-fA-F]{2})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16))) : name);
+
 function activeNames(text: string, found: Set<string>): void {
-  for (const m of text.matchAll(/\/([^\s/[\]()<>{}%]+)/g)) {
-    const name = m[1].includes('#') ? m[1].replace(/#([0-9a-fA-F]{2})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16))) : m[1];
+  for (const m of text.matchAll(NAME)) {
+    const name = plainName(m[1]);
     if (ACTIVE.has(name)) found.add(name);
   }
 }
 
+/** The same for a stream that holds a picture or a page's drawing. Only a whole action counts, because its words can say anything. */
+function activeActions(text: string, found: Set<string>): void {
+  for (const m of text.matchAll(/\/(?:S|#53)\s*\/([^\s/[\]()<>{}%]+)/g)) {
+    const name = plainName(m[1]);
+    if (ACTIVE.has(name)) found.add(name);
+  }
+}
+
+/**
+ * How the object stream that `before` leads into is packed, or null for any other stream. PDF 1.5 and later
+ * can keep dictionaries in object streams. `length` is -1 when the dictionary doesn't give it.
+ */
+function objectStream(before: string): null | { packing: 'none' | 'deflate' | 'other'; length: number } {
+  const near = before.slice(-20_000).replace(NAME, (_, name: string) => `/${plainName(name)}`);
+  // The stream's own dictionary is the text since its "obj" keyword. Only an object stream says where its First object is.
+  const dict = near.slice([...near.matchAll(/\bobj\b/g)].at(-1)?.index ?? 0);
+  if (!/\/ObjStm\b/.test(near) && !/\/First\b/.test(dict)) return null;
+  const filter = /\/Filter\b\s*(\[[^\]]*\]?|\/\w+)?/.exec(dict);
+  const deflate = /^\[?\s*\/(?:FlateDecode|Fl)\s*\]?$/.test(filter?.[1] || '') && !/\/Predictor\s+(?!1\b)/.test(dict);
+  return { packing: !filter ? 'none' : deflate ? 'deflate' : 'other', length: Number(/\/Length\s+(\d+)\b(?!\s+\d+\s+R\b)/.exec(dict)?.[1] ?? -1) };
+}
+
+/** Unpacked bytes, or null when they are damaged, cut short or over `max`. */
 async function inflate(data: Uint8Array, max: number): Promise<Uint8Array | null> {
   const parts: Uint8Array[] = [];
   let total = 0;
@@ -320,7 +346,7 @@ async function inflate(data: Uint8Array, max: number): Promise<Uint8Array | null
     const reader = new Blob([data as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done) return concat(parts);
       total += value.length;
       if (total > max) {
         await reader.cancel().catch(() => {});
@@ -329,19 +355,20 @@ async function inflate(data: Uint8Array, max: number): Promise<Uint8Array | null
       parts.push(value);
     }
   } catch {
-    // Trailing bytes after the compressed data are common; keep what was read.
+    return null;
   }
-  return parts.length ? concat(parts) : null;
 }
 
 export const PDF_PROBLEMS = {
   encrypted: "is password-protected, so it can't be checked. Please send a copy without a password.",
+  unreadable: "is saved in a way this site can't check. Print it to a new PDF and send that instead.",
   active: "has scripts, attached files or other active parts, which this site doesn't accept. Print it to a new PDF and send that instead.",
 } as const;
 
 /**
  * Why a PDF can't be accepted, or null. Looks at every dictionary outside the content
- * streams and inside compressed object streams for names that run code or carry files.
+ * streams and inside object streams for names that run code or carry files, and refuses object
+ * streams it can't open.
  * PDFs are only ever offered as downloads, never shown in the page.
  */
 export async function pdfProblem(b: Uint8Array): Promise<keyof typeof PDF_PROBLEMS | null> {
@@ -349,6 +376,7 @@ export async function pdfProblem(b: Uint8Array): Promise<keyof typeof PDF_PROBLE
   const outside: string[] = [];
   const found = new Set<string>();
   let inflated = 0;
+  let unreadable = false;
   let pos = 0;
   const start = /(?<!end)stream(\r\n|\n|\r)/g;
   for (;;) {
@@ -361,23 +389,29 @@ export async function pdfProblem(b: Uint8Array): Promise<keyof typeof PDF_PROBLE
     }
     const before = text.slice(pos, m.index);
     outside.push(before);
-    // The stream's own dictionary is the text since its "obj" keyword.
-    const head = text.slice(Math.max(pos, m.index - 4000), m.index);
-    const dict = head.slice(head.lastIndexOf('obj'));
-    if (/\/Type\s*\/ObjStm/.test(dict) && /\/FlateDecode/.test(dict) && inflated < 50_000_000) {
-      const data = b.subarray(m.index + m[0].length, close);
-      const out = await inflate(data, 20_000_000);
-      if (out) {
-        inflated += out.length;
-        activeNames(latin1(out), found);
-      }
-    }
-    pos = close + 'endstream'.length;
+    const from = m.index + m[0].length;
+    const packed = objectStream(before);
+    let end = close;
+    if (packed?.packing === 'deflate') {
+      // The length it gives, when that is right. Otherwise up to "endstream", less the line end before it.
+      const given = from + packed.length;
+      const right = packed.length > 0 && /^\s*endstream/.test(text.slice(given, given + 20));
+      if (right) end = text.indexOf('endstream', given);
+      const tries = right ? [given] : [...new Set([text.slice(close - 2, close) === '\r\n' ? close - 2 : close - 1, close])];
+      let out: Uint8Array | null = null;
+      for (const to of tries) out ??= inflated < 50_000_000 ? await inflate(b.subarray(from, to), 20_000_000) : null;
+      inflated += out?.length ?? 0;
+      if (out) activeNames(latin1(out), found);
+      else unreadable = true;
+    } else if (packed?.packing === 'none') activeNames(text.slice(from, close), found);
+    else if (packed) unreadable = true;
+    else activeActions(text.slice(from, close), found);
+    pos = end + 'endstream'.length;
   }
   const dictionaries = outside.join('\n');
   if (/\/Encrypt\b/.test(dictionaries)) return 'encrypted';
   activeNames(dictionaries, found);
-  return found.size ? 'active' : null;
+  return found.size ? 'active' : unreadable ? 'unreadable' : null;
 }
 
 // ---------------------------------------------------------------------------
