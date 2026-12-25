@@ -1,7 +1,8 @@
 import { BANNER_MOVES, CLIMATE_SECTIONS, DISCLOSURE_FROM, FIELD_TYPES, LIBRARY_KINDS, SKY_WORDS, SPOTS, TEXT_FROM, type BannerWeather, type BoardPack, type DisclosureItem, type DisclosureWay, type FieldType, type FormDef, type FormField, type HoldReason, type LibraryManifest, type OnlyWhen, type Pack, type RecordsRequestRules, type WeatherPack, type Who } from './types.ts';
 import { ABOUT_KEYS, FORM_MAX, perHome } from './forms.ts';
 import { readAnswerFile } from './answers.ts';
-import { pagePictures } from './art.ts';
+import { artReferences, pagePictures } from './art.ts';
+import { contrast } from './banner.ts';
 import { isDay } from './clocks.ts';
 import { KINDS } from './requests.ts';
 import { skillProblems } from './skill.ts';
@@ -30,6 +31,35 @@ export function svgProblems(name: string, svg: string): string[] {
 
 function linkOk(href: string): boolean {
   return /^\/(?!\/)/.test(href) || href.startsWith('https://');
+}
+
+const DARK_COLORS = ['brand', 'onBrand', 'surface', 'raised', 'ink', 'inkMuted', 'accent', 'line', 'tint', 'warmTint'] as const;
+
+/** The dark colors are checked for contrast too, since few people look at every page in both. */
+function darkProblems(pack: Pack): string[] {
+  const colors = pack.theme.dark?.colors as Partial<Record<string, unknown>> | undefined;
+  if (typeof colors !== 'object' || colors === null) return ['theme.dark needs colors, the same ten as theme.colors'];
+  const errors: string[] = [];
+  for (const k of DARK_COLORS) if (!HEX.test(String(colors[k]))) errors.push(`theme.dark.colors.${k} must be a #rrggbb color`);
+  for (const [k, v] of Object.entries(colors)) {
+    if (k === 'highlight' ? !HEX.test(String(v)) : !(DARK_COLORS as readonly string[]).includes(k)) errors.push(k === 'highlight' ? 'theme.dark.colors.highlight must be a #rrggbb color' : `theme.dark.colors.${k} isn't a color the dark can change`);
+  }
+  const art = pack.theme.dark?.art;
+  const known = new Set(artReferences(pack).filter((r) => r.where !== 'theme.dark.art').map((r) => r.file));
+  if (art !== undefined && (typeof art !== 'object' || art === null || Array.isArray(art))) errors.push('theme.dark.art must be an object, such as { "art/view.png": "art/view-dark.png" }');
+  else for (const file of Object.keys(art || {})) if (!known.has(file)) errors.push(`theme.dark.art: "${file}" isn't a picture this pack uses`);
+  if (errors.length) return errors;
+  const c = colors as Record<(typeof DARK_COLORS)[number], string>;
+  const pairs = [
+    ...(['ink', 'inkMuted', 'brand', 'accent'] as const).flatMap((text) => (['surface', 'raised', 'tint', 'warmTint'] as const).map((on) => [text, on] as const)),
+    ...(['brand', 'accent'] as const).map((on) => ['onBrand', on] as const),
+  ];
+  for (const [text, on] of pairs) {
+    const ratio = contrast(c[text], c[on]);
+    if (ratio < 4.5) errors.push(`theme.dark.colors.${text} on ${on} is ${ratio.toFixed(1)} to 1; text needs 4.5 to 1`);
+  }
+  if (contrast(c.surface, '#ffffff') < contrast(c.surface, '#000000')) errors.push('theme.dark.colors.surface must be a dark color');
+  return errors;
 }
 
 /** Checks a built pack and returns a list of problems. An empty list means the pack is usable. */
@@ -85,6 +115,7 @@ export function validatePack(pack: Pack): string[] {
     for (const [k, v] of Object.entries(t.colors || {})) {
       if (!HEX.test(String(v))) errors.push(`theme.colors.${k} must be a #rrggbb color`);
     }
+    if (t.dark !== undefined) errors.push(...darkProblems(pack));
     if (!t.fonts || !str(t.fonts.display) || !str(t.fonts.body)) errors.push('theme.fonts.display and theme.fonts.body are required');
     if (t.fonts?.googleFontsCss && !t.fonts.googleFontsCss.startsWith('https://fonts.googleapis.com/')) {
       errors.push('theme.fonts.googleFontsCss must be a fonts.googleapis.com address');

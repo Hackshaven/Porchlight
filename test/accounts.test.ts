@@ -10,6 +10,7 @@ import { reopenDecision, saveChecks, saveDecision, saveFirstRead, saveLetter, sa
 import { addRecords, archiveRecords, getRecords, readRecords, updateRecords } from '../src/records.ts';
 import type { Pack } from '../src/types.ts';
 import { testDatabase } from './helpers/d1.ts';
+import { withoutSwitch } from './helpers/look.ts';
 
 const pack = JSON.parse(readFileSync(new URL('../src/generated/pack.json', import.meta.url), 'utf8')) as Pack;
 const origin = 'http://localhost:8787';
@@ -116,7 +117,7 @@ test('a role opens its own part of the desk and no other, and no page leads to a
       assert.equal(menuOn(html).filter((n) => n.endsWith('*')).length, 1, `${name} ${path} marks where it is`);
       if (access[area] === 'look') {
         // The pages for adding something aren't linked to for them, and turn away what's sent.
-        if (!/\/(new|add|import)$/.test(bare)) assert.doesNotMatch(html, /<form[^>]*method="post"/, `${name} ${path} has a form`);
+        if (!/\/(new|add|import)$/.test(bare)) assert.doesNotMatch(withoutSwitch(html), /<form[^>]*method="post"/, `${name} ${path} has a form`);
         assert.equal((await me.post(bare, { action: 'x' })).status, 403, `${name} POST ${path}`);
       }
     }
@@ -780,7 +781,7 @@ test('a sign-in that only looks sees accounts and has no way to change them', as
   for (const path of ['/desk/accounts', '/desk/accounts/1', '/desk/accounts/2', '/desk/accounts/new', '/desk/accounts/roles/new', '/desk/accounts/roles/board']) {
     const res = await go(path);
     assert.equal(res.status, 200, path);
-    assert.doesNotMatch(await res.text(), /<form/, path);
+    assert.doesNotMatch(withoutSwitch(await res.text()), /<form/, path);
   }
   assert.equal((await go('/desk/accounts/2', { method: 'POST', headers: { origin }, body: new URLSearchParams({ action: 'end' }) })).status, 403);
   assert.equal((await go('/desk/r/C-0002')).status, 200, 'it could always look at everything');

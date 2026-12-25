@@ -9,6 +9,7 @@ import { cookie, createSession, SESSION_COOKIE } from '../src/signin.ts';
 import type { FormDef, Pack } from '../src/types.ts';
 import { formProblems, validatePack } from '../src/validate.ts';
 import { testDatabase } from './helpers/d1.ts';
+import { withoutSwitch } from './helpers/look.ts';
 
 const pack = JSON.parse(readFileSync(new URL('../src/generated/pack.json', import.meta.url), 'utf8')) as Pack;
 const origin = 'http://localhost:8787';
@@ -587,7 +588,7 @@ test('a look-only sign-in sees the answers and changes nothing', async () => {
   const look = async (path: string, init?: RequestInit) => handle(new Request(origin + path, init), env, pack, undefined, { who: 'viewer', canAct: false });
   const page = await (await look(`/desk/forms/${key}`)).text();
   assert.match(page, /Answers \(1\)/);
-  assert.doesNotMatch(page, /<button|view=add/);
+  assert.doesNotMatch(withoutSwitch(page), /<button|view=add/);
   assert.doesNotMatch(await (await look('/desk/forms')).text(), /forms\/new/);
   assert.equal((await look(`/desk/forms/${key}`, { method: 'POST', headers: { origin }, body: new URLSearchParams({ action: 'close' }) })).status, 403);
   assert.equal((await findForm(db, pack, key))!.open, true);

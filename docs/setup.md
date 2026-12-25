@@ -38,7 +38,7 @@ Everything about your community is in `my-settings/pack`. Start with the first t
 | --- | --- |
 | `community.json` | Your kinds of homes, the manager's name, email and phone, and what to do in an emergency |
 | `faq.md` | The questions owners ask most, each with the document and section the answer comes from. Later you edit these on the site |
-| `theme.json` | Your colors. Check that text is easy to read on each background, with a [contrast checker](https://webaim.org/resources/contrastchecker/) |
+| `theme.json` | Your colors, for light and [dark](pack-format.md#light-and-dark) pages. Check that text is easy to read on each background, with a [contrast checker](https://webaim.org/resources/contrastchecker/). Take `dark` out to have light pages only |
 | `logo.svg` | Your logo, if you have one |
 | `maintenance.json` | Who looks after each part of a home. This makes the "Who fixes this?" page |
 | `library.json`, `library/` | Your public documents, so people can search them ([library.md](library.md)) |

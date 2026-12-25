@@ -85,7 +85,7 @@ test('sign-in says it is off until the email binding and sender are set', async 
   assert.equal(res.status, 503);
   assert.match(await res.text(), /isn't turned on/);
   const home = await call({}, '/');
-  assert.equal(home.headers.get('cache-control'), 'public, no-cache', 'the home page is the same for everyone, and asked for again each time');
+  assert.equal(home.headers.get('cache-control'), 'no-store', 'the home page is asked for again each time');
   assert.match(await home.text(), /<a class="pill" href="\/me">Your home<\/a>/);
 });
 

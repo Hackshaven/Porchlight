@@ -41,7 +41,7 @@ Requests sent while signed in are tied to the person (and to their home, if they
 ## Privacy
 
 - The log line for each step holds the step and, for a failed email, Email Service's error code. Never the address.
-- Pages for a signed-in person are sent with `cache-control: no-store` and `noindex`. Public pages never read the session cookie, so they stay cacheable; the header's **Your home** link is the same for everyone.
+- Pages for a signed-in person are sent with `cache-control: no-store` and `noindex`. Public pages never read the session cookie; the header's **Your home** link is the same for everyone.
 - Names and phone numbers are kept in the records database only, and only staff and the person see them.
 
 ## Settings
