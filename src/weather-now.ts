@@ -31,7 +31,7 @@ export interface Sky {
   hot?: boolean;
 }
 
-/** A reading older than this isn't shown. Stations report every 20 to 60 minutes, and it can take 20 more to come through. */
+/** A reading older than this isn't shown. Stations report every 20 to 60 minutes, and a report can take an hour to come through. */
 const TOO_OLD = 2 * 3_600_000;
 /** Sustained wind and gusts, in miles an hour, that count as windy, and the heat that counts as hot. */
 const WINDY = 20;
@@ -52,11 +52,53 @@ function mph(m: Measure): number | undefined {
   return w ? Math.round(w.value * (w.unit.endsWith('m_s-1') ? 2.23694 : 0.621371)) : undefined;
 }
 
+const CODES: Record<string, string> = { SN: 'snow', SG: 'snow_grains', GS: 'snow_pellets', PL: 'ice_pellets', RA: 'rain', DZ: 'drizzle', GR: 'hail', UP: 'unknown', FG: 'fog', BR: 'fog_mist', FU: 'smoke', HZ: 'haze' };
+const WEATHER = /^([-+]|VC)?(MI|BC|PR|DR|BL|SH|TS|FZ)?((?:SN|SG|GS|PL|RA|DZ|GR|UP|FG|BR|FU|HZ|IC)*)$/;
+
+/**
+ * An airport's report as it was sent, such as "KXYZ 052255Z 27013G25KT 3/4SM -SN OVC005 M04/M05 A2965", in
+ * the form api.weather.gov gives its own reading of it. That reading often has holes where the report has none.
+ */
+export function readReport(raw: string): Record<string, unknown> {
+  const [body, remarks = ''] = raw.split(/\sRMK\b/);
+  const found: Record<string, unknown> = {};
+  const clouds: Array<{ amount: string }> = [];
+  const weather: Array<{ weather: string; intensity: string | null; inVicinity: boolean }> = [];
+  const knots = (v: string) => ({ unitCode: 'wmoUnit:km_h-1', value: Number(v) * 1.852 });
+  const celsius = (v: string) => Number(v.replace('M', '-'));
+  // The station's name and the time come first.
+  for (const word of body.trim().split(/\s+/).slice(2)) {
+    let m: RegExpExecArray | null;
+    if ((m = /^(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?KT$/.exec(word))) {
+      found.windSpeed = knots(m[2]);
+      found.windGust = m[3] ? knots(m[3]) : null;
+      found.windDirection = m[1] === 'VRB' ? null : { value: Number(m[1]) };
+    } else if ((m = /^M?(?:(\d+)\/)?(\d+)SM$/.exec(word))) {
+      // "1 1/2SM" comes as two words. The first one is left out, which matters only to fog.
+      found.visibility = { value: (m[1] ? Number(m[1]) / Number(m[2]) : Number(m[2])) * 1609 };
+    } else if ((m = /^(CLR|SKC|FEW|SCT|BKN|OVC|VV)(\d{3})?/.exec(word))) clouds.push({ amount: m[1] });
+    else if ((m = /^(M?\d{2})\/(M?\d{2})?$/.exec(word))) found.temperature = { unitCode: 'wmoUnit:degC', value: celsius(m[1]) };
+    else if ((m = WEATHER.exec(word)) && (m[2] || m[3])) {
+      const mark = { intensity: m[1] === '-' ? 'light' : m[1] === '+' ? 'heavy' : null, inVicinity: m[1] === 'VC' };
+      if (m[2] === 'TS') weather.push({ weather: 'thunderstorms', ...mark });
+      // Snow the wind picks up isn't falling, and patches of fog aren't a foggy day.
+      if (!['MI', 'BC', 'PR', 'DR', 'BL'].includes(m[2])) for (const code of m[3].match(/../g) ?? []) if (CODES[code]) weather.push({ weather: CODES[code], ...mark });
+    }
+  }
+  // Some stations add the temperature to a tenth of a degree.
+  const exact = /\sT([01])(\d{3})[01]\d{3}\b/.exec(remarks);
+  if (exact) found.temperature = { unitCode: 'wmoUnit:degC', value: (exact[1] === '1' ? -1 : 1) * (Number(exact[2]) / 10) };
+  if (clouds.length) found.cloudLayers = clouds;
+  if (weather.length || clouds.length) found.presentWeather = weather;
+  return found;
+}
+
 /** One station's answer from api.weather.gov, or null when it's too old or says too little to draw. */
 export function readStation(data: unknown, station: string, now: Date): WeatherNow | null {
-  const p = (data as { properties?: Record<string, unknown> } | null)?.properties;
-  const at = Date.parse(String(p?.timestamp ?? ''));
-  if (!p || !(now.getTime() - at < TOO_OLD)) return null;
+  const given = (data as { properties?: Record<string, unknown> } | null)?.properties;
+  const at = Date.parse(String(given?.timestamp ?? ''));
+  if (!given || !(now.getTime() - at < TOO_OLD)) return null;
+  const p = { ...given, ...(typeof given.rawMessage === 'string' ? readReport(given.rawMessage) : {}) } as Record<string, unknown>;
   const heat = measured(p.temperature as Measure);
   const layers = Array.isArray(p.cloudLayers) ? (p.cloudLayers as Array<{ amount?: unknown } | null>).map((l) => String(l?.amount)) : [];
   const seen = Array.isArray(p.presentWeather) ? (p.presentWeather as Array<{ weather?: unknown; intensity?: unknown; inVicinity?: unknown } | null>).filter((w) => w && !w.inVicinity) : [];
