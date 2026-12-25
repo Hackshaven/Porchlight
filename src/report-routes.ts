@@ -16,10 +16,11 @@ import {
 } from './reports.ts';
 import { chosenFiles, FILE_LIMITS } from './files.ts';
 import { errorCode } from './notices.ts';
-import { answerQuestion, findQuestionFile, questionFileKey, questionFiles, removeQuestionFile } from './question-files.ts';
+import { answerQuestion, findQuestionFile, questionFileKey, questionFiles, removeQuestionFile, removeReplyFile } from './question-files.ts';
 import {
   type AnswerProblem, addReportPage, ASKED, askedPage, financialPage, financialPreview, managementPage, managementPreview, moneyPage, QUESTIONS, questionsPage, reportHref, reportsHome,
 } from './pages-reports.ts';
+import { answersBoard } from './roles.ts';
 import { addPacket, CHECK, docsOf, draftSummary, getPacket, PACKET_MAX, readPacket, removePacket, savePacket, summaryBlocks } from './packets.ts';
 import { choosePagesPage, newPacketPage, packetHref, packetPage, type PageChoice } from './pages-packets.ts';
 
@@ -150,7 +151,10 @@ async function answerForm(form: FormData, reply: boolean, db: Database, pack: Pa
   }
   if (field(form, 'form-action') === 'remove-file') {
     try {
-      if (http.files) await removeQuestionFile(db, http.files, id, field(form, 'file'), ctx.staff, now, reply);
+      if (http.files && !reply) await removeQuestionFile(db, http.files, id, field(form, 'file'), ctx.staff, now);
+      else if (http.files && !(await removeReplyFile(db, http.files, id, field(form, 'file'), ctx.staff, now))) {
+        return home(db, pack, ctx, http, '', { problems: ["The board isn't waiting for an answer to that one any more, so the file stays."] }, 422);
+      }
     } catch (err) {
       ai.log({ event: 'files', step: 'remove-failed', about, reason: errorCode(err) });
       return home(db, pack, ctx, http, '', { problems: ["The file couldn't be removed just now. Try again in a minute."] }, 503);
@@ -161,8 +165,8 @@ async function answerForm(form: FormData, reply: boolean, db: Database, pack: Pa
 }
 
 async function askedRoute(form: FormData | null, url: URL, db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, ai: PacketAi, now: Date): Promise<Response> {
-  // The board can look at the manager's page, and writes answers down on its own.
-  if (has(ctx, 'contracts')) return form ? http.refused(403, 'Only the manager answers here. The board writes answers down on its own page of questions.') : askedHome(db, pack, { ...ctx, canAct: false }, http);
+  // Anyone else can only look at the manager's page. The board writes answers down on its own.
+  if (!ctx.user || !answersBoard(ctx.user)) return form ? http.refused(403, 'Only the manager answers here. The board writes answers down on its own page of questions.') : askedHome(db, pack, { ...ctx, canAct: false }, http);
   if (!form) return askedHome(db, pack, ctx, http, url.searchParams.has('sent') ? 'Sent to the board. Thank you.' : url.searchParams.has('saved') ? 'Saved.' : '');
   return (await answerForm(form, true, db, pack, ctx, http, ai, now)) || http.refused(400, 'That form could not be read.');
 }

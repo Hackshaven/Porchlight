@@ -5,7 +5,7 @@ import type { Pack } from './types.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { daysBetween, showDate } from './clocks.ts';
 import { clip, forPart, has, problemsBox, projectHref, shell, statusBadge, type BoardContext } from './pages-board.ts';
-import { mayOpenDesk } from './roles.ts';
+import { answersBoard, mayOpenDesk } from './roles.ts';
 import { sizeText, stampText } from './pages-requests.ts';
 import { FILE_ACCEPT } from './files.ts';
 import { FILES_HINT, REPLY_FILES_HINT, type QuestionFile } from './question-files.ts';
@@ -396,7 +396,8 @@ export function askedPage(pack: Pack, ctx: BoardContext, questions: SentQuestion
   const read = questions.filter((q) => q.status === 'asked' && !waitsOnManager(q));
   const settled = questions.filter((q) => q.status === 'answered').reverse();
   const board = has(ctx, 'contracts');
-  const inner = `<h1>Questions from the board</h1>${board ? `<p class="callout">This is what the manager sees. Write answers down on <a href="${QUESTIONS}">the board's own list</a>.</p>` : ''}${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}${problemNote(problem)}
+  const theirs = Boolean(ctx.user && answersBoard(ctx.user));
+  const inner = `<h1>Questions from the board</h1>${theirs ? '' : `<p class="callout">This is what the manager sees.${board ? ` Write answers down on <a href="${QUESTIONS}">the board's own list</a>.` : ''}</p>`}${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}${problemNote(problem)}
 <p>The board sent these to the manager. What you write here goes to the board, not to residents. If you answer by email instead, the board marks it here.</p>
 ${list('open', 'Waiting for an answer', open, (q) => `<p class="meta">${e(askedWords(q, ctx.today))}</p>${q.reply_at ? `<p>The board has what you sent ${e(stampText(pack, q.reply_at))} and needs the rest.</p>` : ''}${own(q, ctx.canAct)}${ctx.canAct ? form(q) : replyText(pack, q)}`)}
 ${open.length ? '' : `<p class="card">The board isn't waiting for any answers.</p>`}
@@ -437,7 +438,7 @@ ${ctx.canAct ? `<form method="post" action="${QUESTIONS}" class="actions"><input
   const more = (q: QuestionRow) => questionForm(q.id, 'more', `<button class="btn outline" ${SMALL} type="submit">We still need more</button>`);
   const back = by('asked').filter((q) => q.reply_done);
   const replied = back.length
-    ? `<section aria-labelledby="h-replied"><h2 id="h-replied">The manager answered (${back.length})</h2><p>Does it settle the question? If not, it goes back to the top of the manager's page.</p><ul class="qs">${back.map((q) => `<li><p><strong>${e(q.text)}</strong></p>${replyText(pack, q)}${filesOf(q)}${ctx.canAct ? `<div class="actions">${questionForm(q.id, 'settle', `<button class="btn" ${SMALL} type="submit">That settles it</button>`)}${more(q)}</div>` : ''}</li>`).join('')}</ul></section>`
+    ? `<section aria-labelledby="h-replied"><h2 id="h-replied">The manager answered (${back.length})</h2><p>Does it settle the question? If not, it goes back to the top of the manager's page.</p><ul class="qs">${back.map((q) => `<li><p><strong>${e(q.text)}</strong></p>${replyText(pack, q)}${q.answer ? `<p class="meta">The board wrote down:</p><p style="white-space:pre-line">${e(q.answer)}</p>` : ''}${filesOf(q)}${ctx.canAct ? `<div class="actions">${questionForm(q.id, 'settle', `<button class="btn" ${SMALL} type="submit">That settles it</button>`)}${more(q)}</div>` : ''}</li>`).join('')}</ul></section>`
     : '';
   const asked = by('asked').filter((q) => !q.reply_done);
   const waiting = asked.length
@@ -455,7 +456,7 @@ ${ctx.canAct ? `<form method="post" action="${QUESTIONS}" class="actions"><input
     ? `<section aria-labelledby="h-own" style="margin-top:28px"><h2 id="h-own">Add your own</h2><form method="post" action="${QUESTIONS}" class="stack"><input type="hidden" name="form-action" value="own"><div><label for="own">Question</label><textarea id="own" name="text" maxlength="1500" required style="min-height:96px"></textarea></div><div><button class="btn outline" type="submit">Add to the list</button></div></form></section>`
     : '';
   const inner = `<h1>Questions for the manager</h1>${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}${problemNote(problem)}
-<p>${e(capital(who))} looks these over before anything goes to the manager. Each one is suggested only once, even when next month's report shows the same thing. <a href="${ASKED}">See what the manager sees</a>.</p>
+<p>${e(capital(who))} looks these over before anything goes to the manager. Each one is suggested only once, even when next month's report shows the same thing.${has(ctx, 'reports') ? ` <a href="${ASKED}">See what the manager sees</a>.` : ''}</p>
 ${replied}${review}${ready}${waiting}${!replied && !review && !ready && !waiting ? '<p class="card">No questions are waiting.</p>' : ''}${done}${left}${own}`;
   return page(pack, ctx, 'questions', 'Questions for the manager', inner);
 }

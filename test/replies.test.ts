@@ -9,7 +9,7 @@ import { today } from '../src/clocks.ts';
 import type { FileStore } from '../src/files.ts';
 import { readFinancials } from '../src/financials.ts';
 import { handle, type Env } from '../src/index.ts';
-import { answerQuestion, questionFiles } from '../src/question-files.ts';
+import { answerQuestion, questionFiles, removeReplyFile } from '../src/question-files.ts';
 import { sortPages, splitPages } from '../src/report-text.ts';
 import { addReport, decideQuestions, listQuestions, markAsked, reportsWaiting, updateQuestion } from '../src/reports.ts';
 import { timeZoneOf } from '../src/requests.ts';
@@ -192,8 +192,66 @@ test('a file sent by mistake can be taken away, and then the question waits agai
   await s.manager.post(ASKED, { 'form-action': 'answer', id: String(id), answer: 'Here.' }, [pdf('right.pdf')]);
   await s.board.post(QUESTIONS, { 'form-action': 'settle', id: String(id) });
   const [kept] = await questionFiles(s.db, [id]);
-  await s.manager.post(ASKED, { 'form-action': 'remove-file', id: String(id), file: kept.id });
+  const late = await s.manager.post(ASKED, { 'form-action': 'remove-file', id: String(id), file: kept.id });
+  assert.equal(late.status, 422);
+  assert.match(await late.text(), /so the file stays/);
   assert.equal((await questionFiles(s.db, [id])).length, 1);
+});
+
+test('taking a file away and settling the question at the same moment never loses a settled answer', async () => {
+  const s = site();
+  const id = await s.ask('Please send the policy.', '2026-01-05');
+  const send = () => s.manager.post(ASKED, { 'form-action': 'answer', id: String(id), answer: '' }, [pdf('policy.pdf')]);
+  await send();
+  let [f] = await questionFiles(s.db, [id]);
+  // The board presses "That settles it" while the stored copy is being deleted: there's nothing left to settle.
+  const slow: FileStore = { ...s.FILES, delete: async (key) => {
+    await s.board.post(QUESTIONS, { 'form-action': 'settle', id: String(id) });
+    return s.FILES.delete(key);
+  } };
+  assert.equal(await removeReplyFile(s.db, slow, id, f.id, MANAGER), true);
+  assert.deepEqual([(await s.row(id)).status, (await s.row(id)).reply_done, s.FILES.items.size], ['asked', 0, 0]);
+  assert.equal(await removeReplyFile(s.db, s.FILES, id, f.id, MANAGER), true, 'pressed twice, it has gone');
+
+  // The copy can't be deleted: the file and the answer are as they were.
+  await send();
+  [f] = await questionFiles(s.db, [id]);
+  const broken: FileStore = { ...s.FILES, delete: async () => { throw new Error('storage is down'); } };
+  await assert.rejects(removeReplyFile(s.db, broken, id, f.id, MANAGER), /storage is down/);
+  assert.deepEqual([(await questionFiles(s.db, [id])).map((x) => x.id), (await s.row(id)).reply_done, s.FILES.items.size], [[f.id], 1, 1]);
+
+  // Settled first: the file stays.
+  await s.board.post(QUESTIONS, { 'form-action': 'settle', id: String(id) });
+  assert.equal(await removeReplyFile(s.db, s.FILES, id, f.id, MANAGER), false);
+  assert.deepEqual([(await s.row(id)).status, s.FILES.items.size], ['answered', 1]);
+});
+
+test('what the board wrote down stays in sight while it decides on a reply', async () => {
+  const s = site();
+  const id = await s.ask('Please send both agreements.', '2026-01-05');
+  await s.board.post(QUESTIONS, { 'form-action': 'answer', id: String(id), answer: 'The first came by email.', waiting: '1' });
+  await s.manager.post(ASKED, { 'form-action': 'answer', id: String(id), answer: 'Here is the second.' });
+  assert.match(await s.board.text(QUESTIONS), /The manager answered \(1\)[\s\S]*Here is the second[\s\S]*The board wrote down:[\s\S]*The first came by email[\s\S]*That settles it/);
+  assert.doesNotMatch(await s.manager.text(ASKED), /came by email\./);
+});
+
+test('only a role that opens neither the board room nor the contracts answers as the manager', async () => {
+  const s = site();
+  const id = await s.ask('Which bank holds the new CD?', '2026-01-05');
+  const role = (name: string, access: Record<string, string>) => {
+    s.db.exec(`INSERT INTO staff_roles (id, name, access) VALUES ('${name}', '${name}', '${JSON.stringify(access)}'); INSERT INTO staff_accounts (email, role, added_at, added_by) VALUES ('${name}@example.org', '${name}', '2026-12-01T00:00:00Z', 'x')`);
+    return s.as(`${name}@example.org`);
+  };
+  const helper = role('helper', { reports: 'change', board: 'look' });
+  assert.doesNotMatch(await helper.text(ASKED), /<form|<textarea/);
+  assert.match(await helper.text(ASKED), /This is what the manager sees\.<\/p>/);
+  assert.equal((await helper.post(ASKED, { 'form-action': 'answer', id: String(id), answer: 'x' })).status, 403);
+  assert.equal((await s.row(id)).reply, null);
+  // Someone with the contracts and not the reports has the board's list, and no words about a page they can't open.
+  const buyer = role('buyer', { contracts: 'change' });
+  assert.match(await buyer.text(QUESTIONS), /Which bank/);
+  assert.doesNotMatch(await buyer.text(QUESTIONS), /See what the manager sees/);
+  assert.match(await s.board.text(QUESTIONS), /<a href="\/desk\/board\/reports\/asked">See what the manager sees<\/a>/);
 });
 
 test('files that are too big are turned away on the manager\'s own page', async () => {

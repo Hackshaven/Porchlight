@@ -59,8 +59,8 @@ Each question is suggested once. When next month's report shows the same thing, 
 
 A manager who signs in with a role that can change **The manager's reports** sees the questions the board has sent at the top of the staff desk's front page, the longest wait first, above everything else that waits. **Answer** opens `/desk/board/reports/asked`, where they write a reply, add files, or both. "Send, with more to come" keeps the question on their page.
 
-- **They see what was sent, and nothing before that.** Suggestions, questions that are ready but not sent, and ones the board left out aren't on their page. Neither is what the board wrote down as the answer, nor a file the board added. **See what the manager sees**, on the board's list, opens their page to look at.
-- **The board says when a question is settled.** A reply shows on the board's front page and at the top of its list, with "That settles it" and "We still need more". The second puts the question back on the manager's page, with what they wrote still in the box.
+- **They see what was sent, and nothing before that.** Suggestions, questions that are ready but not sent, and ones the board left out aren't on their page. Neither is what the board wrote down as the answer, nor a file the board added. **See what the manager sees**, on the board's list, opens their page to look at. Only someone whose role opens neither the board room nor the contracts can answer there.
+- **The board says when a question is settled.** A reply shows on the board's front page and at the top of its list, with "That settles it" and "We still need more". The second puts the question back on the manager's page, with what they wrote still in the box. Until it's settled, the manager can change the answer or take away a file they sent.
 - **Email still works.** When the answer comes by email, someone on the board writes it down as below, and the question leaves the manager's page.
 
 Nobody gets an email from this: the board sends its questions itself, and looks at the front page for the answers.

@@ -150,6 +150,13 @@ export function accessWords(access: Access, on: Area[] = AREA_IDS): string {
 }
 
 /**
+ * Whether someone answers the board's questions as the manager: they can change the reports, and open
+ * neither the board room nor the board's own list of questions. Anyone else who opens the manager's
+ * page only reads it.
+ */
+export const answersBoard = (user: DeskUser): boolean => opens(user, 'reports', 'change') && !opens(user, 'board') && !opens(user, 'contracts');
+
+/**
  * Takes the links to pages this person can't open off a page, so nobody is sent to a closed door. A
  * button goes; a link in a sentence stays as its words. What a page says is each page's own business:
  * this never hides anything but the way there.

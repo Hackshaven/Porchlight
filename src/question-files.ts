@@ -116,26 +116,60 @@ export async function answerQuestion(db: Database, store: FileStore | undefined,
   return (await isOpen()) ? full : closed;
 }
 
+const logRemoval = (db: Database, key: string, actor: string, at: string) =>
+  db.prepare('INSERT INTO audit_log (at, actor, action, target) VALUES (?, ?, ?, ?)').bind(at, actor, 'file:remove', key);
+
+/** A reply that was only files isn't one any more when the last of them goes. */
+const unanswer = (db: Database, questionId: number) =>
+  db.prepare(`UPDATE board_questions SET reply_done = 0 WHERE id = ? AND reply_done AND COALESCE(reply, '') = ''
+    AND NOT EXISTS (SELECT 1 FROM board_question_files WHERE question_id = ? AND from_reply AND removed_at IS NULL) RETURNING id`).bind(questionId, questionId);
+
 /**
  * Removes a file and its stored copy. The copy goes first: if either step fails the file stays on the
  * page, and removing it again finishes the job. An answer that was only files goes back to waiting
- * when the last one goes. With `reply`, only a file the manager sent goes, and only while the question
- * is still out.
+ * when the last one goes.
  */
-export async function removeQuestionFile(db: Database, store: FileStore, questionId: number, fileId: string, actor: string, now = new Date(), reply = false): Promise<void> {
-  const file = await findQuestionFile(db, questionId, fileId);
-  if (!file) return;
-  if (reply && !(file.from_reply && (await db.prepare(`SELECT id FROM board_questions WHERE id = ? AND ${OUT}`).bind(questionId).first()))) return;
-  await store.delete(questionFileKey(questionId, fileId));
+export async function removeQuestionFile(db: Database, store: FileStore, questionId: number, fileId: string, actor: string, now = new Date()): Promise<void> {
+  if (!(await findQuestionFile(db, questionId, fileId))) return;
+  const key = questionFileKey(questionId, fileId);
+  await store.delete(key);
   const at = stamp(now);
   await db.batch([
     db.prepare('UPDATE board_question_files SET removed_at = ?, removed_by = ? WHERE id = ? AND removed_at IS NULL').bind(at, actor, fileId),
-    db.prepare('INSERT INTO audit_log (at, actor, action, target) VALUES (?, ?, ?, ?)').bind(at, actor, 'file:remove', questionFileKey(questionId, fileId)),
+    logRemoval(db, key, actor, at),
     db.prepare(`UPDATE board_questions SET status = 'asked', updated_at = ?, updated_by = ? WHERE id = ? AND status = 'answered' AND COALESCE(answer, '') = '' AND COALESCE(reply, '') = ''
       AND NOT EXISTS (SELECT 1 FROM board_question_files WHERE question_id = ? AND removed_at IS NULL)`).bind(at, actor, questionId, questionId),
-    db.prepare(`UPDATE board_questions SET reply_done = 0 WHERE id = ? AND COALESCE(reply, '') = ''
-      AND NOT EXISTS (SELECT 1 FROM board_question_files WHERE question_id = ? AND from_reply AND removed_at IS NULL)`).bind(questionId, questionId),
+    unanswer(db, questionId),
   ]);
+}
+
+/**
+ * The same for the manager, who can take away only what they sent, and only while the question is still
+ * out. The board may be settling it at that moment, so here the page lets go of the file first, in one
+ * step with that check, and takes it back if the stored copy can't be deleted. False when the file
+ * wasn't theirs to take away.
+ */
+export async function removeReplyFile(db: Database, store: FileStore, questionId: number, fileId: string, actor: string, now = new Date()): Promise<boolean> {
+  const at = stamp(now);
+  const [gone, emptied] = await db.batch<{ id: string | number }>([
+    db.prepare(`UPDATE board_question_files SET removed_at = ?, removed_by = ? WHERE id = ? AND question_id = ? AND from_reply AND removed_at IS NULL
+      AND EXISTS (SELECT 1 FROM board_questions WHERE id = ? AND ${OUT}) RETURNING id`).bind(at, actor, fileId, questionId, questionId),
+    unanswer(db, questionId),
+  ]);
+  // Pressed twice, it has already gone.
+  if (!gone.results.length) return !(await findQuestionFile(db, questionId, fileId));
+  const key = questionFileKey(questionId, fileId);
+  try {
+    await store.delete(key);
+  } catch (err) {
+    await db.batch([
+      db.prepare('UPDATE board_question_files SET removed_at = NULL, removed_by = NULL WHERE id = ? AND removed_at = ?').bind(fileId, at),
+      db.prepare(`UPDATE board_questions SET reply_done = 1 WHERE id = ? AND ? AND ${OUT}`).bind(questionId, emptied.results.length),
+    ]);
+    throw err;
+  }
+  await logRemoval(db, key, actor, at).run();
+  return true;
 }
 
 /** What the file box says it takes, for the manager and for the board. */
