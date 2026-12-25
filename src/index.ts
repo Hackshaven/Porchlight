@@ -757,7 +757,8 @@ async function home(env: Env, pack: Pack, url: URL, waitUntil?: (work: Promise<u
     preview ? null : weatherNow(pack, { now, fetcher: env.WEATHER_SERVICE, log, later: waitUntil }),
   ]);
   const scene = preview ?? (reading && sceneAt(pack.weather!.at, reading.sky, day, now));
-  const live: LiveBanner | undefined = scene ? liveBanner(pack, { scene, reading, alerts: preview ? [] : alerts }) : undefined;
+  // A warning that's on now counts in a preview too.
+  const live: LiveBanner | undefined = scene ? liveBanner(pack, { scene, reading, alerts }) : undefined;
   let news: HomeNews = { alerts, announcements: [], dates: [], now };
   try {
     if (env.DB) news = await newsNow(env.DB, pack, alerts, now);

@@ -48,8 +48,9 @@ export function readAlerts(data: unknown, now: Date): WeatherAlert[] {
     const rank = at < 0 ? RANK.length : at;
     const ends = Number.isNaN(until) ? undefined : new Date(until).toISOString();
     const had = found.get(p.event);
-    // The same kind of alert can be out twice, for one stretch of days after another. The later end counts.
+    // The same kind of alert can be out twice, for one stretch of days after another. The later end counts, and the most severe.
     if (!had || (ends && (!had.ends || ends > had.ends))) found.set(p.event, { event: p.event.slice(0, 80), ends, rank: Math.min(rank, had?.rank ?? rank) });
+    else had.rank = Math.min(rank, had.rank);
   }
   return [...found.values()].sort((a, b) => a.rank - b.rank).map(({ event, ends, rank }) => ({ event, ends, ...(rank < 2 ? { serious: true } : {}) }));
 }

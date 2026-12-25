@@ -67,15 +67,17 @@ export function readReport(raw: string): Record<string, unknown> {
   const knots = (v: string) => ({ unitCode: 'wmoUnit:km_h-1', value: Number(v) * 1.852 });
   const celsius = (v: string) => Number(v.replace('M', '-'));
   // The station's name and the time come first.
-  for (const word of body.trim().split(/\s+/).slice(2)) {
+  const words = body.trim().split(/\s+/).slice(2);
+  for (const [i, word] of words.entries()) {
     let m: RegExpExecArray | null;
     if ((m = /^(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?KT$/.exec(word))) {
       found.windSpeed = knots(m[2]);
       found.windGust = m[3] ? knots(m[3]) : null;
       found.windDirection = m[1] === 'VRB' ? null : { value: Number(m[1]) };
     } else if ((m = /^M?(?:(\d+)\/)?(\d+)SM$/.exec(word))) {
-      // "1 1/2SM" comes as two words. The first one is left out, which matters only to fog.
-      found.visibility = { value: (m[1] ? Number(m[1]) / Number(m[2]) : Number(m[2])) * 1609 };
+      // "1 1/2SM" comes as two words.
+      const whole = m[1] && /^\d$/.test(words[i - 1] ?? '') ? Number(words[i - 1]) : 0;
+      found.visibility = { value: (whole + (m[1] ? Number(m[1]) / Number(m[2]) : Number(m[2]))) * 1609 };
     } else if ((m = /^(CLR|SKC|FEW|SCT|BKN|OVC|VV)(\d{3})?/.exec(word))) clouds.push({ amount: m[1] });
     else if ((m = /^(M?\d{2})\/(M?\d{2})?$/.exec(word))) found.temperature = { unitCode: 'wmoUnit:degC', value: celsius(m[1]) };
     else if ((m = WEATHER.exec(word)) && (m[2] || m[3])) {
