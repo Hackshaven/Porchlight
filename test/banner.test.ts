@@ -7,7 +7,7 @@ import { contrast, extrasFor, liveBanner, moonPath, readable } from '../src/bann
 import { handle, type Env } from '../src/index.ts';
 import type { BannerExtra, Pack } from '../src/types.ts';
 import { bannerProblems, weatherProblems } from '../src/validate.ts';
-import { heavens, HOURS, onDay, previewScene, PREVIEWS, readStation, sceneAt, skyWords, weatherNow, type Scene, type WeatherNow } from '../src/weather-now.ts';
+import { heavens, HOURS, onDay, previewScene, PREVIEWS, readReport, readStation, sceneAt, skyWords, weatherNow, type Scene, type WeatherNow } from '../src/weather-now.ts';
 
 const pack = JSON.parse(readFileSync(new URL('../src/generated/pack.json', import.meta.url), 'utf8')) as Pack;
 const layers = pack.theme.art!.homeBanner!.weather!;
@@ -46,6 +46,24 @@ test('a reading that is old, broken or says too little isn’t shown', () => {
   assert.equal(read({ cloudLayers: [] }), null, 'the sky is unknown');
   assert.equal(read({ windGust: KMH(400, 'X') })!.gustMph, undefined, 'a gust that failed the checks');
   for (const bad of [null, 'no', {}, { properties: null }, { properties: { timestamp: 'soon' } }]) assert.equal(readStation(bad, 'x', NOW), null);
+});
+
+test('a report as the airport sent it fills the holes in the reading', () => {
+  // The Weather Service's own reading of a report often comes with no temperature, wind or clouds.
+  const holes = { temperature: { ...C(null), qualityControl: 'Z' }, windSpeed: KMH(null, 'Z'), windDirection: { value: null }, visibility: { value: 16090 }, cloudLayers: [], presentWeather: [] };
+  const sent = (rawMessage: string) => read({ ...holes, rawMessage });
+  assert.deepEqual(sent('KXYZ 051845Z AUTO 29013G22KT 10SM CLR 07/M12 A2981 RMK AO2 T00711118 $'), { at: '2027-01-05T18:45:00.000Z', station: 'Example airport', tempF: 45, sky: { cover: 'clear' }, windMph: 15, gustMph: 25, windFrom: 'west' });
+  const snow = sent('KXYZ 051845Z 01012KT 1 1/2SM -SN BR FEW003 OVC005 M04/M04 A2965')!;
+  assert.deepEqual([snow.tempF, snow.sky], [25, { cover: 'cloudy', falling: 'snow', amount: 1 }]);
+  assert.deepEqual(sent('METAR KXYZ 051845Z 18030G45KT 1SM +TSRA BKN020 19/17 A2990')!.sky, { cover: 'cloudy', falling: 'rain', amount: 3, thunder: true, windy: true });
+  assert.equal(sent('KXYZ 051845Z 00000KT 1/4SM FZFG VV001 M02/M02 A3010')!.sky.haze, 'fog');
+  assert.equal(sent('KXYZ 051845Z 00000KT 1/4SM FZFG VV001 M02/M02 A3010')!.windFrom, undefined);
+  assert.equal(sent('KXYZ 051845Z VRB03KT 3SM FU SKC 31/02 A3010')!.sky.haze, 'smoke');
+  for (const near of ['VCSH', 'VCTS', 'BLSN', 'MIFG', 'IC']) assert.deepEqual(sent(`KXYZ 051845Z 27009KT 10SM ${near} SCT040 05/M01 A3001`)!.sky, { cover: 'partly' }, near);
+  assert.equal(sent('KXYZ 051845Z AUTO 32004KT 10SM 05/M13 A2985 RMK AO2 SNB1242'), null, 'the sky is unknown, and the remarks are about earlier');
+  assert.equal(sent('KXYZ 051845Z AUTO 32004KT 10SM CLR A2985 RMK AO2'), null, 'no temperature');
+  assert.deepEqual(readReport(''), {});
+  assert.equal(read({ rawMessage: '' })!.tempF, 39, 'without a report, the reading counts');
 });
 
 test('the first station with a good reading counts, and trouble shows none', async () => {

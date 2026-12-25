@@ -21,10 +21,10 @@ Add the nearest stations to the pack's `weather.json` ([climate.md](climate.md))
 ```
 
 - One to three stations, the best one first. The page uses the first that has a good reading, so a second one covers for the first.
-- The United States only. Find stations at `https://api.weather.gov/points/39.0,-103.0/stations`, with your own latitude and longitude. Airports are best: they report the clouds, rain and snow. Many smaller stations report only temperature and wind, and those are passed over.
+- The United States only. Find stations at `https://api.weather.gov/points/39.0,-103.0/stations`, with your own latitude and longitude. Airports are best: they report the clouds, rain and snow. Many smaller stations report only temperature and wind, and those are passed over. To see what one says, open `https://api.weather.gov/stations/KXYZ/observations/latest`.
 - `name` is what people see, up to 40 characters.
 
-The site asks `api.weather.gov` for the reading at most every five minutes, and waits two seconds at most. A reading over two hours old isn't shown. The weather at an airport a few miles away can differ from the weather outside your door, which is why the page names the station.
+The site asks `api.weather.gov` for the reading at most every five minutes, and waits two seconds at most. A new reading can take an hour to come through, and one over two hours old isn't shown. The weather at an airport a few miles away can differ from the weather outside your door, which is why the page names the station.
 
 ## Set up the banner
 
@@ -94,4 +94,4 @@ They go together, such as `/?weather=snow&time=night&day=12-24`. The page then s
 
 ## How it works
 
-`src/weather-now.ts` reads the station and works out the sun and the moon from the pack's `at` point, without asking anyone. `src/banner.ts` draws the scene as HTML and CSS. `src/alerts.ts` does the asking and keeps the last answers. `test/banner.test.ts` checks each scene, and that text can be read on it.
+`src/weather-now.ts` reads the station, from the airport's own report where there is one, since the Weather Service's reading of it often has holes. It also works out the sun and the moon from the pack's `at` point, without asking anyone. `src/banner.ts` draws the scene as HTML and CSS. `src/alerts.ts` does the asking and keeps the last answers. `test/banner.test.ts` checks each scene, and that text can be read on it.
