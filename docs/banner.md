@@ -20,11 +20,11 @@ Add the nearest stations to the pack's `weather.json` ([climate.md](climate.md))
 ]
 ```
 
-- One to three stations, the best one first. The page uses the first that has a good reading, so a second one covers for the first.
-- The United States only. Find stations at `https://api.weather.gov/points/39.0,-103.0/stations`, with your own latitude and longitude. Airports are best: they report the clouds, rain and snow. Many smaller stations report only temperature and wind, and those are passed over. To see what one says, open `https://api.weather.gov/stations/KXYZ/observations/latest`.
+- One to three stations, the best one first. The page uses the first that has a good reading from the last hour, so a second one covers for the first.
+- The United States only. Find stations at `https://api.weather.gov/points/39.0,-103.0/stations`, with your own latitude and longitude. Airports are best: they report the clouds, rain and snow. Many smaller stations report only temperature and wind, and those are passed over. To see what one says, open `https://api.weather.gov/stations/KXYZ/observations?limit=6`.
 - `name` is what people see, up to 40 characters.
 
-The site asks `api.weather.gov` for the reading at most every five minutes, and waits two seconds at most. A new reading can take an hour to come through, and one over two hours old isn't shown. The weather at an airport a few miles away can differ from the weather outside your door, which is why the page names the station.
+The site asks `api.weather.gov` for the reading at most every five minutes, and waits two seconds at most. The newest reading often comes in with holes that are filled later, so the page takes the newest complete one of the last six. One over two hours old isn't shown. The weather at an airport a few miles away can differ from the weather outside your door, which is why the page names the station.
 
 ## Set up the banner
 
