@@ -16,7 +16,7 @@
     "demo:deploy": "wrangler deploy --config wrangler.demo.jsonc",
     "screenshots": "node scripts/screenshots.ts",
     "test": "node scripts/build-demo.ts && node --disable-warning=ExperimentalWarning --test \"test/*.test.ts\"",
-    "types": "tsc",
+    "types": "node scripts/build-demo.ts && tsc",
     "db:local": "wrangler d1 migrations apply DB --local",
     "library": "node scripts/build-library.ts",
     "weather": "node scripts/weather.ts",
