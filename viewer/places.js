@@ -46,14 +46,28 @@ export function heart(area, { geometry: { type, coordinates } }) {
   const [xs, ys] = [0, 1].map((i) => rings[0].map((p) => p[i]));
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   let best = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, deep: -1 };
+  const keep = (x, y) => {
+    const deep = toEdge(rings, x, y);
+    if (deep > best.deep + 0.01) best = { x, y, deep };
+  };
   const steps = 40;
   for (let i = 1; i < steps; i++) {
     for (let j = 1; j < steps; j++) {
       const [x, y] = [x0 + ((x1 - x0) * i) / steps, y0 + ((y1 - y0) * j) / steps];
-      if (rings.filter((ring) => inside(ring, x, y)).length % 2 === 0) continue;
-      const deep = toEdge(rings, x, y);
-      if (deep > best.deep + 0.01) best = { x, y, deep };
+      if (rings.filter((ring) => inside(ring, x, y)).length % 2) keep(x, y);
     }
+  }
+  if (best.deep < 0) {
+    // a strip can be thinner than the grid, but a line drawn between the heights of two corners always has a stretch inside
+    const heights = [...new Set(rings.flat().map((p) => p[1]))].sort((a, b) => a - b);
+    heights.slice(1).forEach((top, i) => {
+      const y = (heights[i] + top) / 2;
+      const edges = rings.flatMap((ring) => ring.flatMap(([c, d], k) => {
+        const [a, b] = ring[(k || ring.length) - 1];
+        return b > y !== d > y ? [a + ((y - b) / (d - b)) * (c - a)] : [];
+      })).sort((a, b) => a - b);
+      for (let k = 1; k < edges.length; k += 2) keep((edges[k - 1] + edges[k]) / 2, y);
+    });
   }
   return { x: best.x, y: best.y, r: Math.max(5, Math.hypot(x1 - x0, y1 - y0) / 2) };
 }

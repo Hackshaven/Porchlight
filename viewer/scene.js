@@ -88,6 +88,8 @@ export function paint() {
 
 /** How far apart pins are kept on the screen, in pixels: enough to tap each one. */
 const PIN_GAP = 40;
+/** Half a pin's button. A pin that makes room for another stays this far inside the picture. */
+const PIN_HALF = 22;
 const CONTROLS = ['#areas', '#finder', '#tools'].map($);
 
 /** Moves each HTML mark to its spot in the picture. Pins make room for each other, and a label that would cover another waits until you zoom in. */
@@ -118,7 +120,7 @@ function placeMarks() {
     const out = v.z > 1 || v.x < -1.05 || v.x > 1.05 || v.y < -1.05 || v.y > 1.1;
     spots.push({ m, out, z: v.z, x: ((v.x + 1) * w) / 2, y: ((1 - v.y) * h) / 2, still: m.classList.contains('sel') });
   }
-  const pins = new Map(apart(spots.filter((s) => !s.out && s.m.classList.contains('dot')), PIN_GAP).map((s) => [s.m, s]));
+  const pins = new Map(apart(spots.filter((s) => !s.out && s.m.classList.contains('dot')), PIN_GAP, [PIN_HALF, PIN_HALF, w - covered - PIN_HALF, h - PIN_HALF]).map((s) => [s.m, s]));
   for (const { x, y } of pins.values()) taken.push([x, y, 17, 17]);
   // the name of a place goes under its pin, or above it, or waits until there is room. From far away only news has its name.
   for (const [m, { x, y }] of pins) {

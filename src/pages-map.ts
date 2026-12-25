@@ -6,8 +6,8 @@
 import { escapeHtml as e } from './markdown.ts';
 import { icon } from './icons.ts';
 import { divider, layout } from './render.ts';
-import { directions } from '../viewer/places.js';
-import { insideFor, layersFor, plannedFor, trustFor, type BuiltMap, type MapAudience, type MapItem, type MapLayer } from './map.ts';
+import { directions, homeKey } from '../viewer/places.js';
+import { insideFor, layersFor, plannedFor, trustFor, type BuiltMap, type MapAudience, type MapItem, type MapLayer, type MapSpot } from './map.ts';
 import type { NewsSpot } from './news-map.ts';
 import { isPlaced, nearWords, PIN_KINDS, type MapNotes } from './map-notes.ts';
 import { STATUSES, timeZoneOf } from './requests.ts';
@@ -133,7 +133,7 @@ export function mapList(pack: Pack, map: BuiltMap, level: MapAudience, base: Map
       return `<section class="card" aria-labelledby="area-${e(a.id)}"><h3 id="area-${e(a.id)}">${e(a.name)}</h3>
 <p>${a.addresses.length} ${a.addresses.length === 1 ? 'address' : 'addresses'}: ${e(a.addresses.map((h) => h.name).join(', '))}.</p>
 ${streets.length ? `<p>Streets: ${e(streets.join(', '))}.</p>` : ''}
-${fold(map, base, 'Homes', inside.homes)}${fold(map, base, 'Small structures', inside.things)}${fold(map, base, 'Trees', inside.trees)}</section>`;
+${homeWays(map, base, a.addresses)}${fold(map, base, 'Homes', inside.homes)}${fold(map, base, 'Small structures', inside.things)}${fold(map, base, 'Trees', inside.trees)}</section>`;
     })
     .join('');
   const kinds = Object.entries(m.buildingNotes || {});
@@ -190,14 +190,27 @@ ${waiting.length ? block('waiting', 'Open requests not on the map yet', '', wait
 `;
 }
 
+/** Links that open directions to a spot in a map app. */
+const ways = (spot: MapSpot, title: string): string =>
+  `Directions: ${directions(spot.arrive || spot.at).map(([app, href]) => `<a href="${e(href)}">${app}<span class="sr"> to ${e(title)}</span></a>`).join(', ')}.`;
+
+/** Each home by its address, with the links its card on the map has. The facts are by building, below. */
+function homeWays(map: BuiltMap, base: MapBase, homes: { name: string }[]): string {
+  const items = homes.flatMap(({ name }) => {
+    const key = homeKey(name);
+    const spot = map.spots?.[key];
+    return spot ? [`<li><a href="${base}?at=${e(key)}"><strong>${e(name)}</strong></a>. ${ways(spot, name)}</li>`] : [];
+  });
+  return items.length ? `<details><summary>Directions to a home (${items.length})</summary><ul>${items.join('')}</ul></details>` : '';
+}
+
 const line = (map: BuiltMap, base: MapBase) => (i: MapItem) => {
   const near = i.near && !i.title.includes(i.near) ? `near ${i.near}` : '';
   const spot = i.key ? map.spots?.[i.key] : undefined;
   // what a place says is in sentences, so where it is comes first
   const facts = (spot ? [near, ...i.facts] : [...i.facts, near]).filter(Boolean).join('; ');
   const name = spot ? `<a href="${base}?at=${e(i.key!)}"><strong>${e(i.title)}</strong></a>` : `<strong>${e(i.title)}</strong>`;
-  const ways = spot ? ` Directions: ${directions(spot.arrive || spot.at).map(([app, href]) => `<a href="${e(href)}">${app}<span class="sr"> to ${e(i.title)}</span></a>`).join(', ')}.` : '';
-  return `<li>${name}${i.count > 1 ? ` (${i.count})` : ''}${facts ? `: ${e(facts)}` : ''}${ways && facts && !/[.!?]$/.test(facts) ? '.' : ''}${ways}</li>`;
+  return `<li>${name}${i.count > 1 ? ` (${i.count})` : ''}${facts ? `: ${e(facts)}` : ''}${spot ? `${facts && !/[.!?]$/.test(facts) ? '.' : ''} ${ways(spot, i.title)}` : ''}</li>`;
 };
 
 const fold = (map: BuiltMap, base: MapBase, name: string, items: MapItem[]) => (items.length ? `<details><summary>${e(name)} (${items.length})</summary><ul>${items.map(line(map, base)).join('')}</ul></details>` : '');

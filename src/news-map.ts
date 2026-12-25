@@ -54,9 +54,13 @@ export function readOnMap(map: BuiltMap | undefined, keys: string[], pin: string
 /** The names of the places in a row, for the "Where" line. */
 export const placeNames = (map: BuiltMap | undefined, row: OnMap): string[] => (map ? keysOf(row).flatMap((k) => (Object.hasOwn(map.spots!, k) ? [map.spots![k].title] : [])) : []);
 
-/** The address that opens the map at a piece of news, or '' when it isn't on the map. */
+/**
+ * The address that opens the map at a piece of news, or '' when it isn't on the map. The home page and
+ * the calendar show it to everyone who can open the map, so a place that fewer people see gets no link.
+ */
 export function mapHref(map: BuiltMap | undefined, row: OnMap): string {
-  const key = newsMap(map) && keysOf(row).find((k) => Object.hasOwn(map!.spots!, k));
+  const open = newsMap(map) && new Set(spotsFor(map!, map!.manifest.audience).map(([key]) => key));
+  const key = open && keysOf(row).find((k) => open.has(k));
   return key ? `/map?at=${encodeURIComponent(key)}` : '';
 }
 

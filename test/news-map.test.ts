@@ -141,6 +141,11 @@ test('a place for the board is in nothing residents or their forms see', () => {
   const row = { id: 1, title: 'x', body: 'y', show_from: day, show_until: day, spots: at('pump-room'), pin: '' } as Parameters<typeof newsSpots>[2][number];
   assert.deepEqual(newsSpots(map, 'everyone', [row], [], day), []);
   assert.equal(newsSpots(map, 'board', [row], [], day).length, 1);
+  // news saved before the place was closed links to the next place, or to none
+  assert.equal(mapHref(map, row), '');
+  assert.equal(mapHref(map, { spots: at('pump-room', 'the-green'), pin: '' }), '/map?at=the-green');
+  map.spots!['pump-room'].audience = 'residents';
+  assert.equal(mapHref(map, row), '', 'everyone reads the home page, so it names no place only residents see');
 });
 
 test('the news on the map is never kept by a browser or a shared cache', async () => {

@@ -154,9 +154,26 @@ export const inkOn = (hex) => {
  * Moves spots on the screen away from each other until they are about `gap` apart, so a pin next to
  * another can still be tapped. Close spots share the way, and one that is `still` stays. Each result
  * follows from where the spots are, so pins drift apart as the map zooms out instead of jumping.
+ * Nothing is pushed out of the box [left, top, right, bottom]: at its edge a spot slides along it.
  */
-export function apart(spots, gap) {
+export function apart(spots, gap, [left, top, right, bottom] = [-Infinity, -Infinity, Infinity, Infinity]) {
   const out = spots.map((s) => ({ ...s }));
+  // a spot that starts outside the box may stay there, and goes no farther out
+  const limits = spots.map(({ x, y }) => [[Math.min(x, left), Math.max(x, right)], [Math.min(y, top), Math.max(y, bottom)]]);
+  const push = (i, dx, dy) => {
+    const s = out[i];
+    const [x, y] = [[s.x + dx, limits[i][0]], [s.y + dy, limits[i][1]]].map(([to, [low, high]]) => {
+      const at = Math.min(high, Math.max(low, to));
+      return { at, lost: Math.abs(to - at), low, high };
+    });
+    // what the edge stops goes along it, the way the spot was already going unless a corner is there
+    const slide = ({ at, low, high }, by, way) => {
+      const to = at + (way < 0 ? -by : by);
+      return Math.min(high, Math.max(low, to < low ? at + by : to > high ? at - by : to));
+    };
+    s.x = slide(x, y.lost, dx);
+    s.y = slide(y, x.lost, dy);
+  };
   for (let pass = 0; pass < 30; pass++) {
     let close = false;
     for (let j = 1; j < out.length; j++) {
@@ -166,13 +183,11 @@ export function apart(spots, gap) {
         let far = Math.hypot(dx, dy);
         if (far >= gap - 0.1 || (a.still && b.still)) continue;
         close = true;
-        const push = gap - far;
+        const by = gap - far;
         if (far < 0.01) [dx, dy, far] = [Math.cos(j * 2.4), Math.sin(j * 2.4), 1]; // on the same spot, so any way will do
         const share = a.still ? 0 : b.still ? 1 : 0.5;
-        a.x -= (dx / far) * push * share;
-        a.y -= (dy / far) * push * share;
-        b.x += (dx / far) * push * (1 - share);
-        b.y += (dy / far) * push * (1 - share);
+        if (share) push(i, (-dx / far) * by * share, (-dy / far) * by * share);
+        if (share < 1) push(j, (dx / far) * by * (1 - share), (dy / far) * by * (1 - share));
       }
     }
     if (!close) break;

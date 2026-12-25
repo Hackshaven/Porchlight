@@ -352,10 +352,10 @@ function placeProblems(l: MapLayer, features: Feature[], { manifest, layers }: L
     const name = p.title || `item ${i + 1}`;
     const out: string[] = [];
     if (!isText(p.title)) out.push(`${where}: ${name} needs a title`);
-    if (!SLUG.test(String(p.id)) || String(p.id).startsWith('home-')) out.push(`${where}: ${name} needs an id of lower case letters, digits and dashes that doesn't start with "home-"`);
+    if (!isText(p.id) || !SLUG.test(p.id) || p.id.startsWith('home-')) out.push(`${where}: ${name} needs an id of lower case letters, digits and dashes that doesn't start with "home-"`);
     else if (others.filter((id) => id === p.id).length > 1) out.push(`${where}: the place id "${p.id}" is used twice`);
     if (p.icon !== undefined && !Object.hasOwn(PIN_ICONS, p.icon)) out.push(`${where}: ${name} has icon "${p.icon}"; use one of ${Object.keys(PIN_ICONS).join(', ')}`);
-    if (p.arrive !== undefined && !(Array.isArray(p.arrive) && p.arrive.length === 2 && Math.abs(p.arrive[0]) <= 180 && Math.abs(p.arrive[1]) <= 90)) out.push(`${where}: ${name} has arrive, so it must be a longitude and a latitude`);
+    if (p.arrive !== undefined && !(Array.isArray(p.arrive) && p.arrive.length === 2 && p.arrive.every(Number.isFinite) && Math.abs(p.arrive[0]) <= 180 && Math.abs(p.arrive[1]) <= 90)) out.push(`${where}: ${name} has arrive, so it must be a longitude and a latitude`);
     if (!f?.geometry || !['Point', 'Polygon'].includes(f.geometry.type)) out.push(`${where}: ${name} needs a Point or a Polygon`);
     else if (!shapeProblem(f.geometry) && !manifest.areas.some((a) => startsIn(a, f))) out.push(`${where}: ${name} is not in any of the areas`);
     return out;

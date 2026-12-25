@@ -37,7 +37,7 @@ The gestures are in `viewer/moves.js`, the walk is in `viewer/walk.js`, measurin
 
 ## Places, directions and news
 
-A map everyone can open is most useful for finding things: the mailboxes, the guest parking, the dog park. A layer with `"places": true` holds them ([below](#places)). Each place is in the finder, first in the plain list, and has a card with **Directions**: a link for Google Maps and one for Apple Maps. Homes have the same links. Nothing is sent to either until someone taps one, and then only the spot.
+A map everyone can open is most useful for finding things: the mailboxes, the guest parking, the dog park. A layer with `"places": true` holds them ([below](#places)). Each place is in the finder, first in the plain list, and has a card with **Directions**: a link for Google Maps and one for Apple Maps. Homes have the same links, on the map and in the list. Nothing is sent to either until someone taps one, and then only the spot.
 
 `/map?at=dog-park` opens the map at a place, by its `id`, with its card open. A home's is its address: `/map?at=home-12-cider-lane`. Put these links in an answer, an announcement or an email.
 

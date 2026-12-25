@@ -319,6 +319,11 @@ test('places and homes have keys that links and the plain list use', async () =>
   const [lon, lat] = map.spots!['mail-kiosk'].arrive!;
   assert.ok(list.includes(`https://www.google.com/maps/dir/?api=1&amp;destination=${lat}%2C${lon}`));
   assert.ok(list.includes(`https://maps.apple.com/directions?destination=${lat},${lon}`));
+  // and each home has them too, by its own address
+  const home = map.spots!['home-2-orchard-lane'];
+  assert.match(list, /Directions to a home \(\d+\)<\/summary>/);
+  assert.ok(list.includes(`<a href="/map?at=home-2-orchard-lane"><strong>2 Orchard Lane</strong></a>. Directions: <a href="https://www.google.com/maps/dir/?api=1&amp;destination=${home.at[1]}%2C${home.at[0]}">`));
+  assert.equal(list.split('<a href="/map?at=home-').length - 1, map.manifest.areas.flatMap((a) => a.addresses).length);
   assert.doesNotMatch(await (await get('/map')).text(), /Your own layer/, 'opening a file is for staff');
   assert.match(await (await get('/desk/map', staff)).text(), /Your own layer/);
 });
@@ -335,12 +340,33 @@ test('pins that are close on the screen move apart, and the chosen one stays', (
   assert.deepEqual(apart(far, 36), far, 'pins with room keep their spots');
 });
 
+test('pins make room for each other without leaving the picture', () => {
+  const box = [22, 22, 378, 578];
+  const between = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+  // beside the chosen pin at each edge and in each corner, and three in one corner
+  for (const [x, y, dx, dy] of [[24, 300, -1, 0], [376, 300, 1, 0], [200, 24, 0, -1], [200, 576, 0, 1], [24, 24, -1, -1], [376, 24, 1, -1], [24, 576, -1, 1], [376, 576, 1, 1]]) {
+    const [chosen, other] = apart([{ x, y, still: true }, { x: x + dx, y: y + dy }], 40, box);
+    assert.deepEqual([chosen.x, chosen.y], [x, y]);
+    assert.ok(between(chosen, other) > 39, `${x}, ${y}: ${between(chosen, other)}`);
+    assert.ok(other.x >= 22 && other.x <= 378 && other.y >= 22 && other.y <= 578, `${x}, ${y}: ${other.x}, ${other.y}`);
+  }
+  const three = apart([{ x: 23, y: 23 }, { x: 24, y: 23 }, { x: 23, y: 25 }], 40, box);
+  assert.ok(Math.min(between(three[0], three[1]), between(three[0], three[2]), between(three[1], three[2])) > 36);
+  assert.ok(three.every((s) => s.x >= 22 && s.y >= 22));
+  const [edge] = apart([{ x: 1, y: 300 }, { x: 2, y: 300, still: true }], 40, box);
+  assert.ok(edge.x >= 1 && Math.abs(edge.y - 300) > 38, 'one already over the edge goes no farther');
+});
+
 test('the pin of a bent shape is on the shape', () => {
   const a = { origin: [0, 0], toLocal: [[1, 0, 0], [0, 1, 0]] };
   const bent = { geometry: { type: 'Polygon', coordinates: [[[0, 0], [40, 0], [40, 6], [6, 6], [6, 40], [0, 40], [0, 0]]] } };
   const { x, y, r } = heart(a, bent);
   assert.ok(inside(bent.geometry.coordinates[0], x, y), `${x}, ${y}`);
   assert.ok(r > 20);
+  // a path around a lawn, thinner than the steps the pin is looked for in
+  const square = (low: number, high: number) => [[low, low], [high, low], [high, high], [low, high], [low, low]];
+  const thin = heart(a, { geometry: { type: 'Polygon', coordinates: [square(0, 200), square(2, 198)] } });
+  assert.ok(inside(square(0, 200), thin.x, thin.y) && !inside(square(2, 198), thin.x, thin.y), `${thin.x}, ${thin.y}`);
 });
 
 /** The demo map with one of its JSON files changed. */
@@ -368,9 +394,11 @@ test('the build refuses places that could not be found or linked to', () => {
   const first = (change: (f: any) => void) => changed('places.json', (geo) => change(geo.features[0]));
   assert.match(first((f) => (f.properties.id = 'The Green')), /The green needs an id/);
   assert.match(first((f) => (f.properties.id = 'home-1')), /doesn't start with "home-"/);
+  assert.match(first((f) => delete f.properties.id), /The green needs an id/);
+  assert.match(first((f) => (f.properties.id = 12)), /The green needs an id/);
   assert.match(first((f) => (f.properties.id = 'guest-parking')), /"guest-parking" is used twice/);
   assert.match(first((f) => (f.properties.icon = 'castle')), /icon "castle"; use one of place,/);
-  assert.match(first((f) => (f.properties.arrive = [200, 1])), /a longitude and a latitude/);
+  for (const arrive of [[200, 1], [null, null], ['1', '2'], [1]]) assert.match(first((f) => (f.properties.arrive = arrive)), /a longitude and a latitude/);
   assert.match(first((f) => (f.geometry.coordinates = [5, 5])), /not in any of the areas/);
   assert.match(first((f) => (f.geometry = null)), /needs a Point or a Polygon/);
   assert.match(problems((m) => (of(m, 'numbers').places = true)), /"numbers" has places, so it needs to be of kind/);
