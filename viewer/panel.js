@@ -2,11 +2,12 @@
 // where the information comes from, and its items as buttons that fly to them.
 import { waiting } from './added.js';
 import { $, day, el, money } from './dom.js';
-import { firstPoint, local, shapeProblem, singles, startsIn } from './geo.js';
+import { firstPoint, inkOn, local, shapeProblem, singles, startsIn } from './geo.js';
+import { heart } from './places.js';
 import { grassBed, show, visitSection } from './details.js';
-import { flagged } from './labels.js';
+import { flagged, icon } from './labels.js';
 import { colorOf, here, modeOf, refresh, valueOf } from './layers.js';
-import { aim, fly, marks } from './scene.js';
+import { aim, distanceFor, fly, marks } from './scene.js';
 import { area, layerOf, layers, map, now } from './state.js';
 import { open } from './app.js';
 
@@ -18,7 +19,7 @@ export function turnOn(l) {
   if (oneAtATime(l)) for (const other of layers) if (other !== l && other.kind === l.kind) other.on = false;
 }
 
-/** The groups that are folded open. The first starts that way, unless a link asks for another. */
+/** The groups that are folded open. The first starts that way, and so do places, unless a link asks for another. */
 const unfolded = new Set();
 
 /** Turns on the layers a link names (?layer=flood or ?layer=flood,trees), with their groups folded open. */
@@ -47,7 +48,7 @@ export function panel() {
   const side = $('.map .side');
   const scroll = side.scrollTop;
   const names = [...new Set(layers.map((l) => l.group))];
-  if (!$('#layers').children.length && !unfolded.size) unfolded.add(names[0]);
+  if (!$('#layers').children.length && !unfolded.size) [names[0], ...layers.filter((l) => l.places || l.news).map((l) => l.group)].forEach((name) => unfolded.add(name));
   const groups = names.map((name) => {
     const own = layers.filter((l) => l.group === name);
     const on = own.filter((l) => l.on).length;
@@ -70,11 +71,12 @@ const swatch = (color) => {
 function about(l) {
   const box = el('div', { className: 'about' });
   if (l.legend) box.append(...scale(l));
-  const colors = keyOf(l);
+  const colors = l.news ? [] : keyOf(l); // each line of the news has its own picture and color
   if (colors.length) box.append(el('ul', { className: 'keys' }, ...colors.map(([label, color]) => el('li', {}, swatch(color), label))));
   if (l.note) box.append(say(l.note));
   if (l.source) box.append(say(`Source: ${l.source}${l.when ? `, ${l.when}` : l.asOf ? `, ${day(l.asOf)}` : ''}.${l.audience === 'board' ? ' Board only.' : ''}`));
-  if (l.geo?.features.length && l.kind === 'points') box.append(items(l.geo.features.map((f, i) => pointItem(l, f, i)).filter(Boolean)));
+  if (l.places || l.news) box.append(items(l.geo.features.map((f) => spotItem(l, f))));
+  else if (l.geo?.features.length && l.kind === 'points') box.append(items(l.geo.features.map((f, i) => pointItem(l, f, i)).filter(Boolean)));
   else if (l.added) box.append(say('None on the map yet.'));
   if (l.added === 'requests') box.append(...waiting());
   if (l.geo && l.kind === 'grass') box.append(items(l.geo.features.map((f) => bedItem(l, f))));
@@ -117,6 +119,32 @@ function pointItem(l, f, i) {
   const button = el('button', { type: 'button' }, ...words);
   button.onclick = () => visitPoint(l, f);
   return button;
+}
+
+/** A place in the list, or one with news and what the first of it is. */
+function spotItem(l, f) {
+  const p = f.properties;
+  const picture = el('span', { className: 'swatch pict' }, icon(p.icon));
+  picture.style.background = colorOf(l, f);
+  picture.style.color = inkOn(colorOf(l, f));
+  const button = el('button', { type: 'button' }, picture, el('span', {}, p.title, ...(p.news || []).map((n) => el('small', { textContent: `${n.title} · ${n.when}` }))));
+  button.onclick = () => visitSpot(l, f);
+  return button;
+}
+
+/** Goes to a place and opens its card. With `quietly` it only goes there. */
+export async function visitSpot(l, f, quietly = false) {
+  if (!(await goTo(f))) return;
+  if (!l.on) {
+    turnOn(l);
+    await refresh();
+    panel();
+  }
+  const { x, y, r } = heart(area, f);
+  fly(x, y, Math.max(75, distanceFor(r * 1.5)));
+  if (quietly) return;
+  aim(null, { x, y, r, h: 0 });
+  show(l, f, [...marks.children].find((m) => m.f?.properties.id === f.properties.id));
 }
 
 /** Goes to a point and opens its card. */

@@ -59,8 +59,9 @@ export function treeMode(trees, layer, near = []) {
   return null;
 }
 
-/** Evergreens are drawn as cones. Where no list names a tree, its measured shape decides. */
+/** Evergreens are drawn as cones. Where no list names a tree, its measured shape decides. The build writes `cone` when it keeps a list's names to fewer people. */
 export function isCone(trees, tree) {
+  if (tree.cone !== undefined) return tree.cone;
   const named = (trees.lists || []).map((l) => nameOn(tree, l.id)).find(Boolean);
   return named ? (trees.conifers || []).includes(named) : tree.pt < 0.3 && tree.h > 3;
 }

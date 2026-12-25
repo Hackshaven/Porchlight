@@ -95,6 +95,7 @@ import { eventHost, moved } from './address.ts';
 import { agentAddress, agentDoor, isAgentHost } from './agents.ts';
 import { peopleList, personPage } from './pages-people.ts';
 import { manifestFor, mayFetch, mayOpen, sameForAll, type BuiltMap, type MapAudience } from './map.ts';
+import { newsLayer, newsOnMap, type NewsSpot } from './news-map.ts';
 import { addressPlace, hasPhotos, mapNotes, notesForViewer, placeOf, placeRequest, saveNote, unplaceRequest, type MapRequests, type SaveResult } from './map-notes.ts';
 import { mapForResidents, mapList, mapOff, mapPage, type MapBase, type StaffMap } from './pages-map.ts';
 import { FORM_LIMIT_PROBLEM, TURNSTILE_ORIGIN, TURNSTILE_PROBLEM, passesTurnstile, turnstileField, turnstileKey, underFormLimit, underLimit, visitorKey, type RateLimiter } from './guard.ts';
@@ -763,6 +764,16 @@ async function mapLevel(request: Request, env: Env, signinOn: boolean): Promise<
 
 const MAP_FILE_TYPES: Record<string, string> = { json: 'application/json; charset=utf-8', png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
 
+/** The news that is on the map now. The map still opens when it can't be read. */
+async function newsNear(env: Env, pack: Pack, map: BuiltMap, level: MapAudience): Promise<NewsSpot[]> {
+  try {
+    return await newsOnMap(env.DB, map, level, today(timeZoneOf(pack), new Date()), Boolean(pack.community.calendar));
+  } catch (err) {
+    log({ event: 'news', step: 'map-failed', reason: errorCode(err) });
+    return [];
+  }
+}
+
 /**
  * The 3D map: its page, the plain list, the layers this person may see and the files behind
  * them. Everything is checked against `level` here, so the browser never gets what it shouldn't show.
@@ -771,7 +782,16 @@ async function mapRoutes(request: Request, path: string, base: MapBase, level: M
   const open = base === '/map' && sameForAll(map);
   const page = (body: string, extra: Record<string, string> = {}) => html(body, 200, open ? extra : { ...PRIVATE_HEADERS, ...extra });
   const rest = path.slice(base.length);
-  if (rest === '/list') return page(mapList(pack, map, level, base, staff));
+  // What is going on where. Asked for again each time, so a notice is on the map as soon as it's published.
+  const news = () => newsNear(env, pack, map, level);
+  const fresh: Record<string, string> = open ? { 'cache-control': 'public, no-cache' } : {};
+  if (rest === '/list') return page(mapList(pack, map, level, base, staff, await news()), fresh);
+  if (rest === '/news.json') {
+    const spots = await news();
+    const res = json({ layers: spots.length ? [newsLayer(spots)] : [] });
+    for (const [k, v] of Object.entries(open ? fresh : PRIVATE_HEADERS)) res.headers.set(k, v);
+    return res;
+  }
   if (!env.ASSETS) return privateHtml(mapOff(pack), 503);
   if (rest === '') return page(mapPage(pack, map, level, base, staff), MAP_HEADERS);
   if (rest === '/map.json') {

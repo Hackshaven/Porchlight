@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"id":"guest-parking","title":"Guest parking","icon":"parking","detail":"Six spots, first come, first served."},"geometry":{"type":"Polygon","coordinates":[[[0.00068272,0.00059689],[0.00088034,0.00059689],[0.00088034,0.00065115],[0.00068272,0.00065115],[0.00068272,0.00059689]]]}}]}

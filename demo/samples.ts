@@ -295,18 +295,19 @@ export async function loadSamples(db: Database, pack: Pack, staff: string, manag
   if (pack.faq) await answerSamples(db, at, day, pack, staff);
 }
 
-// What residents see on the home page and their calendar: one announcement showing, one still a
+// What residents see on the home page, their calendar and the map: two announcements showing, one still a
 // draft, the next two board meetings and a potluck.
 
 function newsSamples(add: Add, at: (ago: number, minutes?: number) => string, day: (ago: number) => string, staff: string, board: boolean): void {
-  const announce = (ago: number, title: string, body: string, days: number, draft: boolean) =>
-    add('INSERT INTO announcements (title, body, show_from, show_until, draft, created_at, created_by, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', title, body, day(ago), day(ago - days), draft ? 1 : 0, at(ago), staff, at(ago), staff);
-  announce(2, 'Water off on Tuesday morning', 'A plumber is fixing the shared valve on Orchard Lane. **Water is off from 9 AM to noon on Tuesday** at 10 to 24 Orchard Lane. Fill a pitcher the night before.\n\nQuestions? [Send us a request](/request).', 12, false);
+  const announce = (ago: number, title: string, body: string, days: number, draft: boolean, spots: string[] = [], pin = '') =>
+    add('INSERT INTO announcements (title, body, show_from, show_until, spots, pin, draft, created_at, created_by, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', title, body, day(ago), day(ago - days), JSON.stringify(spots), pin, draft ? 1 : 0, at(ago), staff, at(ago), staff);
+  announce(2, 'Water off on Tuesday morning', 'A plumber is fixing the shared valve on Orchard Lane. **Water is off from 9 AM to noon on Tuesday** at 2 to 8 Orchard Lane. Fill a pitcher the night before.\n\nQuestions? [Send us a request](/request).', 12, false, ['home-4-orchard-lane'], 'work');
+  announce(0, 'Guest parking is plowed', 'All six spots on Orchard Lane are clear. Please move cars out of the lane so the plow can finish.', 2, false, ['guest-parking'], 'snow');
   announce(0, 'Leaf pickup in the last week of the month', 'Rake leaves to the curb. The crew comes by once.', 30, true);
-  const date = (title: string, on: number, time: string, place: string, note: string, from: string | null) =>
-    add('INSERT INTO public_dates (title, on_date, time, place, note, board_date, created_at, created_by, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', title, day(on), time, place, note, board ? from : null, at(6), staff, at(6), staff);
+  const date = (title: string, on: number, time: string, place: string, note: string, from: string | null, spots: string[] = []) =>
+    add('INSERT INTO public_dates (title, on_date, time, place, note, spots, pin, board_date, created_at, created_by, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', title, day(on), time, place, note, JSON.stringify(spots), spots.length ? 'event' : '', board ? from : null, at(6), staff, at(6), staff);
   date('Board meeting', NEXT_MEETING, '6 to 7:30 PM', 'Online', 'Owners are welcome. Ask Sam for the link.', 'D-2');
-  date('Potluck on the green', -10, 'noon to 2 PM', 'The green', 'Bring a dish if you can.', null);
+  date('Potluck on the green', -10, 'noon to 2 PM', 'The green', 'Bring a dish if you can.', null, ['the-green']);
 }
 
 // Architectural reviews: one ready to decide, one with pieces missing, one decided, and a few from old papers.

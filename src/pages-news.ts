@@ -9,6 +9,7 @@ import { clockWords } from './board.ts';
 import { showDate, today } from './clocks.ts';
 import { escapeHtml as e, inline, linkAddresses, messageHtml } from './markdown.ts';
 import { dateEvents, drift, NEWS_MAX, SHOW_DAYS, standing, timeWords, type Announcement, type AnnouncementText, type DateText, type PublicDate } from './news.ts';
+import { choices, keysOf, mapHref, NEWS_PINS, newsMap, type NewsPin, type OnMap } from './news-map.ts';
 import { deskHead } from './pages-forms.ts';
 import { problemsBox } from './pages-requests.ts';
 import { layout } from './render.ts';
@@ -58,15 +59,22 @@ function endWords(pack: Pack, iso: string, now: Date): string {
   return `${clockWords(h * 60 + m)} ${word}`;
 }
 
-function announcementCard(a: Pick<Announcement, 'title' | 'body' | 'show_from'>): string {
-  return `<article class="card"><p class="label">Announcement · ${e(shortDay(a.show_from))}</p><h3>${e(a.title)}</h3><div class="said">${messageHtml(a.body)}</div></article>`;
+/** A link to where it is on the map, for news that is on it. */
+const onMapLink = (pack: Pack, row: OnMap, title: string): string => {
+  const href = mapHref(pack.map, row);
+  return href && `<a href="${e(href)}">See it on the map<span class="sr">: ${e(title)}</span></a>`;
+};
+
+function announcementCard(pack: Pack, a: Announcement): string {
+  const link = onMapLink(pack, a, a.title);
+  return `<article class="card" id="news-${a.id}"><p class="label">Announcement · ${e(shortDay(a.show_from))}</p><h3>${e(a.title)}</h3><div class="said">${messageHtml(a.body)}</div>${link && `<p class="more">${link}</p>`}</article>`;
 }
 
 /** The home page's news, or '' when there is none. */
 export function homeNews(pack: Pack, n: HomeNews): string {
   const cards = [
     ...n.alerts.map((a) => `<section class="card alert"><p class="label">Weather alert</p><h3>${e(a.event)}</h3>${a.ends ? `<p>Until ${e(endWords(pack, a.ends, n.now))}.</p>` : ''}<p class="more"><a href="${e(forecastHref(pack.weather!.at))}">Read it at the National Weather Service</a></p></section>`),
-    ...n.announcements.map(announcementCard),
+    ...n.announcements.map((a) => announcementCard(pack, a)),
     n.dates.length
       ? `<section class="card soon" aria-labelledby="h-soon"><h3 id="h-soon">Coming up</h3><ul>${n.dates.map((d) => `<li><strong>${e(d.title)}</strong><time datetime="${e(d.on_date)}">${e([shortDay(d.on_date), d.time].filter(Boolean).join(', '))}</time></li>`).join('')}</ul><p class="more"><a href="/calendar">Open the calendar</a></p></section>`
       : '',
@@ -110,7 +118,7 @@ export function calendarForAll(pack: Pack, dates: PublicDate[], site: string): s
   const row = (d: PublicDate) => `<li id="date-${d.id}"><time class="day" datetime="${e(d.on_date)}"><span>${e(part(d.on_date, { weekday: 'short' }))}</span><b>${e(part(d.on_date, { day: 'numeric' }))}</b></time><div><h3>${e(d.title)}</h3>
 <p>${e([longDay(d.on_date), d.time].filter(Boolean).join(', '))}${d.place ? `<br>${e(d.place)}` : ''}</p>
 ${d.note ? `<p>${inline(linkAddresses(d.note))}</p>` : ''}
-<p class="add"><a href="${e(googleHref(pack, d, site))}">Add to Google Calendar<span class="sr">: ${e(d.title)}, ${e(shortDay(d.on_date))}</span></a><a href="/calendar/${d.id}.ics">Add to Apple Calendar or Outlook<span class="sr">: ${e(d.title)}, ${e(shortDay(d.on_date))}</span></a></p></div></li>`;
+<p class="add"><a href="${e(googleHref(pack, d, site))}">Add to Google Calendar<span class="sr">: ${e(d.title)}, ${e(shortDay(d.on_date))}</span></a><a href="/calendar/${d.id}.ics">Add to Apple Calendar or Outlook<span class="sr">: ${e(d.title)}, ${e(shortDay(d.on_date))}</span></a>${onMapLink(pack, d, d.title)}</p></div></li>`;
   const months = [...new Set(dates.map((d) => monthOf(d.on_date)))];
   const list = dates.length
     ? months.map((m) => `<h2>${e(m)}</h2><ul class="agenda">${dates.filter((d) => monthOf(d.on_date) === m).map(row).join('')}</ul>`).join('')
@@ -142,6 +150,8 @@ const DESK_STYLE = `${NEWS_STYLE}
 .pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:16px}
 .newsdesk>section{margin-top:40px}
 .warn{color:var(--accent);font-weight:700}
+.onmap{border:1px solid var(--line);border-radius:6px;padding:4px 16px}.onmap[open]{padding-bottom:16px}
+.spots{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr));gap:0 16px}
 input[type=date]{min-height:48px;padding:10px 12px;border:1px solid var(--muted);border-radius:6px;background:var(--raised);color:var(--ink);font:17px/1.4 var(--body)}
 `;
 
@@ -207,6 +217,27 @@ ${calendar}</div>`);
   return layout(pack, 'News and dates', NEWS, body, undefined, DESK_STYLE);
 }
 
+/** The part of a form that puts news on the map: places to tick, a home to add, and the kind of pin. Folded up until it's used. */
+function mapFields(pack: Pack, row: OnMap, usual: NewsPin): string {
+  const map = newsMap(pack.map);
+  if (!map) return '';
+  const picked = new Set(keysOf(row));
+  const all = choices(map);
+  const homes = all.filter(([, s]) => !s.layer);
+  const box = ([key, s]: (typeof all)[number]) => `<label class="radio"><input type="checkbox" name="spot" value="${e(key)}"${picked.has(key) ? ' checked' : ''}> <span>${e(s.title)}</span></label>`;
+  const groups = map.manifest.layers
+    .map((l) => ({ name: l.name, spots: all.filter(([, s]) => s.layer === l.id) }))
+    .concat({ name: 'Homes', spots: homes.filter(([key]) => picked.has(key)) })
+    .filter((g) => g.spots.length);
+  const pin = Object.hasOwn(NEWS_PINS, row.pin) ? row.pin : usual;
+  return `<details class="onmap"${picked.size || row.pin ? ' open' : ''}><summary>Show it on the map</summary><div class="stack">
+<p style="margin:0">It gets a pin at each place you tick, for as long as it shows. Leave them all empty to keep it off the map.</p>
+${groups.map((g) => `<fieldset><legend>${e(g.name)}</legend><div class="spots">${g.spots.map(box).join('')}</div></fieldset>`).join('')}
+<div class="pair"><div><label for="near">Near a home</label><select id="near" name="near"><option value="">No home</option>${homes.filter(([key]) => !picked.has(key)).map(([key, s]) => `<option value="${e(key)}">${e(s.title)}</option>`).join('')}</select></div>
+<div><label for="pin">What kind of pin</label><select id="pin" name="pin">${Object.entries(NEWS_PINS).map(([value, { label }]) => `<option value="${value}"${value === pin ? ' selected' : ''}>${label}</option>`).join('')}</select></div></div>
+</div></details>`;
+}
+
 const ACT_ONLY = '<p>This sign-in can look but not change anything.</p>';
 
 /** Writing an announcement, or changing one. */
@@ -218,12 +249,13 @@ export function announcementPage(pack: Pack, a: Announcement | null, typed: Anno
 <div><label for="body">What people need to know <span class="hint">Say what is happening, when, and what to do. Leave out owners' names.<span data-plain> For a link, write [the words](https://example.org).</span></span></label><textarea id="body" name="body" maxlength="${NEWS_MAX.body}" required data-editor="message">${e(typed.body)}</textarea></div>
 <div class="pair"><div><label for="show_from">First day it shows</label><input id="show_from" name="show_from" type="date" required value="${e(typed.show_from)}"></div>
 <div><label for="show_until">Last day it shows</label><input id="show_until" name="show_until" type="date" required value="${e(typed.show_until)}"></div></div>
+${mapFields(pack, typed, 'news')}
 <div class="press"><button class="btn" type="submit" name="action" value="publish">${at === 'draft' ? 'Publish' : 'Save'}</button>${at === 'draft' ? '<button class="btn outline" type="submit" name="action" value="draft">Save as a draft</button>' : ''}</div></form>`;
   const button = (value: string, label: string) => `<form method="post" action="${action}" style="margin-top:24px"><input type="hidden" name="seen" value="${a!.rev}"><button class="btn outline" type="submit" name="action" value="${value}">${label}</button></form>`;
   const where = { draft: 'This is a draft. Only staff can see it.', later: `It goes on the home page ${a ? longDay(a.show_from) : ''}.`, showing: `It's on the home page through ${a ? longDay(a.show_until) : ''}.`, over: "Its last day has passed, so it's off the home page." }[at];
   const body = main(`${deskHead(a ? a.title : 'Write an announcement', [[NEWS, 'News and dates']])}
 ${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}${a ? `<p>${e(where)}</p>` : `<p>It shows at the top of the home page for ${SHOW_DAYS} days unless you choose other days.</p>`}${problemsBox(problems)}
-${a ? `<section aria-labelledby="h-look" style="max-width:720px;margin-bottom:28px"><h2 id="h-look">How it looks</h2><div class="newslist">${announcementCard(a)}</div></section>` : ''}
+${a ? `<section aria-labelledby="h-look" style="max-width:720px;margin-bottom:28px"><h2 id="h-look">How it looks</h2><div class="newslist">${announcementCard(pack, a)}</div></section>` : ''}
 ${canAct ? `${a ? '<h2>Change it</h2>' : ''}${form}${!a ? '' : at === 'draft' ? button('delete', 'Delete this draft') : at === 'over' ? '' : button('down', 'Take it off the home page')}` : ACT_ONLY}`);
   return layout(pack, a ? a.title : 'Write an announcement', NEWS, body, undefined, DESK_STYLE);
 }
@@ -237,6 +269,7 @@ export function datePageForAll(pack: Pack, d: PublicDate | null, typed: DateText
 <div><label for="time">Time <span class="hint">Such as 6 to 7:30 PM. Empty means all day.</span></label><input id="time" name="time" type="text" maxlength="40" value="${e(typed.time)}"></div></div>
 <div><label for="place">Where <span class="hint">Optional.</span></label><input id="place" name="place" type="text" maxlength="${NEWS_MAX.place}" value="${e(typed.place)}"></div>
 <div><label for="note">Note <span class="hint">Optional. One or two sentences.</span></label><input id="note" name="note" type="text" maxlength="${NEWS_MAX.note}" value="${e(typed.note)}"></div>
+${mapFields(pack, typed, 'event')}
 <div class="press"><button class="btn" type="submit" name="action" value="save">${d ? 'Save' : "Put it on the residents' calendar"}</button></div></form>
 ${d ? `<form method="post" action="${action}" style="margin-top:24px"><input type="hidden" name="seen" value="${d.rev}"><button class="btn outline" type="submit" name="action" value="remove">Take it off the residents' calendar</button></form>` : ''}`;
   const body = main(`${deskHead(d ? d.title : 'Add a date', [[NEWS, 'News and dates']])}

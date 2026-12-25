@@ -10,6 +10,7 @@ import type { Pack } from './types.ts';
 import { getItem, listItems } from './board.ts';
 import { dueDate, showDate, today } from './clocks.ts';
 import { calendarFile } from './ics.ts';
+import { newsMap, placeNames, readOnMap } from './news-map.ts';
 import { timeZoneOf } from './requests.ts';
 import { stamp } from './signin.ts';
 import {
@@ -79,7 +80,18 @@ export async function deskNewsRoutes(request: Request, url: URL, path: string, d
   // Dates here can come from the board's own calendar, which not every role opens.
   const withBoard = Boolean(pack.board) && opens(user, 'board');
 
-  const readDate = (): DateText => ({ title: line('title', NEWS_MAX.title), on_date: text('on_date', 10), time: line('time', 40), place: line('place', NEWS_MAX.place), note: line('note', NEWS_MAX.note) });
+  // Places on the map: ticked boxes, and a home from a list. A link can name them too (?spot=dog-park&pin=event).
+  const map = newsMap(pack.map);
+  const onMap = () => {
+    const row = readOnMap(map, [...(form ?? url.searchParams).getAll('spot').map(String), text('near', 80)], text('pin', 10));
+    return isPost && row.spots === '[]' ? { ...row, pin: '' } : row; // the kind of pin means nothing without a place
+  };
+  const readDate = (): DateText => {
+    const spots = onMap();
+    // the calendar says where it is in words too, also in people's own calendar apps
+    const place = line('place', NEWS_MAX.place) || (isPost ? placeNames(map, spots).join(', ').slice(0, NEWS_MAX.place) : '');
+    return { title: line('title', NEWS_MAX.title), on_date: text('on_date', 10), time: line('time', 40), place, note: line('note', NEWS_MAX.note), ...spots };
+  };
 
   if (path === NEWS || (path === `${NEWS}/dates/meetings` && site)) {
     if (isPost && path === NEWS) return http.refused(405, 'Nothing to send here.');
@@ -131,7 +143,7 @@ export async function deskNewsRoutes(request: Request, url: URL, path: string, d
   if (!id || (id !== 'new' && !a)) return http.notFound();
   const here = `${NEWS}/${id}`;
   const typed: AnnouncementText = isPost || !a
-    ? { title: line('title', NEWS_MAX.title), body: text('body', NEWS_MAX.body * 2).replace(/\r\n?/g, '\n').trim(), show_from: text('show_from', 10) || (isPost ? '' : day), show_until: text('show_until', 10) || (isPost ? '' : dueDate(day, SHOW_DAYS, 'calendar')) }
+    ? { title: line('title', NEWS_MAX.title), body: text('body', NEWS_MAX.body * 2).replace(/\r\n?/g, '\n').trim(), show_from: text('show_from', 10) || (isPost ? '' : day), show_until: text('show_until', 10) || (isPost ? '' : dueDate(day, SHOW_DAYS, 'calendar')), ...onMap() }
     : a;
   const page = (problems: string[], status = 200) => http.page(announcementPage(pack, a, typed, problems, user.canAct, day, notice), status);
   if (!isPost) return page([]);

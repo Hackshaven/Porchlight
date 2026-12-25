@@ -5,6 +5,8 @@ import { $, day, el, feet, money, since } from './dom.js';
 import { linesOf } from './fence.js';
 import { footprint, inside, local, onPolygon, singles, standsOn, toPath, toSegment } from './geo.js';
 import { middle } from './labels.js';
+import { degrees, directions, heart } from './places.js';
+import { newsWith, placeBy, placeWith } from './spots.js';
 import { flagOf, here, valueOf } from './layers.js';
 import { stop } from './measure.js';
 import { aim, cam, canvas, centered, distance, distanceFor, draw, drawTwice, fly, height, makeRoom, marks, nextSubject, reshadow } from './scene.js';
@@ -49,6 +51,12 @@ export function shut() {
   unpick();
 }
 
+/** [name, value] rows as a list, without the empty ones. */
+function factList(rows) {
+  const said = rows.filter(([, value]) => value != null && value !== '');
+  return said.length ? [el('dl', { className: 'facts' }, ...said.flatMap(([name, value]) => [el('dt', { textContent: name }), el('dd', { textContent: value })]))] : [];
+}
+
 /** Opens the card: a small label saying what kind of thing it is, a title, [name, value] rows (empty values are skipped), then paragraphs and anything already built. */
 export function card(kind, title, rows = [], ...rest) {
   leave();
@@ -58,10 +66,8 @@ export function card(kind, title, rows = [], ...rest) {
   $('#stand').hidden = true;
   $('#card-kind').textContent = kind === title ? '' : kind;
   $('#card-title').textContent = title;
-  const list = el('dl', { className: 'facts' });
-  for (const [name, value] of rows) if (value != null && value !== '') list.append(el('dt', { textContent: name }), el('dd', { textContent: value }));
   const about = nextSubject();
-  const facts = list.children.length ? [list] : [];
+  const facts = factList(rows);
   const closeUp = about ? [ways(about)] : [];
   // the board's own buttons are always in sight at the bottom, so there the facts come first
   const board = rest.some((p) => p instanceof Node && p.matches('.inline-form'));
@@ -78,6 +84,31 @@ function ways(about) {
     shut(); // on a phone the card would cover half of what they came to see
     standBy(about);
   }));
+}
+
+/** Buttons that open directions in a map app. */
+const wayThere = (spot) =>
+  el('div', { className: 'there', role: 'group', ariaLabel: 'Directions' }, el('strong', { textContent: 'Directions' }), el('div', { className: 'ways' }, ...directions(spot).map(([app, href]) => el('a', { className: 'btn outline', href, target: '_blank', rel: 'noopener noreferrer', textContent: app }))));
+
+/** One announcement or date, with a link to where the site says it. */
+const notice = (n) =>
+  el('article', { className: 'notice' }, el('p', { className: 'label', textContent: `${n.pin} · ${n.when}` }), el('h3', { textContent: n.title }), ...(n.text ? [el('p', { textContent: n.text })] : []), el('a', { href: n.href, textContent: n.href.startsWith('/calendar') ? 'See it on the calendar' : 'Read the announcement' }));
+
+/** A place or a home with news: what is going on there first, then what it is, how to get there and its measurements. */
+function spotCard(l, f) {
+  const news = newsWith(f.properties.id)?.[1].properties.news || [];
+  const [, place] = placeWith(f.properties.id) || [];
+  const p = (place || f).properties;
+  const { x, y } = heart(area, place || f);
+  const t = place && now.solid.find((o) => o.userData.t && placeBy(area, o.userData.t)?.[1] === place)?.userData.t;
+  card(news.length ? 'Happening here' : l.name, p.title, [], ...news.map(notice), p.detail, wayThere(p.arrive || degrees(area, x, y)), ...factList([...(p.rows || []), ...thingRows(t)]), t?.detail !== p.detail && t?.detail, t?.board?.detail);
+}
+
+/** What a small structure's card says. The board gets more. */
+const thingRows = (t) => [...(t?.rows || []), ...(t?.board?.rows || [])];
+function thing(t) {
+  const place = placeBy(area, t);
+  return place ? spotCard(...place) : card('Small structure', t.title, thingRows(t), t.detail, t.board?.detail);
 }
 
 /** Comes close enough for something to fill most of the picture. */
@@ -113,6 +144,8 @@ export function show(l, f, m) {
   const p = f.properties || {};
   if (l.added) {
     addedCard(l, f);
+  } else if (l.places || l.news) {
+    spotCard(l, f);
   } else if (l.opened) {
     // a file the visitor opened: show whatever it says
     const rows = Object.entries(p).slice(0, 12).map(([k, v]) => [k, String(v)]);
@@ -177,7 +210,8 @@ export function home(h, name) {
     ['Paint group', paint && (paint.label || paint.id)],
     ...Object.entries(paint?.parts || {}),
   ];
-  card('Home', name, rows, map.buildingNotes?.[h.note]);
+  const at = area.addresses.find((a) => a.name === name);
+  card('Home', name, [], at && wayThere(degrees(area, at.x, at.y)), ...factList(rows), map.buildingNotes?.[h.note]);
 }
 
 function tree(t) {
@@ -216,7 +250,7 @@ export function place(spot) {
   const t = !named && now.solid.find((o) => o.userData.t?.title === spot.name)?.userData.t;
   aim(null, named ? { x: named.x, y: named.y, r: named.r, h: named.h } : { x: spot.x, y: spot.y, r: 3, h: 3 });
   if (named) tree(named);
-  else if (t) card('Small structure', t.title, t.rows, t.detail);
+  else if (t) thing(t);
   // the card is open by now, so a tree can be fitted beside or above it
   const back = named ? distanceFor(Math.max(named.h / 2, named.r) * 1.4) : 19;
   fly(spot.x, spot.y, back, spot.from, named ? named.h / 2 : undefined);
@@ -302,7 +336,7 @@ export function tap(e) {
   if (kind === 'path') return show(l, f, [...marks.children].find((m) => m.f === f));
   if (kind === 'fence') return section(f);
   if (kind === 'grass') return grassBed(layerOf('grass'), f);
-  if (kind === 'thing') return card('Small structure', t.title, t.rows, t.detail);
+  if (kind === 'thing') return thing(t);
   if (kind === 'home') return home(building, name);
   if (kind === 'tree') return tree(list[h.instanceId]);
 
