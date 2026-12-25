@@ -13,6 +13,7 @@ import {
   URGENCIES,
   timeZoneOf,
   type ClockRow,
+  type DeskList,
   type DeskRow,
   type EventRow,
   type Kind,
@@ -130,6 +131,9 @@ export function statusBadge(status: keyof typeof STATUSES, forStaff = false): st
 
 /** Marks a request the manager doesn't see. */
 export const boardOnlyBadge = '<span class="badge owner">Only the board</span>';
+
+/** Marks a request that someone on staff marked as spam. Its sender never sees this one. */
+export const spamBadge = '<span class="badge owner">Spam</span>';
 
 /** The day something happened, in the community's time zone. */
 export function stampText(pack: Pack, at: string): string {
@@ -251,8 +255,8 @@ function requestBody(pack: Pack, req: RequestRow): string {
  */
 export function trackingPage(pack: Pack, action: string, req: RequestRow, events: EventRow[], clocks: ClockRow[], notice = '', extra = '', attach: Attachments = { files: [], base: '', uploads: false }): string {
   const running = clocks.filter((c) => !c.stopped_on);
-  // The sender sees files that came with what they can see, and never removed ones.
-  const files = fileGroups(pack, attach.files.filter((f) => !f.removed_at && f.public === 1), events, attach.base);
+  // The sender sees files that came with what they can see, and never removed ones. Files that came with spam don't open for them.
+  const files = fileGroups(pack, attach.files.filter((f) => !f.removed_at && f.public === 1 && !req.spam_at), events, attach.base);
   const up = attach.uploads;
   const body = main(`<p class="label">Request ${e(req.id)} · ${e(KINDS[req.kind].label)}</p>
 <h1>${e(req.title)}</h1>
@@ -263,7 +267,7 @@ ${extra}
 ${running.length ? `<section aria-labelledby="h-dl"><h2 id="h-dl" style="font-size:21px">Deadlines</h2>${clockList(pack, running)}</section>` : ''}
 <section aria-labelledby="h-what"><h2 id="h-what" style="font-size:21px">What you sent</h2>${requestBody(pack, req)}${files.sent}</section>
 <section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(pack, events, false, files.forEvent, req.board_only === 'sender')}</section>
-${req.status === 'closed' ? '<p>This request is closed. To follow up, send a new request.</p>' : `<section aria-labelledby="h-add"><h2 id="h-add" style="font-size:21px">Add details</h2>
+${req.spam_at ? `<p>This request was closed because it looked like spam. If that's a mistake, <a href="/request">send a new request</a> and mention ${e(req.id)}.</p>` : req.status === 'closed' ? '<p>This request is closed. To follow up, send a new request.</p>' : `<section aria-labelledby="h-add"><h2 id="h-add" style="font-size:21px">Add details</h2>
 ${problemsBox(attach.problems || [])}
 <form class="stack" method="post" action="${e(action)}"${up ? ' enctype="multipart/form-data"' : ''}><div><label for="msg">Message to the board${req.board_only ? '' : ' and manager'}${up ? ' <span class="hint">Optional when you add files.</span>' : ''}</label><textarea id="msg" name="message" maxlength="5000"${up ? '' : ' required'}></textarea></div>${up || attach.filesOff ? fileField(undefined, undefined, attach.filesOff) : ''}<div><button class="btn" type="submit">Add to my request</button></div></form></section>`}
 <p style="margin-top:32px"><small>${action.startsWith('/me/') ? 'Only you can see this page while signed in. Anyone with the request\'s private link can see it too.' : 'This page is private to whoever has its link.'}</small></p>`);
@@ -310,17 +314,22 @@ export function closedPage(pack: Pack, user: DeskUser): string {
   return layout(pack, title, '', main(`<h1>${title}</h1><p>${e(text)} If you need it, ask the site's administrator.</p><p><a class="btn" href="/desk">${requests ? 'Go to the requests' : 'Go to the staff desk'}</a></p><p><a class="btn outline" href="/desk/sign-out">Sign in with another email</a></p>`));
 }
 
-export function desk(pack: Pack, rows: DeskRow[], show: 'open' | 'closed'): string {
-  const tabs = `<ul class="seg" style="margin-bottom:16px"><li><a href="/desk/requests"${show === 'open' ? ' aria-current="true"' : ''}>Open</a></li><li><a href="/desk/requests?show=closed"${show === 'closed' ? ' aria-current="true"' : ''}>Closed</a></li></ul>`;
+/** `marked`: the request this person just marked as spam, for a line with a way back. */
+export function desk(pack: Pack, rows: DeskRow[], show: DeskList, marked = ''): string {
+  const tab = (list: DeskList, href: string, name: string) => `<li><a href="${href}"${show === list ? ' aria-current="true"' : ''}>${name}</a></li>`;
+  const tabs = `<ul class="seg" style="margin-bottom:16px">${tab('open', '/desk/requests', 'Open')}${tab('closed', '/desk/requests?show=closed', 'Closed')}${tab('spam', '/desk/requests?show=spam', 'Spam')}</ul>`;
+  const spam = show === 'spam';
+  const undo = marked ? `<div class="callout" role="status"><p style="margin-top:0"><strong>${e(marked)} is marked as spam.</strong> Its sender got no email about it.</p>${notSpam(marked)}</div>` : '';
+  const about = spam ? "<p>Requests someone marked as spam. The other lists, the counts and the deadlines leave them out. Nothing is deleted: open one to put it back.</p>" : '';
   const table = rows.length
-    ? `<div class="table-wrap"><table><thead><tr><th scope="col">Request</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Urgency</th><th scope="col">Sent</th><th scope="col">Next deadline</th></tr></thead><tbody>${rows
+    ? `<div class="table-wrap"><table><thead><tr><th scope="col">Request</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Urgency</th><th scope="col">Sent</th><th scope="col">${spam ? "Deadline if it's real" : 'Next deadline'}</th></tr></thead><tbody>${rows
         .map(
           (r) =>
-            `<tr><th scope="row"><a href="/desk/r/${e(r.id)}">${e(r.id)}</a></th><td>${e(r.title)}<br><small>${e(KINDS[r.kind].label)}</small></td><td>${statusBadge(r.status, true)}${r.board_only ? `<br>${boardOnlyBadge}` : ''}</td><td>${e(URGENCIES[r.urgency])}</td><td>${e(stampText(pack, r.created_at))}</td><td>${r.next_due ? dueText(pack, r.next_due) : '<small>None</small>'}</td></tr>`,
+            `<tr><th scope="row"><a href="/desk/r/${e(r.id)}">${e(r.id)}</a></th><td>${e(r.title)}<br><small>${e(KINDS[r.kind].label)}</small></td><td>${r.spam_at ? `${spamBadge}<br><small>Marked ${e(stampText(pack, r.spam_at))}</small>` : statusBadge(r.status, true)}${r.board_only ? `<br>${boardOnlyBadge}` : ''}</td><td>${e(URGENCIES[r.urgency])}</td><td>${e(stampText(pack, r.created_at))}</td><td>${r.next_due ? dueText(pack, r.next_due) : '<small>None</small>'}</td></tr>`,
         )
         .join('')}</tbody></table></div>`
-    : `<p>No ${show} requests.</p>`;
-  const body = main(`<h1>Requests</h1>${tabs}${table}`);
+    : `<p>${spam ? 'No request is marked as spam.' : `No ${show} requests.`}</p>`;
+  const body = main(`<h1>Requests</h1>${undo}${tabs}${about}${table}`);
   return layout(pack, 'Requests · Staff desk', '/desk', body);
 }
 
@@ -402,6 +411,28 @@ function audienceCard(req: RequestRow, canAct: boolean, access: DeskAccess): str
   return `<section class="card" aria-labelledby="h-who"><h2 id="h-who" style="font-size:21px">Who sees this</h2>${inner}</section>`;
 }
 
+/** The button that takes the mark off again. */
+const notSpam = (id: string) => `<form method="post" action="/desk/r/${e(id)}"><input type="hidden" name="action" value="not-spam"><button class="btn outline" type="submit">Not spam: put it back</button></form>`;
+
+/** The button for junk. A request with a decision or a letter on it isn't junk, so there it's left out. */
+function spamCard(req: RequestRow, clocks: ClockRow[], access: DeskAccess): string {
+  const due = clocks.find((c) => c.rule_id === 'records-request' && !c.stopped_on)?.due_on;
+  if (req.spam_at || access.told) return '';
+  return `<section class="card" aria-labelledby="h-spam"><h2 id="h-spam" style="font-size:21px">Junk?</h2>
+<p>Marking it as spam takes it off the lists, the counts and the deadlines. The sender gets no email, and you can put it back.</p>
+${due ? `<p><strong>If it could be a real records request, answer it instead.</strong> The deadline, ${e(showDate(due))}, counts from the day it came in, whatever it's marked as.</p>` : ''}
+<form method="post" action="/desk/r/${e(req.id)}"><input type="hidden" name="action" value="spam"><button class="btn outline" type="submit">Mark as spam</button></form></section>`;
+}
+
+/** At the top of a request that's marked as spam. */
+function spamNote(pack: Pack, req: RequestRow, clocks: ClockRow[], canAct: boolean): string {
+  if (!req.spam_at) return '';
+  const due = clocks.filter((c) => !c.stopped_on).map((c) => c.due_on).sort()[0];
+  return `<div class="callout"><p style="margin-top:0"><strong>Marked as spam on ${e(stampText(pack, req.spam_at))}.</strong> The lists, the counts and the deadlines leave it out. The sender got no email about it, and files that came with it open only here.</p>
+${due ? `<p><strong>If it's real, it still has a deadline:</strong> ${dueText(pack, due)}. Marking it didn't stop that.</p>` : ''}
+${canAct ? notSpam(req.id) : ''}</div>`;
+}
+
 /** What this person's sign-in changes on a request's page. */
 export interface DeskAccess {
   /** Who is looking. Without it, someone who opens everything. */
@@ -480,6 +511,9 @@ export const reviewedElsewhere = (pack: Pack, req: Pick<RequestRow, 'kind'>, acc
 
 export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: EventRow[], clocks: ClockRow[], problem = '', canAct = true, requester: Requester | null = null, emails: EmailLogRow[] = [], fileRows: FileRow[] = [], onMap: OnMap | null = null, access: DeskAccess = {}, help: DeskHelp = {}): string {
   const files = fileGroups(pack, fileRows, events, `/desk/r/${req.id}/f/`, { requestId: req.id, canAct });
+  // Files can still be removed from spam. Everything else waits until someone takes the mark off.
+  const mayMark = canAct;
+  if (req.spam_at) canAct = false;
   const part = req.part_id ? pack.maintenance?.parts.find((p) => p.id === req.part_id) : undefined;
   // Each piece is already safe HTML: the name escaped, the links built from escaped values.
   const contact = [
@@ -502,6 +536,7 @@ export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: 
   const body = main(`<p class="label"><a href="/desk/requests">Requests</a> · ${e(req.id)} · ${e(KINDS[req.kind].label)}</p>
 <h1>${e(req.title)}</h1>
 ${problem ? `<div class="problems" role="alert">${e(problem)}</div>` : ''}
+${spamNote(pack, req, clocks, mayMark)}
 <div class="cols" style="margin-top:16px"><div>
 <section aria-labelledby="h-req"><h2 id="h-req" style="font-size:21px">Request</h2>${requestBody(pack, req)}${files.sent}</section>
 <section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(pack, events, true, files.forEvent)}</section>
@@ -509,11 +544,11 @@ ${reviewed ? '' : aiCard(pack, req, events, help, canAct)}
 ${canAct ? `<section aria-labelledby="h-reply"><h2 id="h-reply" style="font-size:21px">Reply or note</h2>
 ${help.drafted ? '<p class="callout">This is the AI\'s draft. Check each line, fill in what\'s in [square brackets], and change anything that isn\'t right. The sender sees only what you post.</p>' : ''}
 <form class="stack" method="post" action="/desk/r/${e(req.id)}"><div><label for="text">Message <span class="hint">A reply shows on the requester's tracking page. A note stays with staff${access.sharedNotes && can(access, 'private') && !req.board_only ? ', including the manager and anyone else who opens requests' : ''}.</span></label><textarea id="text" name="text" maxlength="5000" required data-editor="message">${e(help.text || '')}</textarea></div>
-<div class="inline-form"><button class="btn" type="submit" name="action" value="reply">Post reply to requester</button><button class="btn outline" type="submit" name="action" value="note">Save internal note</button></div></form></section>` : '<p class="card"><strong>Read-only view.</strong> This sign-in can look at requests but not reply, add notes or change anything.</p>'}
+<div class="inline-form"><button class="btn" type="submit" name="action" value="reply">Post reply to requester</button><button class="btn outline" type="submit" name="action" value="note">Save internal note</button></div></form></section>` : mayMark ? '' : '<p class="card"><strong>Read-only view.</strong> This sign-in can look at requests but not reply, add notes or change anything.</p>'}
 </div><aside>
 ${reviewed ? `<section class="card" aria-labelledby="h-review"><h2 id="h-review" style="font-size:21px">Review</h2><p>Check that it's complete, read the rules and past decisions, then record the decision and send the letter.</p><a class="btn" href="/desk/reviews/${e(req.id)}">Open the review</a></section>` : ''}
 <section class="card" aria-labelledby="h-facts"><h2 id="h-facts" style="font-size:21px">Details</h2><dl class="facts">
-<dt>Status</dt><dd>${statusBadge(req.status)}</dd>
+<dt>Status</dt><dd>${req.spam_at ? spamBadge : statusBadge(req.status)}</dd>
 <dt>Urgency</dt><dd>${e(URGENCIES[req.urgency])}</dd>
 <dt>Sent</dt><dd>${e(stampText(pack, req.created_at))}</dd>
 ${req.where_text ? `<dt>Where</dt><dd>${e(req.where_text)}</dd>` : ''}
@@ -528,8 +563,9 @@ ${audienceCard(req, canAct, access)}
 ${canStart ? `<form method="post" action="/desk/r/${e(req.id)}"><input type="hidden" name="action" value="start-clock"><p>When the application has everything the guidelines ask for, mark it complete. That starts the ${pack.community.clocks!.architecturalDecisionDays}-day decision clock.</p><button class="btn" type="submit">Application is complete</button></form>` : ''}
 ${stopButtons}</section>
 ${onMap && !can(access, 'map') ? spotCard(onMap) : onMap ? mapCard(pack, req, onMap, fileRows, requester?.homes || [], canAct && can(access, 'map', 'change')) : ''}
+${canAct ? spamCard(req, clocks, access) : ''}
 ${emailList(pack, emails)}
-<p><small>Signed in as ${e(staff)}.${canAct ? ' Every action is logged.' : ''}</small></p>
+<p><small>Signed in as ${e(staff)}.${mayMark ? ' Every action is logged.' : ''}</small></p>
 </aside></div>`);
   return layout(pack, `${req.id} · Staff desk`, '/desk', body);
 }

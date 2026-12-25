@@ -61,6 +61,8 @@ interface SampleRequest {
   events?: SampleEvent[];
   /** The person who sent it asked that only the board see it. */
   boardOnly?: boolean;
+  /** Days ago staff marked it as spam. Its status is closed then. */
+  spamAgo?: number;
   /** Days ago staff marked an architectural application complete. */
   completeAgo?: number;
   /** What the person answered, when it came in on one of the pack's forms. Its title and body come from these. */
@@ -191,6 +193,12 @@ export const REQUESTS: SampleRequest[] = [
       { ago: 3, by: 'board', kind: 'status', text: 'reviewing' },
     ],
   },
+  {
+    id: 'X-0001', kind: 'other', title: 'First page of search results in 30 days', where: 'Online', status: 'closed', ago: 3, spamAgo: 2,
+    body: 'Dear business owner, your website is missing thousands of visitors. Our team can put it on the first page in 30 days. Reply for a price list.',
+    name: 'Growth Team', email: 'growth.team@example.org',
+    events: [{ ago: 2, by: 'staff', kind: 'note', text: 'Marked as spam. The sender got no email about it.' }],
+  },
 ];
 
 /** What the AI suggested for one request, as if staff had asked this morning. */
@@ -252,10 +260,11 @@ export async function loadSamples(db: Database, pack: Pack, staff: string, manag
     const def = r.form && pack.forms?.find((f) => f.id === r.form!.id);
     const sent = def ? requestFrom(def, readAnswers(def, r.form!.typed, pack).answers, {}) : { title: r.title, body: r.body, ...generalSpot(pack, r.spot || '') };
     add(
-      `INSERT INTO requests (id, kind, tracking_hash, home_id, opened_by, where_text, part_id, title, body, urgency, contact_name, contact_email, contact_phone, status, created_at, updated_at, closed_at, board_only)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO requests (id, kind, tracking_hash, home_id, opened_by, where_text, part_id, title, body, urgency, contact_name, contact_email, contact_phone, status, created_at, updated_at, closed_at, board_only, spam_at, spam_was)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       r.id, r.kind, await hashToken(token), home, r.person ?? null, r.where, r.part ?? null, sent.title, sent.body, r.urgency ?? 'routine',
       r.name ?? null, r.email ?? null, r.phone ?? null, r.status, at(r.ago), updated, r.status === 'closed' ? updated : null, r.boardOnly ? 'sender' : null,
+      r.spamAgo === undefined ? null : at(r.spamAgo, 1), r.spamAgo === undefined ? null : 'new',
     );
     if (sent.form) add('INSERT INTO request_answers (request_id, form_id, answers) VALUES (?, ?, ?)', r.id, sent.form.id, sent.form.answers);
     if (sent.spot) add("INSERT INTO map_places (request_id, lon, lat, source, at, actor) VALUES (?, ?, ?, 'map', ?, 'requester')", r.id, sent.spot.lon, sent.spot.lat, at(r.ago));

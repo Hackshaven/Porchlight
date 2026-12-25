@@ -150,7 +150,7 @@ export async function listPeople(db: Database, q = '', sharedOnly = false): Prom
   const filter = q ? 'WHERE p.email LIKE ? OR p.display_name LIKE ?' : '';
   const sql = `SELECT p.id, p.email, p.display_name, p.phone, p.created_at,
       (SELECT group_concat(h.label, '; ') FROM memberships m JOIN homes h ON h.id = m.home_id WHERE m.person_id = p.id) AS homes,
-      (SELECT COUNT(*) FROM requests r WHERE r.opened_by = p.id${sharedOnly ? ' AND r.board_only IS NULL' : ''}) AS requests
+      (SELECT COUNT(*) FROM requests r WHERE r.opened_by = p.id AND r.spam_at IS NULL${sharedOnly ? ' AND r.board_only IS NULL' : ''}) AS requests
     FROM people p ${filter} ORDER BY p.created_at DESC LIMIT 200`;
   const like = `%${q.replace(/[%_]/g, '')}%`;
   const stmt = db.prepare(sql);

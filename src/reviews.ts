@@ -617,10 +617,10 @@ export function sameHome(a: string | null, b: string | null): boolean {
   return x !== null && x === y;
 }
 
-/** Other architectural requests from the same home. */
+/** Other architectural requests from the same home, without the ones marked as spam. */
 export async function othersAt(db: Database, req: Pick<RequestRow, 'id' | 'where_text'>, sharedOnly = false): Promise<Array<Pick<RequestRow, 'id' | 'title' | 'status' | 'created_at' | 'where_text'>>> {
   if (!req.where_text || !homeKey(req.where_text)) return [];
-  const { results } = await db.prepare(`SELECT r.id, r.title, r.status, r.created_at, r.where_text FROM requests r WHERE r.kind = 'architectural' AND r.id <> ? AND r.where_text IS NOT NULL${notKept(sharedOnly)} ORDER BY r.created_at DESC`).bind(req.id).all<Pick<RequestRow, 'id' | 'title' | 'status' | 'created_at' | 'where_text'>>();
+  const { results } = await db.prepare(`SELECT r.id, r.title, r.status, r.created_at, r.where_text FROM requests r WHERE r.kind = 'architectural' AND r.id <> ? AND r.spam_at IS NULL AND r.where_text IS NOT NULL${notKept(sharedOnly)} ORDER BY r.created_at DESC`).bind(req.id).all<Pick<RequestRow, 'id' | 'title' | 'status' | 'created_at' | 'where_text'>>();
   return results.filter((r) => sameHome(r.where_text, req.where_text));
 }
 

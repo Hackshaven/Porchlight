@@ -6,13 +6,13 @@ Owners and residents send requests, each one gets a private tracking page, and t
 
 - **`/request`**: a form with no sign-in. The person picks what it's about (a repair, an exterior change, a records request, a question, a concern, or something else), describes it, and may leave a name, email and phone. When the pack has a photo from above, they can also [mark the spot](forms.md#marking-a-spot-on-a-photo) on it, which puts the request on the board's map. A hidden trap field and a same-site check turn away simple spam. A pack can give a kind of request a form of its own, with the right questions for it, such as a repair or an exterior change; see [forms.md](forms.md). Links that bring words with them, such as Ask's "send your question", still open `/request`: `kind`, `title`, `body`, `where`, `urgency` (`routine`, `soon` or `urgent`), `part` and `to` fill in those boxes, and nothing is sent until the person presses the button. The [AI helper in people's own apps](ask.md#the-helper-in-peoples-own-ai-apps) can make such a link.
 - **`/r/<link>`**: after sending, the person lands on a private page for that request. The link holds a random secret; the database stores only its SHA-256 hash. The page shows the status, deadlines, replies from staff and the person's own messages, and lets them add details. It never shows contact details or internal notes, is never cached, and sends no referrer.
-- **`/desk/requests`**: open requests, soonest deadline first. [The desk's front page](accounts.md#the-front-page) shows the first few, and has a card for the ones that wait or are nearly due. Each request page shows everything, including contact details, and lets staff post a reply (shown to the requester), save an internal note, change the status, [change how it's sorted](#sorting-a-request), and start or stop clocks. Where the site has Workers AI, it can also [suggest a sorting and draft a reply](#an-ais-suggestions). Replies and notes have [buttons](editor.md) for bold, links and lists. Every action goes in the audit log with the staff member's email. When the pack has a [3D map](map.md), staff can also say where a request is, and see the open ones on it.
+- **`/desk/requests`**: open requests, soonest deadline first. [The desk's front page](accounts.md#the-front-page) shows the first few, and has a card for the ones that wait or are nearly due. Each request page shows everything, including contact details, and lets staff post a reply (shown to the requester), save an internal note, change the status, [change how it's sorted](#sorting-a-request), start or stop clocks, and [mark it as spam](#marking-spam). Where the site has Workers AI, it can also [suggest a sorting and draft a reply](#an-ais-suggestions). Replies and notes have [buttons](editor.md) for bold, links and lists. Every action goes in the audit log with the staff member's email. When the pack has a [3D map](map.md), staff can also say where a request is, and see the open ones on it.
 
 ## Requests-only sign-ins
 
 A community manager often answers requests but shouldn't read the board's own work, such as draft questions about the manager's reports. Give them the **Community manager** role on the [Accounts page](accounts.md). Or, to keep it in the site's settings, put their email in `REQUEST_STAFF_EMAILS` instead of `STAFF_EMAILS`, and allow it in the Access application. Both open the same things.
 
-- **What opens:** the list at `/desk/requests`, each request's page with its files, and everything staff do there: reply, save an internal note, change the status and the sorting, ask the AI for a suggestion, start and stop clocks, and remove a file. Each action is logged under their email.
+- **What opens:** the list at `/desk/requests`, each request's page with its files, and everything staff do there: reply, save an internal note, change the status and the sorting, ask the AI for a suggestion, start and stop clocks, mark spam, and remove a file. Each action is logged under their email.
 - **What stays closed:** every other address under `/desk/`, including the board room with its minutes and inboxes, reports, forms, questions and answers, people and homes, and the map. `mayOpenDesk` in `src/roles.ts` says what is open, so a page added to the desk later starts closed.
 - **Where a request is:** they see the closest address and a link to the spot in Google Maps, instead of the board's map. Only someone whose role changes the map can move it.
 - **Internal notes are shared.** They read every note on every request, old ones included. Once someone like this is on the desk, the note box tells the board so. Read the notes already there before you add the first person.
@@ -38,6 +38,18 @@ People don't always pick the right kind. Under **Change how it's sorted**, staff
 - **The number stays the same**, so a question that turns out to be a repair keeps its `Q-`. The sender sees the new kind on their page. No email goes out.
 - **A request sorted as a records request** gets the law's deadline, counted from the day it came in. One sorted as something else keeps its deadline until staff stop it.
 - **The kind can't change** while the decision clock runs, after a decision is recorded, while it's on the [records log](records.md), or after it's closed.
+
+## Marking spam
+
+The [spam guards](#spam-guards) stop programs. They can't stop a person who types junk by hand. For that, a request's page has **Mark as spam**, for anyone whose role changes requests.
+
+- **It's gone from everywhere else.** The open and closed lists, the front page and its counts, the deadlines, the map, the reviews and the records log leave it out. The **Spam** tab at `/desk/requests?show=spam` lists what was marked.
+- **Nothing is deleted, and one press undoes it.** The list says what was just marked, with a button to put it back, and so does the request's own page. It goes back to the status it had. An internal note and the audit log say who marked it and when.
+- **Deadlines don't stop.** A records request has to be answered by the same day whether or not someone took it for junk, so the clock runs on underneath. The page says so before and after, and the Spam tab shows the day. Put back, the request has the deadline it always had.
+- **The sender gets no email.** Their private link says the request was closed because it looked like spam, and what to do if that's a mistake. They can't add to it, and the files that came with it no longer open there, so nobody can use the link to pass a file around. Staff can still open the files, and remove them.
+- **What it's not for.** A request with a decision on it, or a line on the [records log](records.md), can't be marked: those are records to keep. Until the mark is off, staff can't reply, add a note, sort it or change its status.
+
+In the database, a marked request is `closed`, with the time in `spam_at` and its earlier status in `spam_was` (migration `0030_spam.sql`). A new page that leaves out closed requests leaves out spam by itself. One that counts closed requests has to check `spam_at`.
 
 ## An AI's suggestions
 
@@ -132,7 +144,7 @@ With Cloudflare Email Service set up (the `EMAIL` binding and `EMAIL_FROM`, as f
 
 ## Spam guards
 
-Two optional guards for the forms anyone can send: the request form, a sender's messages, sign-in and Ask.
+Two optional guards for the forms anyone can send: the request form, a sender's messages, sign-in and Ask. For what still gets through, see [Marking spam](#marking-spam).
 
 - **`FORM_LIMIT`**, a Workers rate limiter keyed by the visitor's address, slows down anyone sending many forms in a minute. Ask has its own limiter, `ASK_LIMIT`. If a limiter fails, forms and questions go through.
 - **Turnstile**, Cloudflare's check that a visitor is a person, turns on when both `TURNSTILE_SITE_KEY` (a variable) and `TURNSTILE_SECRET` (a secret) are set. It shows on the request form for people who aren't signed in, on sign-in and on Ask. Only those pages may load its one script and frame from `challenges.cloudflare.com`; every other page still runs no scripts. If Cloudflare can't confirm the check, the form isn't accepted and keeps what the visitor typed. To try it locally, use Cloudflare's test keys (site key `1x00000000000000000000AA`, secret `1x0000000000000000000000000000000AA`), which always pass.

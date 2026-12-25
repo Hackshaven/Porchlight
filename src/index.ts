@@ -424,7 +424,8 @@ const FILE_HEADERS: Record<string, string> = {
 };
 
 async function serveFile(env: Env, db: Database, req: RequestRow, fileId: string, forStaff: boolean, shared = false): Promise<Response> {
-  const row = env.FILES ? await findFile(db, req.id, fileId, shared) : null;
+  // What came with spam opens for staff only, so nobody can use the private link to pass a file around.
+  const row = env.FILES && (forStaff || !req.spam_at) ? await findFile(db, req.id, fileId, shared) : null;
   if (!row || (!forStaff && row.public !== 1)) return refused(404, 'File not found.');
   const object = await env.FILES!.get(fileKey(req.id, row.id));
   // The board may have kept the request to itself while the file was fetched.
@@ -918,8 +919,11 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
     return privateHtml(deskHome(pack, ctx, await deskHomeFor(env.DB, pack, day, signedIn)));
   }
   if (path === '/desk/requests' && !isPost) {
-    const show = url.searchParams.get('show') === 'closed' ? 'closed' : 'open';
-    return privateHtml(desk(pack, await listForDesk(env.DB, show, shared), show));
+    const asked = url.searchParams.get('show');
+    const show = asked === 'closed' || asked === 'spam' ? asked : 'open';
+    // Someone who just marked one gets the list back, with a button in case it was a slip.
+    const marked = /^[A-Z]-\d{4,}$/.test(url.searchParams.get('marked') || '') ? await findById(env.DB, url.searchParams.get('marked')!, shared) : null;
+    return privateHtml(desk(pack, await listForDesk(env.DB, show, shared), show, marked?.spam_at && user.canAct ? marked.id : ''));
   }
   if (pack.community.signIn && path === '/desk/people' && !isPost) {
     const q = (url.searchParams.get('q') || '').trim().slice(0, 100);
@@ -1008,7 +1012,7 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
       if (action === 'reply' || action === 'note') a = { action, text: String(form.get('text') || '') };
       else if (action === 'status') a = { action, status: String(form.get('status') || '') as Status };
       else if (action === 'sort') a = { action, kind: String(form.get('kind') || '') as Kind, urgency: String(form.get('urgency') || '') as Urgency, partId: String(form.get('part') || '') };
-      else if (action === 'start-clock') a = { action };
+      else if (action === 'start-clock' || action === 'spam' || action === 'not-spam') a = { action };
       else if ((action === 'board-only' || action === 'share') && !shared) a = { action };
       else if (action === 'stop-clock') a = { action, clockId: Number(form.get('clock')) };
       // What someone wrote comes back with the page when it can't be saved.
@@ -1029,7 +1033,8 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
           : null;
         if (change) await later(noticeUpdate(env.DB, notices, id, change));
       }
-      if (!problem) return redirect(`/desk/r/${id}`);
+      // Marking spam is one of many on a bad day, so it leads back to the list.
+      if (!problem) return redirect(a?.action === 'spam' ? `/desk/requests?marked=${id}` : `/desk/r/${id}`);
     }
     const events = await eventsFor(env.DB, id, false);
     const clocks = await clocksFor(env.DB, id);
