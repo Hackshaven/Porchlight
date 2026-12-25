@@ -135,14 +135,13 @@ export async function reportsWaiting(db: Database, pack: Pack, day: string): Pro
   const settings = pack.board?.reports;
   const late: ReportsWaiting['late'] = [];
   const next: ReportsWaiting['next'] = [];
-  // A board that has never added a report isn't behind on them yet.
-  if (rows.length) {
-    for (const [kind, schedule] of [['financial', settings?.financials], ['management', settings?.management]] as const) {
-      if (!schedule) continue;
-      const months = lateMonths(rows.filter((r) => r.kind === kind).map((r) => r.period), schedule, day);
-      if (months.late.length) late.push({ kind, late: months.late });
-      next.push({ kind, ...months.next });
-    }
+  for (const [kind, schedule] of [['financial', settings?.financials], ['management', settings?.management]] as const) {
+    // With no report yet, only a schedule that says where it starts says which one is next.
+    if (!schedule || !(rows.length || schedule.from)) continue;
+    const months = lateMonths(rows.filter((r) => r.kind === kind).map((r) => r.period), schedule, day);
+    // A board that has never added a report isn't behind on them yet.
+    if (rows.length && months.late.length) late.push({ kind, late: months.late });
+    next.push({ kind, ...months.next });
   }
   const q = await db.prepare("SELECT SUM(status = 'kept') AS ready, SUM(status = 'asked') AS asked, MAX(updated_at) AS last FROM board_questions").first<{ ready: number | null; asked: number | null; last: string | null }>();
   const [newest] = rows;

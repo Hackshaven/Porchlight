@@ -748,6 +748,8 @@ export interface Need {
   action: string;
   /** The day it counts from, for the order of the cards. */
   when: string;
+  /** The requests whose deadline it's about, so no other card counts them again. */
+  requests?: string[];
 }
 
 export interface Meeting {
@@ -969,11 +971,11 @@ export async function boardSummary(db: Database, pack: Pack, day: string, user?:
   for (const d of dates) {
     if (meetings.length === 2 || !d.on_date || d.on_date > horizon) continue;
     if (d.on_date < day || !isMeeting(pack, d) || meetings.some((m) => m.item.on_date === d.on_date)) continue;
+    // Outside the board room, getting ready means the packet. Once there is one, the page's list of meetings says so.
+    if (!sees('board') && packets.some((p) => p.meeting_id === d.id)) continue;
     meetings.push(meetingOn(pack, projects, dates, d.on_date, true)!);
   }
   for (const m of meetings) {
-    // Outside the board room, getting ready means the packet. Once there is one, the page's list of meetings says so.
-    if (!sees('board') && packets.some((p) => p.meeting_id === m.item.id)) continue;
     const n = m.projects.length;
     const left = daysBetween(day, m.item.on_date!);
     needs.push({
@@ -1034,6 +1036,7 @@ export async function boardSummary(db: Database, pack: Pack, day: string, user?:
       href: `/desk/r/${c.request_id}`,
       action: 'Open request',
       when: c.due_on,
+      requests: [c.request_id],
     });
   }
   const more = clocks.results.slice(CLOCK_CARDS);
@@ -1047,6 +1050,7 @@ export async function boardSummary(db: Database, pack: Pack, day: string, user?:
       href: '/desk/requests',
       action: 'Open the requests',
       when: more[0].due_on,
+      requests: more.map((c) => c.request_id),
     });
   }
   // A request waits on staff when the requester spoke last: after any reply or status change,
@@ -1157,9 +1161,9 @@ export async function boardSummary(db: Database, pack: Pack, day: string, user?:
   return {
     needs: user ? needs.filter((n) => isFor(user, n)) : needs,
     projects: [...projects].sort((a, b) => (a.on_date || '9999').localeCompare(b.on_date || '9999') || a.sort - b.sort),
-    upcoming: dates.filter((d) => d.on_date && d.on_date >= day).slice(0, 6),
-    meeting,
-    meetings: sees('board') ? [] : dates.filter((d) => d.on_date && d.on_date >= day && isMeeting(pack, d)).slice(0, 3),
+    upcoming: sees('board') ? dates.filter((d) => d.on_date && d.on_date >= day).slice(0, 6) : [],
+    meeting: sees('board') || sees('meetings') ? meeting : null,
+    meetings: sees('board') || !sees('meetings') ? [] : dates.filter((d) => d.on_date && d.on_date >= day && isMeeting(pack, d)).slice(0, 3),
     packets,
     reports,
     // The list names decisions and filed email, which are the board's.

@@ -20,7 +20,7 @@ export interface DeskHome extends BoardSummary {
 /** The steps of a review that wait on the reviewers, not on the owner. */
 const OUR_TURN: Stage[] = ['check', 'decide', 'record', 'letter'];
 
-/** One card for the applications to work on. `carded` are the ones whose deadline has a card of its own. */
+/** One card for the applications to work on. `carded` are the ones whose deadline a card already has. */
 function reviewNeed(rows: QueueRow[], carded: Set<string>, day: string): Need | null {
   const ours = rows.map((r) => ({ r, stage: stageOf(r) })).filter(({ r, stage }) => OUR_TURN.includes(stage) && !carded.has(r.id));
   if (!ours.length) return null;
@@ -77,7 +77,7 @@ async function deskNeeds(db: Database, pack: Pack, day: string, user: DeskUser):
 export async function deskHomeFor(db: Database, pack: Pack, day: string, user: DeskUser): Promise<DeskHome> {
   const shared = sharedOnly(user);
   const board = await boardSummary(db, pack, day, user);
-  const carded = new Set(board.needs.map((n) => /^\/desk\/r\/(.+)$/.exec(n.href)?.[1]).filter((id): id is string => Boolean(id)));
+  const carded = new Set(board.needs.flatMap((n) => n.requests || []));
   const review = pack.reviews && opens(user, 'reviews') ? reviewNeed(await reviewQueue(db, shared), carded, day) : null;
   const more = [...(review ? [review] : []), ...(await deskNeeds(db, pack, day, user))].filter((n) => isFor(user, n));
   // Without a board room its pages aren't there, even when its records still are.

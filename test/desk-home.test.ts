@@ -2,14 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { loadSamples } from '../demo/samples.ts';
-import { byUrgency, type Need } from '../src/board.ts';
+import { addItem, byUrgency, type Need } from '../src/board.ts';
 import type { Database, Statement } from '../src/db.ts';
 import { deskHomeFor, type DeskHome } from '../src/desk-home.ts';
 import { handle, type Env } from '../src/index.ts';
 import { deskHome } from '../src/pages-desk-home.ts';
 import { EVERYTHING, mayOpenDesk, readAccess, type Access, type DeskUser } from '../src/roles.ts';
 import { timeZoneOf } from '../src/requests.ts';
-import { today } from '../src/clocks.ts';
+import { dueDate, today } from '../src/clocks.ts';
 import type { Pack } from '../src/types.ts';
 import { testDatabase } from './helpers/d1.ts';
 
@@ -73,6 +73,38 @@ test('the management company opens the desk on its own part, and nothing there i
   assert.ok(projects.length > 3);
   for (const p of projects) assert.ok(!html.includes(p.title), p.title);
   assert.ok(!html.includes('C-0002'), 'a request sent to only the board');
+});
+
+test('a meeting without a packet is not hidden behind ones that have theirs', async () => {
+  const s = await site(false);
+  const manager = user({ meetings: 'change' });
+  for (const [i, ahead] of [5, 12, 30].entries()) {
+    const { id } = await addItem(s.db, 'date', { date: dueDate(day, ahead, 'calendar'), title: `Meeting ${i + 1}`, category: 'Meeting' }, BOARD);
+    if (i < 2) await s.db.prepare("INSERT INTO board_packets (meeting_id, summary, drafted_by, status, created_by, updated_by) VALUES (?, '- Budget', 'person', 'checked', 'x', 'x')").bind(id).run();
+  }
+  assert.deepEqual((await deskHomeFor(s.db, pack, day, manager)).needs.map((n) => n.title), ['Meeting 3']);
+});
+
+test('a role with neither the board room nor the meetings hears nothing about the next meeting', async () => {
+  const s = await site();
+  const html = main(await s.withAccess({ requests: 'change', answers: 'change' }));
+  assert.doesNotMatch(html, /meeting/i);
+  const home = await deskHomeFor(s.db, pack, day, user({ requests: 'change', answers: 'change' }));
+  assert.deepEqual([home.meeting, home.meetings, home.upcoming, home.projects, home.changes], [null, [], [], [], []]);
+  assert.match(main(await s.withAccess({ requests: 'change', meetings: 'look' })), /days? to the .* meeting/);
+});
+
+test('the first report is on the way when the schedule says where it starts', async () => {
+  const s = await site(false);
+  const from = day.slice(0, 7);
+  const starts = (more: object) => ({ ...pack, board: { ...pack.board!, reports: { financials: { due: 15, ...more } } } }) as Pack;
+  const home = await deskHomeFor(s.db, starts({ from }), day, user({ reports: 'change' }));
+  assert.deepEqual(home.reports.map((r) => [r.kind, r.period]), [['financial', from]]);
+  assert.ok(!home.needs.some((n) => n.tone === 'late'), 'and none is late');
+  assert.match(main(await (await s.get(BOARD, '/desk', starts({ from }))).text()), /Nothing needs the board/);
+  // A year of months nobody added is still not late on a site that never had a report.
+  assert.deepEqual((await deskHomeFor(s.db, starts({ from: '2020-01' }), day, user({ reports: 'change' }))).needs.filter((n) => n.tone === 'late'), []);
+  assert.deepEqual((await deskHomeFor(s.db, starts({}), day, user({ reports: 'change' }))).reports, []);
 });
 
 test('people outside the board room hear only of what they can do something about', async () => {
@@ -146,6 +178,17 @@ test('reviews, answers and people who wait get a card, once', async () => {
   // An application with a card for its deadline isn't in the reviews' card as well.
   const dated = home.needs.map((n) => /^\/desk\/r\/(A-\d+)$/.exec(n.href)?.[1]).filter(Boolean) as string[];
   for (const n of about(home, /^\/desk\/reviews/)) for (const id of dated) assert.ok(!`${n.text} ${n.href}`.includes(id), id);
+  // Nor is one whose deadline is only in the card for the rest of them.
+  const soon = dueDate(day, 9, 'calendar');
+  for (let i = 1; i <= 6; i++) {
+    const id = `A-01${String(i).padStart(2, '0')}`;
+    s.db.exec(`INSERT INTO requests (id, kind, title, body, status, tracking_hash) VALUES ('${id}', 'architectural', 'Made-up change ${i}', 'x', 'reviewing', 'hash-${i}');
+      INSERT INTO clocks (request_id, rule_id, label, started_on, due_on) VALUES ('${id}', 'architectural-decision', 'Architectural decision', '${day}', '${soon}')`);
+  }
+  const many = await deskHomeFor(s.db, pack, day, all);
+  const rest = many.needs.find((n) => /more request deadlines/.test(n.title))!;
+  assert.ok(rest.requests!.some((id) => id.startsWith('A-01')));
+  for (const n of about(many, /^\/desk\/reviews/)) for (const id of rest.requests!) assert.ok(!`${n.title} ${n.text} ${n.href}`.includes(id), id);
   const reviewer = await deskHomeFor(s.db, pack, day, user({ reviews: 'change', forms: 'look' }));
   assert.ok(about(reviewer, /^\/desk\/reviews/).length === 1 && reviewer.needs.length === 1, 'and a reviewer who has no requests gets one');
   assert.equal(reviewer.requests, null);
