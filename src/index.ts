@@ -98,6 +98,7 @@ import { SIGNIN_NOTICES, SIGNIN_PROBLEMS, codePage, homePage, linkPage, signinOf
 import { waitingForms } from './pages-forms.ts';
 import { eventHost, moved } from './address.ts';
 import { agentAddress, agentDoor, isAgentHost } from './agents.ts';
+import { LOOK_PATH, lookCookie, lookSwitch, packFor, pageBefore } from './look.ts';
 import { peopleList, personPage } from './pages-people.ts';
 import { manifestFor, mayFetch, mayOpen, sameForAll, type BuiltMap, type MapAudience } from './map.ts';
 import { newsLayer, newsOnMap, type NewsSpot } from './news-map.ts';
@@ -880,7 +881,7 @@ async function asStaff(res: Response, pack: Pack, user: DeskUser, path: string, 
   if (res.headers.has('content-disposition') || !res.headers.get('content-type')?.startsWith('text/html')) return res;
   const page = await res.text();
   const under = /<main id="content" data-under="([^"]*)"/.exec(page)?.[1];
-  const html = withStaffMenu(page, staffMenu(pack, user, path, under, await menuFacts(env.DB, pack, user, Boolean(agentAddress(env, pack)))), user.who);
+  const html = withStaffMenu(page, staffMenu(pack, user, path, under, await menuFacts(env.DB, pack, user, Boolean(agentAddress(env, pack)))), user.who, lookSwitch(pack, page));
   return new Response(seesAll(user) ? html : openLinks(html, user), res);
 }
 
@@ -1063,6 +1064,14 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
  * sign-in. Only the demo in demo/ passes it, over made-up records; no setting turns it on.
  */
 export async function handle(request: Request, env: Env = {}, pack: Pack = builtPack, waitUntil?: (work: Promise<unknown>) => void, demoStaff?: DeskUser): Promise<Response> {
+  const res = await respond(request, env, packFor(request, pack), waitUntil, demoStaff);
+  // A page kept from before someone chose light or dark is no longer the right one, and the Back button
+  // shows a kept page without asking, whatever `vary` says.
+  if (pack.theme.dark && res.headers.get('content-type')?.startsWith('text/html')) res.headers.set('cache-control', 'no-store');
+  return res;
+}
+
+async function respond(request: Request, env: Env, pack: Pack, waitUntil?: (work: Promise<unknown>) => void, demoStaff?: DeskUser): Promise<Response> {
   const asked = new URL(request.url);
   // The agents' own hostname never moves with the site, even if it's on the list of old ones.
   const move = isAgentHost(env, asked.hostname) ? null : moved(env, asked);
@@ -1080,6 +1089,10 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
   // Browsers keep a permanent forward for good unless it says for how long, and a site may have to move back.
   if (move && !move.inPlace) return new Response(null, { status: 301, headers: { location: move.to, ...SECURITY_HEADERS, 'cache-control': 'private, max-age=3600' } });
   if (isPost && !sameOrigin(request, url)) return refused(403, 'This form must be sent from this site.');
+  if (path === LOOK_PATH && pack.theme.dark) {
+    const chosen = isPost ? lookCookie((await readForm(request))?.get('look')) : null;
+    return redirect(pageBefore(request, url), chosen ? [chosen] : []);
+  }
   const db = env.DB;
   const notices = db ? noticesFrom(env, pack, url.origin, (req) => accountsToTell(accessSettings(env, pack), db, req)) : null;
   const later: Later = async (work) => {

@@ -10,6 +10,7 @@ import { timeZoneOf } from '../src/requests.ts';
 import type { DeskUser } from '../src/access.ts';
 import type { Pack } from '../src/types.ts';
 import { testDatabase } from './helpers/d1.ts';
+import { withoutSwitch } from './helpers/look.ts';
 
 const pack = JSON.parse(readFileSync(new URL('../src/generated/pack.json', import.meta.url), 'utf8')) as Pack;
 const origin = 'http://localhost:8787';
@@ -176,7 +177,7 @@ test('a viewer sees the board room without its forms', async () => {
   const viewer = { who: 'service token (read-only)', canAct: false };
   const body = await (await get(env, '/desk/board/projects/P-1', pack, viewer)).text();
   assert.match(body, /P-1: Pond pump/);
-  assert.doesNotMatch(body, /<form method="post"/);
+  assert.doesNotMatch(withoutSwitch(body), /<form method="post"/);
   assert.equal((await post(env, '/desk/board/feedback', { text: 'hi', page: '/desk' }, viewer)).status, 403);
 });
 

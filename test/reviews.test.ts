@@ -12,6 +12,7 @@ import { draftLetter, itemsFor, limitsFor, sameHome, searchDecisions, stageOf, t
 import { validatePack } from '../src/validate.ts';
 import { librarySql, loadDocument } from '../src/library-text.ts';
 import { testDatabase } from './helpers/d1.ts';
+import { withoutSwitch } from './helpers/look.ts';
 
 const pack = JSON.parse(readFileSync(new URL('../src/generated/pack.json', import.meta.url), 'utf8')) as Pack;
 const origin = 'http://localhost:8787';
@@ -104,8 +105,8 @@ test('only the whole desk opens reviews, and a read-only sign-in can change noth
   const look = await call(priya, HERE, undefined, { user: viewer });
   assert.equal(look.status, 200);
   assert.match(look.body, /Read-only view/);
-  assert.doesNotMatch(look.body, /<form method="post"/);
-  assert.doesNotMatch((await call(priya, '/desk/reviews/decisions/new', undefined, { user: viewer })).body, /<form method="post"/);
+  assert.doesNotMatch(withoutSwitch(look.body), /<form method="post"/);
+  assert.doesNotMatch(withoutSwitch((await call(priya, '/desk/reviews/decisions/new', undefined, { user: viewer })).body), /<form method="post"/);
   for (const [path, fields] of [[HERE, FENCE], [HERE, DECISION], ['/desk/reviews/decisions/new', { ...DECISION, outcome: 'denied' }]] as Array<[string, Fields]>) {
     assert.equal((await call(priya, path, fields, { user: viewer })).status, 403, path);
   }

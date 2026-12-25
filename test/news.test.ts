@@ -11,6 +11,7 @@ import { timeZoneOf } from '../src/requests.ts';
 import { validatePack } from '../src/validate.ts';
 import type { Pack } from '../src/types.ts';
 import { testDatabase } from './helpers/d1.ts';
+import { withoutSwitch } from './helpers/look.ts';
 
 const pack = JSON.parse(readFileSync(new URL('../src/generated/pack.json', import.meta.url), 'utf8')) as Pack;
 const origin = 'http://localhost:8787';
@@ -104,7 +105,7 @@ test('a sign-in that can only look changes nothing', async () => {
   const viewer = { who: 'viewer', canAct: false };
   assert.equal((await post(e, '/desk/news/new', notice(), viewer)).status, 403);
   const page = await (await get(e, '/desk/news', pack, viewer)).text();
-  assert.doesNotMatch(page, /<form/);
+  assert.doesNotMatch(withoutSwitch(page), /<form/);
   assert.match(await (await get(e, '/desk/news/new', pack, viewer)).text(), /can look but not change/);
 });
 

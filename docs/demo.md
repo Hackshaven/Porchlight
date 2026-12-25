@@ -33,7 +33,7 @@ It fits the Workers Free plan: no D1 database, no email setup and no secrets. St
 
 ## Screenshots
 
-The Screenshots workflow photographs the demo's main pages at desktop and phone width before and after each pull request. Its summary lists the pages that changed. The **screenshots** file under Artifacts has the pictures, and `report.html` inside it shows before, after and what changed side by side.
+The Screenshots workflow photographs the demo's main pages at desktop and phone width before and after each pull request. Its summary lists the pages that changed. The **screenshots** file under Artifacts has the pictures, and `report.html` inside it shows before, after and what changed side by side. Some pages are there twice, the second time in the dark, and every page's contrast is checked both ways.
 
 A changed page doesn't fail the check, because most design work changes pages on purpose. It fails when a page stops loading, or when it gets wider than the screen.
 
@@ -43,4 +43,4 @@ To run it yourself, with an older checkout in `../before`:
 npm run screenshots -- --before ../before
 ```
 
-Leave out `--before` to only take pictures. It uses the Chrome on your computer, or another with `--browser <path>`. When you add a page to the app, add it to `PAGES` in `scripts/screenshots.ts`. The AI helper is a stand-in here, so the Ask page shows its form only.
+Leave out `--before` to only take pictures. It uses the Chrome on your computer, or another with `--browser <path>`. When you add a page to the app, add it to `PAGES` in `scripts/screenshots.ts`, with `dark: true` if it has something new to see in the dark, such as a chart. The AI helper is a stand-in here, so the Ask page shows its form only.

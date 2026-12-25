@@ -279,7 +279,7 @@ test('a file that comes in says what it would change', async () => {
 test('/faq shows topics, and a search shows answers', async () => {
   const env: Env = { DB: await filled(true) };
   const res = await get(env, '/faq');
-  assert.match(res.headers.get('cache-control')!, /no-cache/);
+  assert.match(res.headers.get('cache-control')!, /no-cache|no-store/);
   const body = await res.text();
   assert.match(body, /<a href="\/faq\?topic=everyday-rules">Everyday rules<\/a>/);
   assert.match(body, new RegExp(`<a href="/faq/${BINS}">When can trash`));

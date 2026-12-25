@@ -49,6 +49,18 @@ The model is a fruit crate label of about 1911: flat color, a big sun, heavy let
 
 Text and background pairs in `packs/demo/theme.json` meet WCAG AA (4.5 to 1). Check again when a color changes.
 
+**In the dark** the page is a night sky, and the lettering takes the light colors:
+
+| Color | Hex | Use |
+| --- | --- | --- |
+| Night | `#101A28` | The page |
+| Night, nearer | `#1A2738` | Cards and boxes to type in |
+| Moonlit blue | `#A9CBF0` | Headings and buttons, in place of label navy |
+| Ember | `#FF9D86` | Links and small accents, in place of maple red |
+| Lamplight | `#463313` | Behind a note or a warning |
+
+The header, page headings, footer and pictures don't change. A drawing with dark lettering and no background needs a second file for the dark, like `art/same-hill-dark.svg`.
+
 **Type.** Headings are Sansita Bold; the logo and the label use Sansita ExtraBold, drawn as shapes so no font has to load. Everything else is Atkinson Hyperlegible Next, made for low-vision readers. Both are open fonts from Google Fonts.
 
 **Logo.** A maple leaf that is also a tree on a hill, between two round apple trees, in front of the sun. `logo.svg` is the mark alone, for the header and anything small. `art/logo-with-name.svg` has the name and motto, and needs a navy background.
@@ -78,7 +90,7 @@ Say that it's made up wherever someone could take the history for real: the Our 
 | `art/page-banner.svg` | The row, for page headings |
 | `art/footer.svg` | The neighborhood at dusk with the porch lights on |
 | `art/crate-label.svg` | Ida's 1911 label |
-| `art/same-hill.svg` | The same hill in five years |
+| `art/same-hill.svg` | The same hill in five years. `art/same-hill-dark.svg` is the same with light lettering, for dark pages |
 | `art/rowhomes.svg` | The building in "Who fixes this?" |
 | `art/acorn.svg` | Acorn |
 

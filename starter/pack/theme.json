@@ -11,6 +11,20 @@
     "tint": "#dcebed",
     "warmTint": "#fbe7c6"
   },
+  "dark": {
+    "colors": {
+      "brand": "#8fd0de",
+      "onBrand": "#0c2229",
+      "surface": "#12191b",
+      "raised": "#1d272a",
+      "ink": "#eef4f5",
+      "inkMuted": "#aebfc3",
+      "accent": "#f2a58b",
+      "line": "#46565a",
+      "tint": "#1d373d",
+      "warmTint": "#43341a"
+    }
+  },
   "fonts": {
     "display": "Georgia, 'Times New Roman', serif",
     "body": "system-ui, -apple-system, 'Segoe UI', sans-serif"

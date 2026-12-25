@@ -1,9 +1,10 @@
-import type { Banner, BuildingView, HomeBanner, HomeType, Pack, Part, PartRule, Who } from './types.ts';
+import type { ArtFile, Banner, BuildingView, HomeBanner, HomeType, Pack, Part, PartRule, Who } from './types.ts';
 import type { LiveBanner } from './banner.ts';
 import { PAGE_BLOCK } from './art.ts';
 import { escapeHtml as e, inline, phoneLinks, renderMarkdown, slugify } from './markdown.ts';
 import { houseDrawing } from './house.ts';
 import { icon, type IconName } from './icons.ts';
+import { colorVars, lookAttr, lookStyle, lookSwitch } from './look.ts';
 
 export const SOURCE_URL = 'https://github.com/Hackshaven/Porchlight';
 
@@ -15,13 +16,12 @@ export const WHO_LABEL: Record<Who, string> = {
 };
 
 /** The header of a window too narrow for the whole menu: the name and one button. The desk's ends at 999.98px, since zooming can make a window 999.5px wide. */
-const narrow = (when: string, on: string): string => `@media (${when}){${on}header.site .wrap{flex-wrap:nowrap;gap:12px;padding-top:10px;padding-bottom:10px}${on}.brandname{font-size:18px}${on}nav.main{flex:none;order:2;margin:0;padding:0;border:0}${on}nav.main .row,${on}header.site a.pill{display:none}${on}nav.main details{display:block}}`;
+const narrow = (when: string, on: string): string => `@media (${when}){${on}header.site .wrap{flex-wrap:nowrap;gap:12px;padding-top:10px;padding-bottom:10px}${on}.brandname{font-size:18px}${on}nav.main{flex:none;order:2;margin:0;padding:0;border:0}${on}nav.main .row,${on}header.site a.pill,${on}header.site .wrap>.lightswitch{display:none}${on}nav.main details{display:block}}`;
 
 function css(pack: Pack): string {
-  const c = pack.theme.colors;
   const f = pack.theme.fonts;
   return `
-:root{--brand:${c.brand};--on-brand:${c.onBrand};--surface:${c.surface};--raised:${c.raised};--ink:${c.ink};--muted:${c.inkMuted};--accent:${c.accent};--line:${c.line};--tint:${c.tint};--warm:${c.warmTint};--header:${c.header || c.brand};--highlight:${c.highlight || c.accent};
+:root{${colorVars(pack.theme.colors)};
 --display:${f.display};--body:${f.body}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--surface);color:var(--ink);font:17px/1.55 var(--body)}
@@ -30,7 +30,7 @@ h1,h2,h3{font-family:var(--display);color:var(--brand);line-height:1.2;margin:0 
 h1{font-size:clamp(32px,5vw,48px)}h2{font-size:28px}h3{font-size:21px}
 .wrap{max-width:1160px;margin:0 auto;padding:0 24px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.skip{position:absolute;left:-999px}.skip:focus{left:8px;top:8px;background:#fff;padding:8px;z-index:9}
+.skip{position:absolute;left:-999px}.skip:focus{left:8px;top:8px;background:var(--raised);padding:8px;z-index:9}
 header.site{position:relative;z-index:5;background:var(--header);color:var(--on-brand);border-bottom:1px solid rgba(255,255,255,.14)}
 header.site .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:0 24px;padding-top:12px}
 header.site a{color:var(--on-brand);text-decoration:none;font-weight:700}
@@ -41,8 +41,8 @@ nav.main{order:3;flex-basis:100%;margin-top:12px;padding:2px 0;border-top:1px so
 nav.main .row{display:flex;flex-wrap:wrap;gap:0 28px}
 nav.main a{display:inline-flex;align-items:center;min-height:44px}
 nav.main details{display:none}
-nav.main summary{color:var(--on-brand);gap:8px;padding:0 16px 0 12px;border:1px solid var(--tint);border-radius:999px;font-size:16px}
-nav.main summary::before,nav.main details:not([open]) summary .icon+.icon,nav.main details[open] summary .icon:first-child{display:none}
+nav.main>details>summary{color:var(--on-brand);gap:8px;padding:0 16px 0 12px;border:1px solid var(--tint);border-radius:999px;font-size:16px}
+nav.main summary::before,nav.main details:not([open])>summary>.icon+.icon,nav.main details[open]>summary>.icon:first-child{display:none}
 .sheet{position:absolute;left:0;right:0;top:100%;padding:12px 24px 16px;background:var(--header);border-bottom:1px solid rgba(255,255,255,.14);box-shadow:0 12px 24px rgba(0,0,0,.3)}
 .groups{columns:2;column-gap:20px}
 .menu-part{break-inside:avoid;padding-bottom:12px}
@@ -62,7 +62,7 @@ nav.side{display:block;align-self:start;position:sticky;top:0;max-height:100vh;o
 nav.side .menu-part{padding-bottom:8px}nav.side .menu-part p{padding:6px 12px 4px;color:var(--muted)}
 nav.side a{display:flex;align-items:center;min-height:32px;padding:0 12px;border-radius:6px;color:var(--ink);text-decoration:none;font-weight:700}
 nav.side a:hover{background:var(--tint)}nav.side a[aria-current]{background:var(--brand);color:var(--on-brand)}
-nav.side .foot{margin-top:4px;padding-top:10px;border-top:1px solid var(--line)}nav.side .foot p{padding:4px 12px;color:var(--muted)}nav.side .foot span{display:block}nav.side .away{display:none}}
+nav.side .foot{margin-top:4px;padding-top:10px;border-top:1px solid var(--line)}nav.side .foot p{padding:4px 12px;color:var(--muted)}nav.side .foot p span{display:block}nav.side .away{display:none}}
 @media (min-width:1000px) and (any-pointer:coarse){nav.side a{min-height:44px}}
 @media print{.desk .frame{display:block}nav.side{display:none}}
 header.site a.pill{order:2}
@@ -240,7 +240,7 @@ figure.model{margin:0}
 .applies{background:var(--tint);border-radius:4px;padding:8px 12px;font-size:15px}
 @media (max-width:900px){.explore.model{grid-template-columns:1fr;grid-template-areas:"fig" "detail" "lists";grid-template-rows:auto}.stage-wrap{margin:0 -24px}.stage{border-radius:0}.pin .n{width:34px;height:34px;font-size:15px;border-width:2px}.pin .tip{left:40px;font-size:14px}.pin.n-left .tip{left:auto;right:40px}.pin.n-above .tip,.pin.n-below .tip{left:50%;transform:translateX(-50%)}.pin.n-above .tip,.pin.n-ne .tip,.pin.n-nw .tip{bottom:40px}.pin.n-below .tip,.pin.n-se .tip,.pin.n-sw .tip{top:40px}.pin.n-ne .tip,.pin.n-se .tip{left:0}.pin.n-nw .tip,.pin.n-sw .tip{left:auto;right:0}.viewtabs .seg{display:flex}.viewtabs .seg li{flex:1}.viewtabs .seg a{width:100%;justify-content:center;text-align:center;padding:0 10px;font-size:14px;line-height:1.15;min-height:48px}}
 @media (max-width:520px){.pin:hover .tip,.pin[aria-current] .tip{display:none}}
-`;
+${lookStyle(pack)}`;
 }
 
 /** A heading band at the top of a page: breadcrumb, title, a short intro and the pack's page banner. */
@@ -258,7 +258,12 @@ export interface PageHead {
 export function picture(pack: Pack, file: string | undefined, alt = '', attrs = ''): string {
   const art = file ? pack.art?.[file] : undefined;
   if (!art) return '';
-  return `<img src="${e(art.src)}" alt="${e(alt)}" width="${art.width}" height="${art.height}"${attrs ? ` ${attrs}` : ''}>`;
+  const img = (a: ArtFile, more: string) => `<img src="${e(a.src)}" alt="${e(alt)}" width="${a.width}" height="${a.height}"${more ? ` ${more}` : ''}>`;
+  const night = pack.art?.[pack.theme.dark?.art?.[file!] ?? ''];
+  if (!night) return img(art, attrs);
+  // Both are on the page and its styles show one. A lazy picture that isn't shown isn't fetched.
+  const only = (cls: string) => (attrs.includes('class="') ? attrs.replace('class="', `class="${cls} `) : `class="${cls}"${attrs ? ` ${attrs}` : ''}`) + (attrs.includes('loading=') ? '' : ' loading="lazy"');
+  return img(art, only('by-day')) + img(night, only('by-night'));
 }
 
 /** The class and style that keep a banner's chosen part in view when it is cropped, and say how far it rises. */
@@ -347,8 +352,8 @@ const TOP = /<nav class="main"[\s\S]*?<\/header>/;
  * as "Forms" that lead to different pages, so only one shows at a time. A wide window has it down the
  * side, and a narrow one behind the same button as the residents' menu.
  */
-export function withStaffMenu(html: string, groups: MenuGroup[], who: string): string {
-  const foot = `<div class="foot"><p>Signed in as <span>${e(who)}</span></p><a href="/desk/sign-out">Sign out</a><a class="away" href="/">Main site</a></div>`;
+export function withStaffMenu(html: string, groups: MenuGroup[], who: string, look = ''): string {
+  const foot = `<div class="foot"><p>Signed in as <span>${e(who)}</span></p><a href="/desk/sign-out">Sign out</a><a class="away" href="/">Main site</a>${look}</div>`;
   return html
     .replace('<body>', '<body class="desk">')
     .replace(TOP, () => `<nav class="main" aria-label="Staff desk">${foldedMenu(groups, foot)}</nav><a class="pill" href="/">Main site</a></div></header>`)
@@ -397,9 +402,10 @@ export function layout(pack: Pack, title: string, path: string, body: string, he
     tabIcon ? `<link rel="icon" type="image/png" sizes="${tabIcon.width}x${tabIcon.height}" href="${e(tabIcon.src)}"><link rel="apple-touch-icon" href="${e(tabIcon.src)}">` : '',
     pack.assets?.logo ? '<link rel="icon" type="image/svg+xml" href="/logo.svg">' : '',
   ].filter(Boolean).join('');
+  const look = lookSwitch(pack, body);
   const logo = pack.assets?.logo ? '<img src="/logo.svg" alt="" width="40" height="40">' : '';
   return `<!doctype html>
-<html lang="en">
+<html lang="en"${lookAttr(pack)}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -409,7 +415,7 @@ ${icons}${fonts}
 </head>
 <body>
 <a class="skip" href="#content">Skip to content</a>
-<header class="site"><div class="wrap"><a class="brandname" href="/">${logo}<span>${e(c.name)}</span></a><nav class="main" aria-label="Main"><div class="row">${row}</div>${foldedMenu(groups, `<div class="foot">${door}</div>`)}</nav>${portalPill}${homePill}</div></header>
+<header class="site"><div class="wrap"><a class="brandname" href="/">${logo}<span>${e(c.name)}</span></a><nav class="main" aria-label="Main"><div class="row">${row}</div>${foldedMenu(groups, `<div class="foot">${door}${look}</div>`)}</nav>${portalPill}${homePill}${look}</div></header>
 <div class="frame"><div class="page">${head ? pageHead(pack, head) : ''}${scrollableTables(body)}</div></div>
 ${pack.theme.art?.footer ? picture(pack, pack.theme.art.footer.file, '', 'class="footer-sky" loading="lazy"') : ''}<footer class="site"><div class="wrap"><p>${e(c.disclaimer)}${portal}</p>${contact}<p>Runs on <a href="${SOURCE_URL}">Porchlight</a>${path.startsWith('/desk') && pack.version ? ` ${e(pack.version)}` : ''}, open-source software for neighborhood associations.</p>${path.startsWith('/desk') ? '' : `<p>${door}</p>`}</div></footer>
 </body>
