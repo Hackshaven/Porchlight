@@ -546,10 +546,11 @@ function boardHttp(pack: Pack, env: Env): BoardHttp {
 const ACCOUNT_PATH = /^\/(signin(\/(code|link))?|signout|me(\/r\/[A-Z]-\d{4,}(\/f\/f_[A-Za-z0-9_-]{16})?)?)$/;
 
 /** Sign the person in: start a session and go to their home page. */
-async function signedIn(request: Request, db: Database, email: string, now: Date): Promise<Response> {
+async function signedIn(request: Request, db: Database, { email, attempt }: { email: string; attempt: number }, now: Date): Promise<Response> {
   // This browser's cookie is about to be replaced, so the session it opens now ends too.
   await endSession(db, request);
-  const token = await createSession(db, email, now);
+  const token = await createSession(db, email, now, attempt);
+  if (!token) return redirect('/signin?notice=expired', [cookie(SIGNIN_COOKIE, '', 0)]);
   log({ event: 'signin', step: 'signed-in' });
   return redirect('/me', [cookie(SESSION_COOKIE, token, SESSION_DAYS * 86_400), cookie(SIGNIN_COOKIE, '', 0)]);
 }
@@ -620,7 +621,7 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
       const left = `${result.left} ${result.left === 1 ? 'try' : 'tries'} left`;
       return privateHtml(codePage(pack, email, `That code doesn't match. Check the newest email and try again (${left}).`), 422);
     }
-    return signedIn(request, db, result.email, now);
+    return signedIn(request, db, result, now);
   }
 
   if (path === '/signin/link') {
@@ -630,8 +631,8 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
       return privateHtml(linkPage(pack, token, email), email ? 200 : 410);
     }
     const form = await readForm(request);
-    const email = await useLink(db, String(form?.get('t') || ''), now);
-    return email ? signedIn(request, db, email, now) : redirect('/signin?notice=expired');
+    const used = await useLink(db, String(form?.get('t') || ''), now);
+    return used ? signedIn(request, db, used, now) : redirect('/signin?notice=expired');
   }
 
   if (path === '/signout') {

@@ -161,7 +161,7 @@ export async function pendingEmail(db: Database, browserToken: string, now = new
   return row?.email ?? null;
 }
 
-export type CodeResult = { status: 'ok'; email: string } | { status: 'wrong'; left: number } | { status: 'expired' } | { status: 'link-only' };
+export type CodeResult = { status: 'ok'; email: string; attempt: number } | { status: 'wrong'; left: number } | { status: 'expired' } | { status: 'link-only' };
 
 const WRONG_TODAY = 'SELECT COALESCE(SUM(t.tries), 0) FROM signin_attempts t WHERE t.email = signin_attempts.email AND t.created_at > ?';
 
@@ -183,7 +183,7 @@ export async function checkCode(db: Database, browserToken: string, code: string
     .prepare('UPDATE signin_attempts SET used_at = ?, tries = tries - 1 WHERE id = ? AND used_at IS NULL RETURNING email')
     .bind(stamp(now), counted.id)
     .first<{ email: string }>();
-  return used ? { status: 'ok', email: used.email } : { status: 'expired' };
+  return used ? { status: 'ok', email: used.email, attempt: counted.id } : { status: 'expired' };
 }
 
 /** The address an emailed link was for, if it can still be used. Looking doesn't use it up. */
@@ -196,29 +196,33 @@ export async function linkEmail(db: Database, linkToken: string, now = new Date(
   return row?.email ?? null;
 }
 
-/** Use up an emailed link. Returns its address, or null if it was used, expired or made up. */
-export async function useLink(db: Database, linkToken: string, now = new Date()): Promise<string | null> {
+/** Use up an emailed link. Returns its address and attempt, or null if it was used, expired or made up. */
+export async function useLink(db: Database, linkToken: string, now = new Date()): Promise<{ email: string; attempt: number } | null> {
   if (!TOKEN.test(linkToken)) return null;
-  const row = await db
-    .prepare('UPDATE signin_attempts SET used_at = ? WHERE link_hash = ? AND used_at IS NULL AND expires_at > ? RETURNING email')
+  return db
+    .prepare('UPDATE signin_attempts SET used_at = ? WHERE link_hash = ? AND used_at IS NULL AND expires_at > ? RETURNING email, id AS attempt')
     .bind(stamp(now), await hashToken(linkToken), stamp(now))
-    .first<{ email: string }>();
-  return row?.email ?? null;
+    .first<{ email: string; attempt: number }>();
 }
 
-/** Find or add the person with this address and start a session. Returns the cookie value. */
-export async function createSession(db: Database, email: string, now = new Date()): Promise<string> {
+/**
+ * Find or add the person with this address and start a session. Returns the cookie value, or null when
+ * the person was signed out everywhere since `attempt`, the code or link that is signing them in, was used.
+ */
+export async function createSession(db: Database, email: string, now?: Date): Promise<string>;
+export async function createSession(db: Database, email: string, now: Date, attempt: number): Promise<string | null>;
+export async function createSession(db: Database, email: string, now = new Date(), attempt?: number): Promise<string | null> {
   await db
     .prepare('INSERT INTO people (id, email, created_at) VALUES (?, ?, ?) ON CONFLICT(email) DO NOTHING')
     .bind(`p_${randomToken(9)}`, email, stamp(now))
     .run();
   const person = await db.prepare('SELECT id FROM people WHERE email = ?').bind(email).first<{ id: string }>();
   const token = randomToken(32);
-  await db
-    .prepare('INSERT INTO sessions (id_hash, person_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
-    .bind(await hashToken(token), person!.id, stamp(now), minutesFrom(now, SESSION_DAYS * 24 * 60))
-    .run();
-  return token;
+  const started = await db
+    .prepare("INSERT INTO sessions (id_hash, person_id, created_at, expires_at) SELECT ?, ?, ?, ? WHERE ? IS NULL OR EXISTS (SELECT 1 FROM signin_attempts WHERE id = ? AND code_hash <> '') RETURNING id_hash")
+    .bind(await hashToken(token), person!.id, stamp(now), minutesFrom(now, SESSION_DAYS * 24 * 60), attempt ?? null, attempt ?? null)
+    .first();
+  return started ? token : null;
 }
 
 /** The signed-in person, from the session cookie. */
@@ -246,14 +250,15 @@ export async function sessionCount(db: Database, personId: string, now = new Dat
 }
 
 /**
- * Sign a person out on every browser, and end any code or link that is still waiting for them.
+ * Sign a person out on every browser, and end any code or link that is still waiting for them. Their codes
+ * are cleared, used ones too, so a sign-in that is just going through doesn't start a session after this.
  * `staff` is who did it from the desk, for the audit log.
  */
 export async function endAllSessions(db: Database, personId: string, staff?: string, now = new Date()): Promise<void> {
   const at = stamp(now);
   await db.batch([
     db.prepare('DELETE FROM sessions WHERE person_id = ?').bind(personId),
-    db.prepare('UPDATE signin_attempts SET used_at = ? WHERE used_at IS NULL AND email = (SELECT email FROM people WHERE id = ?)').bind(at, personId),
+    db.prepare("UPDATE signin_attempts SET used_at = COALESCE(used_at, ?), code_hash = '' WHERE email = (SELECT email FROM people WHERE id = ?)").bind(at, personId),
     ...(staff ? [db.prepare("INSERT INTO audit_log (at, actor, action, target) VALUES (?, ?, 'sign-out-everywhere', ?)").bind(at, staff, personId)] : []),
   ]);
 }

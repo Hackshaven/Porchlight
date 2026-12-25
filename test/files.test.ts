@@ -184,7 +184,7 @@ test('object streams are opened however their names are written, and refused whe
   assert.equal(await pdfProblem(pdf('4 0 obj\n<< /Length 40 >>\nstream\nBT (Kickoff/Launch at the pool) Tj\nendstream\nendobj\n')), null, 'words on a page can say anything');
   for (const pad of [`/Pad (${'x'.repeat(21_000)})`, '/Pad (obj)', '/Pad (2 0 obj << /Length 5 %)\n']) assert.equal(await pdfProblem(packed(`${usual} /FlateDecode ${pad}`)), 'unreadable', 'whatever else its dictionary says');
   for (const parms of ['/Predictor 1', '/Predictor  1', '/Columns 4 /Predictor\n    1']) assert.equal(await pdfProblem(packed(`${usual} /FlateDecode /DecodeParms << ${parms} >>`, plain)), null);
-  for (const parms of ['/Predictor 12', '/Predictor  12', '/Predictor 1.5']) assert.equal(await pdfProblem(packed(`${usual} /FlateDecode /DecodeParms << ${parms} >>`, plain)), 'unreadable');
+  for (const parms of ['/Note (/Predictor 1) /Predictor 15 /Columns 1', '/Predictor 1 /Predictor 15', '/Predictor 1.5', '/Predictor 12', '/Predictor  12', '/Predictor 9 0 R']) assert.equal(await pdfProblem(packed(`${usual} /FlateDecode /DecodeParms << ${parms} >>`, plain)), 'unreadable');
   assert.equal(await pdfProblem(pdf('2 0 obj\n<< /Type /Outlines /First 5 0 R /Last 5 0 R /Title (An obj, 100% \\(done\\)) >>\nendobj\n4 0 obj\n<< /Filter /DCTDecode /Length 4 >>\nstream\nabcd\nendstream\nendobj\n')), null, "a list of chapters isn't an object stream");
   assert.match((await prepareFiles([file(packed(`${usual} /LZWDecode`, plain), 'scan.pdf')])).problems[0], /"scan\.pdf" is saved in a way this site can't check\. Print it to a new PDF/);
 });
@@ -192,6 +192,8 @@ test('object streams are opened however their names are written, and refused whe
 test('words in a PDF can say anything, and nothing can hide among them', async () => {
   const page = (words: string) => pdf(`4 0 obj\n<< /Length 80 >>\nstream\nBT (${words}) Tj ET\nendstream\nendobj\n`);
   assert.equal(await pdfProblem(page('PDF syntax example: /S /JavaScript')), null);
+  assert.equal(await pdfProblem(page('JavaScript objects use /JS in this example. An object has a /First property')), null);
+  assert.equal(await pdfProblem(pdf('4 0 obj\n<< /Length 3 >>\n% producer comment\nstream\nabc\nendstream\nendobj\n')), null, 'a comment before the stream');
   assert.equal(await pdfProblem(page('7 0 obj << /S /JavaScript /JS 8 0 R >>')), 'active', 'a whole object');
   assert.equal(await pdfProblem(page('7 0%x\nobj << /N 1 /First 4 /Filter /FlateDecode >>')), 'unreadable');
   assert.equal(await pdfProblem(pdf('1 0 obj\n<< /S /JavaScript\0/JS\0(x) >>\nendobj\n')), 'active', 'names can end with a zero byte');
@@ -200,7 +202,7 @@ test('words in a PDF can say anything, and nothing can hide among them', async (
     assert.equal(await pdfProblem(pdf(odd)), 'unreadable', JSON.stringify(odd));
   }
   const slow = performance.now();
-  for (const bit of ['(', '<<', '%', '\\', '<', 'obj ', '/First ', '<</A(obj)>>stream\n', '<< /First 1']) await pdfProblem(pdf(bit.repeat(Math.ceil(2_000_000 / bit.length))));
+  for (const bit of ['(', '<<', '%', '\\', '<', 'obj ', '(\n \n obj)', '\n', '/First ', '<</A(obj)>>stream\n', '<< /First 1']) await pdfProblem(pdf(bit.repeat(Math.ceil(2_000_000 / bit.length))));
   assert.ok(performance.now() - slow < 5000, 'long and odd files are quick to turn away');
 });
 

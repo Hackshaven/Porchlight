@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
-import { cookie, newCode, readCookie, signinEmail, startSignin, type OutgoingEmail } from '../src/signin.ts';
+import { checkCode, cookie, createSession, endAllSessions, newCode, readCookie, sessionCount, signinEmail, startSignin, useLink, type OutgoingEmail } from '../src/signin.ts';
 import { cleanAddress, paintGroupFor, paintStreets, splitAddress } from '../src/homes.ts';
 import { validatePack } from '../src/validate.ts';
 import type { Pack } from '../src/types.ts';
@@ -380,6 +380,28 @@ test('people can sign out everywhere, and staff can do it for them', async () =>
   assert.equal((await call(env, '/signin/link', { fields: { t: unused } })).headers.get('location'), '/signin?notice=expired', 'an email they never used stops too');
   const audit = await db.prepare('SELECT actor, action, target FROM audit_log').first();
   assert.deepEqual({ ...audit }, { actor: 'manager@example.org', action: 'sign-out-everywhere', target: id });
+});
+
+test('a sign-in that is going through while the person is signed out everywhere starts no session', async () => {
+  const db = testDatabase();
+  const now = new Date('2026-05-01T08:00:00Z');
+  await createSession(db, 'owner@example.org', now);
+  const person = (await db.prepare('SELECT id FROM people').first<{ id: string }>())!;
+  const start = async () => {
+    const r = await startSignin(db, 'owner@example.org', { now });
+    assert.equal(r.status, 'ok');
+    return r as Extract<typeof r, { status: 'ok' }>;
+  };
+  const link = (await useLink(db, (await start()).linkToken, now))!;
+  const asked = await start();
+  const code = await checkCode(db, asked.browserToken, asked.code, now);
+  assert.equal(code.status, 'ok');
+  await endAllSessions(db, person.id, undefined, now);
+  assert.equal(await createSession(db, link.email, now, link.attempt), null);
+  assert.equal(await createSession(db, link.email, now, (code as { attempt: number }).attempt), null);
+  assert.equal(await sessionCount(db, person.id, now), 0);
+  const next = (await useLink(db, (await start()).linkToken, now))!;
+  assert.ok(await createSession(db, next.email, now, next.attempt), 'a new email signs them in again');
 });
 
 test('requests sent while signed in are on your home page, and nobody else can open them there', async () => {

@@ -317,8 +317,19 @@ function activeNames(text: string, found: Set<string>): void {
   }
 }
 
-/** Whether text has the start of an object in it ("7 0 obj"). A PDF's index can point to any place in the file, words and pictures included. */
-const holdsObject = (text: string) => /(?:^|[\s\0\d])obj/.test(text);
+/**
+ * Whether text has the start of an object in it ("7 0 obj"). A PDF's index can point to any place in the file,
+ * words and pictures included. A comment can come between the numbers and "obj", so a new line counts too.
+ */
+function holdsObject(text: string): boolean {
+  for (const m of text.matchAll(/obj(?![A-Za-z])/g)) {
+    let at = m.index;
+    let line = false;
+    for (; at && /[\s\0]/.test(text[at - 1]); at--) if (/[\r\n]/.test(text[at - 1])) line = true;
+    if (line || !at || /\d/.test(text[at - 1])) return true;
+  }
+  return false;
+}
 /** An object stream keeps other objects, packed. Only that kind says where its First object is. */
 const OBJECT_STREAM = /\/(?:ObjStm|First)\b/;
 
@@ -366,7 +377,7 @@ function nextStream(text: string, pos: number): { dict: number; close: number; d
       if (!hex.test(text)) return 'unclear';
       mark.lastIndex = hex.lastIndex;
     } else if (m[0].startsWith('stream')) {
-      if (depth || close < 0 || /[^\s\0]/.test(text.slice(close, at))) return 'unclear';
+      if (depth || close < 0 || /[^\s\0]/.test(text.slice(close, at).replace(/%[^\r\n]*/g, ''))) return 'unclear';
       return { dict, close, data: at + m[0].length };
     } else return 'unclear';
   }
@@ -392,8 +403,9 @@ function objectStream(dict: string): { packing: 'none' | 'deflate' | 'other'; le
   const length = /^\d+$/.test(has.get('Length') || '') ? Number(has.get('Length')) : -1;
   const filter = has.get('Filter');
   if (!filter) return { packing: 'none', length };
-  const predictor = /\/Predictor\s*(\S*)/.exec(has.get('DecodeParms') || '');
-  const deflate = /^\[?\s*\/(?:FlateDecode|Fl)\s*\]?$/.test(filter) && !/ R$/.test(has.get('DecodeParms') || '') && (!predictor || /^1(?![\d.])/.test(predictor[1]));
+  // Settings that leave the data as it is: a predictor, when there is one, has to be 1.
+  const plain = /^\[?\s*(?:null|<<(?:\s*\/(?:Predictor\s+1|(?:Colors|BitsPerComponent|Columns|EarlyChange)\s+\d+)(?!\d))*\s*>>)\s*\]?$/;
+  const deflate = /^\[?\s*\/(?:FlateDecode|Fl)\s*\]?$/.test(filter) && plain.test(has.get('DecodeParms') || 'null');
   return deflate ? { packing: 'deflate', length } : other;
 }
 
