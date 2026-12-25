@@ -17,7 +17,7 @@ export const AREAS = {
   map: { name: "The board's map", about: 'Pins, fence conditions and where requests are. Change: add and move them.' },
   board: { name: 'Board room', about: "The board's own work: projects, calendar, decisions, minutes, records and filed email. Change: edit them. Each person has an inbox of their own there." },
   meetings: { name: 'Meetings and packets', about: "When the board meets, and each meeting's packet on one page. Change: add a packet and check its summary." },
-  reports: { name: "The manager's reports", about: 'The monthly financial and management reports. Change: add them.' },
+  reports: { name: "The manager's reports", about: 'The monthly financial and management reports, and the questions the board has sent the manager. Change: add reports, and answer the questions.' },
   money: { name: 'Money', about: 'Budget, reserves, insurance and bank accounts. Change: keep them up to date.' },
   contracts: { name: 'Contracts and questions for the manager', about: "What vendors charge, the manager included, what stands out in the reports, and what the board hasn't asked yet. The manager's role leaves this closed." },
   accounts: { name: 'Accounts and roles', about: 'Who gets in and what they can do.' },

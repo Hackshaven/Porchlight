@@ -3,12 +3,12 @@
 
 import type { Pack } from './types.ts';
 import { escapeHtml as e } from './markdown.ts';
-import { showDate } from './clocks.ts';
+import { daysBetween, showDate } from './clocks.ts';
 import { clip, forPart, has, problemsBox, projectHref, shell, statusBadge, type BoardContext } from './pages-board.ts';
 import { mayOpenDesk } from './roles.ts';
 import { sizeText, stampText } from './pages-requests.ts';
 import { FILE_ACCEPT } from './files.ts';
-import { FILES_HINT, type QuestionFile } from './question-files.ts';
+import { FILES_HINT, REPLY_FILES_HINT, type QuestionFile } from './question-files.ts';
 import { statusGroup, type BoardItem } from './board.ts';
 import { joinPages, type ReportKind, type ReportPage, type Sorted } from './report-text.ts';
 import { sumProblems, type BudgetLine, type FinancialData } from './financials.ts';
@@ -17,7 +17,7 @@ import type { ManagementData, ManagementItem } from './management.ts';
 import { mayName } from './private-text.ts';
 import { inProcess, matchProjects, newlyDone, openInDone } from './management-checks.ts';
 import { addMonths, dayLabel, listWords, money, monthLabel, type Finding } from './findings.ts';
-import { lateReports, REPORT_WORDS, type FinancialReport, type ManagementReport, type QuestionRow, type Report, type reportFindings, type Reports } from './reports.ts';
+import { lateReports, REPORT_WORDS, waitsOnManager, type FinancialReport, type ManagementReport, type QuestionRow, type Report, type reportFindings, type Reports, type SentQuestion } from './reports.ts';
 import { CHART_STYLE, columnChart, lineChart, type ChartPoint } from './charts.ts';
 
 /** The Money pages (pages-money.ts) look the same. */
@@ -61,11 +61,17 @@ export const REPORT_STYLE = `${CHART_STYLE}
 input[type=file]{min-height:48px;width:100%;font:17px/1.4 var(--body)}
 `;
 
+export const QUESTIONS = '/desk/board/reports/questions';
+/** The manager's side of the questions: the ones the board has sent, and a place to answer. */
+export const ASKED = '/desk/board/reports/asked';
+
 type Tab = 'latest' | 'money' | 'questions' | '';
-const TABS: Array<[Tab, string, string]> = [['latest', '/desk/board/reports', 'Latest'], ['money', '/desk/board/reports/money', 'Money by month'], ['questions', '/desk/board/reports/questions', 'Questions']];
+const TABS: Array<[Tab, string, string]> = [['latest', '/desk/board/reports', 'Latest'], ['money', '/desk/board/reports/money', 'Money by month'], ['questions', QUESTIONS, 'Questions']];
 
 function page(pack: Pack, ctx: BoardContext, tab: Tab, title: string, inner: string, script = ''): string {
-  const tabs = `<nav class="subnav" aria-label="Reports"><ul class="seg">${TABS.filter(([, href]) => !ctx.user || mayOpenDesk(ctx.user, href)).map(([id, href, label]) => `<li><a href="${href}"${id === tab ? ' aria-current="page"' : ''}>${label}</a></li>`).join('')}</ul></nav>`;
+  // Someone who can't open the board's list of questions has the ones the board sent instead.
+  const open = TABS.map(([id, href, label]): (typeof TABS)[number] => [id, id === 'questions' && !has(ctx, 'contracts') ? ASKED : href, label]);
+  const tabs = `<nav class="subnav" aria-label="Reports"><ul class="seg">${open.filter(([, href]) => !ctx.user || mayOpenDesk(ctx.user, href)).map(([id, href, label]) => `<li><a href="${href}"${id === tab ? ' aria-current="page"' : ''}>${label}</a></li>`).join('')}</ul></nav>`;
   // The questions go with the contracts, so someone may open them without the reports.
   return shell(pack, ctx, has(ctx, 'reports') ? '/desk/board/reports' : '/desk/board/contracts', title, tabs + inner + script, REPORT_STYLE);
 }
@@ -124,9 +130,9 @@ export function reportsHome(pack: Pack, ctx: BoardContext, reports: Reports, fou
   // What stands out and what to ask are the board's, not for the manager who wrote the report.
   const review = has(ctx, 'contracts');
   const ask = waiting
-    ? `<section class="callout"><p style="margin-top:0"><strong>${waiting} suggested question${waiting === 1 ? '' : 's'} for the manager.</strong> ${e(capital(reviewer(pack)))} can change or leave out any of them. Nothing is sent from here.</p><a class="btn outline" href="/desk/board/reports/questions">Go through the questions</a></section>`
+    ? `<section class="callout"><p style="margin-top:0"><strong>${waiting} suggested question${waiting === 1 ? '' : 's'} for the manager.</strong> ${e(capital(reviewer(pack)))} can change or leave out any of them. Nothing is sent from here.</p><a class="btn outline" href="${QUESTIONS}">Go through the questions</a></section>`
     : kept
-      ? `<section class="callout"><p style="margin-top:0"><strong>${kept} question${kept === 1 ? ' is' : 's are'} ready to send.</strong></p><a class="btn outline" href="/desk/board/reports/questions">Open the list</a></section>`
+      ? `<section class="callout"><p style="margin-top:0"><strong>${kept} question${kept === 1 ? ' is' : 's are'} ready to send.</strong></p><a class="btn outline" href="${QUESTIONS}">Open the list</a></section>`
       : '';
   if (!money0 && !manager) {
     const inner = `<div class="titlebar"><h1>Reports</h1><div class="actions">${add}</div></div>${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}
@@ -332,8 +338,8 @@ ${worked.length ? `<p class="meta">${e(listWords(worked))} ${worked.length === 1
   return page(pack, ctx, 'money', 'Money by month', inner);
 }
 
-function questionForm(id: number, action: string, inner: string, files = false): string {
-  return `<form method="post" action="/desk/board/reports/questions"${files ? ' enctype="multipart/form-data"' : ''}><input type="hidden" name="form-action" value="${action}"><input type="hidden" name="id" value="${id}">${inner}</form>`;
+function questionForm(id: number, action: string, inner: string, files = false, to = QUESTIONS): string {
+  return `<form method="post" action="${to}"${files ? ' enctype="multipart/form-data"' : ''}><input type="hidden" name="form-action" value="${action}"><input type="hidden" name="id" value="${id}">${inner}</form>`;
 }
 
 /** What went wrong with an answer, and what was typed, so nobody has to type it again. */
@@ -351,56 +357,106 @@ export interface AnswerParts {
   problem?: AnswerProblem;
 }
 
+const SMALL = 'style="min-height:44px;font-size:15px;padding:0 14px"';
+
+/** The files that came with a question, each with a button for someone who may take it away. */
+function fileList(pack: Pack, own: QuestionFile[], canAct: boolean, at: string): string {
+  if (!own.length) return '';
+  const line = (f: QuestionFile) => `<li><a href="${at}/${f.question_id}/f/${e(f.id)}"${f.kind === 'pdf' ? ' download' : ''}>${e(f.name)}</a><small>${f.kind === 'pdf' ? 'PDF' : 'Photo'}, ${sizeText(f.bytes)}, added ${e(stampText(pack, f.created_at))} by ${e(f.created_by)}</small>${canAct ? questionForm(f.question_id, 'remove-file', `<input type="hidden" name="file" value="${e(f.id)}"><button class="btn outline" ${SMALL} type="submit" aria-label="Remove ${e(f.name)}">Remove</button>`, false, at) : ''}</li>`;
+  return `<ul class="qfiles">${own.map(line).join('')}</ul>`;
+}
+
+const filesBox = (id: number, hint: string) =>
+  `<div class="field"><label for="f-${id}">Photos or PDFs<span class="hint" style="display:block;font-weight:400">${e(hint)}</span></label><input id="f-${id}" name="files" type="file" multiple accept="${FILE_ACCEPT}"></div>`;
+
+const problemNote = (problem?: AnswerProblem) =>
+  problem ? `${problemsBox(problem.problems)}${problem.id ? `<p><a href="#a-${problem.id}">Back to your answer</a></p>` : ''}` : '';
+
+/** What the manager wrote back, with who and when. */
+const replyText = (pack: Pack, q: Pick<QuestionRow, 'reply' | 'reply_at' | 'reply_by'>, whose = '') =>
+  q.reply_at ? `${q.reply ? `<p style="white-space:pre-line">${e(q.reply)}</p>` : ''}<p class="meta">${whose}${whose ? 's' : 'S'}ent ${e(stampText(pack, q.reply_at))} by ${e(q.reply_by || '')}</p>` : '';
+
+const agoWords = (from: string, to: string) => {
+  const n = daysBetween(from, to);
+  return n <= 0 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago`;
+};
+/** "Asked Mon, Dec 21, 2026, 4 days ago" */
+export const askedWords = (q: { asked_on: string }, day: string) => `Asked ${showDate(q.asked_on)}, ${agoWords(q.asked_on, day)}`;
+
+/** The questions the board has sent, for the manager to answer. Nothing else the board wrote is here. */
+export function askedPage(pack: Pack, ctx: BoardContext, questions: SentQuestion[], { files, uploads, notice = '', problem }: AnswerParts): string {
+  const own = (q: SentQuestion, canAct = false) => fileList(pack, files.filter((f) => f.question_id === q.id), canAct, ASKED);
+  const form = (q: SentQuestion) => {
+    const text = problem?.id === q.id ? problem.text || '' : q.reply || '';
+    return questionForm(q.id, 'answer', `<label for="a-${q.id}">Your answer<span class="hint" style="display:block;font-weight:400">In a sentence or two${uploads ? ', or add the file that answers it' : ''}. Leave out owners' names.</span></label><textarea id="a-${q.id}" name="answer" maxlength="1500"${uploads ? '' : ' required'}>${e(text)}</textarea>${uploads ? filesBox(q.id, REPLY_FILES_HINT) : ''}<div class="actions"><button class="btn" ${SMALL} type="submit">Send the answer</button><button class="btn outline" ${SMALL} type="submit" name="waiting" value="1">Send, with more to come</button></div>`, uploads, ASKED);
+  };
+  const list = (id: string, title: string, some: SentQuestion[], inner: (q: SentQuestion) => string, about = '') =>
+    some.length ? `<section aria-labelledby="h-${id}"><h2 id="h-${id}">${title} (${some.length})</h2>${about ? `<p>${about}</p>` : ''}<ul class="qs">${some.map((q) => `<li id="q-${q.id}"><p><strong>${e(q.text)}</strong></p>${inner(q)}</li>`).join('')}</ul></section>` : '';
+  const open = questions.filter(waitsOnManager);
+  const read = questions.filter((q) => q.status === 'asked' && !waitsOnManager(q));
+  const settled = questions.filter((q) => q.status === 'answered').reverse();
+  const board = has(ctx, 'contracts');
+  const inner = `<h1>Questions from the board</h1>${board ? `<p class="callout">This is what the manager sees. Write answers down on <a href="${QUESTIONS}">the board's own list</a>.</p>` : ''}${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}${problemNote(problem)}
+<p>The board sent these to the manager. What you write here goes to the board, not to residents. If you answer by email instead, the board marks it here.</p>
+${list('open', 'Waiting for an answer', open, (q) => `<p class="meta">${e(askedWords(q, ctx.today))}</p>${q.reply_at ? `<p>The board has what you sent ${e(stampText(pack, q.reply_at))} and needs the rest.</p>` : ''}${own(q, ctx.canAct)}${ctx.canAct ? form(q) : replyText(pack, q)}`)}
+${open.length ? '' : `<p class="card">The board isn't waiting for any answers.</p>`}
+${list('read', 'With the board', read, (q) => `${replyText(pack, q)}${own(q, ctx.canAct)}${ctx.canAct ? `<details${problem?.id === q.id ? ' open' : ''}><summary>Change your answer${uploads ? ' or add a file' : ''}</summary>${form(q)}</details>` : ''}`, 'You answered these. The board will say if it needs more.')}
+${settled.length ? `<details><summary>Settled (${settled.length})</summary><ul class="qs" style="margin-top:12px">${settled.map((q) => `<li id="q-${q.id}"><p><strong>${e(q.text)}</strong></p>${replyText(pack, q) || '<p class="meta">The board has its answer.</p>'}${own(q)}</li>`).join('')}</ul></details>` : ''}`;
+  return page(pack, ctx, board ? '' : 'questions', 'Questions from the board', inner);
+}
+
 export function questionsPage(pack: Pack, ctx: BoardContext, suggested: Finding[], questions: QuestionRow[], { files, uploads, notice = '', problem }: AnswerParts): string {
   const who = reviewer(pack);
-  const small = 'style="min-height:44px;font-size:15px;padding:0 14px"';
-  const fileList = (q: QuestionRow) => {
-    const own = files.filter((f) => f.question_id === q.id);
-    return own.length ? `<ul class="qfiles">${own.map((f) => `<li><a href="/desk/board/reports/questions/${q.id}/f/${e(f.id)}"${f.kind === 'pdf' ? ' download' : ''}>${e(f.name)}</a><small>${f.kind === 'pdf' ? 'PDF' : 'Photo'}, ${sizeText(f.bytes)}, added ${e(stampText(pack, f.created_at))} by ${e(f.created_by)}</small>${ctx.canAct ? questionForm(q.id, 'remove-file', `<input type="hidden" name="file" value="${e(f.id)}"><button class="btn outline" ${small} type="submit" aria-label="Remove ${e(f.name)}">Remove</button>`) : ''}</li>`).join('')}</ul>` : '';
-  };
+  const filesOf = (q: QuestionRow) => fileList(pack, files.filter((f) => f.question_id === q.id), ctx.canAct, QUESTIONS);
   const answerForm = (q: QuestionRow) => {
     const failed = problem?.id === q.id;
     const hint = `In a sentence or two${uploads ? ', or add the file that answers it' : ''}. Leave out owners' names.`;
     const text = failed ? problem!.text || '' : q.answer || '';
     const box = `<label for="a-${q.id}">Answer<span class="hint" style="display:block;font-weight:400">${hint}</span></label><textarea id="a-${q.id}" name="answer" maxlength="1500"${uploads ? '' : ' required'}>${e(text)}</textarea>`;
-    const add = uploads ? `<div class="field"><label for="f-${q.id}">Photos or PDFs<span class="hint" style="display:block;font-weight:400">${e(FILES_HINT)}</span></label><input id="f-${q.id}" name="files" type="file" multiple accept="${FILE_ACCEPT}"></div>` : '';
-    const wait = q.status === 'asked' ? `<button class="btn outline" ${small} type="submit" name="waiting" value="1">Save, still waiting for more</button>` : '';
-    return questionForm(q.id, 'answer', `${box}${add}<div class="actions"><button class="btn outline" ${small} type="submit">Save the answer</button>${wait}</div>`, uploads);
+    const add = uploads ? filesBox(q.id, FILES_HINT) : '';
+    const wait = q.status === 'asked' ? `<button class="btn outline" ${SMALL} type="submit" name="waiting" value="1">Save, still waiting for more</button>` : '';
+    return questionForm(q.id, 'answer', `${box}${add}<div class="actions"><button class="btn outline" ${SMALL} type="submit">Save the answer</button>${wait}</div>`, uploads);
   };
   const by = (status: QuestionRow['status']) => questions.filter((q) => q.status === status);
   const review = suggested.length
     ? `<section aria-labelledby="h-review"><h2 id="h-review">To go through (${suggested.length})</h2>
 <p>Drafted from what the reports show. Change the wording, and untick any the board shouldn't ask.</p>
-${ctx.canAct ? `<form method="post" action="/desk/board/reports/questions"><input type="hidden" name="form-action" value="decide"><ul class="qs">${suggested.map((f, i) => `<li><p><strong>${e(f.title)}</strong></p><p>${e(f.text)}</p><input type="hidden" name="key-${i}" value="${e(f.key)}"><label for="q-${i}">Question</label><textarea id="q-${i}" name="text-${i}" maxlength="1500">${e(f.question!)}</textarea><label class="check"><input type="checkbox" name="keep-${i}" value="1" checked> Ask this</label></li>`).join('')}</ul><button class="btn" type="submit">Save these choices</button></form>`
+${ctx.canAct ? `<form method="post" action="${QUESTIONS}"><input type="hidden" name="form-action" value="decide"><ul class="qs">${suggested.map((f, i) => `<li><p><strong>${e(f.title)}</strong></p><p>${e(f.text)}</p><input type="hidden" name="key-${i}" value="${e(f.key)}"><label for="q-${i}">Question</label><textarea id="q-${i}" name="text-${i}" maxlength="1500">${e(f.question!)}</textarea><label class="check"><input type="checkbox" name="keep-${i}" value="1" checked> Ask this</label></li>`).join('')}</ul><button class="btn" type="submit">Save these choices</button></form>`
       : `<ul class="qs">${suggested.map((f) => `<li><p><strong>${e(f.title)}</strong></p><p>${e(f.question!)}</p></li>`).join('')}</ul>`}</section>`
     : '';
   const kept = by('kept');
   const letter = kept.map((q, i) => `${i + 1}. ${q.text}`).join('\n\n');
   const ready = kept.length
     ? `<section aria-labelledby="h-ready"><h2 id="h-ready">Ready to send (${kept.length})</h2>
-<p>Copy this into an email to the manager. The app doesn't send it.</p>
+<p>Copy this into an email to the manager. The app doesn't send it. Once you press "I sent these", a manager who signs in here also sees them first thing, and can answer them.</p>
 <label for="letter">Questions</label><textarea id="letter" readonly style="min-height:240px">${e(letter)}</textarea>
-${ctx.canAct ? `<form method="post" action="/desk/board/reports/questions" class="actions"><input type="hidden" name="form-action" value="asked">${kept.map((q) => `<input type="hidden" name="ids" value="${q.id}">`).join('')}<button class="btn" type="submit">I sent these</button></form>
-<details><summary>Change or take out one of these</summary><ul class="qs" style="margin-top:12px">${kept.map((q) => `<li>${questionForm(q.id, 'text', `<label for="t-${q.id}">Question</label><textarea id="t-${q.id}" name="text" maxlength="1500">${e(q.text)}</textarea><div class="actions"><button class="btn outline" ${small} type="submit">Save the wording</button></div>`)}${questionForm(q.id, 'drop', `<button class="btn outline" ${small} type="submit">Take it out</button>`)}</li>`).join('')}</ul></details>` : ''}</section>`
+${ctx.canAct ? `<form method="post" action="${QUESTIONS}" class="actions"><input type="hidden" name="form-action" value="asked">${kept.map((q) => `<input type="hidden" name="ids" value="${q.id}">`).join('')}<button class="btn" type="submit">I sent these</button></form>
+<details><summary>Change or take out one of these</summary><ul class="qs" style="margin-top:12px">${kept.map((q) => `<li>${questionForm(q.id, 'text', `<label for="t-${q.id}">Question</label><textarea id="t-${q.id}" name="text" maxlength="1500">${e(q.text)}</textarea><div class="actions"><button class="btn outline" ${SMALL} type="submit">Save the wording</button></div>`)}${questionForm(q.id, 'drop', `<button class="btn outline" ${SMALL} type="submit">Take it out</button>`)}</li>`).join('')}</ul></details>` : ''}</section>`
     : '';
-  const asked = by('asked');
+  // What the manager wrote waits here until someone on the board says it settles the question.
+  const more = (q: QuestionRow) => questionForm(q.id, 'more', `<button class="btn outline" ${SMALL} type="submit">We still need more</button>`);
+  const back = by('asked').filter((q) => q.reply_done);
+  const replied = back.length
+    ? `<section aria-labelledby="h-replied"><h2 id="h-replied">The manager answered (${back.length})</h2><p>Does it settle the question? If not, it goes back to the top of the manager's page.</p><ul class="qs">${back.map((q) => `<li><p><strong>${e(q.text)}</strong></p>${replyText(pack, q)}${filesOf(q)}${ctx.canAct ? `<div class="actions">${questionForm(q.id, 'settle', `<button class="btn" ${SMALL} type="submit">That settles it</button>`)}${more(q)}</div>` : ''}</li>`).join('')}</ul></section>`
+    : '';
+  const asked = by('asked').filter((q) => !q.reply_done);
   const waiting = asked.length
-    ? `<section aria-labelledby="h-asked"><h2 id="h-asked">Waiting for an answer (${asked.length})</h2><ul class="qs">${asked.map((q) => `<li><p>${e(q.text)}</p><p class="meta">Asked ${e(q.asked_on ? showDate(q.asked_on) : '')}</p>${fileList(q)}${ctx.canAct ? answerForm(q) : q.answer ? `<p style="white-space:pre-line">${e(q.answer)}</p>` : ''}</li>`).join('')}</ul></section>`
+    ? `<section aria-labelledby="h-asked"><h2 id="h-asked">Waiting for an answer (${asked.length})</h2><ul class="qs">${asked.map((q) => `<li><p>${e(q.text)}</p><p class="meta">Asked ${e(q.asked_on ? showDate(q.asked_on) : '')}</p>${replyText(pack, q, "The manager's part of the answer, ")}${filesOf(q)}${ctx.canAct ? answerForm(q) : q.answer ? `<p style="white-space:pre-line">${e(q.answer)}</p>` : ''}</li>`).join('')}</ul></section>`
     : '';
   const answered = by('answered').reverse();
   const done = answered.length
-    ? `<section aria-labelledby="h-answered"><h2 id="h-answered">Answered</h2><ul class="qs">${answered.map((q) => `<li><p><strong>${e(q.text)}</strong></p>${q.answer ? `<p style="white-space:pre-line">${e(q.answer)}</p>` : ''}${fileList(q)}<p class="meta">Saved ${e(stampText(pack, q.updated_at))} by ${e(q.updated_by)}</p>${ctx.canAct ? `<details${problem?.id === q.id ? ' open' : ''}><summary>Change the answer${uploads ? ' or add a file' : ''}</summary>${answerForm(q)}</details>` : ''}</li>`).join('')}</ul></section>`
+    ? `<section aria-labelledby="h-answered"><h2 id="h-answered">Answered</h2><ul class="qs">${answered.map((q) => `<li><p><strong>${e(q.text)}</strong></p>${replyText(pack, q, 'From the manager, ')}${q.answer ? `<p style="white-space:pre-line">${e(q.answer)}</p>` : ''}${filesOf(q)}<p class="meta">Saved ${e(stampText(pack, q.updated_at))} by ${e(q.updated_by)}</p>${ctx.canAct ? `<details${problem?.id === q.id ? ' open' : ''}><summary>${q.reply_at && !q.answer ? 'Add a note for the board' : 'Change the answer'}${uploads ? ' or add a file' : ''}</summary>${answerForm(q)}</details>${q.reply_at ? more(q) : ''}` : ''}</li>`).join('')}</ul></section>`
     : '';
   const dropped = by('dropped').reverse();
   const left = dropped.length
-    ? `<details><summary>Left out (${dropped.length})</summary><ul class="qs" style="margin-top:12px">${dropped.map((q) => `<li><p>${e(q.text)}</p>${ctx.canAct ? questionForm(q.id, 'keep', `<button class="btn outline" ${small} type="submit">Put it on the list</button>`) : ''}</li>`).join('')}</ul></details>`
+    ? `<details><summary>Left out (${dropped.length})</summary><ul class="qs" style="margin-top:12px">${dropped.map((q) => `<li><p>${e(q.text)}</p>${ctx.canAct ? questionForm(q.id, 'keep', `<button class="btn outline" ${SMALL} type="submit">Put it on the list</button>`) : ''}</li>`).join('')}</ul></details>`
     : '';
   const own = ctx.canAct
-    ? `<section aria-labelledby="h-own" style="margin-top:28px"><h2 id="h-own">Add your own</h2><form method="post" action="/desk/board/reports/questions" class="stack"><input type="hidden" name="form-action" value="own"><div><label for="own">Question</label><textarea id="own" name="text" maxlength="1500" required style="min-height:96px"></textarea></div><div><button class="btn outline" type="submit">Add to the list</button></div></form></section>`
+    ? `<section aria-labelledby="h-own" style="margin-top:28px"><h2 id="h-own">Add your own</h2><form method="post" action="${QUESTIONS}" class="stack"><input type="hidden" name="form-action" value="own"><div><label for="own">Question</label><textarea id="own" name="text" maxlength="1500" required style="min-height:96px"></textarea></div><div><button class="btn outline" type="submit">Add to the list</button></div></form></section>`
     : '';
-  const inner = `<h1>Questions for the manager</h1>${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}${problem ? `${problemsBox(problem.problems)}${problem.id ? `<p><a href="#a-${problem.id}">Back to your answer</a></p>` : ''}` : ''}
-<p>${e(capital(who))} looks these over before anything goes to the manager. Each one is suggested only once, even when next month's report shows the same thing.</p>
-${review}${ready}${waiting}${!review && !ready && !waiting ? '<p class="card">No questions are waiting.</p>' : ''}${done}${left}${own}`;
+  const inner = `<h1>Questions for the manager</h1>${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}${problemNote(problem)}
+<p>${e(capital(who))} looks these over before anything goes to the manager. Each one is suggested only once, even when next month's report shows the same thing. <a href="${ASKED}">See what the manager sees</a>.</p>
+${replied}${review}${ready}${waiting}${!replied && !review && !ready && !waiting ? '<p class="card">No questions are waiting.</p>' : ''}${done}${left}${own}`;
   return page(pack, ctx, 'questions', 'Questions for the manager', inner);
 }
 

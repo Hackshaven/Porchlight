@@ -15,7 +15,7 @@ import {
 import { calendarFile } from './ics.ts';
 import { sharedFrom } from './news.ts';
 import { boardDateNote } from './pages-news.ts';
-import { QUESTIONS, questionsTooBig, reportRoutes, suggestedNext, TEXT_LIMIT, type PacketAi } from './report-routes.ts';
+import { questionsTooBig, reportRoutes, suggestedNext, takesAnswers, TEXT_LIMIT, type PacketAi } from './report-routes.ts';
 import { packetsFor, packetStates } from './packets.ts';
 import { PACKET_STYLE, packetSection } from './pages-packets.ts';
 import { filedFor } from './intake.ts';
@@ -137,8 +137,8 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
   const recording = await recordingRoutes(request, url, path, db, pack, ctx, http, now);
   if (recording) return recording;
   const longText = path === '/desk/board/reports/add' || path === '/desk/board/packets/new' || path.startsWith(INBOX) || path.startsWith(MINUTES);
-  const upload = isPost && path === QUESTIONS && http.files ? await http.readUpload(request) : null;
-  if (upload?.tooBig) return questionsTooBig(db, pack, ctx, http);
+  const upload = isPost && takesAnswers(path) && http.files ? await http.readUpload(request) : null;
+  if (upload?.tooBig) return questionsTooBig(path, db, pack, ctx, http);
   const form = upload ? upload.form : isPost ? await http.readForm(request, longText ? TEXT_LIMIT : path === '/desk/board/import' ? IMPORT_LIMIT : undefined) : null;
   if (isPost && !form) return http.refused(400, longText ? "That's more text than this can take at once. Go back and add fewer pages." : 'That form could not be read.');
   const field = (k: string) => (form ? form.get(k) : null);

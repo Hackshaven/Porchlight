@@ -7,10 +7,11 @@ import { isMeeting, meetingHref, packetWords, type Need } from './board.ts';
 import { monthLabel } from './findings.ts';
 import type { DeskHome } from './desk-home.ts';
 import { escapeHtml as e } from './markdown.ts';
-import { BOARD_STYLE, dateHref, has, longDate, projectTable, prototypeNote, shortDate, type BoardContext } from './pages-board.ts';
+import { BOARD_STYLE, clip, dateHref, has, longDate, projectTable, prototypeNote, shortDate, type BoardContext } from './pages-board.ts';
 import { boardOnlyBadge, deskParts, dueText, statusBadge } from './pages-requests.ts';
+import { ASKED, askedWords } from './pages-reports.ts';
 import { layout } from './render.ts';
-import { REPORT_WORDS } from './reports.ts';
+import { REPORT_WORDS, type SentQuestion } from './reports.ts';
 import type { DeskRow } from './requests.ts';
 import { AREAS, type Area, type DeskUser } from './roles.ts';
 
@@ -20,6 +21,9 @@ const CARDS_FIRST = 6;
 /** How many of these the page shows. The rest are a press away. */
 const REQUESTS_SHOWN = 5;
 const PROJECTS_SHOWN = 8;
+const QUESTIONS_SHOWN = 6;
+/** A long question is cut here. The whole of it is where it's answered. */
+const QUESTION_CUT = 240;
 
 const STYLE = `
 .more a{display:inline-flex;align-items:center;min-height:44px}
@@ -28,6 +32,13 @@ const STYLE = `
 .board-main .rows li{margin:0}
 .rows a{display:block;min-height:44px;padding:12px 0 4px;font-weight:700}
 .rows small{display:block;color:var(--muted)}
+.asks{border-top:6px solid var(--accent);margin-bottom:28px}
+.asks ul{list-style:none;margin:0;padding:0}
+.asks li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 24px;padding:14px 0;border-bottom:1px solid var(--line)}
+.asks li>div{flex:1 1 320px}
+.asks li p{margin:0;font-weight:700}
+.asks small{display:block;color:var(--muted)}
+.asks .btn{min-height:44px;font-size:15px;padding:0 16px}
 .also{margin-bottom:28px}
 .also .rows{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr));gap:0 24px}`;
 
@@ -37,11 +48,19 @@ const card = (id: string, title: string, inner: string, more?: [href: string, wo
 const needCard = (x: Need) =>
   `<li class="need ${x.tone}"><p class="label">${e(x.label)}</p><h3>${e(x.title)}</h3>${x.text ? `<p>${e(x.text)}</p>` : ''}<a class="btn outline" href="${e(x.href)}">${e(x.action)}<span class="sr">: ${e(x.title)}</span></a></li>`;
 
-function needsList(needs: Need[], whom: string): string {
+/** What the board has asked the manager, first on the page. */
+function questionsCard(rows: SentQuestion[], today: string): string {
+  const line = (q: SentQuestion) =>
+    `<li><div><p>${e(clip(q.text, QUESTION_CUT))}</p><small>${e(askedWords(q, today))}${q.reply_at ? '. The board needs the rest of the answer.' : ''}</small></div><a class="btn" href="${ASKED}#q-${q.id}">Answer<span class="sr">: ${e(clip(q.text, 80))}</span></a></li>`;
+  return `<section class="card asks" aria-labelledby="h-asks"><h2 id="h-asks">The board is waiting for ${rows.length === 1 ? 'an answer' : `${rows.length} answers`}</h2><ul>${rows.slice(0, QUESTIONS_SHOWN).map(line).join('')}</ul><p class="more"><a href="${ASKED}">${rows.length > QUESTIONS_SHOWN ? `All ${rows.length} questions` : 'All questions from the board'}</a></p></section>`;
+}
+
+/** `after` is whether something else came first, so the cards need a heading people can see. */
+function needsList(needs: Need[], whom: string, after: boolean): string {
   const cards = needs.length > CARDS_MOST ? CARDS_FIRST : CARDS_MOST;
   const rest = needs.slice(cards);
   const lines = rest.map((x) => `<li><a href="${e(x.href)}">${e(x.title)}</a><small>${e(x.label)}</small></li>`).join('');
-  return `<h2 class="sr">What needs ${whom}</h2><ul class="needs">${needs.slice(0, cards).map(needCard).join('')}</ul>${lines ? `<section class="card also" aria-labelledby="h-also"><h2 id="h-also">And ${rest.length} more</h2><ul class="rows">${lines}</ul></section>` : ''}`;
+  return `${after ? '<h2>Also waiting for you</h2>' : `<h2 class="sr">What needs ${whom}</h2>`}<ul class="needs">${needs.slice(0, cards).map(needCard).join('')}</ul>${lines ? `<section class="card also" aria-labelledby="h-also"><h2 id="h-also">And ${rest.length} more</h2><ul class="rows">${lines}</ul></section>` : ''}`;
 }
 
 function requestsCard(pack: Pack, rows: DeskRow[]): string {
@@ -68,7 +87,7 @@ function reportsCard(h: DeskHome): string {
 export function deskHome(pack: Pack, ctx: BoardContext & { user: DeskUser }, h: DeskHome): string {
   const { user } = ctx;
   const board = Boolean(pack.board) && has(ctx, 'board');
-  const n = h.needs.length;
+  const n = h.needs.length + h.questions.length;
   const verb = n === 1 ? 'needs' : 'need';
   const whom = board ? 'the board' : 'you';
   const cards = [
@@ -89,7 +108,8 @@ export function deskHome(pack: Pack, ctx: BoardContext & { user: DeskUser }, h: 
 ${board ? prototypeNote(pack, ctx) : ''}
 <div class="board-main"><p class="meta">${e(longDate(ctx.today))}${h.meeting ? ` · ${daysBetween(ctx.today, h.meeting.item.on_date!)} days to the ${e(shortDate(h.meeting.item.on_date!))} meeting` : ''}</p>
 <h1>${n ? `${n} thing${n === 1 ? '' : 's'} ${verb} ${whom}` : `Nothing needs ${whom} right now`}</h1>
-${n ? needsList(h.needs, whom) : '<p>When something does, it shows here, the most urgent first.</p>'}
+${h.questions.length ? questionsCard(h.questions, ctx.today) : ''}
+${h.needs.length ? needsList(h.needs, whom, h.questions.length > 0) : n ? '' : '<p>When something does, it shows here, the most urgent first.</p>'}
 ${cards.length ? `<div class="boardcols">${cards.join('')}</div>` : ''}
 ${board ? `<section aria-labelledby="h-projects"><div class="titlebar"><h2 id="h-projects">Open projects</h2><p><a href="/desk/board/projects">${h.projects.length > projects.length ? `All ${h.projects.length} open projects` : 'All projects'}</a></p></div>
 ${projectTable(pack, projects, ctx.today, 'Open projects, soonest due first')}</section>` : ''}

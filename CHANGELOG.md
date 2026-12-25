@@ -6,6 +6,7 @@ What each version of Porchlight changes, newest first, and whether there is anyt
 
 ## Unreleased
 
+- **The board's questions, first on the manager's page**: when the manager signs in, the questions the board has sent and still waits on are at the top of the front page, the longest wait first. The manager answers there, in words or with files, and the board says whether that settles it. Questions the board hasn't sent, and what it wrote down about an answer, stay with the board ([docs/reports.md](docs/reports.md#the-managers-side)). **Before you update:** anyone whose role opens the manager's reports but not contracts will see the questions already marked as sent.
 - **Light and dark**: pages follow the visitor's phone or computer, and a button in the header and the menus switches between the two and remembers it in that browser. The header, headings and footer keep their colors and pictures, and printed pages stay light. It takes no script. It's off until a pack has a second set of colors in `theme.dark` ([docs/pack-format.md](docs/pack-format.md#light-and-dark)).
 - **Mark as spam**: staff can clear a junk request off the desk with one press. The lists, the counts, the deadlines and the map leave it out, the sender gets no email, and one press puts it back with the deadline it always had. A Spam tab lists what was marked ([docs/requests.md](docs/requests.md#marking-spam)).
 - **The weather on the home page**: the temperature, sky and wind from the nearest airport, and a banner that matches: the sun or the real moon, clouds, rain, snow, fog, wind and lightning, with pictures of the community's own for some days of the year. It stands still for people who asked for less motion, everyone else can pause it, and the fun stops while a severe alert is on. It's off until a pack names a station, and the banner stays as it is until a pack gives it layers ([docs/banner.md](docs/banner.md)).
@@ -26,7 +27,7 @@ What each version of Porchlight changes, newest first, and whether there is anyt
 - **For people who work on the code**: [CONTRIBUTING.md](CONTRIBUTING.md), and a type check on every change (`npm run types`). The check for a community's private details reads merges, file names and binary files too. The steps GitHub runs are pinned to exact versions, in the starter folder as well.
 - The arrow on lines that fold open is drawn right again on the reports, packet, minutes and review pages, where an older plus sign sat on top of it.
 
-Migration 0028 changes the roles and adds no table. Migration 0029 adds two columns to `announcements` and to `public_dates`. Migration 0030 adds two columns to `requests`.
+Migration 0028 changes the roles and adds no table. Migration 0029 adds two columns to `announcements` and to `public_dates`. Migration 0030 adds two columns to `requests`. Migration 0031 adds four columns to `board_questions` and one to `board_question_files`.
 
 **To do:** nothing.
 
