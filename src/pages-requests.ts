@@ -415,10 +415,10 @@ function audienceCard(req: RequestRow, canAct: boolean, access: DeskAccess): str
 /** The button that takes the mark off again. */
 const notSpam = (id: string) => `<form method="post" action="/desk/r/${e(id)}"><input type="hidden" name="action" value="not-spam"><button class="btn outline" type="submit">Not spam: put it back</button></form>`;
 
-/** The button for junk. A request with a decision or a letter on it isn't junk, so there it's left out. */
+/** The button for junk. It's left out where the mark would be refused: on spam, on a request with a decision, and on one in the records log. */
 function spamCard(req: RequestRow, clocks: ClockRow[], access: DeskAccess): string {
   const due = clocks.find((c) => c.rule_id === 'records-request' && !c.stopped_on)?.due_on;
-  if (req.spam_at || access.told) return '';
+  if (!access.maySpam) return '';
   return `<section class="card" aria-labelledby="h-spam"><h2 id="h-spam" style="font-size:21px">Junk?</h2>
 <p>Marking it as spam takes it off the lists, the counts and the deadlines. The sender gets no email, and you can put it back.</p>
 ${due ? `<p><strong>If it could be a real records request, answer it instead.</strong> The deadline, ${e(showDate(due))}, counts from the day it came in, whatever it's marked as.</p>` : ''}
@@ -442,6 +442,8 @@ export interface DeskAccess {
   sharedNotes?: boolean;
   /** A decision stands and its letter went out, so the clock can't start again until someone takes the request up again. */
   told?: boolean;
+  /** It can be marked as spam (maySpam in requests.ts). */
+  maySpam?: boolean;
 }
 
 const can = (access: DeskAccess, area: Area, level?: Level) => !access.user || opens(access.user, area, level);

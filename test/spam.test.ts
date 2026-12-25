@@ -52,7 +52,7 @@ function site() {
     return { id, link: res.headers.get('location')!.replace(/\?.*$/, '') };
   };
   const row = (id: string) => env.DB!.prepare('SELECT status, closed_at, spam_at, spam_was, updated_at FROM requests WHERE id = ?').bind(id).first<{ status: string; closed_at: string | null; spam_at: string | null; spam_was: string | null; updated_at: string }>();
-  return { db: env.DB!, sent, files, get, post, text, send, row };
+  return { env, db: env.DB!, sent, files, get, post, text, send, row };
 }
 
 const ids = async (db: Database, show: 'open' | 'closed' | 'spam') => (await listForDesk(db, show)).map((r) => r.id);
@@ -210,13 +210,60 @@ test('a reply written while someone else marked it is not posted', async () => {
   assert.equal((await s.row(id))!.spam_was, 'new');
 });
 
+test('sharing one with the manager while someone else marks it changes nothing', async () => {
+  const s = site();
+  const { id } = await s.send({ kind: 'concern', title: 'About the manager' });
+  await act(s.db, id, { action: 'board-only' });
+  const slow: Database = {
+    prepare: (sql) => s.db.prepare(sql),
+    batch: async (statements) => {
+      await act(s.db, id, { action: 'spam' });
+      return s.db.batch(statements);
+    },
+  };
+  assert.match((await act(slow, id, { action: 'share' }))!, /is marked as spam/);
+  assert.equal((await s.db.prepare('SELECT board_only FROM requests WHERE id = ?').bind(id).first<{ board_only: string }>())!.board_only, 'board', 'the manager still does not see it');
+  assert.equal((await s.db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'share'").first<{ n: number }>())!.n, 0);
+
+  await act(s.db, id, { action: 'not-spam' });
+  assert.equal(await act(s.db, id, { action: 'share' }), null, 'and once the mark is off, it can be shared');
+  assert.equal((await s.db.prepare('SELECT board_only FROM requests WHERE id = ?').bind(id).first<{ board_only: string | null }>())!.board_only, null);
+  assert.equal((await s.db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'share'").first<{ n: number }>())!.n, 1);
+});
+
+test('a message or a file on its way to or from the sender stops when it is marked', async () => {
+  const s = site();
+  const { id, link } = await s.send();
+  await s.db.prepare("INSERT INTO request_files (id, request_id, event_id, added_by, created_at, kind, content_type, bytes, sha256) SELECT 'f_abcdefghijklmnop', ?, MIN(id), 'requester', '2026-01-01T00:00:00Z', 'photo', 'image/png', 3, 'x' FROM request_events WHERE request_id = ?").bind(id, id).run();
+  s.files.set(`requests/${id}/f_abcdefghijklmnop`, new Uint8Array([1, 2, 3]));
+  // The mark lands while the file is being fetched.
+  s.env.FILES!.get = (async (key: string) => {
+    await act(s.db, id, { action: 'spam' });
+    return { body: new Blob([s.files.get(key)! as BlobPart]).stream(), size: 3 };
+  }) as unknown as NonNullable<Env['FILES']>['get'];
+  assert.equal((await s.get(`${link}/f/f_abcdefghijklmnop`)).status, 404);
+  assert.equal((await s.get(`/desk/r/${id}/f/f_abcdefghijklmnop`, BOARD)).status, 200, 'staff still get it');
+
+  // The mark lands after the page looked the request up, and before the message is saved.
+  await act(s.db, id, { action: 'not-spam' });
+  const before = s.sent.length;
+  s.env.FORM_LIMIT = { limit: async () => (await act(s.db, id, { action: 'spam' }), { success: true }) } as unknown as Env['FORM_LIMIT'];
+  const res = await s.post(link, { message: 'Buy now' });
+  assert.equal(res.headers.get('location'), link, 'it does not say the message was added');
+  assert.equal((await s.db.prepare("SELECT COUNT(*) AS n FROM request_events WHERE kind = 'message'").first<{ n: number }>())!.n, 0);
+  assert.equal(s.sent.length, before, 'and staff get no email about it');
+});
+
 test('a decision or a line on the records log is kept, not put away as junk', async () => {
   const s = site();
   const { id } = await s.send({ kind: 'records', title: 'Minutes' });
   const line = { asked_on: now, due_on: null, who: 'Pat Example', what: 'Minutes', came: 'site', outcome: 'open', answered_on: null, gave: null, held: null, held_note: null, fee_cents: null, links: null, note: null };
   const logged = (await addRecords(s.db, line as unknown as Parameters<typeof addRecords>[1], id, BOARD))!;
   assert.match((await act(s.db, id, { action: 'spam' }))!, /can't be marked as spam/);
+  const offered = async (request: string) => /value="spam"/.test(await s.text(`/desk/r/${request}`, BOARD));
+  assert.equal(await offered(id), false, 'so the button is not there');
   await archiveRecords(s.db, logged, true, BOARD);
+  assert.equal(await offered(id), true);
   assert.equal(await act(s.db, id, { action: 'spam' }), null, 'once it is off the log, it can be');
   await archiveRecords(s.db, logged, false, BOARD);
   assert.equal((await getRecords(s.db, logged))!.archived, 1, 'and then it stays off');
@@ -224,6 +271,7 @@ test('a decision or a line on the records log is kept, not put away as junk', as
   const change = await s.send({ kind: 'architectural', title: 'Fence' });
   await s.db.prepare("INSERT INTO review_decisions (request_id, decided_on, outcome, about, created_at, created_by, updated_at, updated_by) VALUES (?1, ?2, 'approved', 'Fence', ?2, ?3, ?2, ?3)").bind(change.id, now, BOARD).run();
   assert.match((await act(s.db, change.id, { action: 'spam' }))!, /can't be marked as spam/);
+  assert.equal(await offered(change.id), false, 'not even before the letter is sent');
 });
 
 test('the manager can mark spam too, but not what only the board sees, and someone who only looks cannot', async () => {

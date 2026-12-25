@@ -251,16 +251,18 @@ function stamp(now: Date): string {
 
 /**
  * A message from the person who sent the request, added from the tracking page. The text
- * may be empty when the message only brings files. Returns the history entry's id.
+ * may be empty when the message only brings files. Returns the history entry's id, or null
+ * when staff closed the request or marked it as spam while the message was on its way.
  */
-export async function addRequesterMessage(db: Database, id: string, text: string | null, now = new Date()): Promise<number> {
+export async function addRequesterMessage(db: Database, id: string, text: string | null, now = new Date()): Promise<number | null> {
   const at = stamp(now);
   const row = await db
-    .prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) VALUES (?, ?, 'requester', 'message', 1, ?) RETURNING id`)
-    .bind(id, at, text || null)
+    .prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) SELECT id, ?, 'requester', 'message', 1, ? FROM requests WHERE id = ? AND status <> 'closed' RETURNING id`)
+    .bind(at, text || null, id)
     .first<{ id: number }>();
+  if (!row) return null;
   await db.prepare('UPDATE requests SET updated_at = ? WHERE id = ?').bind(at, id).run();
-  return row!.id;
+  return row.id;
 }
 
 /** The history entry for when the request came in. Files sent with the form belong to it. */
@@ -314,6 +316,11 @@ const MAY_BE_SPAM: Condition = {
     AND NOT EXISTS (SELECT 1 FROM records_requests l WHERE l.request_id = requests.id AND l.archived = 0)`,
   otherwise: "This request can't be marked as spam. A decision is recorded on it, or it's on the records log.",
 };
+
+/** Whether the desk offers to mark a request as spam: only where the mark would be taken. */
+export async function maySpam(db: Database, id: string): Promise<boolean> {
+  return Boolean(await db.prepare(`SELECT 1 AS yes FROM requests WHERE id = ? AND spam_at IS NULL AND ${MAY_BE_SPAM.sql}`).bind(id).first());
+}
 
 const NO_DECISION_CLOCK = 'Only architectural requests have a decision clock.';
 /** The decision clock starts only on a request that's still architectural when it's saved: someone may be sorting it as something else. */
@@ -460,13 +467,12 @@ export async function applyStaffAction(db: Database, pack: Pack, id: string, act
       const keep = a.action === 'board-only';
       if (Boolean(req.board_only) === keep) return null;
       if (req.board_only === 'sender') return 'The person who sent this chose that only the board sees it, so it stays that way.';
-      await db.batch([
-        db.prepare("UPDATE requests SET board_only = ?, updated_at = ? WHERE id = ? AND board_only IS NOT 'sender'").bind(keep ? 'board' : null, at, id),
+      return save(
+        db.prepare(`UPDATE requests SET board_only = ?, updated_at = ? WHERE id IN (SELECT id ${its}) AND board_only IS NOT 'sender' RETURNING id`).bind(keep ? 'board' : null, at, ...itself),
         event('note', false, keep ? 'Kept to the board. The manager no longer sees this request.' : 'Shared again. The manager sees this request, with every note on it.'),
         audit(a.action),
         ...(keep ? [forget] : []),
-      ]);
-      return null;
+      );
     }
   }
 }

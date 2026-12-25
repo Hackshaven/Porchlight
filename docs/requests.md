@@ -47,7 +47,7 @@ The [spam guards](#spam-guards) stop programs. They can't stop a person who type
 - **Nothing is deleted, and one press undoes it.** The list says what was just marked, with a button to put it back, and so does the request's own page. It goes back to the status it had. An internal note and the audit log say who marked it and when.
 - **Deadlines don't stop.** A records request has to be answered by the same day whether or not someone took it for junk, so the clock runs on underneath. The page says so before and after, and the Spam tab shows the day. Put back, the request has the deadline it always had.
 - **The sender gets no email.** Their private link says the request was closed because it looked like spam, and what to do if that's a mistake. They can't add to it, and the files that came with it no longer open there, so nobody can use the link to pass a file around. Staff can still open the files, and remove them.
-- **What it's not for.** A request with a decision on it, or a line on the [records log](records.md), can't be marked: those are records to keep. Until the mark is off, staff can't reply, add a note, sort it or change its status.
+- **What it's not for.** A request with a decision on it, or a line on the [records log](records.md), can't be marked, so the button isn't there: those are records to keep. Until the mark is off, staff can't reply, add a note, sort it or change its status.
 
 In the database, a marked request is `closed`, with the time in `spam_at` and its earlier status in `spam_was` (migration `0030_spam.sql`). A new page that leaves out closed requests leaves out spam by itself. One that counts closed requests has to check `spam_at`.
 
