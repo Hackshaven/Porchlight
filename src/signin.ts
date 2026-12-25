@@ -91,12 +91,21 @@ export function cookie(name: string, value: string, maxAgeSeconds: number): stri
   return `${name}=${value}; Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; Secure; SameSite=Lax`;
 }
 
+/** What an email needs to sign someone in. */
+export interface Attempt {
+  code: string;
+  linkToken: string;
+  browserToken: string;
+  /** How long the link works. The code always has CODE_MINUTES. */
+  linkMinutes: number;
+}
+
 export type StartResult =
-  | { status: 'ok'; code: string; linkToken: string; browserToken: string }
+  | ({ status: 'ok' } & Attempt)
   /** Too many emails to this address in the last few minutes, or today. */
   | { status: 'limited' | 'many' }
   /** The hour's emails for just anyone are used up. The page must say the same to everyone. */
-  | { status: 'known-only'; attempt?: { code: string; linkToken: string; browserToken: string } };
+  | { status: 'known-only'; attempt?: Attempt };
 
 const HOUR = 60;
 const DAY = 24 * HOUR;
@@ -122,29 +131,32 @@ export async function startSignin(db: Database, email: string, options: { hourly
     .bind(minutesAgo(now, HOUR), minutesAgo(now, CODE_MINUTES), email)
     .first<{ day: number; hour: number; now: number }>();
   const limit = (sent?.now ?? 0) >= PER_EMAIL ? 'limited' : (sent?.day ?? 0) >= PER_EMAIL_DAY && (sent?.hour ?? 0) > 0 ? 'many' : null;
+  // From here on an address gets one email an hour, so its link lasts until the next one can go out. Otherwise
+  // someone who asks for many emails to another person's address would leave that person with no way in.
+  const linkMinutes = (sent?.day ?? 0) + 1 >= PER_EMAIL_DAY ? HOUR : CODE_MINUTES;
   // This comes before the address's own limits: from here on the answer is the same for every address.
   if ((site?.asked ?? 0) >= Math.ceil(hourly * NEW_SHARE)) {
     if (limit) return { status: 'known-only' };
     const known = await db.prepare('SELECT 1 AS yes FROM people WHERE email = ?').bind(email).first();
     // Someone who gets no email is counted as having asked too. Otherwise the next answer would show who was known.
     const sends = Boolean(known) && (site?.sent ?? 0) < hourly;
-    const attempt = await newAttempt(db, email, now, sends);
+    const attempt = await newAttempt(db, email, now, sends ? linkMinutes : 0);
     return { status: 'known-only', attempt: sends ? attempt : undefined };
   }
   if (limit) return { status: limit };
-  return { status: 'ok', ...(await newAttempt(db, email, now)) };
+  return { status: 'ok', ...(await newAttempt(db, email, now, linkMinutes)) };
 }
 
-/** Without `sends` it only counts as having asked: it has expired from the start, so nothing can sign in with it. */
-async function newAttempt(db: Database, email: string, now: Date, sends = true): Promise<{ code: string; linkToken: string; browserToken: string }> {
+/** With no minutes it only counts as having asked: it has expired from the start, so nothing can sign in with it. */
+async function newAttempt(db: Database, email: string, now: Date, linkMinutes: number): Promise<Attempt> {
   const code = newCode();
   const linkToken = randomToken(32);
   const browserToken = randomToken(32);
   await db
     .prepare('INSERT INTO signin_attempts (email, link_hash, browser_hash, code_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .bind(email, await hashToken(linkToken), await hashToken(browserToken), await hashToken(`${browserToken}:${code}`), stamp(now), sends ? minutesFrom(now, CODE_MINUTES) : stamp(now))
+    .bind(email, await hashToken(linkToken), await hashToken(browserToken), await hashToken(`${browserToken}:${code}`), stamp(now), minutesFrom(now, linkMinutes))
     .run();
-  return { code, linkToken, browserToken };
+  return { code, linkToken, browserToken, linkMinutes };
 }
 
 /** When the email couldn't be sent, make sure its code and link can never work. */
@@ -152,11 +164,14 @@ export async function cancelSignin(db: Database, browserToken: string, now = new
   await db.prepare('UPDATE signin_attempts SET used_at = ? WHERE browser_hash = ?').bind(stamp(now), await hashToken(browserToken)).run();
 }
 
+/** A code that can still be typed. Its link may last longer. */
+const OPEN_CODE = 'browser_hash = ? AND used_at IS NULL AND expires_at > ? AND created_at > ? AND tries < ?';
+
 /** The address a code was sent to, while that code can still be used in this browser. */
 export async function pendingEmail(db: Database, browserToken: string, now = new Date()): Promise<string | null> {
   const row = await db
-    .prepare('SELECT email FROM signin_attempts WHERE browser_hash = ? AND used_at IS NULL AND expires_at > ? AND tries < ?')
-    .bind(await hashToken(browserToken), stamp(now), MAX_TRIES)
+    .prepare(`SELECT email FROM signin_attempts WHERE ${OPEN_CODE}`)
+    .bind(await hashToken(browserToken), stamp(now), minutesAgo(now, CODE_MINUTES), MAX_TRIES)
     .first<{ email: string }>();
   return row?.email ?? null;
 }
@@ -167,11 +182,10 @@ const WRONG_TODAY = 'SELECT COALESCE(SUM(t.tries), 0) FROM signin_attempts t WHE
 
 export async function checkCode(db: Database, browserToken: string, code: string, now = new Date()): Promise<CodeResult> {
   const browserHash = await hashToken(browserToken);
-  const open = 'browser_hash = ? AND used_at IS NULL AND expires_at > ? AND tries < ?';
   // Count the try first, in one statement, so parallel guesses can't get extra tries.
   const counted = await db
-    .prepare(`UPDATE signin_attempts SET tries = tries + 1 WHERE ${open} AND (${WRONG_TODAY}) < ? RETURNING id, tries, code_hash`)
-    .bind(browserHash, stamp(now), MAX_TRIES, minutesAgo(now, DAY), MAX_WRONG_DAY)
+    .prepare(`UPDATE signin_attempts SET tries = tries + 1 WHERE ${OPEN_CODE} AND (${WRONG_TODAY}) < ? RETURNING id, tries, code_hash`)
+    .bind(browserHash, stamp(now), minutesAgo(now, CODE_MINUTES), MAX_TRIES, minutesAgo(now, DAY), MAX_WRONG_DAY)
     .first<{ id: number; tries: number; code_hash: string }>();
   if (!counted) return { status: (await pendingEmail(db, browserToken, now)) ? 'link-only' : 'expired' };
   if (!/^\d{6}$/.test(code) || (await hashToken(`${browserToken}:${code}`)) !== counted.code_hash) {
@@ -264,8 +278,9 @@ export async function endAllSessions(db: Database, personId: string, staff?: str
 }
 
 /** The sign-in email. Plain text first; the HTML part says the same thing. */
-export function signinEmail(pack: Pack, code: string, link: string): { subject: string; text: string; html: string } {
+export function signinEmail(pack: Pack, code: string, link: string, linkMinutes = CODE_MINUTES): { subject: string; text: string; html: string } {
   const site = pack.community.shortName;
+  const lasts = linkMinutes > CODE_MINUTES ? `The code works for ${CODE_MINUTES} minutes and the link for an hour. Each works once.` : `The code and the link work once, for ${CODE_MINUTES} minutes.`;
   const subject = `${code} is your ${site} sign-in code`;
   const text = [
     `Your sign-in code for ${site} is ${code}`,
@@ -273,14 +288,14 @@ export function signinEmail(pack: Pack, code: string, link: string): { subject: 
     'Or open this link to sign in:',
     link,
     '',
-    `The code and the link work once, for ${CODE_MINUTES} minutes.`,
+    lasts,
     `If you didn't ask to sign in, you can ignore this email. Nobody from ${site} will ever ask you for this code.`,
   ].join('\n');
   const html = `<!doctype html><html lang="en"><body style="font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#22221f">
 <p>Your sign-in code for ${e(site)} is</p>
 <p style="font-size:32px;font-weight:bold;letter-spacing:6px;margin:8px 0 24px">${e(code)}</p>
 <p>Or <a href="${e(link)}">sign in with this link</a>.</p>
-<p>The code and the link work once, for ${CODE_MINUTES} minutes.</p>
+<p>${lasts}</p>
 <p style="color:#555">If you didn't ask to sign in, you can ignore this email. Nobody from ${e(site)} will ever ask you for this code.</p>
 </body></html>`;
   return { subject, text, html };

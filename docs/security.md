@@ -27,7 +27,7 @@ These are for owners and residents, who sign in with an emailed code. Staff sign
 
 | Limit | What happens after it |
 | --- | --- |
-| A code and its link last 10 minutes and work once | The page offers a new one |
+| A code and its link last 10 minutes and work once. From an address's twelfth email in a day the link lasts an hour | The page offers a new one |
 | Five wrong codes for one email | That email's code stops |
 | 20 wrong codes for one address in a day | Only the link in an email signs that address in, until the day has passed |
 | Three emails to one address in 10 minutes, and 12 in a day | The page says to use the newest email. After 12, one an hour |

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
-import { checkCode, cookie, createSession, endAllSessions, newCode, readCookie, sessionCount, signinEmail, startSignin, useLink, type OutgoingEmail } from '../src/signin.ts';
+import { checkCode, cookie, createSession, endAllSessions, linkEmail, newCode, readCookie, sessionCount, signinEmail, startSignin, useLink, type OutgoingEmail } from '../src/signin.ts';
 import { cleanAddress, paintGroupFor, paintStreets, splitAddress } from '../src/homes.ts';
 import { validatePack } from '../src/validate.ts';
 import type { Pack } from '../src/types.ts';
@@ -267,6 +267,29 @@ test('one address gets a dozen emails a day, then one an hour', async () => {
   assert.equal(await at(11 * 11 + 61), 'ok', 'an hour after the last one');
   assert.equal(await at(11 * 11 + 75), 'many');
   assert.equal(await at(26 * 60 + 5), 'ok', 'the next day');
+});
+
+test('however many emails are asked for, the newest one has a link that works until the next can go out', async () => {
+  const { env, db, mailer } = setup();
+  const start = Date.parse('2026-05-01T08:00:00Z');
+  const at = (minutes: number) => new Date(start + minutes * 60_000);
+  let newest: { linkToken: string; browserToken: string; code: string; linkMinutes: number } | null = null;
+  // Someone asks for this address every five minutes, all day.
+  for (let minute = 0; minute < 24 * 60; minute += 5) {
+    const r = await startSignin(db, 'owner@example.org', { now: at(minute) });
+    if (r.status === 'ok') newest = r;
+    assert.equal(await linkEmail(db, newest!.linkToken, at(minute + 4)), 'owner@example.org', `after ${minute} minutes`);
+  }
+  assert.equal(newest!.linkMinutes, 60);
+  const sent = (await db.prepare('SELECT MAX(created_at) AS at FROM signin_attempts').first<{ at: string }>())!.at;
+  assert.equal((await checkCode(db, newest!.browserToken, newest!.code, new Date(Date.parse(sent) + 11 * 60_000))).status, 'expired', 'the code still has ten minutes');
+
+  for (let i = 0; i < 12; i++) {
+    db.exec("UPDATE signin_attempts SET created_at = strftime('%Y-%m-%dT%H:%M:%SZ', created_at, '-11 minutes')");
+    await call(env, '/signin', { fields: { email: 'neighbor@example.org' } });
+  }
+  assert.match(mailer.sent[0].text, /The code and the link work once, for 10 minutes\./);
+  assert.match(mailer.sent.at(-1)!.text, /The code works for 10 minutes and the link for an hour\. Each works once\./);
 });
 
 test('after twenty wrong codes in a day, only the link signs an address in', async () => {

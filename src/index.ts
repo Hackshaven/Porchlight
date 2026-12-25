@@ -80,6 +80,7 @@ import {
   sessionCount,
   startSignin,
   useLink,
+  type Attempt,
   type Mailer,
 } from './signin.ts';
 import {
@@ -582,8 +583,8 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
     const hourly = Number(env.SIGNIN_HOURLY_LIMIT) > 0 ? Number(env.SIGNIN_HOURLY_LIMIT) : undefined;
     const started = await startSignin(db, email, { hourly, now });
     /** Sends the email. False when it couldn't be sent, and then its code and link never work. */
-    const send = async (attempt: { code: string; linkToken: string; browserToken: string }): Promise<boolean> => {
-      const message = signinEmail(pack, attempt.code, `${url.origin}/signin/link?t=${attempt.linkToken}`);
+    const send = async (attempt: Attempt): Promise<boolean> => {
+      const message = signinEmail(pack, attempt.code, `${url.origin}/signin/link?t=${attempt.linkToken}`, attempt.linkMinutes);
       try {
         await env.EMAIL!.send({ from: { email: env.EMAIL_FROM!, name: pack.community.shortName }, to: email, ...message });
       } catch (err) {
