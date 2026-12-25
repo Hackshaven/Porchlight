@@ -67,7 +67,7 @@ A card remembers the place of its colors in the list, so change a set's colors w
 - **A reported conversation** shows its messages, and only then. Nobody on the staff desk can open a conversation that nobody reported. The person who wrote isn't told that it was reported. Closing it means neither can write there again. If both of them reported it, that's one thing to settle, and you can stop either person.
 - **New words on cards** lists what people typed under "Things you enjoy". **Add to the list** offers a word to everyone, so people who like the same thing use the same word. **Leave it on the card** is for a word that suits one person. **Don't allow it** takes it off every card.
 
-The first decision about a report is the one that counts. Nobody can settle a report about themselves, or about a conversation they were in. When there's only one volunteer, an administrator does it.
+The first decision about a report is the one that counts. Nobody can settle a report about themselves. When there's only one volunteer, an administrator does it.
 
 ### Giving a volunteer the page
 
