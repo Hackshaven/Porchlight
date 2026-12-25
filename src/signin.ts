@@ -34,14 +34,20 @@ export interface Person {
 
 export const SESSION_COOKIE = '__Host-session';
 export const SIGNIN_COOKIE = '__Host-signin';
-export const CODE_MINUTES = 15;
+export const CODE_MINUTES = 10;
 export const SESSION_DAYS = 30;
 /** Wrong codes allowed before an emailed code stops working. */
 export const MAX_TRIES = 5;
+/** Wrong codes allowed for one address in a day. After that only the links in its emails sign it in. */
+export const MAX_WRONG_DAY = 20;
 /** Emails one address can be sent in CODE_MINUTES. */
 export const PER_EMAIL = 3;
+/** Emails one address can be sent in a day before it gets one an hour, so nobody can fill or lock someone's inbox. */
+export const PER_EMAIL_DAY = 12;
 /** Sign-in emails the whole site sends in an hour, unless SIGNIN_HOURLY_LIMIT says otherwise. */
 export const DEFAULT_HOURLY = 40;
+/** The part of the hourly emails that addresses new to the site can use. The rest waits for people who have signed in before. */
+const NEW_SHARE = 0.75;
 
 const TOKEN = /^[A-Za-z0-9_-]{30,64}$/;
 
@@ -87,24 +93,45 @@ export function cookie(name: string, value: string, maxAgeSeconds: number): stri
 
 export type StartResult =
   | { status: 'ok'; code: string; linkToken: string; browserToken: string }
-  | { status: 'limited' }
-  | { status: 'busy' };
+  /** Too many emails to this address in the last few minutes, or today. */
+  | { status: 'limited' | 'many' }
+  /** The site has sent its emails for this hour. */
+  | { status: 'busy' }
+  /** Addresses new to the site have had their share for this hour. The page must say the same to everyone. */
+  | { status: 'known-only'; attempt?: { code: string; linkToken: string; browserToken: string } };
+
+const HOUR = 60;
+const DAY = 24 * HOUR;
 
 /** Record a new sign-in attempt, unless this address or the whole site has had too many. */
 export async function startSignin(db: Database, email: string, options: { hourly?: number; now?: Date } = {}): Promise<StartResult> {
   const now = options.now ?? new Date();
   // Old attempts and expired sessions are of no use to anyone; clear them as we go.
   await db.batch([
-    db.prepare('DELETE FROM signin_attempts WHERE created_at < ?').bind(minutesAgo(now, 24 * 60)),
+    db.prepare('DELETE FROM signin_attempts WHERE created_at < ?').bind(minutesAgo(now, DAY)),
     db.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(stamp(now)),
   ]);
-  const recent = await db
-    .prepare('SELECT COUNT(*) AS n FROM signin_attempts WHERE email = ? AND created_at > ?')
-    .bind(email, minutesAgo(now, CODE_MINUTES))
-    .first<{ n: number }>();
-  if ((recent?.n ?? 0) >= PER_EMAIL) return { status: 'limited' };
-  const hour = await db.prepare('SELECT COUNT(*) AS n FROM signin_attempts WHERE created_at > ?').bind(minutesAgo(now, 60)).first<{ n: number }>();
-  if ((hour?.n ?? 0) >= (options.hourly ?? DEFAULT_HOURLY)) return { status: 'busy' };
+  const hourly = options.hourly ?? DEFAULT_HOURLY;
+  const site = await db
+    .prepare('SELECT COUNT(*) AS n, COUNT(CASE WHEN NOT EXISTS (SELECT 1 FROM people p WHERE p.email = a.email) THEN 1 END) AS fresh FROM signin_attempts a WHERE a.created_at > ?')
+    .bind(minutesAgo(now, HOUR))
+    .first<{ n: number; fresh: number }>();
+  if ((site?.n ?? 0) >= hourly) return { status: 'busy' };
+  const sent = await db
+    .prepare('SELECT COUNT(*) AS day, COUNT(CASE WHEN created_at > ? THEN 1 END) AS hour, COUNT(CASE WHEN created_at > ? THEN 1 END) AS now FROM signin_attempts WHERE email = ?')
+    .bind(minutesAgo(now, HOUR), minutesAgo(now, CODE_MINUTES), email)
+    .first<{ day: number; hour: number; now: number }>();
+  const limit = (sent?.now ?? 0) >= PER_EMAIL ? 'limited' : (sent?.day ?? 0) >= PER_EMAIL_DAY && (sent?.hour ?? 0) > 0 ? 'many' : null;
+  // This comes before the address's own limits: from here on the answer can't depend on who the address belongs to.
+  if ((site?.fresh ?? 0) >= Math.ceil(hourly * NEW_SHARE)) {
+    const known = await db.prepare('SELECT 1 AS yes FROM people WHERE email = ?').bind(email).first();
+    return { status: 'known-only', attempt: known && !limit ? await newAttempt(db, email, now) : undefined };
+  }
+  if (limit) return { status: limit };
+  return { status: 'ok', ...(await newAttempt(db, email, now)) };
+}
+
+async function newAttempt(db: Database, email: string, now: Date): Promise<{ code: string; linkToken: string; browserToken: string }> {
   const code = newCode();
   const linkToken = randomToken(32);
   const browserToken = randomToken(32);
@@ -112,7 +139,7 @@ export async function startSignin(db: Database, email: string, options: { hourly
     .prepare('INSERT INTO signin_attempts (email, link_hash, browser_hash, code_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
     .bind(email, await hashToken(linkToken), await hashToken(browserToken), await hashToken(`${browserToken}:${code}`), stamp(now), minutesFrom(now, CODE_MINUTES))
     .run();
-  return { status: 'ok', code, linkToken, browserToken };
+  return { code, linkToken, browserToken };
 }
 
 /** When the email couldn't be sent, make sure its code and link can never work. */
@@ -129,22 +156,26 @@ export async function pendingEmail(db: Database, browserToken: string, now = new
   return row?.email ?? null;
 }
 
-export type CodeResult = { status: 'ok'; email: string } | { status: 'wrong'; left: number } | { status: 'expired' };
+export type CodeResult = { status: 'ok'; email: string } | { status: 'wrong'; left: number } | { status: 'expired' } | { status: 'link-only' };
+
+const WRONG_TODAY = 'SELECT COALESCE(SUM(t.tries), 0) FROM signin_attempts t WHERE t.email = signin_attempts.email AND t.created_at > ?';
 
 export async function checkCode(db: Database, browserToken: string, code: string, now = new Date()): Promise<CodeResult> {
   const browserHash = await hashToken(browserToken);
+  const open = 'browser_hash = ? AND used_at IS NULL AND expires_at > ? AND tries < ?';
   // Count the try first, in one statement, so parallel guesses can't get extra tries.
   const counted = await db
-    .prepare('UPDATE signin_attempts SET tries = tries + 1 WHERE browser_hash = ? AND used_at IS NULL AND expires_at > ? AND tries < ? RETURNING id, tries, code_hash')
-    .bind(browserHash, stamp(now), MAX_TRIES)
+    .prepare(`UPDATE signin_attempts SET tries = tries + 1 WHERE ${open} AND (${WRONG_TODAY}) < ? RETURNING id, tries, code_hash`)
+    .bind(browserHash, stamp(now), MAX_TRIES, minutesAgo(now, DAY), MAX_WRONG_DAY)
     .first<{ id: number; tries: number; code_hash: string }>();
-  if (!counted) return { status: 'expired' };
+  if (!counted) return { status: (await pendingEmail(db, browserToken, now)) ? 'link-only' : 'expired' };
   if (!/^\d{6}$/.test(code) || (await hashToken(`${browserToken}:${code}`)) !== counted.code_hash) {
     const left = MAX_TRIES - counted.tries;
     return left > 0 ? { status: 'wrong', left } : { status: 'expired' };
   }
+  // The right code isn't a wrong try, so it's taken off the day's count.
   const used = await db
-    .prepare('UPDATE signin_attempts SET used_at = ? WHERE id = ? AND used_at IS NULL RETURNING email')
+    .prepare('UPDATE signin_attempts SET used_at = ?, tries = tries - 1 WHERE id = ? AND used_at IS NULL RETURNING email')
     .bind(stamp(now), counted.id)
     .first<{ email: string }>();
   return used ? { status: 'ok', email: used.email } : { status: 'expired' };
@@ -201,6 +232,25 @@ export async function currentPerson(db: Database, request: Request, now = new Da
 export async function endSession(db: Database, request: Request): Promise<void> {
   const token = readCookie(request, SESSION_COOKIE);
   if (token) await db.prepare('DELETE FROM sessions WHERE id_hash = ?').bind(await hashToken(token)).run();
+}
+
+/** How many browsers this person is signed in on now. */
+export async function sessionCount(db: Database, personId: string, now = new Date()): Promise<number> {
+  const row = await db.prepare('SELECT COUNT(*) AS n FROM sessions WHERE person_id = ? AND expires_at > ?').bind(personId, stamp(now)).first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
+/**
+ * Sign a person out on every browser, and end any code or link that is still waiting for them.
+ * `staff` is who did it from the desk, for the audit log.
+ */
+export async function endAllSessions(db: Database, personId: string, staff?: string, now = new Date()): Promise<void> {
+  const at = stamp(now);
+  await db.batch([
+    db.prepare('DELETE FROM sessions WHERE person_id = ?').bind(personId),
+    db.prepare('UPDATE signin_attempts SET used_at = ? WHERE used_at IS NULL AND email = (SELECT email FROM people WHERE id = ?)').bind(at, personId),
+    ...(staff ? [db.prepare("INSERT INTO audit_log (at, actor, action, target) VALUES (?, ?, 'sign-out-everywhere', ?)").bind(at, staff, personId)] : []),
+  ]);
 }
 
 /** The sign-in email. Plain text first; the HTML part says the same thing. */

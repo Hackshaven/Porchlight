@@ -70,12 +70,14 @@ import {
   cookie,
   createSession,
   currentPerson,
+  endAllSessions,
   endSession,
   linkEmail,
   normalizeEmail,
   pendingEmail,
   readCookie,
   signinEmail,
+  sessionCount,
   startSignin,
   useLink,
   type Mailer,
@@ -531,7 +533,9 @@ function boardHttp(pack: Pack, env: Env): BoardHttp {
 const ACCOUNT_PATH = /^\/(signin(\/(code|link))?|signout|me(\/r\/[A-Z]-\d{4,}(\/f\/f_[A-Za-z0-9_-]{16})?)?)$/;
 
 /** Sign the person in: start a session and go to their home page. */
-async function signedIn(db: Database, email: string, now: Date): Promise<Response> {
+async function signedIn(request: Request, db: Database, email: string, now: Date): Promise<Response> {
+  // This browser's cookie is about to be replaced, so the session it opens now ends too.
+  await endSession(db, request);
   const token = await createSession(db, email, now);
   log({ event: 'signin', step: 'signed-in' });
   return redirect('/me', [cookie(SESSION_COOKIE, token, SESSION_DAYS * 86_400), cookie(SIGNIN_COOKIE, '', 0)]);
@@ -563,19 +567,26 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
     if (!(await passesTurnstile(env, request, form))) return page({ email, problem: TURNSTILE_PROBLEM }, 422);
     const hourly = Number(env.SIGNIN_HOURLY_LIMIT) > 0 ? Number(env.SIGNIN_HOURLY_LIMIT) : undefined;
     const started = await startSignin(db, email, { hourly, now });
+    /** Sends the email. False when it couldn't be sent, and then its code and link never work. */
+    const send = async (attempt: { code: string; linkToken: string; browserToken: string }): Promise<boolean> => {
+      const message = signinEmail(pack, attempt.code, `${url.origin}/signin/link?t=${attempt.linkToken}`);
+      try {
+        await env.EMAIL!.send({ from: { email: env.EMAIL_FROM!, name: pack.community.shortName }, to: email, ...message });
+      } catch (err) {
+        await cancelSignin(db, attempt.browserToken, now);
+        log({ event: 'signin', step: 'send-failed', reason: errorCode(err) });
+        return false;
+      }
+      log({ event: 'signin', step: 'sent' });
+      return true;
+    };
     if (started.status !== 'ok') {
       log({ event: 'signin', step: started.status });
+      // The page is the same, and as quick, whether or not there was someone to email.
+      if (started.status === 'known-only' && started.attempt) await later(send(started.attempt));
       return page({ email, problem: SIGNIN_PROBLEMS[started.status] }, 429);
     }
-    const message = signinEmail(pack, started.code, `${url.origin}/signin/link?t=${started.linkToken}`);
-    try {
-      await env.EMAIL!.send({ from: { email: env.EMAIL_FROM!, name: pack.community.shortName }, to: email, ...message });
-    } catch (err) {
-      await cancelSignin(db, started.browserToken, now);
-      log({ event: 'signin', step: 'send-failed', reason: errorCode(err) });
-      return page({ email, problem: SIGNIN_PROBLEMS.failed }, 502);
-    }
-    log({ event: 'signin', step: 'sent' });
+    if (!(await send(started))) return page({ email, problem: SIGNIN_PROBLEMS.failed }, 502);
     return redirect('/signin/code', [cookie(SIGNIN_COOKIE, started.browserToken, CODE_MINUTES * 60)]);
   }
 
@@ -590,12 +601,13 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
     const form = await readForm(request);
     const result = await checkCode(db, browser, String(form?.get('code') || '').replace(/\D/g, ''), now);
     if (result.status === 'expired') return expired();
+    if (result.status === 'link-only') return privateHtml(codePage(pack, (await pendingEmail(db, browser, now)) || '', SIGNIN_PROBLEMS.linkOnly), 429);
     if (result.status === 'wrong') {
       const email = (await pendingEmail(db, browser, now)) || '';
       const left = `${result.left} ${result.left === 1 ? 'try' : 'tries'} left`;
       return privateHtml(codePage(pack, email, `That code doesn't match. Check the newest email and try again (${left}).`), 422);
     }
-    return signedIn(db, result.email, now);
+    return signedIn(request, db, result.email, now);
   }
 
   if (path === '/signin/link') {
@@ -606,7 +618,7 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
     }
     const form = await readForm(request);
     const email = await useLink(db, String(form?.get('t') || ''), now);
-    return email ? signedIn(db, email, now) : redirect('/signin?notice=expired');
+    return email ? signedIn(request, db, email, now) : redirect('/signin?notice=expired');
   }
 
   if (path === '/signout') {
@@ -628,13 +640,18 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
         await updateDetails(db, person.id, clean('name', 120), clean('phone', 40));
         return redirect('/me?saved=1');
       }
+      if (String(form.get('action') || '') === 'signout-everywhere') {
+        await endAllSessions(db, person.id);
+        log({ event: 'signin', step: 'signed-out-everywhere' });
+        return redirect('/signin?notice=everywhere', [cookie(SESSION_COOKIE, '', 0)]);
+      }
       return redirect('/me');
     }
     const notice = url.searchParams.has('saved') ? 'Your details are saved.' : '';
     const homes = await homesFor(db, person.id);
     // Someone on the board or the manager may start here. The desk still checks its own sign-in.
     const staff = Boolean(listedUser(accessSettings(env, pack), person.email) || (await accountFor(db, person.email)));
-    return privateHtml(homePage(pack, person, homes, await requestsFor(db, person.id), notice, waitingForms(await waitingFor(db, pack, person.id, homes, now)), staff));
+    return privateHtml(homePage(pack, person, homes, await requestsFor(db, person.id), notice, waitingForms(await waitingFor(db, pack, person.id, homes, now)), staff, await sessionCount(db, person.id, now)));
   }
 
   const [, id, fileId] = /^\/me\/r\/([A-Z]-\d{4,})(?:\/f\/(.+))?$/.exec(path) || [];
@@ -954,11 +971,14 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
       } else if (action === 'unlink') {
         await unlinkHome(env.DB, staff, person.id, String(form.get('home') || ''), String(form.get('role') || ''));
         return redirect(`/desk/people/${person.id}`);
+      } else if (action === 'signout-everywhere') {
+        await endAllSessions(env.DB, person.id, staff);
+        return redirect(`/desk/people/${person.id}?signedout=1`);
       } else problems = ['Unknown action.'];
     }
     const linked = url.searchParams.get('linked');
-    const notice = isPost ? '' : linked === 'no-paint' ? 'no-paint' : linked ? 'linked' : '';
-    const page = personPage(pack, staff, person, await homesFor(env.DB, person.id), opens(user, 'requests') ? await requestsFor(env.DB, person.id, shared) : null, await homeLabels(env.DB), user.canAct, problems, values, notice);
+    const notice = isPost ? '' : url.searchParams.has('signedout') ? 'signed-out' : linked === 'no-paint' ? 'no-paint' : linked ? 'linked' : '';
+    const page = personPage(pack, staff, person, await homesFor(env.DB, person.id), opens(user, 'requests') ? await requestsFor(env.DB, person.id, shared) : null, await homeLabels(env.DB), user.canAct, await sessionCount(env.DB, person.id), problems, values, notice);
     return privateHtml(page, problems.length ? 422 : 200);
   }
   const about = /^\/desk\/r\/([A-Z]-\d{4,})(?:\/|$)/.exec(path);

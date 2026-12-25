@@ -18,8 +18,8 @@ It appears when the community pack has `signIn` (see [pack-format.md](pack-forma
 1. The person types their email at `/signin`. The site records an attempt, emails a code and a link, and sets a short cookie in that browser. The page always says the same thing, whether or not the address has signed in before.
 2. **The code** works only in the browser that asked for it: its hash includes that browser's cookie. Five wrong codes end the attempt.
 3. **The link** works in any browser (handy when the email is opened on a phone). It opens a page with a **Sign in** button, so email security scanners that open links can't use it up.
-4. Either one works once, for 15 minutes. Signing in starts a 30-day session in an `HttpOnly`, `Secure`, `SameSite=Lax` `__Host-` cookie.
-5. **Sign out** ends the session on the server too.
+4. Either one works once, for 10 minutes. Signing in starts a 30-day session in an `HttpOnly`, `Secure`, `SameSite=Lax` `__Host-` cookie.
+5. **Sign out** ends the session on the server too, and so does signing in again in the same browser. **Sign out everywhere** on Your home ends every session the person has, and any code or link still waiting. Staff can do it for someone who lost a phone: **Staff desk → People → the person → Sign them out everywhere**. It's written to the audit log.
 
 Only SHA-256 hashes of the code, the link, the browser cookie and the session are stored, so the database alone can't sign anyone in.
 
@@ -33,8 +33,9 @@ Requests sent while signed in are tied to the person (and to their home, if they
 
 ## Limits
 
-- Three emails per address per 15 minutes.
-- `SIGNIN_HOURLY_LIMIT` emails per hour for the whole site (40 if not set), so a script can't spend the email allowance.
+- Three emails per address in 10 minutes, and 12 in a day. After that the address gets one an hour, so nobody can fill someone's inbox and the person can still get in.
+- Five wrong codes per email, and 20 per address in a day. After that only the link in the email signs that address in, until the day has passed. A link is far too long to guess, so nobody can lock a person out by typing wrong codes for them.
+- `SIGNIN_HOURLY_LIMIT` emails per hour for the whole site (40 if not set), so a script can't spend the email allowance. Addresses that have never signed in can use three quarters of it. The rest is for people who have, so they still get in on a busy day. The page says the same to both.
 - A hidden form field turns away simple bots. Turn on [Turnstile](requests.md#spam-guards) before the site is open to everyone.
 
 ## Privacy
