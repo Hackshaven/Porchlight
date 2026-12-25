@@ -636,7 +636,7 @@ test('a transcript becomes a draft, checked by a person, then approved', async (
   assert.match(shown, /An AI wrote this draft, and it can be wrong/);
   assert.match(shown, /<mark><a href="#check-\d">check: the motion and the vote<\/a><\/mark>/);
   assert.doesNotMatch(shown, /Put it in the decision log/, 'nothing moves on from a draft');
-  assert.match(await page(env, '/desk/board'), /href="\/desk\/board\/minutes\/1"/);
+  assert.match(await page(env, '/desk'), /href="\/desk\/board\/minutes\/1"/);
   assert.match(await page(env, `/desk/board/meeting/${date}/${meeting}`), /<a class="btn outline" href="\/desk\/board\/minutes\/new\?meeting=[^"]+">Draft them again<\/a>/, 'a draft can be tried again');
   assert.match(shown, /<a class="btn outline" href="\/desk\/board\/minutes\/new\?meeting=[^"]+">Draft them again<\/a>/, 'from its own page, too');
   const second = await addMinutes(db, { meetingId: meeting, details, text: '- Another try.', by: 'ai', model: 'anthropic/claude-sonnet-5.6' }, staff);
@@ -978,7 +978,7 @@ test('minutes waiting for approval come up before the next meeting', async () =>
   const { env, db, add } = await desk();
   await post(env, `${add}&by=hand`, { present: 'Riley', text: '- Discussed.' });
   await post(env, '/desk/board/minutes/1', { ...(await editing(env, 1, '- Discussed.')), 'form-action': 'check' });
-  assert.doesNotMatch(await page(env, '/desk/board'), /href="\/desk\/board\/minutes\/1"/, 'nothing to do until the board meets');
+  assert.doesNotMatch(await page(env, '/desk'), /href="\/desk\/board\/minutes\/1"/, 'nothing to do until the board meets');
   await addItem(db, 'date', { date: dueDate(now, 10, 'calendar'), title: 'Next board meeting', category: 'Meeting' }, staff);
-  assert.match(await page(env, '/desk/board'), /href="\/desk\/board\/minutes\/1"/);
+  assert.match(await page(env, '/desk'), /href="\/desk\/board\/minutes\/1"/);
 });

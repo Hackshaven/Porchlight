@@ -32,7 +32,7 @@ const sleep = (seconds: number) => new Promise((done) => setTimeout(done, second
 
 // A first deploy can take a minute to reach everywhere, the visitors' databases last.
 for (let i = 0; i < 24; i++) {
-  if (await visit('/desk').then((r) => r.status === 200 && r.text.includes('A-0001'), () => false)) break;
+  if (await visit('/desk/requests').then((r) => r.status === 200 && r.text.includes('A-0001'), () => false)) break;
   await sleep(5);
 }
 
@@ -47,7 +47,8 @@ async function round(): Promise<void> {
     ['/desk/answers', 'Bring in a file'],
     ['/library?q=fence', 'Declaration'],
     ['/map/map.json', 'walks'],
-    ['/desk', 'A-0001'],
+    ['/desk', 'need the board'],
+    ['/desk/requests', 'A-0001'],
     ['/forms/exterior-change', 'What do you want to change?'],
     ['/demo/inbox', 'Emails'],
   ]) {

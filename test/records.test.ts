@@ -465,6 +465,6 @@ test('a viewer reads the pages without a form, and a pack without records has no
 
   const off = withRecords(undefined);
   for (const path of [RECORDS, REQUESTS, `${REQUESTS}.csv`, `${RECORDS}/${year}`]) assert.equal((await get(env, path, undefined, off)).status, 404, path);
-  assert.doesNotMatch(await (await get(env, '/desk/board', undefined, off)).text(), /href="\/desk\/board\/records"/);
-  assert.match(await text(env, '/desk/board'), /href="\/desk\/board\/records"/);
+  assert.doesNotMatch(await (await get(env, '/desk', undefined, off)).text(), /href="\/desk\/board\/records"/);
+  assert.match(await text(env, '/desk'), /href="\/desk\/board\/records"/);
 });

@@ -42,7 +42,9 @@ import {
 } from './requests.ts';
 import { clearSuggestion, forReplyBox, mayRead, saveSuggestion, suggest, suggestionFor } from './request-ai.ts';
 import { menuFacts, staffMenu } from './desk-menu.ts';
-import { closedPage, desk, deskMenu, deskParts, deskRequest, notSetUp, reviewedElsewhere, requestForm, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
+import { deskHomeFor } from './desk-home.ts';
+import { deskHome } from './pages-desk-home.ts';
+import { closedPage, desk, deskParts, deskRequest, notSetUp, reviewedElsewhere, requestForm, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
 import { getDocument, lastChecked, listDocuments, readPage, searchLibrary } from './library.ts';
 import { documentPage, libraryEmpty, libraryHome, pageView } from './pages-library.ts';
 import { askLibrary, QUESTION_MAX, type AiBinding } from './ask.ts';
@@ -893,10 +895,17 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
   if (pack.reviews && isReviewPath(path)) return reviewRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), { ai: env.AI, model: env.AI_MODEL, notices, later, log });
   if (isAccountsPath(path)) return staffAccountRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), accessSettings(env, pack), signInList(env, log));
   if (path === '/desk' && !isPost) {
-    if (!opens(user, 'requests')) {
-      const parts = deskParts(pack, user);
-      return parts.length === 1 ? redirect(parts[0][0]) : privateHtml(deskMenu(pack, user));
-    }
+    // The list of requests was here once, and people have links to its closed ones.
+    if (url.searchParams.get('show') === 'closed') return redirect('/desk/requests?show=closed');
+    const parts = deskParts(pack, user);
+    // Someone with one part of the desk goes straight to it. The board room's front page is this one.
+    if (parts.length === 1 && parts[0][0] !== path) return redirect(parts[0][0]);
+    const day = today(timeZoneOf(pack));
+    // What they can do on this page is what their role lets them do, not what they can do at this address.
+    const ctx = { staff, user: signedIn, canAct: signedIn.canAct, path, thanks: url.searchParams.has('thanks'), today: day };
+    return privateHtml(deskHome(pack, ctx, await deskHomeFor(env.DB, pack, day, signedIn)));
+  }
+  if (path === '/desk/requests' && !isPost) {
     const show = url.searchParams.get('show') === 'closed' ? 'closed' : 'open';
     return privateHtml(desk(pack, await listForDesk(env.DB, show, shared), show));
   }

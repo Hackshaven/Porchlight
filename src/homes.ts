@@ -157,6 +157,11 @@ export async function listPeople(db: Database, q = '', sharedOnly = false): Prom
   return (await (q ? stmt.bind(like, like) : stmt).all<PersonRow>()).results;
 }
 
+/** How many people have signed in and have no home yet. */
+export async function unlinkedPeople(db: Database): Promise<number> {
+  return (await db.prepare('SELECT COUNT(*) AS n FROM people p WHERE NOT EXISTS (SELECT 1 FROM memberships m WHERE m.person_id = p.id)').first<{ n: number }>())!.n;
+}
+
 export async function getPerson(db: Database, id: string): Promise<PersonRow | null> {
   return db.prepare('SELECT id, email, display_name, phone, created_at, NULL AS homes, 0 AS requests FROM people WHERE id = ?').bind(id).first<PersonRow>();
 }

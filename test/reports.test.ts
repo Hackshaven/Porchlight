@@ -354,14 +354,14 @@ test('the front page says when a report is late, new or has questions ready', as
   assert.doesNotMatch(await cards(), /report/i, 'a board that never added one is not behind');
   await addReport(e.DB!, { kind: 'financial', data: read(sampleFinancials(addMonths(now, -4), 0)) }, null, staff);
   assert.match(await cards(), /report/i);
-  assert.equal((await get(e, '/desk/board')).status, 200);
+  assert.equal((await get(e, '/desk')).status, 200);
 });
 
 test('reports are only for staff, only when the pack turns them on, and viewers get no forms', async () => {
   const e = env();
   const off = { ...pack, board: { ...pack.board!, reports: undefined } } as Pack;
   assert.equal((await get(e, '/desk/board/reports', off)).status, 404);
-  assert.ok(!(await (await get(e, '/desk/board', off)).text()).includes('/desk/board/reports'));
+  assert.ok(!(await (await get(e, '/desk', off)).text()).includes('/desk/board/reports'));
   const viewer: DeskUser = { who: 'viewer', canAct: false };
   assert.doesNotMatch(await (await get(e, '/desk/board/reports', pack, viewer)).text(), /reports\/add/);
   assert.equal((await post(e, '/desk/board/reports/add', { text: 'x' }, viewer)).status, 403);

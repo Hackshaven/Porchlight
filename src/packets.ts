@@ -275,9 +275,11 @@ export async function packetsFor(db: Database, meetingId: string): Promise<Packe
   return (await db.prepare(`SELECT ${COLUMNS} FROM board_packets WHERE meeting_id = ? AND removed_at IS NULL ORDER BY id DESC LIMIT 20`).bind(meetingId).all<Row>()).results.map(toPacket);
 }
 
+export type PacketState = Pick<PacketRow, 'meeting_id' | 'status'>;
+
 /** How far each meeting's packet is, without the summaries. */
-export async function packetStates(db: Database): Promise<Array<Pick<PacketRow, 'meeting_id' | 'status'>>> {
-  return (await db.prepare('SELECT DISTINCT meeting_id, status FROM board_packets WHERE removed_at IS NULL').all<Pick<PacketRow, 'meeting_id' | 'status'>>()).results;
+export async function packetStates(db: Database): Promise<PacketState[]> {
+  return (await db.prepare('SELECT DISTINCT meeting_id, status FROM board_packets WHERE removed_at IS NULL').all<PacketState>()).results;
 }
 
 /** Drafts nobody has checked, oldest first. */

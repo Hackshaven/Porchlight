@@ -70,7 +70,7 @@ The policy decides what is paid. This page is a summary to find the right page o
 
 **At each bank** adds up the accounts at one bank and compares them to the $250,000 the FDIC insures there for one association ([fdic.gov](https://www.fdic.gov/resources/deposit-insurance/brochures/insured-deposits)). Two brands of the same bank share one limit, so give them the same name. Some banks place larger balances with others so that all of it is insured, and the page counts that money apart once someone has written down that it does.
 
-A CD with its date written down gets a card on the board room's front page 45 days before it comes due, so the board decides what happens to it and not the bank. The front page never reads a report's figures, so a date that is only in an account's name doesn't.
+A CD with its date written down gets a card on the desk's front page 45 days before it comes due, so the board decides what happens to it and not the bank. The front page never reads a report's figures, so a date that is only in an account's name doesn't.
 
 ## Records
 

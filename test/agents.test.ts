@@ -467,11 +467,11 @@ test('staff see what agents read, without the words they searched for', async ()
   assert.match(page, /Read a project: G-1<\/td><td>2</);
   assert.match(page, /Read a document page: declaration page 2/);
   assert.doesNotMatch(page, /someone private|<script>alert|old@example/);
-  assert.match(await (await open('/desk/board')).text(), /href="\/desk\/board\/agents"/);
+  assert.match(await (await open('/desk')).text(), /href="\/desk\/board\/agents"/);
 
   const off = { ...env, AGENT_HOST: undefined };
   assert.equal((await open('/desk/board/agents', off)).status, 404);
-  assert.doesNotMatch(await (await open('/desk/board', off)).text(), /AI agents/);
+  assert.doesNotMatch(await (await open('/desk', off)).text(), /AI agents/);
 });
 
 test("if a read can't be noted, nothing is read", async () => {

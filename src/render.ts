@@ -321,6 +321,7 @@ export interface MenuPage {
 }
 
 export interface MenuGroup {
+  /** Empty for a page that stands by itself. */
   name: string;
   pages: MenuPage[];
 }
@@ -328,7 +329,7 @@ export interface MenuGroup {
 /** A menu's groups. `id` keeps the names apart when a page has the menu twice, for wide and narrow windows. */
 function menuGroups(groups: MenuGroup[], id: string): string {
   return groups
-    .map((g, i) => `<div class="menu-part"><p id="${id}${i}">${e(g.name)}</p><ul aria-labelledby="${id}${i}">${g.pages
+    .map((g, i) => `<div class="menu-part">${g.name ? `<p id="${id}${i}">${e(g.name)}</p><ul aria-labelledby="${id}${i}">` : '<ul>'}${g.pages
       .map((p) => `<li><a href="${e(p.href)}"${p.here ? ` aria-current="${p.here}"` : ''}>${e(p.label)}${p.count ? ` <span class="count" aria-label="${p.count} ${e(p.waiting || '')}">${p.count}</span>` : ''}</a></li>`)
       .join('')}</ul></div>`)
     .join('');

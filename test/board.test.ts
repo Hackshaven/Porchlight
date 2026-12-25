@@ -131,15 +131,17 @@ test('the board room needs the pack, a database and a staff sign-in', async () =
   const { board: _, ...noBoard } = pack;
   assert.equal((await get(env, '/desk/board', noBoard as Pack)).status, 404);
   assert.equal((await handle(new Request('https://hoa.example.org/desk/board'), env, pack)).status, 403);
-  const res = await get(env, '/desk/board');
+  const old = await get(env, '/desk/board');
+  assert.deepEqual([old.status, old.headers.get('location')], [303, '/desk'], 'the front page was here once');
+  const res = await get(env, '/desk');
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('cache-control'), 'no-store');
   const body = await res.text();
   assert.match(body, /Nothing needs the board right now/);
   assert.match(body, /Trying it out/);
   assert.doesNotMatch(body, /Ideas for later/, 'only the ideas a pack lists');
-  assert.match(await (await get(env, '/desk/board', withIdea)).text(), /Ideas for later[\s\S]*Votes between meetings/);
-  assert.match(await (await get(env, '/desk')).text(), /href="\/desk\/board"/, 'the desk links to it');
+  assert.match(await (await get(env, '/desk', withIdea)).text(), /Ideas for later[\s\S]*Votes between meetings/);
+  assert.match(body, /href="\/desk\/board\/projects"/, 'the desk links to it');
 });
 
 test('staff add, change and archive a project, and every change is kept', async () => {
@@ -175,7 +177,7 @@ test('a viewer sees the board room without its forms', async () => {
   const body = await (await get(env, '/desk/board/projects/P-1', pack, viewer)).text();
   assert.match(body, /P-1: Pond pump/);
   assert.doesNotMatch(body, /<form method="post"/);
-  assert.equal((await post(env, '/desk/board/feedback', { text: 'hi', page: '/desk/board' }, viewer)).status, 403);
+  assert.equal((await post(env, '/desk/board/feedback', { text: 'hi', page: '/desk' }, viewer)).status, 403);
 });
 
 test('feedback goes back to the page it came from, and only to a board page', async () => {
@@ -184,8 +186,9 @@ test('feedback goes back to the page it came from, and only to a board page', as
   assert.equal(res.headers.get('location'), '/desk/board/calendar?thanks=1');
   assert.match(await (await get(env, '/desk/board/calendar?thanks=1')).text(), /Your note is saved/);
   const away = await post(env, '/desk/board/feedback', { text: 'Elsewhere', page: 'https://example.org/' });
-  assert.equal(away.headers.get('location'), '/desk/board?thanks=1');
-  await post(env, '/desk/board/feedback', { text: 'Would help', page: '/desk/board', about: 'votes' });
+  assert.equal(away.headers.get('location'), '/desk?thanks=1');
+  assert.match(await (await get(env, '/desk?thanks=1')).text(), /Your note is saved/);
+  assert.equal((await post(env, '/desk/board/feedback', { text: 'Would help', page: '/desk', about: 'votes' })).headers.get('location'), '/desk?thanks=1');
   let list = await (await get(env, '/desk/board/feedback', withIdea)).text();
   assert.match(list, /Show last meeting too/);
   assert.match(list, /about Votes between meetings/);
