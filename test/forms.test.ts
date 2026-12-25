@@ -130,7 +130,7 @@ test('answers are checked by type', () => {
   ] }] } as FormDef;
   const ok = readAnswers(def, { 'f-n': ['03'], 'f-d': ['2027-02-28'], 'f-t': [' a  b '] });
   assert.deepEqual([ok.problems, ok.answers.map((a) => a.value)], [[], ['3', '2027-02-28', 'a b']]);
-  for (const typed of [{ 'f-n': ['6'] }, { 'f-n': ['-1'] }, { 'f-n': ['1.5'] }, { 'f-d': ['2027-02-30'] }, { 'f-d': ['soon'] }, { 'f-t': ['too long'] }]) assert.equal(readAnswers(def, typed).problems.length, 1, JSON.stringify(typed));
+  for (const typed of [{ 'f-n': ['6'] }, { 'f-n': ['-1'] }, { 'f-n': ['1.5'] }, { 'f-d': ['2027-02-30'] }, { 'f-d': ['soon'] }, { 'f-t': ['too long'] }] as Record<string, string[]>[]) assert.equal(readAnswers(def, typed).problems.length, 1, JSON.stringify(typed));
 });
 
 test('a long answer in the title is cut to fit', () => {
@@ -437,7 +437,7 @@ test('a repair form keeps the picks after a problem and refuses ones that are no
   const bad = await call(env, '/forms/repair', { fields: { ...leak, place: '', 'f-water': 'Yes, right now' } });
   assert.equal(bad.status, 422);
   for (const words of [/Fill in the address or place/, /what has it reached\? Fill this in/, /<option value="common-landscaping" selected>/, /name="f-soon" value="urgent" checked/]) assert.match(bad.body, words);
-  for (const wrong of [{ 'f-part': 'castle' }, { 'f-soon': 'toString' }]) assert.match((await call(env, '/forms/repair', { fields: { ...leak, ...wrong } })).body, /Pick an answer from the list/);
+  for (const wrong of [{ 'f-part': 'castle' }, { 'f-soon': 'toString' }] as Fields[]) assert.match((await call(env, '/forms/repair', { fields: { ...leak, ...wrong } })).body, /Pick an answer from the list/);
   assert.match((await call(env, '/forms/repair', { fields: { ...leak, 'f-soon': [] } })).body, /need attention\? Pick an answer/);
 });
 

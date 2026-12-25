@@ -2,7 +2,7 @@
 
 Please report a security problem privately through GitHub's "Report a vulnerability" button on the Security tab of this repository, not in a public issue.
 
-Fixes go into the newest version. Things that matter most:
+Fixes go into the newest version. When an outside package has a known weakness, a critical one is fixed within 7 days and a high one within 30 ([docs/security.md](docs/security.md#how-soon-to-fix-a-weak-package)). Things that matter most:
 
 - anything that lets someone see a request, a file, an inbox or a board page that isn't theirs, or change one;
 - a way past the staff sign-in, a resident's emailed code, or a request's private link;

@@ -915,14 +915,21 @@ async function asStaff(res: Response, pack: Pack, user: DeskUser, path: string, 
   return new Response(seesAll(user) ? html : openLinks(html, user), res);
 }
 
+/** The part of the desk an address is in, for the log: "board" for /desk/board/minutes/3. Never what comes after it. */
+const deskPart = (path: string) => /^\/desk\/([a-z]{1,20})(?:\/|$)/.exec(path)?.[1] || 'desk';
+
 /** The staff desk. Everything here is closed until a role opens it. */
 async function deskRoutes(request: Request, url: URL, path: string, env: Env, pack: Pack, signedIn: DeskUser, notices: Notices | null, later: Later): Promise<Response> {
   const isPost = request.method === 'POST';
   // A link to an application, such as the one in an email, leads to its review for someone who opens those and not requests.
   const applied = pack.reviews && env.DB && !isPost && !opens(signedIn, 'requests') && opens(signedIn, 'reviews') ? /^\/desk\/r\/([A-Z]-\d{4,})$/.exec(path) : null;
   if (applied && (await findById(env.DB!, applied[1], sharedOnly(signedIn)))?.kind === 'architectural') return redirect(reviewHref(applied[1]));
-  if (!mayOpenDesk(signedIn, path)) return privateHtml(closedPage(pack, signedIn), 403);
+  if (!mayOpenDesk(signedIn, path)) {
+    log({ event: 'desk', step: 'refused', reason: 'role', part: deskPart(path) });
+    return privateHtml(closedPage(pack, signedIn), 403);
+  }
   const user = atPath(signedIn, path);
+  if (isPost && !user.canAct) log({ event: 'desk', step: 'refused', reason: 'read-only', part: deskPart(path) });
   if (isPost && !user.canAct) return refused(403, user.canAct === signedIn.canAct ? 'This sign-in can look at the desk but not change anything.' : 'Your role can look at this part of the desk but not change anything in it.');
   const staff = user.who;
   // To someone whose role leaves out what only the board sees, those requests aren't there: not in a list, not as a page, not as a file.
@@ -1091,6 +1098,9 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
   return privateHtml(notFound(pack), 404);
 }
 
+/** Local development runs without https, at localhost or a number such as 127.0.0.1. A site always has a name. */
+const onThisComputer = (hostname: string) => /^(?:localhost|[\d.]+|\[.+\])$/.test(hostname);
+
 /**
  * Answers one request. `waitUntil` lets emails finish after the response is sent; without
  * it (in tests) they are sent before the response returns. `demoStaff` skips the desk's
@@ -1105,6 +1115,12 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
   const method = request.method;
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const isPost = method === 'POST';
+  // An old address forwards straight to the new one, which is https, further down.
+  if (asked.protocol === 'http:' && !onThisComputer(asked.hostname) && (!move || move.inPlace)) {
+    log({ event: 'http', step: isPost ? 'refused' : 'forwarded' });
+    if (isPost) return refused(403, 'This site needs a secure connection, so nothing was sent. Open it again with https at the start of the address.');
+    return new Response(null, { status: 301, headers: { location: `https${asked.href.slice(4)}`, ...SECURITY_HEADERS, 'cache-control': 'private, max-age=3600' } });
+  }
   // The agents' own hostname answers agents and nothing else, whether or not they're turned on.
   if (isAgentHost(env, url.hostname)) return agentDoor(request, url, env, pack, { access: accessSettings(env, pack), refused, read: (r, limit) => readCapped(r.body, limit), headers: { ...SECURITY_HEADERS, ...PRIVATE_HEADERS }, log });
   if (method !== 'GET' && method !== 'HEAD' && !isPost) {
@@ -1113,7 +1129,10 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
   if (move && isPost) return refused(409, `This site has moved to ${new URL(move.to).origin}, so nothing was sent. Go back to copy what you wrote, then send it from there.`);
   // Browsers keep a permanent forward for good unless it says for how long, and a site may have to move back.
   if (move && !move.inPlace) return new Response(null, { status: 301, headers: { location: move.to, ...SECURITY_HEADERS, 'cache-control': 'private, max-age=3600' } });
-  if (isPost && !sameOrigin(request, url)) return refused(403, 'This form must be sent from this site.');
+  if (isPost && !sameOrigin(request, url)) {
+    log({ event: 'form', step: 'refused', reason: 'other-site' });
+    return refused(403, 'This form must be sent from this site.');
+  }
   const db = env.DB;
   const notices = db ? noticesFrom(env, pack, url.origin, (req) => accountsToTell(accessSettings(env, pack), db, req)) : null;
   const later: Later = async (work) => {
@@ -1255,7 +1274,10 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
   // The staff desk, behind Cloudflare Access.
   if (path === '/desk' || path.startsWith('/desk/')) {
     const user = demoStaff ?? await deskUser(request, accessSettings(env, pack));
-    if (!user) return privateHtml(staffOnly(pack), 403);
+    if (!user) {
+      log({ event: 'desk', step: 'refused', reason: 'not-staff', part: deskPart(path) });
+      return privateHtml(staffOnly(pack), 403);
+    }
     return asStaff(await deskRoutes(request, url, path, env, pack, user, notices, later), pack, user, path, env);
   }
 
@@ -1378,7 +1400,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
 }
 
 export default {
-  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: { waitUntil(work: Promise<unknown>): void }): Promise<Response> {
     return handle(request, env, builtPack, (work) => ctx.waitUntil(work));
   },
   /** Email forwarded to someone's private inbox address. An error here makes the sender's mail system try again later. */
@@ -1386,4 +1408,4 @@ export default {
     const db = env.INTAKE_ADDRESS ? env.DB : undefined;
     await receiveEmail(message, db, db ? await inboxOwners(accessSettings(env), db) : [], log, timeZoneOf(builtPack));
   },
-} satisfies ExportedHandler<Env>;
+};

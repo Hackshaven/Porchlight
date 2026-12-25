@@ -70,7 +70,7 @@ const get = (env: Env, path: string, headers: Record<string, string> = {}) => ha
 const read = async (env: Env, path: string) => (await get(env, path)).text();
 
 /** Sends a file the way a browser does, with its length. */
-async function send(env: Env, path: string, bytes: Uint8Array, headers: Record<string, string> = {}): Promise<Response> {
+async function send(env: Env, path: string, bytes: Uint8Array<ArrayBuffer>, headers: Record<string, string> = {}): Promise<Response> {
   const form = new FormData();
   form.append('recording', new File([bytes], 'Board "meeting".mp3', { type: 'audio/mpeg' }));
   const encoded = new Response(form);

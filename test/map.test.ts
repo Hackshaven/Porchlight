@@ -341,7 +341,7 @@ test('pins that are close on the screen move apart, and the chosen one stays', (
 });
 
 test('pins make room for each other without leaving the picture', () => {
-  const box = [22, 22, 378, 578];
+  const box: [number, number, number, number] = [22, 22, 378, 578];
   const between = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
   // beside the chosen pin at each edge and in each corner, and three in one corner
   for (const [x, y, dx, dy] of [[24, 300, -1, 0], [376, 300, 1, 0], [200, 24, 0, -1], [200, 576, 0, 1], [24, 24, -1, -1], [376, 24, 1, -1], [24, 576, -1, 1], [376, 576, 1, 1]]) {
@@ -352,7 +352,7 @@ test('pins make room for each other without leaving the picture', () => {
   }
   const three = apart([{ x: 23, y: 23 }, { x: 24, y: 23 }, { x: 23, y: 25 }], 40, box);
   assert.ok(Math.min(between(three[0], three[1]), between(three[0], three[2]), between(three[1], three[2])) > 36);
-  assert.ok(three.every((s) => s.x >= 22 && s.y >= 22));
+  assert.ok(three.every((s: { x: number; y: number }) => s.x >= 22 && s.y >= 22));
   const [edge] = apart([{ x: 1, y: 300 }, { x: 2, y: 300, still: true }], 40, box);
   assert.ok(edge.x >= 1 && Math.abs(edge.y - 300) > 38, 'one already over the edge goes no farther');
 });
@@ -418,7 +418,7 @@ test('a building stands on a shape that is under it, and not on one it only touc
   const on = (coordinates: unknown, type = 'Polygon') => {
     // a flat roof, 10 by 10 meters, as two triangles in centimeters
     const building = { mesh: { v: [0, 0, 300, 1000, 0, 300, 1000, 1000, 300, 0, 0, 300, 1000, 1000, 300, 0, 1000, 300] } };
-    return standsOn(area, building, { features: [{ properties: {}, geometry: { type, coordinates } }, { properties: {}, geometry: null }] }).map(([, share]) => share).join();
+    return standsOn(area, building, { features: [{ properties: {}, geometry: { type, coordinates } }, { properties: {}, geometry: null }] }).map(([, share]: [unknown, number]) => share).join();
   };
   assert.equal(on([square(-5, -5, 30)]), 'all');
   assert.equal(on([square(5, -5, 30)]), 'part');
@@ -493,12 +493,13 @@ test('measuring undoes the stretch of a map projection', () => {
     return { origin: [-100, lat], toLocal: [[east * stretch, 0, 0], [0, north * stretch, 0]] };
   };
   const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-6, `${a} is not ${b}`);
+  type Area = { origin: number[]; toLocal: [[number, number], [number, number]] };
   // 30 m east and 40 m north on the ground, put through an area's own numbers and back
   const back = (area: { origin: number[]; toLocal: number[][] }) => {
-    const { toLocal: [[ex, nx], [ey, ny]] } = area;
+    const { toLocal: [[ex, nx], [ey, ny]] } = area as Area;
     const { toLocal: [[e1], [, n1]] } = flat(area.origin[1], 1);
     const [lon, lat] = [30 / e1, 40 / n1];
-    const p = trueGround(area)({ x: ex * lon + nx * lat, y: ey * lon + ny * lat });
+    const p = trueGround(area as Area)({ x: ex * lon + nx * lat, y: ey * lon + ny * lat });
     near(p.x, 30);
     near(p.y, 40);
   };

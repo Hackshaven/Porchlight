@@ -5,6 +5,8 @@
 // Run it after each deploy. It asks the AI helper one question, which counts toward the
 // demo's daily share, and starts one private copy, which erases itself after a day.
 
+export {}; // so TypeScript reads this file as a module
+
 const base = new URL(process.argv[2] || 'http://localhost:8787').origin;
 const jar = new Map<string, string>();
 let failed = false;

@@ -139,7 +139,7 @@ const plain = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').repla
 async function room(text = TEXT) {
   const db = testDatabase();
   const env: Env = { DB: db, STAFF_EMAILS: staff, DEV_STAFF_EMAIL: staff };
-  const { id: meeting } = await addItem(db, 'date', { date: '2026-06-16', time: '6 to 7:30 PM', title: 'Board meeting', category: 'Meeting' }, staff);
+  const meeting = (await addItem(db, 'date', { date: '2026-06-16', time: '6 to 7:30 PM', title: 'Board meeting', category: 'Meeting' }, staff)).id!;
   const id = await addMinutes(db, { meetingId: meeting, details: SAMPLE_DETAILS, text, by: 'ai' }, staff);
   const path = `/desk/board/minutes/${id}`;
   const send = (fields: Record<string, string>, as?: DeskUser) =>

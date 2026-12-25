@@ -294,7 +294,7 @@ export async function draftMinutes(ai: BoardAi, meeting: BoardItem, details: Min
 }
 
 /** What someone writing the minutes by hand starts from: the meeting's projects and the decisions already in the log. */
-export function minutesOutline(projects: BoardItem[], decisions: DecisionRow[]): string {
+export function minutesOutline(projects: Pick<BoardItem, 'id' | 'title'>[], decisions: DecisionRow[]): string {
   const said = (d: DecisionRow) => `! ${d.text.replace(/\s+/g, ' ').replace(/[^.!?]$/, '$&.')} ${d.result}${d.vote ? `, ${d.vote}` : ''}.`;
   const other = decisions.filter((d) => !projects.some((p) => p.id === d.project_id));
   return [

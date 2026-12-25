@@ -50,8 +50,8 @@ async function send(env: Env, where: string, title = 'Broken sprinkler'): Promis
 test('a spot goes to longitude and latitude and back', () => {
   // a map that is turned and squeezed, like a real one
   const turned = { ...area, origin: [-105, 40], toLocal: [[85000, 1200, 30], [-900, 111000, 12]] } as typeof area;
-  for (const spot of [[0, 0], [40.5, 60.25], [159, 119]]) {
-    const back = local(turned, lonlat(turned, spot));
+  for (const spot of [[0, 0], [40.5, 60.25], [159, 119]] as [number, number][]) {
+    const back = local(turned, lonlat(turned, spot) as [number, number]);
     assert.ok(Math.hypot(back[0] - spot[0], back[1] - spot[1]) < 1e-6);
   }
 });

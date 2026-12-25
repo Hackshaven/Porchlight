@@ -414,7 +414,7 @@ ${list}</section>
 export function addPage(pack: Pack, form: LiveForm, typed: Typed, problems: string[], homes: string[]): string {
   const { def } = form;
   const forStaff = whoFor(def) === 'staff';
-  const { html, style, unchecked } = questions(pack, def, typed, false);
+  const { html, style, unchecked } = questions(pack, def, typed, false, '');
   const home = perHome(def)
     ? `<div><label for="place">Which home is it for? <span class="hint">The address. Each home has one answer.</span></label><input id="place" name="place" type="text" list="homes" maxlength="${ABOUT_MAX.place}" required value="${e(typed.place?.[0] || '')}"><datalist id="homes">${homes.map((h) => `<option value="${e(h)}"></option>`).join('')}</datalist></div>`
     : '';

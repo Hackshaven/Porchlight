@@ -108,7 +108,7 @@ function pdf(...objects: Array<string | Uint8Array>): Uint8Array {
   return out;
 }
 
-const file = (bytes: Uint8Array, name: string, type = 'application/octet-stream') => new File([bytes], name, { type });
+const file = (bytes: Uint8Array, name: string, type = 'application/octet-stream') => new File([bytes as Uint8Array<ArrayBuffer>], name, { type });
 
 test('files are known by their bytes, not their names', () => {
   assert.equal(sniff(phoneJpeg()), 'jpeg');

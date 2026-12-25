@@ -18,6 +18,12 @@ import { svgProblems, validateLibrary, validatePack } from '../src/validate.ts';
 import { markdownIn } from './helper.ts';
 import { ART_HEADERS, ART_MAX_BYTES, artPathProblem, artReferences, extension, flatReferences, imageSize } from '../src/art.ts';
 
+/** Cloudflare sends these files itself, without the app and its headers. */
+const EVERY_FILE = `/*
+  Strict-Transport-Security: max-age=31536000
+
+`;
+
 const scriptHeaders = (folder: string) => `
 /${folder}/*
   Cache-Control: public, max-age=31536000, immutable
@@ -134,7 +140,7 @@ const mapSource = readJson<MapManifest>('map/map.json');
 // gets a new address.
 rmSync(publicDir, { recursive: true, force: true });
 mkdirSync(join(publicDir, 'art'), { recursive: true });
-writeFileSync(join(publicDir, '_headers'), ART_HEADERS);
+writeFileSync(join(publicDir, '_headers'), EVERY_FILE + ART_HEADERS);
 const artErrors: string[] = [];
 const art: NonNullable<Pack['art']> = {};
 for (const { file, where } of [...artReferences(pack), ...flatReferences(mapSource)]) {

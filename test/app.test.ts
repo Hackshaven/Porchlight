@@ -185,4 +185,57 @@ test('the version is at the foot of staff pages and nowhere else', () => {
 
 test('browsers are told to use https only', async () => {
   assert.match((await get('/')).headers.get('strict-transport-security') || '', /max-age=\d+/);
+  const files = readFileSync(new URL('../src/generated/public/_headers', import.meta.url), 'utf8');
+  assert.match(files, /^\/\*\n  Strict-Transport-Security: max-age=\d+\n/, 'the files Cloudflare sends itself');
+  assert.equal(files.match(/Strict-Transport-Security/g)?.length, 1, 'two rules for one file would be joined into one header');
+});
+
+/** What the app writes to the log while it answers. */
+async function logged(run: () => Promise<unknown>): Promise<Array<Record<string, unknown>>> {
+  const lines: string[] = [];
+  const original = console.log;
+  console.log = (...args: unknown[]) => void lines.push(args.join(' '));
+  try {
+    await run();
+  } finally {
+    console.log = original;
+  }
+  return lines.map((line) => JSON.parse(line));
+}
+
+test('a visit over plain http is sent to the same page over https, and a form is not', async () => {
+  const lines = await logged(async () => {
+    for (const path of ['/faq?q=dues&x=http://demo.example/', '/desk/requests', '/']) {
+      const res = await handle(new Request(`http://demo.example${path}`), {}, built);
+      assert.equal(res.status, 301, path);
+      assert.equal(res.headers.get('location'), `https://demo.example${path}`);
+    }
+    const form = await handle(new Request('http://demo.example/request', { method: 'POST', headers: { origin: 'http://demo.example' }, body: new URLSearchParams({ email: 'owner@example.org' }) }), {}, built);
+    assert.equal(form.status, 403);
+    assert.match(await form.text(), /secure connection, so nothing was sent/);
+  });
+  assert.deepEqual(lines.map((l) => l.step), ['forwarded', 'forwarded', 'forwarded', 'refused']);
+  for (const host of ['localhost:8787', '127.0.0.1:8787', '[::1]:8787']) assert.equal((await handle(new Request(`http://${host}/`), {}, built)).status, 200, `${host} is somebody's own computer`);
+  for (const host of ['localhost.example.org', '127.example.org', '1.2.3.4.example.org']) assert.equal((await handle(new Request(`http://${host}/`), {}, built)).status, 301, host);
+});
+
+test('the log says when someone is turned away, and never who', async () => {
+  const post = (path: string, origin: string) => new Request(`https://demo.example${path}`, { method: 'POST', headers: { origin }, body: new URLSearchParams({ email: 'owner@example.org', name: 'Robin Vale' }) });
+  const visit = (path: string) => new Request(`https://demo.example${path}`);
+  const manager = { who: 'manager@example.org', canAct: true, requestsOnly: true };
+  const viewer = { who: 'viewer@example.org', canAct: false };
+  const lines = await logged(async () => {
+    assert.equal((await handle(visit('/desk/board/minutes/3?who=owner@example.org'), {}, built)).status, 403);
+    assert.equal((await handle(visit('/desk'), {}, built)).status, 403);
+    assert.equal((await handle(visit('/desk/accounts'), {}, built, undefined, manager)).status, 403);
+    assert.equal((await handle(post('/desk/news', 'https://demo.example'), {}, built, undefined, viewer)).status, 403);
+    assert.equal((await handle(post('/request', 'https://other.example'), {}, built)).status, 403);
+  });
+  assert.deepEqual(lines, [
+    { event: 'desk', step: 'refused', reason: 'not-staff', part: 'board' },
+    { event: 'desk', step: 'refused', reason: 'not-staff', part: 'desk' },
+    { event: 'desk', step: 'refused', reason: 'role', part: 'accounts' },
+    { event: 'desk', step: 'refused', reason: 'read-only', part: 'news' },
+    { event: 'form', step: 'refused', reason: 'other-site' },
+  ]);
 });
