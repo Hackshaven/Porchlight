@@ -62,7 +62,7 @@ export const madeUpWeather = async (url: string) => {
   if (new URL(url).pathname.startsWith('/stations/')) {
     // Stations report once an hour, a few minutes before it.
     const at = new Date(Math.floor((now + 420_000) / 3_600_000) * 3_600_000 - 420_000);
-    return Response.json({ properties: {
+    return Response.json({ features: [{ properties: {
       timestamp: at.toISOString(),
       temperature: { unitCode: 'wmoUnit:degC', value: (TYPICAL[at.getUTCMonth()] - 32) / 1.8 },
       windSpeed: { unitCode: 'wmoUnit:km_h-1', value: 38.6 },
@@ -70,7 +70,7 @@ export const madeUpWeather = async (url: string) => {
       windDirection: { unitCode: 'wmoUnit:degree_(angle)', value: 290 },
       cloudLayers: [{ amount: 'SCT' }],
       presentWeather: [],
-    } });
+    } }] });
   }
   return Response.json({ features: [{ properties: { event: 'Wind Advisory', status: 'Actual', messageType: 'Alert', severity: 'Moderate', ends: new Date(Math.ceil(now / 3_600_000 + 9) * 3_600_000).toISOString() } }] });
 };
