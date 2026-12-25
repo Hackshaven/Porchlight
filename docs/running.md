@@ -78,7 +78,7 @@ The questions, requests, minutes and everything else people typed live in one da
 
 ### Making one
 
-You need a computer with the preview working (`scripts/preview.sh`) and a sign-in to the association's Cloudflare account.
+You need a computer with the preview working (`scripts/preview.sh`) and a sign-in to the association's Cloudflare account. On Windows, type these in Git Bash.
 
 ```sh
 cd my-settings/app

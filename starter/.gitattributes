@@ -1,0 +1,3 @@
+# Files keep the same line endings on every computer. Without this, Git on Windows changes them, and
+# then bash scripts stop at the first line and the documents no longer match their fingerprints.
+* text=auto eol=lf

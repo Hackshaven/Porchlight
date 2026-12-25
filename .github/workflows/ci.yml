@@ -33,6 +33,44 @@ jobs:
           PACK_DIR=../settings/pack npm run pack
           npx wrangler deploy --dry-run --outdir dist --config ../settings/wrangler.jsonc
 
+  # Many people have Windows, so what docs/setup.md and docs/running.md ask of someone's own
+  # computer has to work there: starting a folder, checking it, and making a backup.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: lts/* # what nodejs.org offers first
+      - run: npm ci
+      - name: Start a made-up community and check it
+        run: |
+          npm run new-community -- ../settings --name "Birch Hollow Owners" --short "Birch Hollow" --place "Example City, Ohio" --time-zone America/New_York
+          # The way someone gets their folder: from a repository, with Git's own settings for Windows.
+          git -C ../settings init --quiet
+          git -C ../settings add .
+          git -C ../settings -c user.name=Test -c user.email=test@example.org commit --quiet -m "Start"
+          git clone --quiet ../settings ../my-settings
+          # This version of the app, not the last release.
+          git clone --quiet . ../my-settings/app
+          git rev-parse HEAD > ../my-settings/porchlight.ref
+          ../my-settings/scripts/preview.sh --check
+      - name: Back it up
+        run: |
+          cd ../my-settings/app
+          npx wrangler d1 migrations apply DB --local --config ../wrangler.jsonc
+          npx wrangler d1 execute DB --local --config ../wrangler.jsonc --command "INSERT INTO public_dates (title, on_date, created_at, created_by, updated_at, updated_by) VALUES ('Bucket Day', '2027-05-01', '', '', '', '')"
+          npm run backup -- --local --config ../wrangler.jsonc --out ../backups/2027-01-31.sql
+          grep "Bucket Day" ../backups/2027-01-31.sql
+
   deny-list:
     # The list is a repository secret, so pull requests from forks skip this job.
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
