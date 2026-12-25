@@ -140,7 +140,7 @@ test('the answer page links a "Who fixes this?" source to its part', async () =>
 });
 
 test('extra names for a part are checked', () => {
-  const withWords = (words: unknown) => validatePack({ ...pack, maintenance: { ...pack.maintenance, parts: pack.maintenance!.parts.map((p, i) => (i ? p : { ...p, words })) } });
+  const withWords = (words: unknown) => validatePack({ ...pack, maintenance: { ...pack.maintenance, parts: pack.maintenance!.parts.map((p, i) => (i ? p : { ...p, words })) } } as Pack);
   assert.deepEqual(withWords(['shingles', 'gutter leak']), []);
   assert.ok(withWords('shingles').some((p) => p.includes('needs words as a list')));
 });

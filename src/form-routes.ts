@@ -42,8 +42,11 @@ export interface Sending {
   emailsSender: boolean;
   /** Staff can ask an AI about a request, so the forms say so. */
   aiHelps: boolean;
-  /** Reads what was posted. A Response answers a post that can't be read; `tooBig` means its files were too large. */
-  read(): Promise<{ form: FormData; tooBig: false } | { form: null; tooBig: true } | Response>;
+  /**
+   * Reads what was posted. A Response answers a post that can't be read. Without a form, it wasn't read
+   * because its files were too large, or because this address has sent too many.
+   */
+  read(): Promise<{ form: FormData } | { form: null; problems: string[]; status: 413 | 429 } | Response>;
   /** The problem, if this address has sent too many forms in the last minute. */
   tooMany(): Promise<string[]>;
   /** The problem, if nothing shows that the sender is a person. */
@@ -52,7 +55,6 @@ export interface Sending {
   files(form: FormData): Promise<{ files: PreparedFile[]; problems: string[] }>;
   /** What to say when a form with files comes back with a problem. */
   chooseAgain(form: FormData): string[];
-  tooBigProblems: string[];
   /**
    * Saves a request with its files, sends the emails and goes to its private page. With `kept`, nothing is
    * saved unless its condition holds at that moment, and `instead` answers when it doesn't.
@@ -110,7 +112,7 @@ export async function formRoutes(request: Request, url: URL, key: string | undef
 
   const got = await sending.read();
   if (got instanceof Response) return got;
-  if (got.tooBig) return page({}, sending.tooBigProblems, 413);
+  if (!got.form) return page({}, got.problems, got.status);
   const typed = typedFrom(got.form);
   const again = sending.chooseAgain(got.form);
   const tooMany = await sending.tooMany();

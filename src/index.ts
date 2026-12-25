@@ -11,7 +11,7 @@ import { customPage, explorer, hasForms, notFound, paint, porch, withStaffMenu }
 import { isAccountsPath, staffAccountRoutes } from './account-routes.ts';
 import { accountFor, accountsToTell, everyone, inboxOwners, keptFromManager, roleOf } from './accounts.ts';
 import { canKeepToBoard, deskUser, listedUser, type AccessSettings } from './access.ts';
-import { atPath, mayOpenDesk, openLinks, opens, seesAll, sharedOnly, type DeskUser } from './roles.ts';
+import { atPath, deskPart, mayOpenDesk, openLinks, opens, seesAll, sharedOnly, type DeskUser } from './roles.ts';
 import { signInList } from './signin-list.ts';
 import { FEED_PATH, feedFor } from './feeds.ts';
 import { deskFormRoutes, FORM_PATH, formRoutes, type FormHttp, type Sending } from './form-routes.ts';
@@ -70,14 +70,17 @@ import {
   cookie,
   createSession,
   currentPerson,
+  endAllSessions,
   endSession,
   linkEmail,
   normalizeEmail,
   pendingEmail,
   readCookie,
   signinEmail,
+  sessionCount,
   startSignin,
   useLink,
+  type Attempt,
   type Mailer,
 } from './signin.ts';
 import {
@@ -393,13 +396,24 @@ const TOO_BIG_PROBLEM = `The files add up to more than ${FILE_LIMITS.totalBytes 
 const CHOOSE_AGAIN = 'Please choose your files again. Browsers let go of them when a form comes back with a problem.';
 const SAVE_FAILED = "The files couldn't be saved just now. Please try adding them again.";
 
-/** Reads a form that may carry files. `tooBig` says it was over the limit, so the page can explain. */
-async function readUploadForm(request: Request): Promise<{ form: FormData | null; tooBig: boolean }> {
+/** Whether this address may send another form now. It's asked at most once for each post. */
+function formLimit(request: Request, env: Env, form: string): () => Promise<boolean> {
+  let answer: Promise<boolean> | undefined;
+  return () => (answer ??= underFormLimit(env, request, form));
+}
+
+/**
+ * Reads a form that may carry files. `tooBig` says it was over the limit, so the page can explain. One that
+ * brings files is read only if `allowed` says so, and `tooMany` means it didn't.
+ */
+async function readUploadForm(request: Request, allowed?: () => Promise<boolean>): Promise<{ form: FormData | null; tooBig: boolean; tooMany?: boolean }> {
   const type = request.headers.get('content-type') || '';
   if (!type.startsWith('multipart/form-data')) return { form: await readForm(request), tooBig: false };
   const length = Number(request.headers.get('content-length'));
   if (!length) return { form: null, tooBig: false };
   if (length > UPLOAD_MAX) return { form: null, tooBig: true };
+  // Words alone are small. They're read either way, so the page can give them back.
+  if (length > 64_000 && allowed && !(await allowed())) return { form: null, tooBig: false, tooMany: true };
   try {
     return { form: await request.formData(), tooBig: false };
   } catch {
@@ -452,13 +466,14 @@ function fileResponse(object: { body: ReadableStream; size: number }, file: { ki
  * The sender's "add details" form: a message, files, or both. Returns what happened, or
  * the problems to show beside the form.
  */
-async function addFromSender(request: Request, env: Env, db: Database, req: RequestRow, form: FormData | null, tooBig: boolean, notices: Notices | null, later: Later): Promise<'added' | 'slow' | 'empty' | string[]> {
+async function addFromSender(env: Env, db: Database, req: RequestRow, { form, tooBig, tooMany }: Awaited<ReturnType<typeof readUploadForm>>, allowed: () => Promise<boolean>, notices: Notices | null, later: Later): Promise<'added' | 'slow' | 'empty' | string[]> {
   if (tooBig) return [TOO_BIG_PROBLEM];
+  if (tooMany) return 'slow';
   if (!form || req.status === 'closed') return 'empty';
   const text = String(form.get('message') || '').trim();
   const chosen = env.FILES ? chosenFiles(form) : [];
   if ((!text && !chosen.length) || text.length > 5000) return 'empty';
-  if (!(await underFormLimit(env, request, 'message'))) return 'slow';
+  if (!(await allowed())) return 'slow';
   let prepared: PreparedFile[] = [];
   if (chosen.length) {
     const checked = await prepareFiles(chosen);
@@ -532,8 +547,11 @@ function boardHttp(pack: Pack, env: Env): BoardHttp {
 const ACCOUNT_PATH = /^\/(signin(\/(code|link))?|signout|me(\/r\/[A-Z]-\d{4,}(\/f\/f_[A-Za-z0-9_-]{16})?)?)$/;
 
 /** Sign the person in: start a session and go to their home page. */
-async function signedIn(db: Database, email: string, now: Date): Promise<Response> {
-  const token = await createSession(db, email, now);
+async function signedIn(request: Request, db: Database, { email, attempt }: { email: string; attempt: number }, now: Date): Promise<Response> {
+  // This browser's cookie is about to be replaced, so the session it opens now ends too.
+  await endSession(db, request);
+  const token = await createSession(db, email, now, attempt);
+  if (!token) return redirect('/signin?notice=expired', [cookie(SIGNIN_COOKIE, '', 0)]);
   log({ event: 'signin', step: 'signed-in' });
   return redirect('/me', [cookie(SESSION_COOKIE, token, SESSION_DAYS * 86_400), cookie(SIGNIN_COOKIE, '', 0)]);
 }
@@ -564,19 +582,26 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
     if (!(await passesTurnstile(env, request, form))) return page({ email, problem: TURNSTILE_PROBLEM }, 422);
     const hourly = Number(env.SIGNIN_HOURLY_LIMIT) > 0 ? Number(env.SIGNIN_HOURLY_LIMIT) : undefined;
     const started = await startSignin(db, email, { hourly, now });
+    /** Sends the email. False when it couldn't be sent, and then its code and link never work. */
+    const send = async (attempt: Attempt): Promise<boolean> => {
+      const message = signinEmail(pack, attempt.code, `${url.origin}/signin/link?t=${attempt.linkToken}`, attempt.linkMinutes);
+      try {
+        await env.EMAIL!.send({ from: { email: env.EMAIL_FROM!, name: pack.community.shortName }, to: email, ...message });
+      } catch (err) {
+        await cancelSignin(db, attempt.browserToken, now);
+        log({ event: 'signin', step: 'send-failed', reason: errorCode(err) });
+        return false;
+      }
+      log({ event: 'signin', step: 'sent' });
+      return true;
+    };
     if (started.status !== 'ok') {
       log({ event: 'signin', step: started.status });
+      // The page is the same, and as quick, whether or not there was someone to email.
+      if (started.status === 'known-only' && started.attempt) await later(send(started.attempt));
       return page({ email, problem: SIGNIN_PROBLEMS[started.status] }, 429);
     }
-    const message = signinEmail(pack, started.code, `${url.origin}/signin/link?t=${started.linkToken}`);
-    try {
-      await env.EMAIL!.send({ from: { email: env.EMAIL_FROM!, name: pack.community.shortName }, to: email, ...message });
-    } catch (err) {
-      await cancelSignin(db, started.browserToken, now);
-      log({ event: 'signin', step: 'send-failed', reason: errorCode(err) });
-      return page({ email, problem: SIGNIN_PROBLEMS.failed }, 502);
-    }
-    log({ event: 'signin', step: 'sent' });
+    if (!(await send(started))) return page({ email, problem: SIGNIN_PROBLEMS.failed }, 502);
     return redirect('/signin/code', [cookie(SIGNIN_COOKIE, started.browserToken, CODE_MINUTES * 60)]);
   }
 
@@ -591,12 +616,13 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
     const form = await readForm(request);
     const result = await checkCode(db, browser, String(form?.get('code') || '').replace(/\D/g, ''), now);
     if (result.status === 'expired') return expired();
+    if (result.status === 'link-only') return privateHtml(codePage(pack, (await pendingEmail(db, browser, now)) || '', SIGNIN_PROBLEMS.linkOnly), 429);
     if (result.status === 'wrong') {
       const email = (await pendingEmail(db, browser, now)) || '';
       const left = `${result.left} ${result.left === 1 ? 'try' : 'tries'} left`;
       return privateHtml(codePage(pack, email, `That code doesn't match. Check the newest email and try again (${left}).`), 422);
     }
-    return signedIn(db, result.email, now);
+    return signedIn(request, db, result, now);
   }
 
   if (path === '/signin/link') {
@@ -606,8 +632,8 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
       return privateHtml(linkPage(pack, token, email), email ? 200 : 410);
     }
     const form = await readForm(request);
-    const email = await useLink(db, String(form?.get('t') || ''), now);
-    return email ? signedIn(db, email, now) : redirect('/signin?notice=expired');
+    const used = await useLink(db, String(form?.get('t') || ''), now);
+    return used ? signedIn(request, db, used, now) : redirect('/signin?notice=expired');
   }
 
   if (path === '/signout') {
@@ -629,13 +655,18 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
         await updateDetails(db, person.id, clean('name', 120), clean('phone', 40));
         return redirect('/me?saved=1');
       }
+      if (String(form.get('action') || '') === 'signout-everywhere') {
+        await endAllSessions(db, person.id);
+        log({ event: 'signin', step: 'signed-out-everywhere' });
+        return redirect('/signin?notice=everywhere', [cookie(SESSION_COOKIE, '', 0)]);
+      }
       return redirect('/me');
     }
     const notice = url.searchParams.has('saved') ? 'Your details are saved.' : '';
     const homes = await homesFor(db, person.id);
     // Someone on the board or the manager may start here. The desk still checks its own sign-in.
     const staff = Boolean(listedUser(accessSettings(env, pack), person.email) || (await accountFor(db, person.email)));
-    return privateHtml(homePage(pack, person, homes, await requestsFor(db, person.id), notice, waitingForms(await waitingFor(db, pack, person.id, homes, now)), staff));
+    return privateHtml(homePage(pack, person, homes, await requestsFor(db, person.id), notice, waitingForms(await waitingFor(db, pack, person.id, homes, now)), staff, await sessionCount(db, person.id, now)));
   }
 
   const [, id, fileId] = /^\/me\/r\/([A-Z]-\d{4,})(?:\/f\/(.+))?$/.exec(path) || [];
@@ -645,8 +676,9 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
   const action = `/me/r/${req.id}`;
   let problems: string[] = [];
   if (isPost) {
-    const { form, tooBig } = env.FILES ? await readUploadForm(request) : { form: await readForm(request), tooBig: false };
-    const result = await addFromSender(request, env, db, req, form, tooBig, notices, later);
+    const allowed = formLimit(request, env, 'message');
+    const posted = env.FILES ? await readUploadForm(request, allowed) : { form: await readForm(request), tooBig: false };
+    const result = await addFromSender(env, db, req, posted, allowed, notices, later);
     if (result === 'added') return redirect(`${action}?added=1`);
     if (result === 'slow') return redirect(`${action}?slow=1`);
     if (result === 'empty') return redirect(action);
@@ -669,6 +701,7 @@ async function sending(request: Request, env: Env, db: Database, pack: Pack, sig
   const siteKey = turnstileKey(env);
   const check = siteKey && !person ? turnstileField(siteKey) : '';
   const uploads = Boolean(env.FILES);
+  const allowed = formLimit(request, env, 'request');
   const chosen = (form: FormData) => (uploads ? chosenFiles(form) : []);
   return {
     person,
@@ -677,15 +710,15 @@ async function sending(request: Request, env: Env, db: Database, pack: Pack, sig
     filesOff: filesOff(env),
     emailsSender: Boolean(notices?.requester),
     aiHelps: Boolean(env.AI),
-    tooBigProblems: [TOO_BIG_PROBLEM, 'Please fill in the form again.'],
     chooseAgain: (form) => (chosen(form).length ? [CHOOSE_AGAIN] : []),
     async read() {
-      const { form, tooBig } = uploads ? await readUploadForm(request) : { form: await readForm(request), tooBig: false };
-      if (tooBig) return { form: null, tooBig: true };
+      const { form, tooBig, tooMany = false } = uploads ? await readUploadForm(request, allowed) : { form: await readForm(request), tooBig: false };
+      if (tooBig) return { form: null, problems: [TOO_BIG_PROBLEM, 'Please fill in the form again.'], status: 413 };
+      if (tooMany) return { form: null, problems: [FORM_LIMIT_PROBLEM, "Your browser's Back button brings back what you typed."], status: 429 };
       if (!form || String(form.get('website') || '')) return refused(400, 'That form could not be read.');
-      return { form, tooBig: false };
+      return { form };
     },
-    tooMany: async () => ((await underFormLimit(env, request, 'request')) ? [] : [FORM_LIMIT_PROBLEM]),
+    tooMany: async () => ((await allowed()) ? [] : [FORM_LIMIT_PROBLEM]),
     noPerson: async (form) => (!check || (await passesTurnstile(env, request, form)) ? [] : [TURNSTILE_PROBLEM]),
     async files(form) {
       const files = chosen(form);
@@ -891,8 +924,12 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
   // A link to an application, such as the one in an email, leads to its review for someone who opens those and not requests.
   const applied = pack.reviews && env.DB && !isPost && !opens(signedIn, 'requests') && opens(signedIn, 'reviews') ? /^\/desk\/r\/([A-Z]-\d{4,})$/.exec(path) : null;
   if (applied && (await findById(env.DB!, applied[1], sharedOnly(signedIn)))?.kind === 'architectural') return redirect(reviewHref(applied[1]));
-  if (!mayOpenDesk(signedIn, path)) return privateHtml(closedPage(pack, signedIn), 403);
+  if (!mayOpenDesk(signedIn, path)) {
+    log({ event: 'desk', step: 'refused', reason: 'role', part: deskPart(path) });
+    return privateHtml(closedPage(pack, signedIn), 403);
+  }
   const user = atPath(signedIn, path);
+  if (isPost && !user.canAct) log({ event: 'desk', step: 'refused', reason: 'read-only', part: deskPart(path) });
   if (isPost && !user.canAct) return refused(403, user.canAct === signedIn.canAct ? 'This sign-in can look at the desk but not change anything.' : 'Your role can look at this part of the desk but not change anything in it.');
   const staff = user.who;
   // To someone whose role leaves out what only the board sees, those requests aren't there: not in a list, not as a page, not as a file.
@@ -955,11 +992,14 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
       } else if (action === 'unlink') {
         await unlinkHome(env.DB, staff, person.id, String(form.get('home') || ''), String(form.get('role') || ''));
         return redirect(`/desk/people/${person.id}`);
+      } else if (action === 'signout-everywhere') {
+        await endAllSessions(env.DB, person.id, staff);
+        return redirect(`/desk/people/${person.id}?signedout=1`);
       } else problems = ['Unknown action.'];
     }
     const linked = url.searchParams.get('linked');
-    const notice = isPost ? '' : linked === 'no-paint' ? 'no-paint' : linked ? 'linked' : '';
-    const page = personPage(pack, staff, person, await homesFor(env.DB, person.id), opens(user, 'requests') ? await requestsFor(env.DB, person.id, shared) : null, await homeLabels(env.DB), user.canAct, problems, values, notice);
+    const notice = isPost ? '' : url.searchParams.has('signedout') ? 'signed-out' : linked === 'no-paint' ? 'no-paint' : linked ? 'linked' : '';
+    const page = personPage(pack, staff, person, await homesFor(env.DB, person.id), opens(user, 'requests') ? await requestsFor(env.DB, person.id, shared) : null, await homeLabels(env.DB), user.canAct, await sessionCount(env.DB, person.id), problems, values, notice);
     return privateHtml(page, problems.length ? 422 : 200);
   }
   const about = /^\/desk\/r\/([A-Z]-\d{4,})(?:\/|$)/.exec(path);
@@ -1058,6 +1098,9 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
   return privateHtml(notFound(pack), 404);
 }
 
+/** Local development runs without https, at localhost or a number such as 127.0.0.1. A site always has a name. */
+const onThisComputer = (hostname: string) => /^(?:localhost|[\d.]+|\[.+\])$/.test(hostname);
+
 /**
  * Answers one request. `waitUntil` lets emails finish after the response is sent; without
  * it (in tests) they are sent before the response returns. `demoStaff` skips the desk's
@@ -1080,6 +1123,12 @@ async function respond(request: Request, env: Env, pack: Pack, waitUntil?: (work
   const method = request.method;
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const isPost = method === 'POST';
+  // An old address forwards straight to the new one, which is https, further down.
+  if (asked.protocol === 'http:' && !onThisComputer(asked.hostname) && (!move || move.inPlace)) {
+    log({ event: 'http', step: isPost ? 'refused' : 'forwarded' });
+    if (isPost) return refused(403, 'This site needs a secure connection, so nothing was sent. Open it again with https at the start of the address.');
+    return new Response(null, { status: 301, headers: { location: `https${asked.href.slice(4)}`, ...SECURITY_HEADERS, 'cache-control': 'private, max-age=3600' } });
+  }
   // The agents' own hostname answers agents and nothing else, whether or not they're turned on.
   if (isAgentHost(env, url.hostname)) return agentDoor(request, url, env, pack, { access: accessSettings(env, pack), refused, read: (r, limit) => readCapped(r.body, limit), headers: { ...SECURITY_HEADERS, ...PRIVATE_HEADERS }, log });
   if (method !== 'GET' && method !== 'HEAD' && !isPost) {
@@ -1088,7 +1137,10 @@ async function respond(request: Request, env: Env, pack: Pack, waitUntil?: (work
   if (move && isPost) return refused(409, `This site has moved to ${new URL(move.to).origin}, so nothing was sent. Go back to copy what you wrote, then send it from there.`);
   // Browsers keep a permanent forward for good unless it says for how long, and a site may have to move back.
   if (move && !move.inPlace) return new Response(null, { status: 301, headers: { location: move.to, ...SECURITY_HEADERS, 'cache-control': 'private, max-age=3600' } });
-  if (isPost && !sameOrigin(request, url)) return refused(403, 'This form must be sent from this site.');
+  if (isPost && !sameOrigin(request, url)) {
+    log({ event: 'form', step: 'refused', reason: 'other-site' });
+    return refused(403, 'This form must be sent from this site.');
+  }
   if (path === LOOK_PATH && pack.theme.dark) {
     const chosen = isPost ? lookCookie((await readForm(request))?.get('look')) : null;
     return redirect(pageBefore(request, url), chosen ? [chosen] : []);
@@ -1134,7 +1186,7 @@ async function respond(request: Request, env: Env, pack: Pack, waitUntil?: (work
     }
     const got = await s.read();
     if (got instanceof Response) return got;
-    if (got.tooBig) return formPage({}, s.tooBigProblems, 413);
+    if (!got.form) return formPage({}, got.problems, got.status);
     const typed = Object.fromEntries([...got.form.entries()].filter(([, v]) => typeof v === 'string').map(([k, v]) => [k, String(v)]));
     const again = s.chooseAgain(got.form);
     const tooMany = await s.tooMany();
@@ -1169,12 +1221,13 @@ async function respond(request: Request, env: Env, pack: Pack, waitUntil?: (work
     const person = signinOn ? await currentPerson(env.DB, request) : null;
     let problems: string[] = [];
     if (isPost) {
-      const { form, tooBig } = env.FILES ? await readUploadForm(request) : { form: await readForm(request), tooBig: false };
-      if (String(form?.get('action') || '') === 'claim') {
+      const allowed = formLimit(request, env, 'message');
+      const posted = env.FILES ? await readUploadForm(request, allowed) : { form: await readForm(request), tooBig: false };
+      if (String(posted.form?.get('action') || '') === 'claim') {
         if (person) await claimRequest(env.DB, req.id, person.id);
         return redirect(`/r/${token}?claimed=1`);
       }
-      const result = await addFromSender(request, env, env.DB, req, form, tooBig, notices, later);
+      const result = await addFromSender(env, env.DB, req, posted, allowed, notices, later);
       if (result === 'added') return redirect(`/r/${token}?added=1`);
       if (result === 'slow') return redirect(`/r/${token}?slow=1`);
       if (result === 'empty') return redirect(`/r/${token}`);
@@ -1233,7 +1286,10 @@ async function respond(request: Request, env: Env, pack: Pack, waitUntil?: (work
   // The staff desk, behind Cloudflare Access.
   if (path === '/desk' || path.startsWith('/desk/')) {
     const user = demoStaff ?? await deskUser(request, accessSettings(env, pack));
-    if (!user) return privateHtml(staffOnly(pack), 403);
+    if (!user) {
+      log({ event: 'desk', step: 'refused', reason: 'not-staff', part: deskPart(path) });
+      return privateHtml(staffOnly(pack), 403);
+    }
     return asStaff(await deskRoutes(request, url, path, env, pack, user, notices, later), pack, user, path, env);
   }
 
@@ -1356,7 +1412,7 @@ async function respond(request: Request, env: Env, pack: Pack, waitUntil?: (work
 }
 
 export default {
-  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: { waitUntil(work: Promise<unknown>): void }): Promise<Response> {
     return handle(request, env, builtPack, (work) => ctx.waitUntil(work));
   },
   /** Email forwarded to someone's private inbox address. An error here makes the sender's mail system try again later. */
@@ -1364,4 +1420,4 @@ export default {
     const db = env.INTAKE_ADDRESS ? env.DB : undefined;
     await receiveEmail(message, db, db ? await inboxOwners(accessSettings(env), db) : [], log, timeZoneOf(builtPack));
   },
-} satisfies ExportedHandler<Env>;
+};

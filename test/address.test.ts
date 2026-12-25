@@ -53,6 +53,7 @@ test('calendar apps and AI helpers get their files at the old address, with link
     assert.match(file, words);
     assert.doesNotMatch(file.replace(/UID:.*/g, ''), /app\.example\.org/, path);
     assert.equal((await visit(env, `${old}${path}/`)).status, 200, `${path}/ is the same file`);
+    assert.equal((await visit(env, old.replace('https', 'http') + path)).headers.get('location'), old + path, 'still at the old address, over https');
     const strip = (s: string) => s.replace(/DTSTAMP:.*/g, '');
     assert.equal(strip(file), strip(unfold(await (await visit(env, site + path)).text())), `${path} is the same at both, so an app sees no new dates`);
   }

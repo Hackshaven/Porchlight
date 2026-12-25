@@ -708,7 +708,7 @@ test('a draft keeps the words the AI read with the meeting, and shows them besid
   const paste = '[0:03] Speaker 1: Trees first. Dana Reed at 12 Orchard Lane asked.\n[0:40] Speaker 1: The oaks look healthy.\n[4:10] Speaker 2: Our attorney called about the lien.\n[8:00] Speaker 2: I move that we approve the tree proposal.\n[8:09] Speaker 1: Second.\n[8:12] Speaker 1: All in favor? Three to nothing.';
   const html = await (await post(env, add, { ...look, paste })).text();
   assert.match(html, /also filed with the meeting, so that whoever checks the minutes can read what was said/);
-  const fields = { ...choices(html), 'use-1': '1', 'who-0': 'Riley', 'who-1': 'Casey' };
+  const fields: Record<string, string> = { ...choices(html), 'use-1': '1', 'who-0': 'Riley', 'who-1': 'Casey' };
   assert.match(fields['text-0'], /^\[0:03\] Speaker 1: Trees first\. \[name removed\] at \[address removed\] asked\./, 'each line keeps its time');
   await post(env, add, fields);
   assert.doesNotMatch(calls[0].messages[1].content, /\[\d+:\d\d\]/, 'the AI gets the times of the parts only');

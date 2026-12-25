@@ -92,7 +92,7 @@ From now on, change things with a pull request: a branch, a green check, then me
    - `ACCESS_AUD`: the application's Audience (AUD) tag, from its settings
    - `routes`: take the `//` off the front, and put in the same address as in the application
 5. **Say who has the keys.** In **Workers & Pages**, open your Worker, then **Settings**, **Variables and Secrets**, **Add**. Choose the type **Secret**, name it `STAFF_EMAILS`, type your email and one other person's with a comma between them, and press **Deploy**. These two open everything, and nobody can lock them out from the site. You add everyone else on the site, once it's open.
-6. **Turn on Always Use HTTPS** for the domain, under **SSL/TLS**, **Edge Certificates**.
+6. **Turn on Always Use HTTPS** for the domain, under **SSL/TLS**, **Edge Certificates**. On the same page, set **Minimum TLS Version** to 1.2.
 7. **Merge the change to `wrangler.jsonc`.** The address works a few minutes after the check is green.
 
 Do these in order. An address with no application in front of it is open to anyone.
@@ -113,6 +113,7 @@ If `/desk` says it's for the board and the manager, your email is missing from `
 - [ ] Someone has read every answer in "Questions" against the documents.
 - [ ] `HANDOFF.md` in your settings folder is filled in, and two people can get into everything on it.
 - [ ] Everyone who can open the Cloudflare account has two-factor authentication on. Anyone in there can read every record, the private inboxes in the board room included.
+- [ ] The other settings in [security.md](security.md#settings-to-turn-on) are on.
 - [ ] You have made a backup and tried putting it back ([running.md](running.md#backups)).
 - [ ] The test requests are gone. The app keeps every request, so the easiest way is a fresh start: make a second, empty database, put its name and id in `wrangler.jsonc`, and merge.
 
@@ -159,4 +160,4 @@ To write one, copy [`packs/law/us-co`](../packs/law/us-co) to a folder such as `
 
 ## Keeping it going
 
-[running.md](running.md) covers updates, backups, new people on the board, and what to do when something breaks.
+[running.md](running.md) covers updates, backups, new people on the board, and what to do when something breaks. [security.md](security.md) covers the settings that keep records safe, how soon to fix a weak package, and what to do if records may have gotten out.

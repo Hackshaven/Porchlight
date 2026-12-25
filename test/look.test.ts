@@ -50,6 +50,17 @@ test('the header, headings and footer keep the colors their pictures are drawn f
   assert.equal(bands['--raised'], built.theme.colors.raised);
 });
 
+test('a search box and the hint in it use the page\'s own colors, not the browser\'s', async () => {
+  for (const path of ['/', '/faq', '/no-such-page']) {
+    const html = await (await open(path)).text();
+    assert.match(html, /<form class="ask"[^]*? placeholder="/, path);
+    const box = rule(html, '\n.ask input');
+    assert.equal(box.background, 'var(--raised)');
+    assert.equal(box.color, 'var(--ink)');
+    assert.equal(rule(html, '\n::placeholder').color, 'var(--muted)');
+  }
+});
+
 test('the choice is kept in a cookie and comes back to the same page', async () => {
   for (const look of ['dark', 'light']) {
     const res = await press(look, { referer: `${SITE}/library?q=fence` });

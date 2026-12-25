@@ -16,6 +16,7 @@
     "demo:deploy": "wrangler deploy --config wrangler.demo.jsonc",
     "screenshots": "node scripts/screenshots.ts",
     "test": "node scripts/build-demo.ts && node --disable-warning=ExperimentalWarning --test \"test/*.test.ts\"",
+    "types": "node scripts/build-demo.ts && tsc",
     "db:local": "wrangler d1 migrations apply DB --local",
     "library": "node scripts/build-library.ts",
     "weather": "node scripts/weather.ts",
@@ -28,6 +29,7 @@
     "postal-mime": "^4.3.0"
   },
   "devDependencies": {
+    "@types/node": "^22.20.8",
     "axe-core": "^4.14.1",
     "esbuild": "0.28.2",
     "pdfjs-dist": "6.5.438",
@@ -43,6 +45,7 @@
     "prosemirror-transform": "1.13.1",
     "prosemirror-view": "1.45.0",
     "three": "0.188.0",
+    "typescript": "^7.1.2",
     "wrangler": "^4.0.0"
   }
 }

@@ -381,7 +381,7 @@ test("a policy shows its own year's budget once, and what was written down befor
   const env = envWithDb();
   const db = env.DB!;
   await addFinancials(env, '2026-03');
-  const blank = { at_end: null, notice_days: null, notice: null, cost_cents: null, cost_per: null, cost_note: null, paper: 'none' as const, links: null, note: null };
+  const blank = { at_end: null, notice_days: null, notice: null, cost_cents: null, cost_per: null, cost_note: null, price_year: null, paper: 'none' as const, links: null, note: null };
   const policy = (service: string, vendor: string, starts_on: string, ends_on: string) => addContract(db, { ...blank, service, vendor, starts_on, ends_on, budget_line: '5500, Property and Liability' }, staff);
   await policy('Insurance', 'Prairie Mutual', '2026-01-01', '2099-12-31');
   await policy('Flood insurance', 'High Water Mutual', '2025-01-01', '2025-12-31');

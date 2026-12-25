@@ -15,12 +15,15 @@ const h2 = (id: string, text: string) => `<h2 id="${id}" style="font-size:24px">
 export const SIGNIN_PROBLEMS = {
   email: 'Check the email address.',
   limited: `We've already sent ${PER_EMAIL} codes to that address in the last ${CODE_MINUTES} minutes. Use the newest email, or try again in ${CODE_MINUTES} minutes.`,
-  busy: 'Sign-in is busy right now. Please try again in an hour. You can still send a request without signing in.',
+  many: "We've sent a lot of codes to that address today. Open the link in the newest email, or try again in an hour.",
+  linkOnly: "There were too many wrong codes for this address today, so codes are off until tomorrow. Open the link in the email instead. It signs you in on the phone or computer you open it on.",
+  'known-only': "Sign-in is busy right now. If you've signed in here before, look for an email from us and open the link in it. If none comes, or you're new here, please try again in an hour. You can still send a request without signing in.",
   failed: "We couldn't send the email just now. Please try again later.",
 } as const;
 
 export const SIGNIN_NOTICES = {
   out: "You're signed out.",
+  everywhere: "You're signed out on every phone and computer.",
   expired: 'That code or link has expired or was already used. Ask for a new one.',
   needed: 'Sign in to see your home page.',
 } as const;
@@ -145,7 +148,7 @@ function requestList(pack: Pack, rows: DeskRow[]): string {
     .join('')}</ul>`;
 }
 
-export function homePage(pack: Pack, person: Person, homes: HomeRow[], requests: DeskRow[], notice = '', waiting = '', staff = false): string {
+export function homePage(pack: Pack, person: Person, homes: HomeRow[], requests: DeskRow[], notice = '', waiting = '', staff = false, signedInOn = 1): string {
   const portal = pack.community.contacts.portal;
   const body = main(`<div class="titlebar"><div><p class="label">Signed in as ${e(person.email)}</p><h1>Your home</h1></div>
 <form method="post" action="/signout"><button class="btn outline" type="submit">Sign out</button></form></div>
@@ -165,6 +168,9 @@ ${staff ? `<section class="card" aria-labelledby="h-staff">${h2('h-staff', 'Staf
 <div><label for="phone">Phone</label><input id="phone" name="phone" type="tel" maxlength="40" autocomplete="tel" value="${e(person.phone || '')}"></div>
 <div><button class="btn outline" type="submit">Save details</button></div>
 </form></section>
+<section class="card" aria-labelledby="h-devices">${h2('h-devices', 'Where you\'re signed in')}
+<p>${signedInOn > 1 ? `You're signed in on ${signedInOn} browsers, this one included.` : "You're signed in on this browser only."} Lost a phone, or used a shared computer? This signs you out on all of them.</p>
+<form method="post" action="/me"><input type="hidden" name="action" value="signout-everywhere"><button class="btn outline" type="submit">Sign out everywhere</button></form></section>
 ${pack.map && pack.map.manifest.audience !== 'board' && homes.length ? `<section class="card" aria-labelledby="h-map">${h2('h-map', 'Neighborhood map')}<p style="margin:0"><a href="/map">Open the 3D map</a></p></section>` : ''}
 ${portal?.url ? `<section class="card" aria-labelledby="h-portal">${h2('h-portal', 'Dues and statements')}<p>${e(portal.note || 'Dues, statements and official notices are on the owner portal.')}</p><p style="margin:0"><a href="${e(portal.url)}">${e(portal.name || 'Owner portal')}</a></p></section>` : ''}
 </aside></div>`);

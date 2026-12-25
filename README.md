@@ -36,6 +36,7 @@ AI drafts, and people decide. Nothing it writes is sent, approved or recorded un
 
 - **[docs/setup.md](docs/setup.md)** goes from nothing to a working site. The first two steps run on your own computer, need no accounts and cost nothing.
 - **[docs/running.md](docs/running.md)** is for whoever looks after it: updates, backups, people coming and going, and what to do when something breaks.
+- **[docs/security.md](docs/security.md)** lists the settings that keep records safe, the limits on signing in, and how soon to fix things.
 - **[docs/pack-format.md](docs/pack-format.md)** explains every file in a community pack.
 - **[CHANGELOG.md](CHANGELOG.md)** says what each version changes and whether there is anything to do by hand.
 
@@ -52,13 +53,14 @@ You need Node 22.18 or later.
 ```sh
 npm install
 npm test          # builds the demo pack and runs the tests
+npm run types     # checks the types
 npm run db:local  # creates the local records database (once)
 npm run library -- --out .wrangler/library.sql && npx wrangler d1 execute DB --local --file .wrangler/library.sql   # loads the demo documents
 cp .dev.vars.example .dev.vars   # act as a staff member on localhost
 npm run dev       # serves the demo at http://localhost:8787 (staff desk at /desk)
 ```
 
-[docs/demo.md](docs/demo.md) explains the live demo, and the before and after pictures on every pull request. [AGENTS.md](AGENTS.md) has the rules for contributors, people and AI coding agents alike.
+[docs/demo.md](docs/demo.md) explains the live demo, and the before and after pictures on every pull request. [CONTRIBUTING.md](CONTRIBUTING.md) says how to report a bug or send a change, and [AGENTS.md](AGENTS.md) has the rules for the code, for people and AI coding agents alike.
 
 ## What's in here
 

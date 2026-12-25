@@ -200,7 +200,18 @@ test('only what Cloudflare says about a sender counts', () => {
 test('email with only HTML keeps its words, and nothing runs', () => {
   const text = htmlText('<style>p{}</style><p>Hi&nbsp;Casey,</p><ul><li>Price: $2,780 &amp; tax</li></ul><script>alert(1)</script><p>Bye<br>H&#39;s</p>');
   assert.equal(text.replace(/\n+/g, '\n'), "Hi Casey,\n- Price: $2,780 & tax\nBye\nH's");
+  assert.equal(htmlText('<!DOCTYPE html><HEAD><title>No</title></HEAD ><!-- hidden > still --><table><tr><td>One</td><td>Two</td></tr></table>'), 'One Two');
+  assert.equal(htmlText('Under 3 < 4 feet<p>words <!-- never closed <b>and</b> more'), 'Under 3 < 4 feet\nwords and more', 'odd markup loses no words');
   assert.equal(forwardedFrom('From: here on, it gets harder.\nMore words.'), null, 'a sentence is not a header');
+});
+
+test('odd HTML takes no longer to read than tidy HTML', () => {
+  const million = (bit: string) => bit.repeat(Math.ceil(1_000_000 / bit.length));
+  for (const bit of ['<', '<!--', '<style', '<head><title', '</', '<a href="', ' ', '&#', '<p>words</p>']) {
+    const started = performance.now();
+    htmlText(million(bit));
+    assert.ok(performance.now() - started < 2000, bit);
+  }
 });
 
 test('the Worker takes email only for a site that has turned it on', async () => {

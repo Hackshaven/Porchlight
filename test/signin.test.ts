@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
-import { cookie, newCode, readCookie, signinEmail, type OutgoingEmail } from '../src/signin.ts';
+import { checkCode, cookie, createSession, endAllSessions, linkEmail, newCode, readCookie, sessionCount, signinEmail, startSignin, useLink, type OutgoingEmail } from '../src/signin.ts';
 import { cleanAddress, paintGroupFor, paintStreets, splitAddress } from '../src/homes.ts';
 import { validatePack } from '../src/validate.ts';
 import type { Pack } from '../src/types.ts';
@@ -95,7 +95,7 @@ test('the emailed code signs you in, once, and only in the browser that asked', 
   assert.equal(asked.status, 303);
   assert.equal(asked.headers.get('location'), '/signin/code');
   const set = asked.headers.getSetCookie().join('\n');
-  assert.match(set, /__Host-signin=[A-Za-z0-9_-]{40,}; Path=\/; Max-Age=900; HttpOnly; Secure; SameSite=Lax/);
+  assert.match(set, /__Host-signin=[A-Za-z0-9_-]{40,}; Path=\/; Max-Age=600; HttpOnly; Secure; SameSite=Lax/);
   const jar = keep(asked);
 
   const mail = mailer.sent[0];
@@ -180,8 +180,9 @@ test('five wrong codes end the attempt', async () => {
   assert.equal((await call(env, '/signin/code', { fields: { code }, jar })).headers.get('location'), '/signin?notice=expired');
 });
 
-test('one address gets three emails per 15 minutes, and the site has an hourly cap', async () => {
-  const { env, mailer } = setup({ SIGNIN_HOURLY_LIMIT: '4' });
+test('one address gets three emails per 10 minutes, and the site has an hourly cap', async () => {
+  const { env, db, mailer } = setup({ SIGNIN_HOURLY_LIMIT: '5' });
+  db.exec("INSERT INTO people (id, email, created_at) VALUES ('p_owner', 'owner@example.org', '2026-01-01T00:00:00Z'), ('p_two', 'two@example.org', '2026-01-01T00:00:00Z'), ('p_three', 'three@example.org', '2026-01-01T00:00:00Z')");
   for (let i = 0; i < 3; i++) assert.equal((await call(env, '/signin', { fields: { email: 'owner@example.org' } })).status, 303);
   const limited = await call(env, '/signin', { fields: { email: 'owner@example.org' } });
   assert.equal(limited.status, 429);
@@ -191,6 +192,130 @@ test('one address gets three emails per 15 minutes, and the site has an hourly c
   assert.equal(busy.status, 429);
   assert.match(await busy.text(), /busy right now/);
   assert.equal(mailer.sent.length, 4);
+  for (const email of ['two@example.org', 'three@example.org']) assert.equal((await call(env, '/signin', { fields: { email } })).status, 429);
+  assert.deepEqual(mailer.sent.slice(4).map((m) => m.to), ['two@example.org'], 'the cap holds for people who have signed in before too');
+});
+
+test('people who have signed in before still get in when new addresses have used their share', async () => {
+  const { env, db, mailer } = setup({ SIGNIN_HOURLY_LIMIT: '16' });
+  db.exec("INSERT INTO people (id, email, created_at) VALUES ('p_owner', 'owner@example.org', '2026-01-01T00:00:00Z')");
+  const ask = (email: string) => call(env, '/signin', { fields: { email } });
+  for (let i = 0; i < 12; i++) assert.equal((await ask(`new${i}@example.org`)).status, 303);
+
+  const stranger = await ask('new12@example.org');
+  const owner = await ask('owner@example.org');
+  assert.equal(mailer.sent.length, 13);
+  assert.equal(mailer.sent.at(-1)!.to, 'owner@example.org', 'only the person who has an account here was emailed');
+  // The two answers are the same, so the page can't be used to look up who has an account.
+  assert.equal(stranger.status, 429);
+  assert.equal(owner.status, 429);
+  assert.deepEqual(owner.headers.getSetCookie(), stranger.headers.getSetCookie());
+  assert.equal((await owner.text()).replaceAll('owner@example.org', 'X'), (await stranger.text()).replaceAll('new12@example.org', 'X'));
+
+  const t = new URL(linkIn(mailer.sent.at(-1)!), origin).searchParams.get('t')!;
+  assert.equal((await call(env, '/signin/link', { fields: { t } })).headers.get('location'), '/me', 'the link in the email signs them in');
+
+  // Three in ten minutes is still the most for one address, and the page goes on saying the same.
+  for (let i = 0; i < 4; i++) assert.match(await (await ask('owner@example.org')).text(), /signed in here before/);
+  assert.equal(mailer.sent.length, 15);
+});
+
+test('what the page says next never shows who has signed in before', async () => {
+  const start = Date.parse('2026-05-01T08:00:00Z');
+  /** The answers strangers get while someone keeps asking about one address, which has an account here or not. */
+  const answers = async (known: boolean, before: number, every: number) => {
+    const db = testDatabase();
+    db.exec("INSERT INTO people (id, email, created_at) VALUES ('p_a', 'a@example.org', '2026-01-01T00:00:00Z')");
+    const seen: string[] = [];
+    let sent = 0;
+    const ask = async (email: string, minute: number) => {
+      const r = await startSignin(db, email, { hourly: 8, now: new Date(start + minute * 60_000) });
+      if (r.status === 'ok' || (r.status === 'known-only' && r.attempt)) sent++;
+      seen.push(r.status);
+    };
+    for (let i = 0; i < before; i++) await ask(`x${i}@example.org`, i);
+    for (let i = 0; i < 40; i++) {
+      await ask(known ? 'a@example.org' : 'b@example.org', before + i * every);
+      await ask(`y${i}@example.org`, before + i * every);
+    }
+    return { seen, sent };
+  };
+  for (const before of [0, 4, 5, 6, 7, 8, 9]) {
+    for (const every of [0, 1, 5, 7, 13]) {
+      const known = await answers(true, before, every);
+      assert.deepEqual(known.seen, (await answers(false, before, every)).seen, `${before} asked before, then every ${every} minutes`);
+      assert.ok(known.seen.includes('known-only') || every === 13);
+    }
+  }
+  assert.ok((await answers(true, 9, 5)).sent > (await answers(false, 9, 5)).sent, 'the person with an account still gets emails');
+});
+
+test('someone who asks when only known addresses get an email leaves nothing that signs in', async () => {
+  const db = testDatabase();
+  for (let i = 0; i < 6; i++) await startSignin(db, `new${i}@example.org`, { hourly: 8 });
+  assert.deepEqual(await startSignin(db, 'stranger@example.org', { hourly: 8 }), { status: 'known-only', attempt: undefined });
+  const row = await db.prepare("SELECT created_at, expires_at FROM signin_attempts WHERE email = 'stranger@example.org'").first<{ created_at: string; expires_at: string }>();
+  assert.equal(row?.expires_at, row?.created_at, 'it had expired from the start');
+});
+
+test('one address gets a dozen emails a day, then one an hour', async () => {
+  const db = testDatabase();
+  const start = Date.parse('2026-05-01T08:00:00Z');
+  const at = (minutes: number) => startSignin(db, 'owner@example.org', { now: new Date(start + minutes * 60_000) }).then((r) => r.status);
+  for (let i = 0; i < 12; i++) assert.equal(await at(i * 11), 'ok');
+  assert.equal(await at(12 * 11), 'many');
+  assert.equal(await at(11 * 11 + 61), 'ok', 'an hour after the last one');
+  assert.equal(await at(11 * 11 + 75), 'many');
+  assert.equal(await at(26 * 60 + 5), 'ok', 'the next day');
+});
+
+test('however many emails are asked for, the newest one has a link that works until the next can go out', async () => {
+  const { env, db, mailer } = setup();
+  const start = Date.parse('2026-05-01T08:00:00Z');
+  const at = (minutes: number) => new Date(start + minutes * 60_000);
+  let newest: { linkToken: string; browserToken: string; code: string; linkMinutes: number } | null = null;
+  // Someone asks for this address every five minutes, all day.
+  for (let minute = 0; minute < 24 * 60; minute += 5) {
+    const r = await startSignin(db, 'owner@example.org', { now: at(minute) });
+    if (r.status === 'ok') newest = r;
+    assert.equal(await linkEmail(db, newest!.linkToken, at(minute + 4)), 'owner@example.org', `after ${minute} minutes`);
+  }
+  assert.equal(newest!.linkMinutes, 60);
+  const sent = (await db.prepare('SELECT MAX(created_at) AS at FROM signin_attempts').first<{ at: string }>())!.at;
+  assert.equal((await checkCode(db, newest!.browserToken, newest!.code, new Date(Date.parse(sent) + 11 * 60_000))).status, 'expired', 'the code still has ten minutes');
+
+  for (let i = 0; i < 12; i++) {
+    db.exec("UPDATE signin_attempts SET created_at = strftime('%Y-%m-%dT%H:%M:%SZ', created_at, '-11 minutes')");
+    await call(env, '/signin', { fields: { email: 'neighbor@example.org' } });
+  }
+  assert.match(mailer.sent[0].text, /The code and the link work once, for 10 minutes\./);
+  assert.match(mailer.sent.at(-1)!.text, /The code works for 10 minutes and the link for an hour\. Each works once\./);
+});
+
+test('after twenty wrong codes in a day, only the link signs an address in', async () => {
+  const { env, db, mailer } = setup();
+  let jar: Jar = {};
+  const ask = async () => {
+    // Move what came before out of the ten minutes, so the next email goes out.
+    db.exec("UPDATE signin_attempts SET created_at = strftime('%Y-%m-%dT%H:%M:%SZ', created_at, '-11 minutes')");
+    jar = keep(await call(env, '/signin', { fields: { email: 'owner@example.org' } }));
+    return codeIn(mailer.sent.at(-1)!);
+  };
+  const type = (code: string) => call(env, '/signin/code', { fields: { code }, jar });
+  const signedIn = await type(await ask());
+  assert.equal(signedIn.headers.get('location'), '/me', "a right code isn't counted");
+  for (let i = 0; i < 4; i++) {
+    const code = await ask();
+    for (let n = 0; n < 5; n++) await type(code === '000000' ? '111111' : '000000');
+  }
+  const right = await type(await ask());
+  assert.equal(right.status, 429);
+  assert.match(await right.text(), /Open the link in the email instead/);
+  const t = new URL(linkIn(mailer.sent.at(-1)!), origin).searchParams.get('t')!;
+  assert.equal((await call(env, '/signin/link', { fields: { t } })).headers.get('location'), '/me', "nobody can lock the person out");
+
+  const other = keep(await call(env, '/signin', { fields: { email: 'neighbor@example.org' } }));
+  assert.equal((await call(env, '/signin/code', { fields: { code: codeIn(mailer.sent.at(-1)!) }, jar: other })).headers.get('location'), '/me', 'other addresses are not affected');
 });
 
 test('when the email cannot be sent the code never works, and the log has no address', async () => {
@@ -235,6 +360,71 @@ test('signing out ends the session; expired sessions are refused', async () => {
   const again = await signIn(env, mailer, 'owner@example.org');
   await db.prepare("UPDATE sessions SET expires_at = '2000-01-01T00:00:00Z'").run();
   assert.equal((await call(env, '/me', { jar: again })).headers.get('location'), '/signin?notice=needed');
+});
+
+test('signing in again ends the session this browser had', async () => {
+  const { env, db, mailer } = setup();
+  const first = await signIn(env, mailer, 'owner@example.org');
+  await call(env, '/signin', { fields: { email: 'owner@example.org' } });
+  const t = new URL(linkIn(mailer.sent.at(-1)!), origin).searchParams.get('t')!;
+  const second = keep(await call(env, '/signin/link', { fields: { t }, jar: first }));
+  assert.equal((await call(env, '/me', { jar: first })).headers.get('location'), '/signin?notice=needed');
+  assert.equal((await call(env, '/me', { jar: second })).status, 200);
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM sessions').first<{ n: number }>())?.n, 1);
+});
+
+test('people can sign out everywhere, and staff can do it for them', async () => {
+  const { env, db, mailer } = setup();
+  const phone = await signIn(env, mailer, 'owner@example.org');
+  const laptop = await signIn(env, mailer, 'owner@example.org');
+  const neighbor = await signIn(env, mailer, 'neighbor@example.org');
+  const signedIn = async (jar: Jar) => (await call(env, '/me', { jar })).status === 200;
+  assert.match(await (await call(env, '/me', { jar: phone })).text(), /signed in on 2 browsers/);
+  await call(env, '/signin', { fields: { email: 'owner@example.org' } });
+  const waiting = new URL(linkIn(mailer.sent.at(-1)!), origin).searchParams.get('t')!;
+
+  const out = await call(env, '/me', { fields: { action: 'signout-everywhere' }, jar: phone });
+  assert.equal(out.headers.get('location'), '/signin?notice=everywhere');
+  assert.match(out.headers.getSetCookie().join('\n'), /__Host-session=; Path=\/; Max-Age=0/);
+  assert.match(await (await call(env, '/signin?notice=everywhere')).text(), /signed out on every phone and computer/);
+  assert.deepEqual([await signedIn(phone), await signedIn(laptop), await signedIn(neighbor)], [false, false, true]);
+  assert.equal((await call(env, '/signin/link', { fields: { t: waiting } })).headers.get('location'), '/signin?notice=expired', 'a link still waiting stops too');
+
+  const { id } = (await db.prepare("SELECT id FROM people WHERE email = 'neighbor@example.org'").first<{ id: string }>())!;
+  assert.match(await (await call(env, `/desk/people/${id}`)).text(), /On 1 browser\.[\s\S]*Sign them out everywhere/);
+  const byStaff = await call(env, `/desk/people/${id}`, { fields: { action: 'signout-everywhere' } });
+  assert.equal(byStaff.headers.get('location'), `/desk/people/${id}?signedout=1`);
+  assert.equal(await signedIn(neighbor), false);
+  assert.match(await (await call(env, `/desk/people/${id}?signedout=1`)).text(), /Signed out on every phone and computer\.[\s\S]*Not signed in anywhere/);
+  await call(env, '/signin', { fields: { email: 'neighbor@example.org' } });
+  const unused = new URL(linkIn(mailer.sent.at(-1)!), origin).searchParams.get('t')!;
+  assert.match(await (await call(env, `/desk/people/${id}`)).text(), /Not signed in anywhere\.[\s\S]*sign-in email they haven't used[\s\S]*Sign them out everywhere/);
+  await call(env, `/desk/people/${id}`, { fields: { action: 'signout-everywhere' } });
+  assert.equal((await call(env, '/signin/link', { fields: { t: unused } })).headers.get('location'), '/signin?notice=expired', 'an email they never used stops too');
+  const audit = await db.prepare('SELECT actor, action, target FROM audit_log').first();
+  assert.deepEqual({ ...audit }, { actor: 'manager@example.org', action: 'sign-out-everywhere', target: id });
+});
+
+test('a sign-in that is going through while the person is signed out everywhere starts no session', async () => {
+  const db = testDatabase();
+  const now = new Date('2026-05-01T08:00:00Z');
+  await createSession(db, 'owner@example.org', now);
+  const person = (await db.prepare('SELECT id FROM people').first<{ id: string }>())!;
+  const start = async () => {
+    const r = await startSignin(db, 'owner@example.org', { now });
+    assert.equal(r.status, 'ok');
+    return r as Extract<typeof r, { status: 'ok' }>;
+  };
+  const link = (await useLink(db, (await start()).linkToken, now))!;
+  const asked = await start();
+  const code = await checkCode(db, asked.browserToken, asked.code, now);
+  assert.equal(code.status, 'ok');
+  await endAllSessions(db, person.id, undefined, now);
+  assert.equal(await createSession(db, link.email, now, link.attempt), null);
+  assert.equal(await createSession(db, link.email, now, (code as { attempt: number }).attempt), null);
+  assert.equal(await sessionCount(db, person.id, now), 0);
+  const next = (await useLink(db, (await start()).linkToken, now))!;
+  assert.ok(await createSession(db, next.email, now, next.attempt), 'a new email signs them in again');
 });
 
 test('requests sent while signed in are on your home page, and nobody else can open them there', async () => {
@@ -393,7 +583,7 @@ test('the sign-in email escapes the community name', () => {
   const mail = signinEmail(odd, '123456', 'https://example.org/signin/link?t=x&y=1');
   assert.doesNotMatch(mail.html, /<b>B<\/b>/);
   assert.match(mail.html, /t=x&amp;y=1/);
-  assert.match(mail.text, /work once, for 15 minutes/);
+  assert.match(mail.text, /work once, for 10 minutes/);
 });
 
 test('the pack check covers signIn and paint notes', () => {

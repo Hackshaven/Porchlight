@@ -385,7 +385,7 @@ test('staff write, preview, save, publish and restore an answer', async () => {
   const staleBody = await stale.text();
   assert.match(staleBody, /Someone changed this answer/);
   assert.match(staleBody, /Three hives\./, 'what they typed is still there');
-  for (const over of [{ action: 'preview' }, { body: '' }, { check_on: '2020-01-01' }]) {
+  for (const over of [{ action: 'preview' }, { body: '' }, { check_on: '2020-01-01' }] as Record<string, string>[]) {
     assert.equal((await edit({ seen: String(saved.rev), ...over })).status, 409, `an old page says so before it shows the form again: ${Object.keys(over)}`);
   }
   assert.match(await (await post(env, '/desk/answers/can-i-keep-bees', { action: 'hide', seen: String(saved.rev) })).text(), /nothing was done/);

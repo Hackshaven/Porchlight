@@ -42,15 +42,19 @@ export function personPage(
   requests: DeskRow[] | null,
   labels: string[],
   canAct: boolean,
+  /** How many browsers they are signed in on now. */
+  signedInOn: number,
   problems: string[] = [],
   values: Record<string, string> = {},
-  notice: '' | 'linked' | 'no-paint' = '',
+  notice: '' | 'linked' | 'no-paint' | 'signed-out' = '',
 ): string {
   const v = (k: string) => e(values[k] || '');
   const streets = paintStreets(pack);
   const noticeHtml =
     notice === 'linked'
       ? '<p role="status" class="callout">Linked.</p>'
+      : notice === 'signed-out'
+        ? '<p role="status" class="callout">Signed out on every phone and computer.</p>'
       : notice === 'no-paint'
         ? `<div role="status" class="callout"><p style="margin-top:0"><strong>Linked, but no paint group lists that address</strong>, so its paint is not set.${streets.length ? ` The paint sheet's address lists cover ${e(streets.join(', '))}.` : ''}</p><p style="margin:0">If the home has a paint group, link it again with the same address and choose the group.</p></div>`
         : '';
@@ -102,6 +106,9 @@ ${linkForm}
 <dt>Name</dt><dd>${person.display_name ? e(person.display_name) : '<small>Not given</small>'}</dd>
 <dt>Phone</dt><dd>${person.phone ? e(person.phone) : '<small>Not given</small>'}</dd>
 <dt>First signed in</dt><dd>${e(stampText(pack, person.created_at))}</dd></dl></section>
+<section class="card" aria-labelledby="h-signedin"><h2 id="h-signedin" style="font-size:21px">Signed in now</h2>
+<p${canAct ? '' : ' style="margin:0"'}>${signedInOn ? `On ${signedInOn} ${signedInOn === 1 ? 'browser' : 'browsers'}.` : 'Not signed in anywhere.'}${canAct ? " Use this if they lost a phone or sold their home. It also stops any sign-in email they haven't used yet. They can sign in again with a new code." : ''}</p>
+${canAct ? `<form method="post" action="/desk/people/${e(person.id)}"><input type="hidden" name="action" value="signout-everywhere"><button class="btn outline" type="submit">Sign them out everywhere</button></form>` : ''}</section>
 ${requests ? `<section class="card" aria-labelledby="h-preq"><h2 id="h-preq" style="font-size:21px">Requests</h2>${reqList}</section>` : ''}
 <p><small>Signed in as ${e(staff)}.</small></p>
 </aside></div>`);
