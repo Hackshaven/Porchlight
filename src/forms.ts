@@ -496,9 +496,9 @@ export async function answerCounts(db: Database): Promise<Map<string, { n: numbe
   return new Map(rows.map((r) => [r.form_key, { n: r.n, last: r.last }]));
 }
 
-/** Requests that came in on each of the pack's request forms. */
+/** Requests that came in on each of the pack's request forms, without the ones marked as spam. */
 export async function requestCounts(db: Database): Promise<Map<string, { n: number; last: string }>> {
-  const rows = (await db.prepare('SELECT a.form_id, COUNT(*) AS n, MAX(r.created_at) AS last FROM request_answers a JOIN requests r ON r.id = a.request_id GROUP BY a.form_id').all<{ form_id: string; n: number; last: string }>()).results;
+  const rows = (await db.prepare('SELECT a.form_id, COUNT(*) AS n, MAX(r.created_at) AS last FROM request_answers a JOIN requests r ON r.id = a.request_id WHERE r.spam_at IS NULL GROUP BY a.form_id').all<{ form_id: string; n: number; last: string }>()).results;
   return new Map(rows.map((r) => [r.form_id, { n: r.n, last: r.last }]));
 }
 

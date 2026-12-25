@@ -34,7 +34,7 @@ Requests sent [on the site](requests.md) show here by themselves, with the deadl
 
 When something was held back, the form offers the law pack's reasons: what the association has to hold back, and what it may. Name the records in the notes without saying what is in them.
 
-**The year in numbers** says how many requests came, how many had an answer in time, and why anything was held back, in a few sentences to read out at the annual meeting. It names nobody. A request that was closed on the desk with no answer written down here is counted apart, so the numbers don't claim more than they know.
+**The year in numbers** says how many requests came, how many had an answer in time, and why anything was held back, in a few sentences to read out at the annual meeting. It names nobody. A request that was closed on the desk with no answer written down here is counted apart, so the numbers don't claim more than they know. One [marked as spam](requests.md#marking-spam) isn't counted.
 
 Finished requests stay on the log. **Take it off the log** is for one that was added by mistake, or twice: the numbers stop counting it, and the page says how many were left out that way.
 

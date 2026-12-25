@@ -1213,7 +1213,7 @@ export async function recentChanges(db: Database, pack: Pack, since: string, use
   const filed = await db.prepare('SELECT title, filed_at FROM board_filed WHERE removed_at IS NULL AND filed_at >= ? ORDER BY filed_at DESC LIMIT 4').bind(since).all<{ title: string; filed_at: string }>();
   for (const f of filed.results) lines.push({ at: f.filed_at, text: `Filed: ${firstSentence(f.title, 100)}` });
   const counts = await db
-    .prepare(`SELECT (SELECT COUNT(*) FROM requests r WHERE r.created_at >= ?${seenBy(user)}) AS opened, (SELECT COUNT(*) FROM requests r WHERE r.closed_at >= ?${seenBy(user)}) AS closed, (SELECT COUNT(*) FROM feedback WHERE created_at >= ?) AS notes`)
+    .prepare(`SELECT (SELECT COUNT(*) FROM requests r WHERE r.created_at >= ? AND r.spam_at IS NULL${seenBy(user)}) AS opened, (SELECT COUNT(*) FROM requests r WHERE r.closed_at >= ? AND r.spam_at IS NULL${seenBy(user)}) AS closed, (SELECT COUNT(*) FROM feedback WHERE created_at >= ?) AS notes`)
     .bind(since, since, since)
     .first<{ opened: number; closed: number; notes: number }>();
   const out = lines.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8).map((l) => l.text);

@@ -6,6 +6,7 @@ What each version of Porchlight changes, newest first, and whether there is anyt
 
 ## Unreleased
 
+- **Mark as spam**: staff can clear a junk request off the desk with one press. The lists, the counts, the deadlines and the map leave it out, the sender gets no email, and one press puts it back with the deadline it always had. A Spam tab lists what was marked ([docs/requests.md](docs/requests.md#marking-spam)).
 - **The weather on the home page**: the temperature, sky and wind from the nearest airport, and a banner that matches: the sun or the real moon, clouds, rain, snow, fog, wind and lightning, with pictures of the community's own for some days of the year. It stands still for people who asked for less motion, everyone else can pause it, and the fun stops while a severe alert is on. It's off until a pack names a station, and the banner stays as it is until a pack gives it layers ([docs/banner.md](docs/banner.md)).
 - **Measuring on the 3D map**: tap two spots for a distance, how much higher one end is, and the slope. Tap three corners or more for an area, the length around it, and how much mulch or rock covers it. A tap on a roof gives its height ([docs/map.md](docs/map.md#getting-around)).
 - **The management company can do its part of the packet**: the board room is now five parts that a role can open one by one, so the Community manager role adds the monthly reports and the meeting packets and looks at the budget, reserves and insurance. The board's draft questions, contracts, minutes, projects and notes stay closed to it. Other roles open what they did before. If someone already has the Community manager role, it stays at requests until an administrator opens more ([docs/accounts.md](docs/accounts.md#roles)).
@@ -17,7 +18,7 @@ What each version of Porchlight changes, newest first, and whether there is anyt
 - **More of the map can stay with the board**: a tree list, a line about what the map gets wrong, and what a small structure's card says about costs can each have their own audience, and the browser is never sent what a person may not see. "Your own layer", for opening a file on the map, is on the desk's map only.
 - The arrow on lines that fold open is drawn right again on the reports, packet, minutes and review pages, where an older plus sign sat on top of it.
 
-Migration 0028 changes the roles and adds no table. Migration 0029 adds two columns to `announcements` and to `public_dates`.
+Migration 0028 changes the roles and adds no table. Migration 0029 adds two columns to `announcements` and to `public_dates`. Migration 0030 adds two columns to `requests`.
 
 **To do:** nothing.
 

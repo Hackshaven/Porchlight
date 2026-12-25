@@ -151,7 +151,7 @@ async function requestRoutes(form: FormData | null, url: URL, path: string, db: 
   const step = String(form.get('form-action') || '');
   if (step === 'archive' || step === 'restore') {
     await archiveRecords(db, row.id, step === 'archive', ctx.staff, now, shared);
-    if (step === 'restore' && (await getRecords(db, row.id, shared))?.archived) return show(row.id, ["Its request is sorted as something else now, so this can't go back on the log. If it is a records request, change how it's sorted on its own page first."], undefined, 409);
+    if (step === 'restore' && (await getRecords(db, row.id, shared))?.archived) return show(row.id, ["Its request is sorted as something else now, or marked as spam, so this can't go back on the log. If it is a records request, change that on its own page first."], undefined, 409);
     return http.redirect(requestHref(row.id));
   }
   const { values, row: next, problems } = read(form, row.request_id ? await siteRequest(db, row.request_id) : null);

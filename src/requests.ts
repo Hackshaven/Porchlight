@@ -50,6 +50,8 @@ export interface RequestRow {
   closed_at: string | null;
   /** Who kept it to the board: the person who sent it, or the board. Null when everyone on staff sees it. */
   board_only: 'sender' | 'board' | null;
+  /** When someone on staff marked it as spam. It's closed until someone takes that back. Null for every other request. */
+  spam_at: string | null;
   /** When it came in on one of the pack's forms: each question with its answer, as JSON (forms.ts). */
   answers?: string | null;
   /** The form behind those answers: the pack's id for it, or GENERAL_FORM (forms.ts). */
@@ -229,12 +231,16 @@ export interface DeskRow extends RequestRow {
   next_due: string | null;
 }
 
-/** Requests for the staff desk, soonest deadline first, then oldest first. `sharedOnly` leaves out the board's own. */
-export async function listForDesk(db: Database, show: 'open' | 'closed', sharedOnly = false): Promise<DeskRow[]> {
-  const where = `${show === 'open' ? "r.status <> 'closed'" : "r.status = 'closed'"}${sharedOnly ? ' AND r.board_only IS NULL' : ''}`;
+/** The lists on the desk. What's marked as spam is on its own, and on neither of the others. */
+export type DeskList = 'open' | 'closed' | 'spam';
+const ON_LIST: Record<DeskList, string> = { open: "r.status <> 'closed'", closed: "r.status = 'closed' AND r.spam_at IS NULL", spam: 'r.spam_at IS NOT NULL' };
+
+/** Requests for the staff desk, soonest deadline first, then oldest first. Spam is the last marked first. `sharedOnly` leaves out the board's own. */
+export async function listForDesk(db: Database, show: DeskList, sharedOnly = false): Promise<DeskRow[]> {
+  const where = `${ON_LIST[show]}${sharedOnly ? ' AND r.board_only IS NULL' : ''}`;
   const sql = `SELECT r.*, (SELECT MIN(due_on) FROM clocks c WHERE c.request_id = r.id AND c.stopped_on IS NULL) AS next_due
     FROM requests r WHERE ${where}
-    ORDER BY next_due IS NULL, next_due, r.created_at
+    ORDER BY ${show === 'spam' ? 'r.spam_at DESC, r.created_at DESC' : 'next_due IS NULL, next_due, r.created_at'}
     LIMIT 200`;
   return (await db.prepare(sql).all<DeskRow>()).results;
 }
@@ -245,16 +251,18 @@ function stamp(now: Date): string {
 
 /**
  * A message from the person who sent the request, added from the tracking page. The text
- * may be empty when the message only brings files. Returns the history entry's id.
+ * may be empty when the message only brings files. Returns the history entry's id, or null
+ * when staff closed the request or marked it as spam while the message was on its way.
  */
-export async function addRequesterMessage(db: Database, id: string, text: string | null, now = new Date()): Promise<number> {
+export async function addRequesterMessage(db: Database, id: string, text: string | null, now = new Date()): Promise<number | null> {
   const at = stamp(now);
   const row = await db
-    .prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) VALUES (?, ?, 'requester', 'message', 1, ?) RETURNING id`)
-    .bind(id, at, text || null)
+    .prepare(`INSERT INTO request_events (request_id, at, actor, kind, public, detail) SELECT id, ?, 'requester', 'message', 1, ? FROM requests WHERE id = ? AND status <> 'closed' RETURNING id`)
+    .bind(at, text || null, id)
     .first<{ id: number }>();
+  if (!row) return null;
   await db.prepare('UPDATE requests SET updated_at = ? WHERE id = ?').bind(at, id).run();
-  return row!.id;
+  return row.id;
 }
 
 /** The history entry for when the request came in. Files sent with the form belong to it. */
@@ -274,9 +282,13 @@ export type StaffAction =
   /** What it's about, how soon it needs attention and which part of the house, as staff see it. A blank part is none. */
   | { action: 'sort'; kind: Kind; urgency: Urgency; partId: string }
   | { action: 'board-only' }
-  | { action: 'share' };
+  | { action: 'share' }
+  /** Takes junk off the lists, the counts and the deadlines, and puts it back. The sender hears nothing. */
+  | { action: 'spam' }
+  | { action: 'not-spam' };
 
 const GONE = 'That request no longer exists.';
+const IS_SPAM = 'This request is marked as spam. Press "Not spam" first, then try again.';
 
 /** Something else that has to be true of the request when the action is saved: SQL for its row in `requests`, and what to say when it isn't. */
 export interface Condition {
@@ -298,6 +310,18 @@ const maySort = (kind: Kind): Condition => ({
   otherwise: "This request can't be sorted as something else now. It's closed, its decision clock is running, a decision is recorded on it, or it's on the records log.",
 });
 
+/** What the board decided or wrote down as a records request is a record to keep, so it can't be put away as junk. */
+const MAY_BE_SPAM: Condition = {
+  sql: `NOT EXISTS (SELECT 1 FROM review_decisions d WHERE d.request_id = requests.id)
+    AND NOT EXISTS (SELECT 1 FROM records_requests l WHERE l.request_id = requests.id AND l.archived = 0)`,
+  otherwise: "This request can't be marked as spam. A decision is recorded on it, or it's on the records log.",
+};
+
+/** Whether the desk offers to mark a request as spam: only where the mark would be taken. */
+export async function maySpam(db: Database, id: string): Promise<boolean> {
+  return Boolean(await db.prepare(`SELECT 1 AS yes FROM requests WHERE id = ? AND spam_at IS NULL AND ${MAY_BE_SPAM.sql}`).bind(id).first());
+}
+
 const NO_DECISION_CLOCK = 'Only architectural requests have a decision clock.';
 /** The decision clock starts only on a request that's still architectural when it's saved: someone may be sorting it as something else. */
 const mayDecide = (also?: Condition): Condition => ({
@@ -313,10 +337,12 @@ const mayDecide = (also?: Condition): Condition => ({
 export async function applyStaffAction(db: Database, pack: Pack, id: string, actor: string, a: StaffAction, now = new Date(), sharedOnly = false, also?: Condition): Promise<string | null> {
   const req = await findById(db, id, sharedOnly);
   if (!req) return GONE;
+  const undo = a.action === 'not-spam';
+  if (Boolean(req.spam_at) !== undo) return undo || a.action === 'spam' ? null : IS_SPAM;
   const at = stamp(now);
-  const only = a.action === 'sort' ? maySort(a.kind) : a.action === 'start-clock' ? mayDecide(also) : also;
-  // Every statement looks for the request again. If the board kept it to itself since the line above, nothing is saved.
-  const its = `FROM requests WHERE id = ?${sharedOnly ? ' AND board_only IS NULL' : ''}${only ? ` AND ${only.sql}` : ''}`;
+  const only = a.action === 'sort' ? maySort(a.kind) : a.action === 'start-clock' ? mayDecide(also) : a.action === 'spam' ? MAY_BE_SPAM : also;
+  // Every statement looks for the request again. If the board kept it to itself since the line above, or someone marked it as spam, nothing is saved.
+  const its = `FROM requests WHERE id = ? AND spam_at IS ${undo ? 'NOT ' : ''}NULL${sharedOnly ? ' AND board_only IS NULL' : ''}${only ? ` AND ${only.sql}` : ''}`;
   // What `its` needs. It comes last in every statement.
   const itself = [id, ...(only?.values ?? [])];
   const event = (kind: EventRow['kind'], isPublic: boolean, detail: string) =>
@@ -329,6 +355,8 @@ export async function applyStaffAction(db: Database, pack: Pack, id: string, act
   const save = async (...statements: Statement[]) => {
     if ((await db.batch(statements))[0].results.length) return null;
     const left = await findById(db, id, sharedOnly);
+    // Someone else marked it, or took the mark back, in the same moment.
+    if (left && Boolean(left.spam_at) !== undo) return undo || a.action === 'spam' ? null : IS_SPAM;
     if (!left || !only) return GONE;
     return a.action === 'start-clock' && left.kind !== 'architectural' ? NO_DECISION_CLOCK : only.otherwise;
   };
@@ -416,18 +444,35 @@ export async function applyStaffAction(db: Database, pack: Pack, id: string, act
           : []),
       );
     }
+    case 'spam': {
+      const clock = (await clocksFor(db, id)).filter((c) => !c.stopped_on).map((c) => c.due_on).sort()[0];
+      return save(
+        touch,
+        event('note', false, `Marked as spam. The sender got no email about it.${clock ? ` The deadline, ${showDate(clock)}, still counts if this is a real request.` : ''}`),
+        audit('spam'),
+        forget,
+        // Last, because the statements above look for a request that isn't marked yet.
+        db.prepare(`UPDATE requests SET spam_at = ?, spam_was = status, status = 'closed', closed_at = COALESCE(closed_at, ?) WHERE id IN (SELECT id ${its})`).bind(at, at, ...itself),
+      );
+    }
+    case 'not-spam':
+      return save(
+        touch,
+        event('note', false, 'Not spam after all. It is back where it was, with the same deadlines.'),
+        audit('not-spam'),
+        db.prepare(`UPDATE requests SET status = spam_was, closed_at = CASE spam_was WHEN 'closed' THEN closed_at END, spam_at = NULL, spam_was = NULL WHERE id IN (SELECT id ${its})`).bind(...itself),
+      );
     case 'board-only':
     case 'share': {
       const keep = a.action === 'board-only';
       if (Boolean(req.board_only) === keep) return null;
       if (req.board_only === 'sender') return 'The person who sent this chose that only the board sees it, so it stays that way.';
-      await db.batch([
-        db.prepare("UPDATE requests SET board_only = ?, updated_at = ? WHERE id = ? AND board_only IS NOT 'sender'").bind(keep ? 'board' : null, at, id),
+      return save(
+        db.prepare(`UPDATE requests SET board_only = ?, updated_at = ? WHERE id IN (SELECT id ${its}) AND board_only IS NOT 'sender' RETURNING id`).bind(keep ? 'board' : null, at, ...itself),
         event('note', false, keep ? 'Kept to the board. The manager no longer sees this request.' : 'Shared again. The manager sees this request, with every note on it.'),
         audit(a.action),
         ...(keep ? [forget] : []),
-      ]);
-      return null;
+      );
     }
   }
 }

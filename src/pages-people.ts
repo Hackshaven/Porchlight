@@ -4,7 +4,7 @@ import type { Pack } from './types.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { layout } from './render.ts';
 import { KINDS, type DeskRow } from './requests.ts';
-import { stampText, statusBadge } from './pages-requests.ts';
+import { spamBadge, stampText, statusBadge } from './pages-requests.ts';
 import { HOME_ROLES, paintStreets, type HomeRow, type PersonRow } from './homes.ts';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
@@ -89,7 +89,7 @@ ${paintOptions}
 </form></section>`
     : '<p class="card"><strong>Read-only view.</strong> This sign-in can look at people but not link or unlink homes.</p>';
   const reqList = requests?.length
-    ? `<ul>${requests.map((r) => `<li><a href="/desk/r/${e(r.id)}">${e(r.id)}</a> ${e(r.title)} <small>${e(KINDS[r.kind].label)}</small> ${statusBadge(r.status)}</li>`).join('')}</ul>`
+    ? `<ul>${requests.map((r) => `<li><a href="/desk/r/${e(r.id)}">${e(r.id)}</a> ${e(r.title)} <small>${e(KINDS[r.kind].label)}</small> ${r.spam_at ? spamBadge : statusBadge(r.status)}</li>`).join('')}</ul>`
     : '<p>No requests on their page.</p>';
   const body = main(`<p class="label"><a href="/desk/people">People</a></p>
 <h1 style="overflow-wrap:anywhere">${e(person.email)}</h1>

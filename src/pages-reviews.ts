@@ -405,7 +405,7 @@ ${replaced.length ? `<h3>Replaced</h3><ul class="past">${replaced.map((d) => `<l
 <h1>${e(req.title)}</h1>
 <p>${statusBadge(req.status)}${req.board_only ? ` ${boardOnlyBadge}` : ''}${req.where_text ? ` · ${e(req.where_text)}` : ''} · Sent ${e(stampText(pack, req.created_at))}</p>
 <p><strong>${e(STAGES[stage])}</strong>${dueLine ? ` · ${dueLine}` : ''}</p>
-${closed ? `<p class="callout">This request is closed, so its review can only be read. To change something, <a href="/desk/r/${e(req.id)}">open the request again</a> first.</p>` : ''}
+${req.spam_at ? `<p class="callout">This request is marked as spam, so its review can only be read. To change something, <a href="/desk/r/${e(req.id)}">take the mark off</a> first.</p>` : closed ? `<p class="callout">This request is closed, so its review can only be read. To change something, <a href="/desk/r/${e(req.id)}">open the request again</a> first.</p>` : ''}
 ${v.canAct ? '' : readOnly}
 <nav aria-label="Steps of the review"><ol class="steps">${nav.map(([id, title, state, on], i) => `<li><a href="#${id}"${on ? ' class="on"' : ''}>${i + 1}. ${title}<small>${e(state)}</small></a></li>`).join('')}</ol></nav>
 <div class="cols" style="margin-top:24px"><div>

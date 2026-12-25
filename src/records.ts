@@ -158,8 +158,8 @@ export async function getRecords(db: Database, id: number, sharedOnly = false): 
 
 const COLUMNS = ['asked_on', 'due_on', 'who', 'what', 'came', 'outcome', 'answered_on', 'gave', 'held', 'held_note', 'fee_cents', 'links', 'note'] as const;
 
-/** True for a line whose request is still a records request, or that has none. Staff can sort a request as something else. */
-const stillRecords = (sharedOnly: boolean) => `EXISTS (SELECT 1 FROM requests q WHERE q.kind = 'records'${sharedOnly ? ' AND q.board_only IS NULL' : ''} AND q.id =`;
+/** True for a line whose request is still a records request, or that has none. Staff can sort a request as something else, or mark it as spam. */
+const stillRecords = (sharedOnly: boolean) => `EXISTS (SELECT 1 FROM requests q WHERE q.kind = 'records' AND q.spam_at IS NULL${sharedOnly ? ' AND q.board_only IS NULL' : ''} AND q.id =`;
 
 /** Writes one down. For one sent on the site, null when someone else already did, when it isn't a records request any more, or, with `sharedOnly`, when only the board sees it now. */
 export async function addRecords(db: Database, row: Columns, requestId: string | null, actor: string, now = new Date(), sharedOnly = false): Promise<number | null> {
@@ -236,7 +236,7 @@ export interface RecordsView {
 
 const SITE = `SELECT r.id, r.title, r.status, r.created_at, r.contact_name, r.where_text,
     (SELECT due_on FROM clocks WHERE request_id = r.id AND rule_id = 'records-request' ORDER BY id DESC LIMIT 1) AS due_on
-  FROM requests r WHERE r.kind = 'records'`;
+  FROM requests r WHERE r.kind = 'records' AND r.spam_at IS NULL`;
 
 /** What someone who can't open requests sent to only the board doesn't get. */
 const NOT_KEPT = ' AND r.board_only IS NULL';
