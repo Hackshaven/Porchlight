@@ -84,6 +84,36 @@ Two more colors are optional. `header` is the background of the site header and 
 - `pageBanner`: a strip along the bottom of the heading on the inner pages, cropped to 150 px (96 px on phones). It can be the same file as `homeBanner` with a different `focus`.
 - `footer`: art that rises into the footer, such as a skyline. Its bottom edge should be the `brand` color.
 
+### Light and dark
+
+`dark` is optional. With it, every page has a light and a dark version. A page follows the visitor's phone or computer, and a button in the header and the menus switches it:
+
+```json
+"dark": {
+  "colors": {
+    "brand": "#a9cbf0",
+    "onBrand": "#10233d",
+    "surface": "#101a28",
+    "raised": "#1a2738",
+    "ink": "#eef3f9",
+    "inkMuted": "#b0bfcf",
+    "accent": "#ff9d86",
+    "line": "#43546a",
+    "tint": "#1f3550",
+    "warmTint": "#463313",
+    "highlight": "#f7a823"
+  },
+  "art": { "art/same-hill.svg": "art/same-hill-dark.svg" }
+}
+```
+
+- `colors`: the same ten colors for a dark page, and `highlight` if you use it. Here `brand` is for headings and buttons on a dark background, so it's a light version of your color, and `onBrand` is the dark lettering on those buttons. `npm run pack` stops if text would be hard to read (under 4.5 to 1).
+- `art`: pictures that need another version on a dark page, such as one with dark lettering and no background of its own. Name the usual file, then the other one. Most pictures don't need it.
+
+The site header, the page headings and the footer look the same in both, because your banner and footer art is drawn for them. Printed pages are always light.
+
+A visitor's choice is kept for a year in a cookie in that browser (`__Host-look`), which holds the word `light` or `dark` and nothing else. Choosing what the device is already set to removes it, and pages follow the device again. The button loads the page again, so on a page with something to type it says that first.
+
 ## maintenance.json
 
 ```json

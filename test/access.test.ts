@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { deskUser, mayOpenDesk, staffEmail, staffList } from '../src/access.ts';
 import { handle } from '../src/index.ts';
 import { testDatabase } from './helpers/d1.ts';
+import { withoutSwitch } from './helpers/look.ts';
 
 const team = 'https://demo.cloudflareaccess.com';
 const aud = 'demo-audience-tag';
@@ -89,7 +90,7 @@ test('the desk shows a viewer requests without forms and refuses their posts', a
   assert.match(list, /Viewer test/);
   const page = await (await handle(new Request(`${site}/desk/r/Q-0001`, { headers }), env)).text();
   assert.match(page, /Read-only view/);
-  assert.doesNotMatch(page, /<form method="post"|<form class="stack" method="post"/);
+  assert.doesNotMatch(withoutSwitch(page), /<form method="post"|<form class="stack" method="post"/);
   const post = await handle(new Request(`${site}/desk/r/Q-0001`, { method: 'POST', headers: { ...headers, origin: site, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ action: 'note', text: 'x' }) }), env);
   assert.equal(post.status, 403);
 });

@@ -13,6 +13,22 @@
     "header": "#17345a",
     "highlight": "#f7a823"
   },
+  "dark": {
+    "colors": {
+      "brand": "#a9cbf0",
+      "onBrand": "#10233d",
+      "surface": "#101a28",
+      "raised": "#1a2738",
+      "ink": "#eef3f9",
+      "inkMuted": "#b0bfcf",
+      "accent": "#ff9d86",
+      "line": "#43546a",
+      "tint": "#1f3550",
+      "warmTint": "#463313",
+      "highlight": "#f7a823"
+    },
+    "art": { "art/same-hill.svg": "art/same-hill-dark.svg" }
+  },
   "fonts": {
     "display": "Sansita, Georgia, serif",
     "body": "'Atkinson Hyperlegible Next', system-ui, -apple-system, 'Segoe UI', sans-serif",

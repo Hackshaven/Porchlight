@@ -6,7 +6,8 @@
 // Both checkouts need `npm ci` first. Open report.html in the output folder. A changed
 // picture is something to look at, not a failure: the script fails only when a page
 // doesn't load, gets wider than the screen when it wasn't before, or has a barrier for
-// people with disabilities that axe can find (WCAG 2.2, levels A and AA).
+// people with disabilities that axe can find (WCAG 2.2, levels A and AA). Every page's
+// contrast is checked in the dark too, and a few pages are photographed that way.
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -18,26 +19,26 @@ import { chromium, type Browser, type Page } from 'playwright-core';
 /**
  * The pages to photograph. `signedIn` pages use the demo's made-up owner. `as` pages use the
  * desk as someone with less access: the manager, the review committee, or someone who only looks.
- * `status` is the answer to expect, if not 200.
+ * `status` is the answer to expect, if not 200. `dark` takes a second picture in the dark.
  */
-const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boolean; as?: 'requests' | 'manager' | 'review' | 'look'; status?: number }> = [
+const PAGES: Array<{ name: string; title: string; path: string; dark?: boolean; signedIn?: boolean; as?: 'requests' | 'manager' | 'review' | 'look'; status?: number }> = [
   // A set hour and a set sky, so two runs at different times of day are the same.
-  { name: 'home', title: 'Home', path: '/?weather=partly' },
+  { name: 'home', title: 'Home', path: '/?weather=partly', dark: true },
   { name: 'home-snow', title: 'Home on a snowy night in December', path: '/?weather=snow&time=night&day=12-24' },
   { name: 'home-storm', title: 'Home in a thunderstorm', path: '/?weather=storm' },
   { name: 'explorer', title: 'Who fixes this?', path: '/explorer' },
-  { name: 'explorer-part', title: 'Who fixes this? (gutters)', path: '/explorer?part=gutters' },
+  { name: 'explorer-part', title: 'Who fixes this? (gutters)', path: '/explorer?part=gutters', dark: true },
   { name: 'faq', title: 'Questions', path: '/faq' },
-  { name: 'menu', title: 'The menu, open', path: '/faq' },
+  { name: 'menu', title: 'The menu, open', path: '/faq', dark: true },
   { name: 'faq-search', title: 'Questions (search)', path: '/faq?q=fense' },
   { name: 'faq-tag', title: 'Questions with a tag', path: '/faq?tag=approval' },
-  { name: 'faq-answer', title: 'One answer', path: '/faq/can-i-put-up-a-fence-and-how-tall-can-it-be' },
+  { name: 'faq-answer', title: 'One answer', path: '/faq/can-i-put-up-a-fence-and-how-tall-can-it-be', dark: true },
   { name: 'faq-suggest', title: 'Suggest a question', path: '/faq/suggest?answer=solar-panels' },
   { name: 'paint', title: 'Paint colors', path: '/paint' },
-  { name: 'our-story', title: 'Our story', path: '/p/our-story' },
+  { name: 'our-story', title: 'Our story', path: '/p/our-story', dark: true },
   { name: 'map', title: 'Map', path: '/map' },
   { name: 'map-flood', title: 'Map with the flood zones on', path: '/map?layer=flood' },
-  { name: 'map-place', title: 'A place with an event on the map', path: '/map?at=the-green' },
+  { name: 'map-place', title: 'A place with an event on the map', path: '/map?at=the-green', dark: true },
   { name: 'map-home', title: 'A home on the map', path: '/map' },
   { name: 'map-walk', title: 'Walking on the map', path: '/map' },
   { name: 'map-measure', title: 'Measuring on the map', path: '/map' },
@@ -47,7 +48,7 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'library-page', title: 'A document page', path: '/library/declaration/2' },
   { name: 'calendar', title: "The residents' calendar", path: '/calendar' },
   { name: 'ask', title: 'Ask', path: '/ask' },
-  { name: 'request', title: 'Send a request', path: '/request' },
+  { name: 'request', title: 'Send a request', path: '/request', dark: true },
   { name: 'forms', title: 'Forms', path: '/forms' },
   { name: 'form-request', title: 'A request form', path: '/forms/exterior-change' },
   { name: 'form-repair', title: 'A repair request', path: '/forms/repair?part=gutters' },
@@ -59,12 +60,12 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'tracking', title: "A request, the resident's side", path: '/r/sample-link-for-request-A-0001' },
   { name: 'tracking-board', title: 'A request only the board sees, the resident\'s side', path: '/r/sample-link-for-request-C-0002' },
   { name: 'signin', title: 'Sign in', path: '/signin' },
-  { name: 'desk', title: "The staff desk's front page, for the board", path: '/desk' },
+  { name: 'desk', title: "The staff desk's front page, for the board", path: '/desk', dark: true },
   { name: 'desk-requests', title: 'Requests on the desk', path: '/desk/requests' },
   { name: 'desk-requests-spam', title: 'Requests marked as spam', path: '/desk/requests?show=spam' },
   { name: 'desk-requests-marked', title: 'Right after marking one as spam', path: '/desk/requests?marked=X-0001' },
   { name: 'desk-menu', title: 'The staff menu, open', path: '/desk/board/projects' },
-  { name: 'desk-request', title: 'A request on the desk', path: '/desk/r/A-0001' },
+  { name: 'desk-request', title: 'A request on the desk', path: '/desk/r/A-0001', dark: true },
   { name: 'desk-request-board', title: 'A request only the board sees', path: '/desk/r/C-0002' },
   { name: 'desk-request-spam', title: 'A request marked as spam', path: '/desk/r/X-0001' },
   { name: 'desk-request-suggested', title: 'What the AI suggests for a request', path: '/desk/r/Q-0002' },
@@ -89,12 +90,12 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'desk-map-list', title: 'The board\'s map as a list', path: '/desk/map/list' },
   { name: 'board-projects', title: 'Board projects', path: '/desk/board/projects' },
   { name: 'board-project', title: 'A board project', path: '/desk/board/projects/G-1' },
-  { name: 'board-calendar', title: 'Board calendar', path: '/desk/board/calendar' },
+  { name: 'board-calendar', title: 'Board calendar', path: '/desk/board/calendar', dark: true },
   { name: 'board-calendar-list', title: 'Board calendar as a list', path: '/desk/board/calendar?view=list' },
   { name: 'board-calendar-snow', title: 'Board calendar with snow days', path: '/desk/board/calendar?month=2026-03' },
   { name: 'board-snow-day', title: 'A snow day', path: '/desk/board/calendar/weather/2026-03-12' },
-  { name: 'board-climate', title: 'Climate', path: '/desk/board/climate' },
-  { name: 'board-contracts', title: 'Contracts', path: '/desk/board/contracts' },
+  { name: 'board-climate', title: 'Climate', path: '/desk/board/climate', dark: true },
+  { name: 'board-contracts', title: 'Contracts', path: '/desk/board/contracts', dark: true },
   { name: 'board-prices', title: 'Price history', path: '/desk/board/contracts/prices' },
   { name: 'board-contract', title: 'A contract', path: '/desk/board/contracts/4' },
   { name: 'board-contract-new', title: 'Add the contract that comes next', path: '/desk/board/contracts/new?after=1' },
@@ -116,13 +117,13 @@ const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boole
   { name: 'board-packet', title: 'An AI draft of a packet summary', path: '/desk/board/packets/2' },
   { name: 'board-packet-new', title: 'Summarize a packet', path: '/desk/board/packets/new?meeting=D-2' },
   { name: 'board-reports', title: "The manager's reports", path: '/desk/board/reports' },
-  { name: 'board-reports-money', title: 'Money by month', path: '/desk/board/reports/money' },
+  { name: 'board-reports-money', title: 'Money by month', path: '/desk/board/reports/money', dark: true },
   { name: 'board-reports-questions', title: 'Questions for the manager', path: '/desk/board/reports/questions' },
   { name: 'board-reports-financial', title: 'A financial report', path: '/desk/board/reports/5' },
   { name: 'board-reports-management', title: 'A management report', path: '/desk/board/reports/8' },
   { name: 'board-reports-add', title: 'Add a report', path: '/desk/board/reports/add' },
   { name: 'board-money', title: 'The budget', path: '/desk/board/money' },
-  { name: 'board-money-reserves', title: 'Reserves', path: '/desk/board/money/reserves' },
+  { name: 'board-money-reserves', title: 'Reserves', path: '/desk/board/money/reserves', dark: true },
   { name: 'board-money-fund', title: 'A reserve fund', path: '/desk/board/money/reserves/1' },
   { name: 'board-money-insurance', title: 'Insurance', path: '/desk/board/money/insurance' },
   { name: 'board-money-accounts', title: 'Accounts', path: '/desk/board/money/accounts' },
@@ -237,13 +238,19 @@ async function serve(dir: string, port: number): Promise<{ url: string; stop: ()
   throw new Error(`The demo in ${dir} didn't start.\n${log}`);
 }
 
-/** Runs axe on the open page, for the parts of WCAG 2.2 A and AA that a program can check. */
+/** Runs axe on the open page, for the parts of WCAG 2.2 A and AA that a program can check, then for contrast alone in the dark. */
 async function barriers(page: Page): Promise<string[]> {
   await page.evaluate(AXE);
-  return page.evaluate(async () => {
-    const { violations } = await (window as unknown as { axe: typeof axeCore }).axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] });
-    return violations.map((v) => `${v.help} (${v.id}), ${v.nodes.length} place(s), such as ${v.nodes[0].html.slice(0, 160)}`);
-  });
+  const found = (runOnly: string[]) =>
+    page.evaluate(async (only) => {
+      const { violations } = await (window as unknown as { axe: typeof axeCore }).axe.run(document, { runOnly: only });
+      return violations.map((v) => `${v.help} (${v.id}), ${v.nodes.length} place(s), such as ${v.nodes[0].html.slice(0, 160)}`);
+    }, runOnly);
+  const light = await found(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const dark = await found(['color-contrast']);
+  await page.emulateMedia({ colorScheme: 'light' });
+  return [...light, ...dark.map((b) => `In the dark: ${b}`)];
 }
 
 /** Every page at every size, keyed like "home-desktop". */
@@ -312,6 +319,11 @@ async function photograph(browser: Browser, url: string, check = false): Promise
       }
       await page.setViewportSize({ width: size.width, height: size.height });
       shots.set(`${p.name}-${size.name}`, shot);
+      if (p.dark) {
+        await page.emulateMedia({ colorScheme: 'dark' });
+        shots.set(`${p.name}-dark-${size.name}`, { ...shot, png: await page.screenshot({ fullPage: true, animations: 'disabled' }), tooWide: [], barriers: [] });
+        await page.emulateMedia({ colorScheme: 'light' });
+      }
     }
     await context.close();
   }));
@@ -394,7 +406,7 @@ try {
 
   const table = await (await browser.newContext()).newPage();
   for (const size of SIZES) {
-    for (const p of PAGES) {
+    for (const p of PAGES.flatMap((page) => (page.dark ? [page, { ...page, name: `${page.name}-dark`, title: `${page.title}, in the dark` }] : [page]))) {
       const key = `${p.name}-${size.name}`;
       const expected = p.status ?? 200;
       const [b, a] = [older.get(key), after.get(key)!];

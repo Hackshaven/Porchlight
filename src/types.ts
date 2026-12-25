@@ -177,6 +177,16 @@ export interface Theme {
     body: string;
     googleFontsCss?: string;
   };
+  /**
+   * The site in the dark. With it, pages follow the visitor's phone or computer, and a button switches.
+   * The header, the page headings and the footer stay as they are, since their art is drawn for them.
+   */
+  dark?: {
+    /** All ten colors again, for a dark page. `highlight` is optional here too. */
+    colors: Omit<Theme['colors'], 'header'>;
+    /** Pictures that need another version on a dark page, such as one with dark lettering and no background: its file, then the other's. */
+    art?: Record<string, string>;
+  };
   /** Optional artwork from the pack folder. */
   art?: {
     /** The full logo with the name, shown large at the top of the home page. Use a transparent background. */
@@ -705,6 +715,8 @@ export interface Pack {
   faq?: string;
   pages: Record<string, string>;
   law?: LawPack;
+  /** What this visitor chose, when they did. Never in a built pack: src/look.ts sets it for a request. */
+  look?: 'light' | 'dark';
   /** The Porchlight version this was built with, shown at the foot of the staff pages. */
   version?: string;
   /** Set when the pack has a library.json. The documents themselves live in the records database. */

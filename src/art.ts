@@ -41,6 +41,7 @@ export function artReferences(pack: Pick<Pack, 'theme' | 'community' | 'maintena
   const layers = art.homeBanner?.weather;
   for (const key of ['land', 'snow', 'lights'] as const) add(layers?.[key], `theme.art.homeBanner.weather.${key}`);
   for (const x of Array.isArray(layers?.extras) ? layers.extras : []) add(x?.file, 'theme.art.homeBanner.weather.extras');
+  for (const file of Object.values(pack.theme?.dark?.art || {})) add(file, 'theme.dark.art');
   add(pack.community?.assistant?.avatar, 'community.assistant.avatar');
   add(pack.timeline?.picture?.file, 'timeline.picture');
   add(pack.timeline?.panorama?.file, 'timeline.panorama');
