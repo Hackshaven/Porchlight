@@ -78,7 +78,8 @@ export async function answerQuestion(db: Database, store: FileStore | undefined,
   if (!(await isOpen())) return closed;
   const held = await questionFiles(db, [id]);
   const already = held.length;
-  if (!text && !chosen.length && !held.some((f) => !answer.reply || f.from_reply)) return [store ? 'Write an answer or choose a file.' : 'Write an answer.'];
+  const empty = [store ? 'Write an answer or choose a file.' : 'Write an answer.'];
+  if (!text && !chosen.length && !held.some((f) => !answer.reply || f.from_reply)) return empty;
   const full = [`A question can hold up to ${FILES_PER_QUESTION} files. Remove one first.`];
   if (already + chosen.length > FILES_PER_QUESTION) return full;
   const { files, problems } = chosen.length ? await prepareFiles(chosen) : { files: [] as PreparedFile[], problems: [] };
@@ -94,7 +95,8 @@ export async function answerQuestion(db: Database, store: FileStore | undefined,
       rows.push({ id: fileId, name: tidyName(chosen[i].name || '', f.kind), kind: f.kind, type: f.contentType, bytes: f.bytes.length, sha256: f.sha256 });
     }
     // The room is counted again as the rows go in: someone else may have added files meanwhile.
-    // Either all of them go in or none, and the answer is saved only if they did.
+    // Either all of them go in or none, and the answer is saved only if they did. One with no words
+    // needs a file that is still there: the only one may have been taken away meanwhile.
     const [added, saved] = await db.batch<{ id: string }>([
       db.prepare(`INSERT INTO board_question_files (id, question_id, name, kind, content_type, bytes, sha256, created_at, created_by, from_reply)
         SELECT value ->> 'id', ?, value ->> 'name', value ->> 'kind', value ->> 'type', value ->> 'bytes', value ->> 'sha256', ?, ?, ? FROM json_each(?)
@@ -103,8 +105,9 @@ export async function answerQuestion(db: Database, store: FileStore | undefined,
         .bind(id, at, actor, answer.reply ? 1 : 0, JSON.stringify(rows), id, rows.length, FILES_PER_QUESTION, id),
       // A reply leaves `updated_at` alone: that says when the board last went through its questions.
       db.prepare(`UPDATE board_questions SET ${answer.reply ? 'reply_done = NOT ?, reply = ?, reply_at = ?, reply_by = ?' : "status = CASE WHEN ? THEN status ELSE 'answered' END, answer = ?, updated_at = ?, updated_by = ?"}
-        WHERE id = ? AND ${takes} AND (? = 0 OR EXISTS (SELECT 1 FROM board_question_files WHERE id = ?)) RETURNING id`)
-        .bind(answer.waiting ? 1 : 0, text || null, at, actor, id, rows.length, rows[0]?.id ?? ''),
+        WHERE id = ? AND ${takes} AND (? = 0 OR EXISTS (SELECT 1 FROM board_question_files WHERE id = ?))
+          AND (? <> '' OR EXISTS (SELECT 1 FROM board_question_files WHERE question_id = ? AND removed_at IS NULL${answer.reply ? ' AND from_reply' : ''})) RETURNING id`)
+        .bind(answer.waiting ? 1 : 0, text || null, at, actor, id, rows.length, rows[0]?.id ?? '', text, id),
     ]);
     if (added.results.length === rows.length && saved.results.length) return [];
   } catch (err) {
@@ -113,7 +116,8 @@ export async function answerQuestion(db: Database, store: FileStore | undefined,
   }
   await undo();
   // The board may have settled it while the files were on their way.
-  return (await isOpen()) ? full : closed;
+  if (!(await isOpen())) return closed;
+  return rows.length ? full : empty;
 }
 
 const logRemoval = (db: Database, key: string, actor: string, at: string) =>
@@ -122,7 +126,7 @@ const logRemoval = (db: Database, key: string, actor: string, at: string) =>
 /** A reply that was only files isn't one any more when the last of them goes. */
 const unanswer = (db: Database, questionId: number) =>
   db.prepare(`UPDATE board_questions SET reply_done = 0 WHERE id = ? AND reply_done AND COALESCE(reply, '') = ''
-    AND NOT EXISTS (SELECT 1 FROM board_question_files WHERE question_id = ? AND from_reply AND removed_at IS NULL) RETURNING id`).bind(questionId, questionId);
+    AND NOT EXISTS (SELECT 1 FROM board_question_files WHERE question_id = ? AND from_reply AND removed_at IS NULL)`).bind(questionId, questionId);
 
 /**
  * Removes a file and its stored copy. The copy goes first: if either step fails the file stays on the
@@ -146,12 +150,12 @@ export async function removeQuestionFile(db: Database, store: FileStore, questio
 /**
  * The same for the manager, who can take away only what they sent, and only while the question is still
  * out. The board may be settling it at that moment, so here the page lets go of the file first, in one
- * step with that check, and takes it back if the stored copy can't be deleted. False when the file
- * wasn't theirs to take away.
+ * step with that check. If the stored copy can't be deleted the file comes back, and a reply that was
+ * only files waits until the manager sends it again. False when the file wasn't theirs to take away.
  */
 export async function removeReplyFile(db: Database, store: FileStore, questionId: number, fileId: string, actor: string, now = new Date()): Promise<boolean> {
   const at = stamp(now);
-  const [gone, emptied] = await db.batch<{ id: string | number }>([
+  const [gone] = await db.batch<{ id: string }>([
     db.prepare(`UPDATE board_question_files SET removed_at = ?, removed_by = ? WHERE id = ? AND question_id = ? AND from_reply AND removed_at IS NULL
       AND EXISTS (SELECT 1 FROM board_questions WHERE id = ? AND ${OUT}) RETURNING id`).bind(at, actor, fileId, questionId, questionId),
     unanswer(db, questionId),
@@ -162,10 +166,7 @@ export async function removeReplyFile(db: Database, store: FileStore, questionId
   try {
     await store.delete(key);
   } catch (err) {
-    await db.batch([
-      db.prepare('UPDATE board_question_files SET removed_at = NULL, removed_by = NULL WHERE id = ? AND removed_at = ?').bind(fileId, at),
-      db.prepare(`UPDATE board_questions SET reply_done = 1 WHERE id = ? AND ? AND ${OUT}`).bind(questionId, emptied.results.length),
-    ]);
+    await db.prepare('UPDATE board_question_files SET removed_at = NULL, removed_by = NULL WHERE id = ?').bind(fileId).run();
     throw err;
   }
   await logRemoval(db, key, actor, at).run();

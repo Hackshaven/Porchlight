@@ -213,14 +213,24 @@ test('taking a file away and settling the question at the same moment never lose
   assert.deepEqual([(await s.row(id)).status, (await s.row(id)).reply_done, s.FILES.items.size], ['asked', 0, 0]);
   assert.equal(await removeReplyFile(s.db, s.FILES, id, f.id, MANAGER), true, 'pressed twice, it has gone');
 
-  // The copy can't be deleted: the file and the answer are as they were.
+  // The copy can't be deleted: the file comes back, and the board can't settle on it until it's sent again.
   await send();
   [f] = await questionFiles(s.db, [id]);
   const broken: FileStore = { ...s.FILES, delete: async () => { throw new Error('storage is down'); } };
   await assert.rejects(removeReplyFile(s.db, broken, id, f.id, MANAGER), /storage is down/);
-  assert.deepEqual([(await questionFiles(s.db, [id])).map((x) => x.id), (await s.row(id)).reply_done, s.FILES.items.size], [[f.id], 1, 1]);
+  assert.deepEqual([(await questionFiles(s.db, [id])).map((x) => x.id), (await s.row(id)).reply_done, s.FILES.items.size], [[f.id], 0, 1]);
+
+  // The only file goes while the same answer is being sent again without words: nothing is left to send.
+  const crossed = { ...s.db, prepare: s.db.prepare.bind(s.db), batch: async (...args: Parameters<typeof s.db.batch>) => {
+    await removeReplyFile(s.db, s.FILES, id, f.id, MANAGER);
+    return s.db.batch(...args);
+  } } as typeof s.db;
+  assert.deepEqual(await answerQuestion(crossed, s.FILES, id, { text: '', files: [], waiting: false, reply: true }, MANAGER), ['Write an answer or choose a file.']);
+  assert.equal((await s.row(id)).reply_done, 0);
 
   // Settled first: the file stays.
+  await send();
+  [f] = await questionFiles(s.db, [id]);
   await s.board.post(QUESTIONS, { 'form-action': 'settle', id: String(id) });
   assert.equal(await removeReplyFile(s.db, s.FILES, id, f.id, MANAGER), false);
   assert.deepEqual([(await s.row(id)).status, s.FILES.items.size], ['answered', 1]);
@@ -233,6 +243,16 @@ test('what the board wrote down stays in sight while it decides on a reply', asy
   await s.manager.post(ASKED, { 'form-action': 'answer', id: String(id), answer: 'Here is the second.' });
   assert.match(await s.board.text(QUESTIONS), /The manager answered \(1\)[\s\S]*Here is the second[\s\S]*The board wrote down:[\s\S]*The first came by email[\s\S]*That settles it/);
   assert.doesNotMatch(await s.manager.text(ASKED), /came by email\./);
+});
+
+test('settled questions show the last one settled first', async () => {
+  const s = site();
+  for (const [text, on, settled] of [['Asked first, settled last.', '2026-01-02', '2026-01-20'], ['Asked last, settled first.', '2026-01-09', '2026-01-10']]) {
+    const id = await s.ask(text, on);
+    await answerQuestion(s.db, s.FILES, id, { text: 'Done.', files: [], waiting: false }, BOARD, new Date(`${settled}T12:00:00Z`));
+  }
+  const page = await s.manager.text(ASKED);
+  assert.ok(page.indexOf('settled last') < page.indexOf('settled first'));
 });
 
 test('only a role that opens neither the board room nor the contracts answers as the manager', async () => {

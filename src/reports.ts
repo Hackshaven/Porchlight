@@ -194,11 +194,12 @@ export async function listQuestions(db: Database): Promise<QuestionRow[]> {
 /** Settled questions the manager's page keeps, the last ones settled first. */
 const MOST_SETTLED = 50;
 
-/** The questions the board has sent, longest waiting first. Ones it only drafted or left out aren't here. */
+/** The questions the board has sent: open ones by when they were asked, settled ones by when they were settled, oldest first. Ones it only drafted or left out aren't here. */
 export async function sentQuestions(db: Database): Promise<SentQuestion[]> {
   return (await db
     .prepare(`SELECT id, text, status, asked_on, reply, reply_at, reply_by, reply_done FROM board_questions WHERE asked_on IS NOT NULL
-      AND (status = 'asked' OR id IN (SELECT id FROM board_questions WHERE status = 'answered' AND asked_on IS NOT NULL ORDER BY updated_at DESC, id DESC LIMIT ?)) ORDER BY asked_on, id`)
+      AND (status = 'asked' OR id IN (SELECT id FROM board_questions WHERE status = 'answered' AND asked_on IS NOT NULL ORDER BY updated_at DESC, id DESC LIMIT ?))
+      ORDER BY CASE status WHEN 'answered' THEN updated_at ELSE asked_on END, id`)
     .bind(MOST_SETTLED)
     .all<SentQuestion>()).results;
 }
