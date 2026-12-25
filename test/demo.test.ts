@@ -78,6 +78,10 @@ function visitor(env: WorkerEnv) {
   return { go, jar };
 }
 
+test('no migration ends in a comment, which a Durable Object refuses to run', () => {
+  build.migrations.forEach((sql, i) => assert.match(sql, /;\s*$/, `migration ${i + 1}`));
+});
+
 test('every page carries the demo bar, and looking around starts no private copy', async () => {
   const { env, copies } = setup();
   const v = visitor(env);

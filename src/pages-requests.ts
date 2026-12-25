@@ -263,11 +263,12 @@ export function trackingPage(pack: Pack, action: string, req: RequestRow, events
 <p>${statusBadge(req.status)}${req.board_only ? ` ${boardOnlyBadge}` : ''} · Sent ${e(stampText(pack, req.created_at))}</p>
 ${req.board_only === 'sender' ? "<p>As you asked, only the board sees this request. The manager can't.</p>" : ''}
 ${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}
+${req.spam_at ? `<p class="callout">This request was closed because it looked like spam. If that's a mistake, <a href="/request">send a new request</a> and mention ${e(req.id)}.</p>` : ''}
 ${extra}
 ${running.length ? `<section aria-labelledby="h-dl"><h2 id="h-dl" style="font-size:21px">Deadlines</h2>${clockList(pack, running)}</section>` : ''}
 <section aria-labelledby="h-what"><h2 id="h-what" style="font-size:21px">What you sent</h2>${requestBody(pack, req)}${files.sent}</section>
 <section aria-labelledby="h-hist"><h2 id="h-hist" style="font-size:21px">History</h2>${eventList(pack, events, false, files.forEvent, req.board_only === 'sender')}</section>
-${req.spam_at ? `<p>This request was closed because it looked like spam. If that's a mistake, <a href="/request">send a new request</a> and mention ${e(req.id)}.</p>` : req.status === 'closed' ? '<p>This request is closed. To follow up, send a new request.</p>' : `<section aria-labelledby="h-add"><h2 id="h-add" style="font-size:21px">Add details</h2>
+${req.spam_at ? '' : req.status === 'closed' ? '<p>This request is closed. To follow up, send a new request.</p>' : `<section aria-labelledby="h-add"><h2 id="h-add" style="font-size:21px">Add details</h2>
 ${problemsBox(attach.problems || [])}
 <form class="stack" method="post" action="${e(action)}"${up ? ' enctype="multipart/form-data"' : ''}><div><label for="msg">Message to the board${req.board_only ? '' : ' and manager'}${up ? ' <span class="hint">Optional when you add files.</span>' : ''}</label><textarea id="msg" name="message" maxlength="5000"${up ? '' : ' required'}></textarea></div>${up || attach.filesOff ? fileField(undefined, undefined, attach.filesOff) : ''}<div><button class="btn" type="submit">Add to my request</button></div></form></section>`}
 <p style="margin-top:32px"><small>${action.startsWith('/me/') ? 'Only you can see this page while signed in. Anyone with the request\'s private link can see it too.' : 'This page is private to whoever has its link.'}</small></p>`);
@@ -558,12 +559,12 @@ ${requester ? `<dt>Signed in</dt><dd>${can(access, 'people') ? `<a href="/desk/p
 ${canAct ? `<form method="post" action="/desk/r/${e(req.id)}" class="inline-form" style="margin-top:16px"><input type="hidden" name="action" value="status"><label for="status" class="sr">Status</label><select id="status" name="status">${statusOptions}</select><button class="btn outline" type="submit">Set status</button></form>` : ''}
 ${canAct && req.status !== 'closed' ? `<details><summary>Change how it's sorted</summary><p class="hint">The sender sees what it's about on their page. The number stays the same.</p>${sortForm(pack, req, { kind: req.kind, urgency: req.urgency, part: req.part_id || '' }, 'sort')}</details>` : ''}
 </section>
-${audienceCard(req, canAct, access)}
+${canAct ? spamCard(req, clocks, access) : ''}
+${req.spam_at && !req.board_only ? '' : audienceCard(req, canAct, access)}
 <section class="card" aria-labelledby="h-clocks"><h2 id="h-clocks" style="font-size:21px">Deadlines</h2>${clockList(pack, clocks) || '<p>No deadlines running.</p>'}
 ${canStart ? `<form method="post" action="/desk/r/${e(req.id)}"><input type="hidden" name="action" value="start-clock"><p>When the application has everything the guidelines ask for, mark it complete. That starts the ${pack.community.clocks!.architecturalDecisionDays}-day decision clock.</p><button class="btn" type="submit">Application is complete</button></form>` : ''}
 ${stopButtons}</section>
 ${onMap && !can(access, 'map') ? spotCard(onMap) : onMap ? mapCard(pack, req, onMap, fileRows, requester?.homes || [], canAct && can(access, 'map', 'change')) : ''}
-${canAct ? spamCard(req, clocks, access) : ''}
 ${emailList(pack, emails)}
 <p><small>Signed in as ${e(staff)}.${mayMark ? ' Every action is logged.' : ''}</small></p>
 </aside></div>`);
