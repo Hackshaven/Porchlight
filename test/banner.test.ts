@@ -72,11 +72,19 @@ test('the first station with a good reading counts, and trouble shows none', asy
   const logged: unknown[] = [];
   const ask = (fetcher: Fetcher, q = p) => weatherNow(q, { now: NOW, fetcher, log: (d) => void logged.push(d) });
   const asked: string[] = [];
-  const answer: Fetcher = async (url) => (asked.push(url), Response.json(station()));
+  const list = (...of: unknown[]) => Response.json({ features: of });
+  const answer: Fetcher = async (url) => (asked.push(url), list(station()));
   assert.equal((await ask(answer))?.station, 'First');
-  assert.deepEqual(asked, ['https://api.weather.gov/stations/KAAA/observations/latest', 'https://api.weather.gov/stations/KBBB/observations/latest']);
-  assert.equal((await ask(async (url) => (url.includes('KAAA') ? new Response('gone', { status: 404 }) : Response.json(station()))))?.station, 'Second');
+  assert.deepEqual(asked, ['https://api.weather.gov/stations/KAAA/observations?limit=6', 'https://api.weather.gov/stations/KBBB/observations?limit=6']);
+  assert.equal((await ask(async (url) => (url.includes('KAAA') ? new Response('gone', { status: 404 }) : list(station()))))?.station, 'Second');
   assert.deepEqual(logged, [{ event: 'weather-now', step: 'failed', reason: 'answered 404' }]);
+  // The newest reading comes in without its report and its sky, and is filled in later.
+  const holes = station({ cloudLayers: [], rawMessage: '' });
+  const [half, hours] = [station({ timestamp: '2027-01-05T18:25:00Z', temperature: C(1) }), station({ timestamp: '2027-01-05T17:40:00Z' })];
+  assert.deepEqual((({ at, station: name, tempF }) => [at, name, tempF])((await ask(async () => list(holes, half, hours)))!), ['2027-01-05T18:25:00.000Z', 'First', 34]);
+  assert.equal((await ask(async (url) => list(holes, url.includes('KAAA') ? hours : half)))?.station, 'Second', 'a newer one from the next station');
+  assert.equal((await ask(async (url) => (url.includes('KAAA') ? list(holes, hours) : list(holes))))?.station, 'First', 'an older one is better than none');
+  assert.equal(await ask(async () => list(holes, null, station({ timestamp: '2027-01-05T16:40:00Z' }))), null);
   assert.equal(await ask(async () => { throw new Error('timed out'); }), null);
   assert.equal(await ask(answer, { ...p, weather: { at: [39, -103] } } as Pack), null, 'a pack without stations');
   assert.equal(asked.length, 2);

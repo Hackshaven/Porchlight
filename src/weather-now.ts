@@ -33,6 +33,10 @@ export interface Sky {
 
 /** A reading older than this isn't shown. Stations report every 20 to 60 minutes, and a report can take an hour to come through. */
 const TOO_OLD = 2 * 3_600_000;
+/** A station whose reading is newer than this doesn't need the next one to cover for it. */
+const FRESH = 3_600_000;
+/** How many of a station's readings to look through. The newest often comes with holes, and is filled in later. */
+const LAST_FEW = 6;
 /** Sustained wind and gusts, in miles an hour, that count as windy, and the heat that counts as hot. */
 const WINDY = 20;
 const GUSTY = 30;
@@ -95,7 +99,7 @@ export function readReport(raw: string): Record<string, unknown> {
   return found;
 }
 
-/** One station's answer from api.weather.gov, or null when it's too old or says too little to draw. */
+/** One reading from api.weather.gov, or null when it's too old or says too little to draw. */
 export function readStation(data: unknown, station: string, now: Date): WeatherNow | null {
   const given = (data as { properties?: Record<string, unknown> } | null)?.properties;
   const at = Date.parse(String(given?.timestamp ?? ''));
@@ -141,11 +145,26 @@ export function readStation(data: unknown, station: string, now: Date): WeatherN
   };
 }
 
-/** The reading of the first station in the pack's list that has a good one. Null when none does, or the pack lists none. */
+/** The newest good reading in a station's last few, as api.weather.gov lists them, newest first. */
+export function newestReading(data: unknown, station: string, now: Date): WeatherNow | null {
+  const features = (data as { features?: unknown } | null)?.features;
+  for (const f of Array.isArray(features) ? features : []) {
+    const reading = readStation(f, station, now);
+    if (reading) return reading;
+  }
+  return null;
+}
+
+/**
+ * The reading of the first station in the pack's list that has a good one from the last hour, or else the
+ * newest there is. Null when no station has one, or the pack lists none.
+ */
 export async function weatherNow(pack: Pack, asking: Omit<Asking, 'event'>): Promise<WeatherNow | null> {
   const stations = pack.weather?.now ?? [];
-  const answers = await Promise.all(stations.map(async (s) => readStation(await askWeatherService(`/stations/${s.id}/observations/latest`, { ...asking, event: 'weather-now' }), s.name, asking.now)));
-  return answers.find(Boolean) ?? null;
+  // Not "/observations/latest": that one is kept as it was when it came in, before its holes were filled.
+  const answers = await Promise.all(stations.map(async (s) => newestReading(await askWeatherService(`/stations/${s.id}/observations?limit=${LAST_FEW}`, { ...asking, event: 'weather-now' }), s.name, asking.now)));
+  const good = answers.filter((r) => r !== null);
+  return good.find((r) => asking.now.getTime() - Date.parse(r.at) < FRESH) ?? good.sort((a, b) => b.at.localeCompare(a.at))[0] ?? null;
 }
 
 const FALLS = { rain: ['Light rain', 'Rain', 'Heavy rain'], snow: ['Light snow', 'Snow', 'Heavy snow'] } as const;
