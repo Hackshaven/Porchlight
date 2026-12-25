@@ -64,7 +64,10 @@ test('the management company opens the desk on its own part, and nothing there i
   for (const part of ['Coming up', 'What changed this week', 'Open projects']) assert.ok(!seen.includes(part), part);
   assert.match(cards(html).join('\n'), /financial reports? .*should be in by now/i);
   assert.match(main(html), /Add (?:it|them) here so the board can read (?:it|them)\./);
-  assert.doesNotMatch(main(html), /ask (?:the manager|for the rest)|Trying it out|contract|projects? comes?/i);
+  // The board's own words are in what it asked, which comes first.
+  const asks = /<section class="card asks"[\s\S]*?<\/section>/.exec(html)![0];
+  assert.ok(html.indexOf(asks) < html.indexOf('<ul class="needs">'));
+  assert.doesNotMatch(main(html).replace(asks, ''), /ask (?:the manager|for the rest)|Trying it out|contract|projects? comes?/i);
   // The next meeting has a draft packet: checking it is one card, and the meeting isn't another.
   assert.equal(cards(html).filter((t) => t.includes('Quarterly board meeting')).length, 1);
   s.db.exec('DELETE FROM board_packets');
@@ -200,7 +203,7 @@ test('a long list folds after six, and a short one shows whole', () => {
   const need = (i: number): Need => ({ tone: 'info', label: `Label ${i}`, title: `Thing ${i}`, text: '', href: '/desk/news', action: 'Open', when: day });
   const page = (n: number) =>
     deskHome(pack, { staff: BOARD, user: { ...user({}), access: EVERYTHING }, canAct: true, path: '/desk', thanks: false, today: day } as Parameters<typeof deskHome>[1], {
-      needs: Array.from({ length: n }, (_, i) => need(i + 1)), projects: [], upcoming: [], meeting: null, meetings: [], packets: [], reports: [], changes: [], requests: [],
+      needs: Array.from({ length: n }, (_, i) => need(i + 1)), projects: [], upcoming: [], meeting: null, meetings: [], packets: [], reports: [], changes: [], requests: [], questions: [],
     });
   assert.equal(h1(page(1)), '1 thing needs the board');
   assert.equal(cards(page(9)).length, 9);

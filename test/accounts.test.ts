@@ -286,7 +286,7 @@ test("the manager opens the packets, the reports and the money, and nothing of t
   await board.post('/desk/board/decisions', { decided_on: '2026-01-05', text: 'Ask two other companies for a price', result: 'Approved' });
   const words = async (sql: string) => (await s.db.prepare(sql).all<{ t: string }>()).results.map((r) => r.t).filter((t) => t && t.length > 5);
   const own = [
-    ...await words("SELECT title AS t FROM board_items WHERE kind = 'project'"), ...await words('SELECT text AS t FROM board_decisions'), ...await words('SELECT text AS t FROM board_questions'),
+    ...await words("SELECT title AS t FROM board_items WHERE kind = 'project'"), ...await words('SELECT text AS t FROM board_decisions'), ...await words('SELECT text AS t FROM board_questions WHERE asked_on IS NULL'), ...await words('SELECT answer AS t FROM board_questions'),
     ...await words('SELECT title AS t FROM board_filed'), ...await words('SELECT text AS t FROM feedback'), ...await words("SELECT json_extract(fields, '$.note') AS t FROM board_items WHERE kind = 'date'"),
   ];
   assert.ok(own.length > 15, `${own.length} things to look for`);

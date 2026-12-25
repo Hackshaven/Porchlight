@@ -124,9 +124,9 @@ export interface ReportsWaiting {
   next: Array<{ kind: ReportKind; period: string; due: string }>;
   /** The newest report, when it came in the last two weeks and nobody has gone through the questions since. */
   fresh?: { id: number; kind: ReportKind; period: string; as_of: string };
-  /** Questions ready to send, and ones sent with no answer yet. */
+  /** Questions ready to send, and ones the manager answered that nobody on the board has settled. */
   ready: number;
-  asked: number;
+  replied: number;
 }
 
 /** What the reports need from someone, without reading any report's figures: the front page asks on every visit. */
@@ -143,10 +143,10 @@ export async function reportsWaiting(db: Database, pack: Pack, day: string): Pro
     if (rows.length && months.late.length) late.push({ kind, late: months.late });
     next.push({ kind, ...months.next });
   }
-  const q = await db.prepare("SELECT SUM(status = 'kept') AS ready, SUM(status = 'asked') AS asked, MAX(updated_at) AS last FROM board_questions").first<{ ready: number | null; asked: number | null; last: string | null }>();
+  const q = await db.prepare("SELECT SUM(status = 'kept') AS ready, SUM(status = 'asked' AND reply_done) AS replied, MAX(updated_at) AS last FROM board_questions").first<{ ready: number | null; replied: number | null; last: string | null }>();
   const [newest] = rows;
   const isNew = newest && newest.created_at > (q?.last || '') && dayOf(timeZoneOf(pack), newest.created_at) >= dueDate(day, -14, 'calendar');
-  return { late, next, ...(isNew ? { fresh: newest } : {}), ready: q?.ready || 0, asked: q?.asked || 0 };
+  return { late, next, ...(isNew ? { fresh: newest } : {}), ready: q?.ready || 0, replied: q?.replied || 0 };
 }
 
 export const allFindings = (f: ReturnType<typeof reportFindings>): Finding[] => [...f.late, ...f.money, ...f.management];
@@ -164,7 +164,16 @@ export interface QuestionRow {
   asked_on: string | null;
   updated_at: string;
   updated_by: string;
+  /** What the manager wrote back, kept apart from `answer`, which is the board's own record. */
+  reply: string | null;
+  reply_at: string | null;
+  reply_by: string | null;
+  /** 1 once the manager says that's the whole answer. */
+  reply_done: number;
 }
+
+/** A question as the manager sees it: never the board's own record of the answer. */
+export type SentQuestion = Pick<QuestionRow, 'id' | 'text' | 'reply' | 'reply_at' | 'reply_by' | 'reply_done'> & { status: 'asked' | 'answered'; asked_on: string };
 
 export const QUESTION_MAX = 1500;
 const KEY_MAX = 200;
@@ -176,11 +185,27 @@ const MOST_CLOSED = 300;
 /** Every question still open, and the latest closed ones, oldest first. */
 export async function listQuestions(db: Database): Promise<QuestionRow[]> {
   return (await db
-    .prepare(`SELECT id, key, text, status, answer, asked_on, updated_at, updated_by FROM board_questions
+    .prepare(`SELECT id, key, text, status, answer, asked_on, updated_at, updated_by, reply, reply_at, reply_by, reply_done FROM board_questions
       WHERE status IN ('kept', 'asked') OR id IN (SELECT id FROM board_questions WHERE status IN ('answered', 'dropped') ORDER BY id DESC LIMIT ?) ORDER BY id`)
     .bind(MOST_CLOSED)
     .all<QuestionRow>()).results;
 }
+
+/** Settled questions the manager's page keeps, the last ones settled first. */
+const MOST_SETTLED = 50;
+
+/** The questions the board has sent: open ones by when they were asked, settled ones by when they were settled, oldest first. Ones it only drafted or left out aren't here. */
+export async function sentQuestions(db: Database): Promise<SentQuestion[]> {
+  return (await db
+    .prepare(`SELECT id, text, status, asked_on, reply, reply_at, reply_by, reply_done FROM board_questions WHERE asked_on IS NOT NULL
+      AND (status = 'asked' OR id IN (SELECT id FROM board_questions WHERE status = 'answered' AND asked_on IS NOT NULL ORDER BY updated_at DESC, id DESC LIMIT ?))
+      ORDER BY CASE status WHEN 'answered' THEN updated_at ELSE asked_on END, id`)
+    .bind(MOST_SETTLED)
+    .all<SentQuestion>()).results;
+}
+
+/** Whether a sent question waits on the manager: nothing has come, or the board needs the rest. */
+export const waitsOnManager = (q: Pick<SentQuestion, 'status' | 'reply_done'>): boolean => q.status === 'asked' && !q.reply_done;
 
 /** Findings with a draft question that nobody has ever kept or left out, however long ago. */
 export async function suggestedQuestions(db: Database, findings: Finding[]): Promise<Finding[]> {
@@ -210,8 +235,18 @@ export async function addQuestion(db: Database, text: string, actor: string, now
 /** Marks every kept question as asked on `day`, once a person has sent them. */
 export async function markAsked(db: Database, ids: number[], day: string, actor: string, now = new Date()): Promise<void> {
   if (!ids.length) return;
-  await db.prepare("UPDATE board_questions SET status = 'asked', asked_on = ?, updated_at = ?, updated_by = ? WHERE status = 'kept' AND id IN (SELECT value FROM json_each(?))")
+  await db.prepare("UPDATE board_questions SET status = 'asked', asked_on = ?, reply_done = 0, updated_at = ?, updated_by = ? WHERE status = 'kept' AND id IN (SELECT value FROM json_each(?))")
     .bind(day, stamp(now), actor, JSON.stringify(ids)).run();
+}
+
+/** The board's word on what the manager wrote back: it settles the question, or the board still needs the rest. */
+export async function settleReply(db: Database, id: number, settled: boolean, actor: string, now = new Date()): Promise<void> {
+  await db
+    .prepare(settled
+      ? "UPDATE board_questions SET status = 'answered', updated_at = ?, updated_by = ? WHERE id = ? AND status = 'asked' AND reply_done"
+      : "UPDATE board_questions SET status = 'asked', reply_done = 0, updated_at = ?, updated_by = ? WHERE id = ? AND status IN ('asked', 'answered') AND reply_at IS NOT NULL")
+    .bind(stamp(now), actor, id)
+    .run();
 }
 
 /** Changes a question's wording, or moves it back to the list or off it. Answers are in question-files.ts. */

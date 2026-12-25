@@ -18,7 +18,7 @@ export const AREAS = {
   map: { name: "The board's map", about: 'Pins, fence conditions and where requests are. Change: add and move them.' },
   board: { name: 'Board room', about: "The board's own work: projects, calendar, decisions, minutes, records and filed email. Change: edit them. Each person has an inbox of their own there." },
   meetings: { name: 'Meetings and packets', about: "When the board meets, and each meeting's packet on one page. Change: add a packet and check its summary." },
-  reports: { name: "The manager's reports", about: 'The monthly financial and management reports. Change: add them.' },
+  reports: { name: "The manager's reports", about: 'The monthly financial and management reports, and the questions the board has sent the manager. Change: add reports, and answer the questions.' },
   money: { name: 'Money', about: 'Budget, reserves, insurance and bank accounts. Change: keep them up to date.' },
   contracts: { name: 'Contracts and questions for the manager', about: "What vendors charge, the manager included, what stands out in the reports, and what the board hasn't asked yet. The manager's role leaves this closed." },
   accounts: { name: 'Accounts and roles', about: 'Who gets in and what they can do.' },
@@ -150,6 +150,13 @@ export function accessWords(access: Access, on: Area[] = AREA_IDS): string {
   const extra = open.filter((a) => YES_NO.includes(a));
   return [change.length || extra.length ? `${list([...change, ...extra])}.` : '', look.length ? `Can look at ${list(look)}.` : ''].filter(Boolean).join(' ');
 }
+
+/**
+ * Whether someone answers the board's questions as the manager: they can change the reports, and open
+ * neither the board room nor the board's own list of questions. Anyone else who opens the manager's
+ * page only reads it.
+ */
+export const answersBoard = (user: DeskUser): boolean => opens(user, 'reports', 'change') && !opens(user, 'board') && !opens(user, 'contracts');
 
 /**
  * Takes the links to pages this person can't open off a page, so nobody is sent to a closed door. A

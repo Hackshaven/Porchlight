@@ -147,6 +147,7 @@ const PAGES: Array<{ name: string; title: string; path: string; dark?: boolean; 
   { name: 'manager-meetings', title: 'Meetings, for the management company', path: '/desk/board/meetings', as: 'manager' },
   { name: 'manager-meeting', title: 'A meeting, for the management company', path: '/desk/board/meeting/next', as: 'manager' },
   { name: 'manager-reports', title: 'Reports, for the management company', path: '/desk/board/reports', as: 'manager' },
+  { name: 'manager-asked', title: 'Questions from the board, for the management company', path: '/desk/board/reports/asked', as: 'manager' },
   { name: 'manager-money', title: 'The budget, for the management company', path: '/desk/board/money', as: 'manager' },
   { name: 'review-only', title: 'The desk for the review committee', path: '/desk/reviews', as: 'review' },
   { name: 'look-only', title: "The staff desk's front page, for someone who can only look", path: '/desk', as: 'look' },
