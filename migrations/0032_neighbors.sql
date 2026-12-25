@@ -16,6 +16,7 @@ CREATE TABLE neighbor_cards (
   off TEXT NOT NULL DEFAULT '[]',       -- JSON: the lines they keep to themselves, such as ["pets"]
   shared_at TEXT,                       -- set while neighbors can see it
   note TEXT NOT NULL DEFAULT '',        -- what someone checking reports took down, until its owner has read it
+  unlinked_at TEXT,                     -- when they were first seen without a home here. It goes a year later.
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -82,7 +83,8 @@ CREATE TABLE neighbor_reports (
 -- Words people typed for "Things you enjoy", once someone checking has decided about them: offered to
 -- everyone, left on the card, or turned away.
 CREATE TABLE neighbor_words (
-  word TEXT PRIMARY KEY COLLATE NOCASE,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  word TEXT NOT NULL UNIQUE COLLATE NOCASE,
   state TEXT NOT NULL CHECK (state IN ('listed', 'left', 'blocked')),
   at TEXT NOT NULL,
   by TEXT NOT NULL
@@ -97,6 +99,7 @@ CREATE TABLE neighbor_stops (
 );
 
 -- Emails about messages and reports, to cap how many go out in an hour. No addresses and no words.
+-- Each has its row before it's sent, so two at once can't both take the last place.
 CREATE TABLE neighbor_mail (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at TEXT NOT NULL,

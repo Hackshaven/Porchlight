@@ -212,7 +212,8 @@ export function cardProblems(card: CardText, blocked: string[]): Partial<Record<
     const why = card[k] && stops(card[k], blocked);
     if (why) found[k] = why;
   }
-  const word = card.likes.map((l) => (ENJOY.includes(l) || MORE.includes(l) ? '' : stops(l, blocked))).find(Boolean);
+  // The words the app offers too: someone checking reports can turn any of them away.
+  const word = card.likes.map((l) => stops(l, blocked)).find(Boolean);
   if (word) found.likes = word;
   return found;
 }
@@ -374,12 +375,18 @@ export async function unreadFor(db: Database, me: string): Promise<number> {
   return (await db.prepare(`SELECT COALESCE(SUM(${UNREAD}), 0) AS n FROM neighbor_talks t WHERE t.a_id = ?1 OR t.b_id = ?1`).bind(me).first<{ n: number }>())?.n ?? 0;
 }
 
-/** One of this person's conversations, or none. */
-export async function talkFor(db: Database, me: string, id: number): Promise<{ talk: Talk; messages: Message[] } | null> {
+/** How many messages one page of a conversation has. */
+export const TALK_PAGE = 200;
+
+/** One of this person's conversations, or none: its newest messages, or the ones before a message. `earlier` is whether there are more. */
+export async function talkFor(db: Database, me: string, id: number, before = 0): Promise<{ talk: Talk; messages: Message[]; earlier: boolean } | null> {
   const talk = await db.prepare('SELECT * FROM neighbor_talks WHERE id = ? AND (a_id = ? OR b_id = ?)').bind(id, me, me).first<Talk>();
   if (!talk) return null;
-  const { results } = await db.prepare('SELECT id, from_id, about, body, at FROM neighbor_messages WHERE talk_id = ? ORDER BY id DESC LIMIT 200').bind(id).all<Message>();
-  return { talk, messages: results.reverse() };
+  const { results } = await db
+    .prepare('SELECT id, from_id, about, body, at FROM neighbor_messages WHERE talk_id = ?1 AND (?2 = 0 OR id < ?2) ORDER BY id DESC LIMIT ?3')
+    .bind(id, before, TALK_PAGE + 1)
+    .all<Message>();
+  return { talk, messages: results.slice(0, TALK_PAGE).reverse(), earlier: results.length > TALK_PAGE };
 }
 
 const pair = (a: string, b: string): [string, string] => (a < b ? [a, b] : [b, a]);
@@ -432,14 +439,14 @@ export interface NewReport {
   about: Face;
 }
 
-/** The parts of a card someone can report, each with the words on it now. */
+/** The parts of a card someone can report. Each carries its words, so a report never lands on what took their place. */
 export function reportable(f: Face): Array<{ value: string; field: Line | ''; text: string; label: string }> {
   return [
     { value: 'card', field: '' as const, text: cardAsText(f), label: 'The whole card' },
-    ...(f.ask ? [{ value: 'ask', field: 'ask' as const, text: f.ask, label: LINE_NAMES.ask }] : []),
-    ...f.likes.map((l, i) => ({ value: `likes-${i}`, field: 'likes' as const, text: l, label: capital(l) })),
-    ...(f.pets ? [{ value: 'pets', field: 'pets' as const, text: f.pets, label: LINE_NAMES.pets }] : []),
-    ...(f.langs ? [{ value: 'langs', field: 'langs' as const, text: f.langs, label: LINE_NAMES.langs }] : []),
+    ...(f.ask ? [{ value: `ask:${f.ask}`, field: 'ask' as const, text: f.ask, label: LINE_NAMES.ask }] : []),
+    ...f.likes.map((l) => ({ value: `likes:${l}`, field: 'likes' as const, text: l, label: capital(l) })),
+    ...(f.pets ? [{ value: `pets:${f.pets}`, field: 'pets' as const, text: f.pets, label: LINE_NAMES.pets }] : []),
+    ...(f.langs ? [{ value: `langs:${f.langs}`, field: 'langs' as const, text: f.langs, label: LINE_NAMES.langs }] : []),
   ];
 }
 
@@ -494,21 +501,24 @@ export async function report(db: Database, me: string, r: NewReport, now: Date):
 // ---- For whoever checks reports
 
 export interface Case {
-  /** One of the reports about this. Settling it settles them all. */
+  /** The first of the reports about this. Settling it settles them all. */
   id: number;
+  reports: number[];
   kind: ReportKind;
   ref: number;
   field: Line | '';
   text: string;
-  person_id: string;
-  name: string;
+  /** Whose words were reported. In a conversation it can be both people, each by the other. */
+  about: Array<{ person: string; name: string }>;
   at: string;
   /** What each neighbor said was wrong. */
   whys: string[];
   hidden: boolean;
 }
 
-interface ReportRow extends Omit<Case, 'whys' | 'hidden'> {
+interface ReportRow extends Omit<Case, 'whys' | 'hidden' | 'reports' | 'about'> {
+  person_id: string;
+  name: string;
   why: string;
   hides: number;
 }
@@ -523,21 +533,28 @@ export async function openCases(db: Database): Promise<Case[]> {
     const key = JSON.stringify([r.kind, r.ref, r.field, r.kind === 'talk' ? '' : r.text.toLowerCase()]);
     const was = cases.get(key);
     if (was) {
+      was.reports.push(r.id);
       was.whys.push(r.why);
+      if (!was.about.some((p) => p.person === r.person_id)) was.about.push({ person: r.person_id, name: r.name });
       was.hidden ||= r.hides === 1;
       if (r.kind === 'talk') was.text = r.text;
-    } else cases.set(key, { id: r.id, kind: r.kind, ref: r.ref, field: r.field, text: r.text, person_id: r.person_id, name: r.name, at: r.at, whys: [r.why], hidden: r.hides === 1 });
+    } else cases.set(key, { id: r.id, reports: [r.id], kind: r.kind, ref: r.ref, field: r.field, text: r.text, about: [{ person: r.person_id, name: r.name }], at: r.at, whys: [r.why], hidden: r.hides === 1 });
   }
   return [...cases.values()];
 }
 
 /** How many things wait to be looked at, for the staff menu. */
-export async function casesWaiting(db: Database): Promise<number> {
-  return (await db.prepare("SELECT COUNT(*) AS n FROM (SELECT DISTINCT kind, ref, field, CASE WHEN kind = 'talk' THEN '' ELSE lower(text) END FROM neighbor_reports WHERE settled_at IS NULL)").first<{ n: number }>())?.n ?? 0;
-}
+export const casesWaiting = async (db: Database): Promise<number> => (await openCases(db)).length;
 
-const audit = (db: Database, by: { actor: string; at: string }, action: string, target: string): Statement =>
-  db.prepare('INSERT INTO audit_log (at, actor, action, target) VALUES (?, ?, ?, ?)').bind(by.at, by.actor, `neighbors:${action}`, target);
+/** A condition for a statement that should run only if this decision was the one that settled the reports. */
+interface If {
+  sql: string;
+  values: unknown[];
+}
+const ALWAYS: If = { sql: '1 = 1', values: [] };
+
+const audit = (db: Database, by: { actor: string; at: string }, action: string, target: string, only = ALWAYS): Statement =>
+  db.prepare(`INSERT INTO audit_log (at, actor, action, target) SELECT ?, ?, ?, ? WHERE ${only.sql}`).bind(by.at, by.actor, `neighbors:${action}`, target, ...only.values);
 
 /** What their owner reads about something that came down. It says what and why, and never who reported it. */
 function noteFor(c: Case): string {
@@ -549,16 +566,19 @@ function noteFor(c: Case): string {
 }
 
 /** Adds to what someone will read, since two things can come down before they look. */
-const leaveNote = (db: Database, person: string, note: string): Statement =>
-  db.prepare("UPDATE neighbor_cards SET note = CASE WHEN note = '' THEN ?1 WHEN instr(note, ?1) THEN note ELSE note || char(10) || ?1 END WHERE person_id = ?2").bind(note, person);
+const leaveNote = (db: Database, person: string, note: string, only = ALWAYS): Statement =>
+  db.prepare(`UPDATE neighbor_cards SET note = CASE WHEN note = '' THEN ?1 WHEN instr(note, ?1) THEN note ELSE note || char(10) || ?1 END WHERE person_id = ?2 AND ${only.sql}`).bind(note, person, ...only.values);
 
 /** Takes a word off one card, or off every card that has it, with a note to each owner. */
-async function takeWordOff(db: Database, word: string, only: string | null, note: string): Promise<{ work: Statement[]; people: string[] }> {
+async function takeWordOff(db: Database, word: string, card: string | null, note: string, only = ALWAYS): Promise<{ work: Statement[]; people: string[] }> {
   const { results } = await db.prepare("SELECT * FROM neighbor_cards WHERE likes <> '[]'").all<CardRow>();
-  const cards = results.map(toCard).filter((c) => (!only || c.person_id === only) && c.likes.some((l) => sameWord(l, word)));
+  const cards = results.map(toCard).filter((c) => (!card || c.person_id === card) && c.likes.some((l) => sameWord(l, word)));
   return {
     people: cards.map((c) => c.person_id),
-    work: cards.flatMap((c) => [db.prepare('UPDATE neighbor_cards SET likes = ? WHERE id = ?').bind(JSON.stringify(c.likes.filter((l) => !sameWord(l, word))), c.id), leaveNote(db, c.person_id, note)]),
+    work: cards.flatMap((c) => [
+      db.prepare(`UPDATE neighbor_cards SET likes = ? WHERE id = ? AND ${only.sql}`).bind(JSON.stringify(c.likes.filter((l) => !sameWord(l, word))), c.id, ...only.values),
+      leaveNote(db, c.person_id, note, only),
+    ]),
   };
 }
 
@@ -566,38 +586,44 @@ export type Verdict = 'off' | 'ban' | 'back';
 
 /**
  * Settles a case: takes the words down, takes them down for good ('ban', for a word on "Things you
- * enjoy"), or puts them back. Answers with whoever should hear that something of theirs came down.
+ * enjoy"), or puts them back. Answers with whoever should hear that something of theirs came down, or
+ * null when someone else settled it first, and then nothing else happens either.
  */
-export async function settle(db: Database, c: Case, verdict: Verdict, by: { actor: string; at: string }): Promise<string[]> {
+export async function settle(db: Database, c: Case, verdict: Verdict, by: { actor: string; at: string }): Promise<string[] | null> {
+  const outcome = verdict === 'back' ? 'back' : 'off';
+  const only: If = { sql: 'EXISTS (SELECT 1 FROM neighbor_reports WHERE id = ? AND settled_at = ? AND settled_by = ? AND outcome = ?)', values: [c.id, by.at, by.actor, outcome] };
+  const [{ person }] = c.about;
   const work: Statement[] = [];
   let tell: string[] = [];
   if (verdict !== 'back') {
     if (c.kind === 'line' && c.field === 'likes') {
-      const off = await takeWordOff(db, c.text, verdict === 'ban' ? null : c.person_id, noteFor(c));
+      const off = await takeWordOff(db, c.text, verdict === 'ban' ? null : person, noteFor(c), only);
       work.push(...off.work);
       tell = off.people;
-      if (verdict === 'ban') work.push(wordState(db, c.text, 'blocked', by));
+      if (verdict === 'ban') work.push(wordState(db, c.text, 'blocked', by, only));
     } else if (c.kind === 'talk') {
       // No note: only two people are in it, so it would say who reported it.
-      work.push(db.prepare('UPDATE neighbor_talks SET closed_at = ? WHERE id = ?').bind(by.at, c.ref));
+      work.push(db.prepare(`UPDATE neighbor_talks SET closed_at = ? WHERE id = ? AND ${only.sql}`).bind(by.at, c.ref, ...only.values));
     } else {
-      if (c.kind === 'card') work.push(db.prepare("UPDATE neighbor_cards SET shared_at = NULL, name = '' WHERE id = ?").bind(c.ref));
-      if (c.kind === 'post') work.push(db.prepare('DELETE FROM neighbor_posts WHERE id = ?').bind(c.ref));
-      // The line may say something else by now, and that stays.
-      if (c.kind === 'line' && LINES.includes(c.field as Line)) work.push(db.prepare(`UPDATE neighbor_cards SET ${c.field} = '' WHERE id = ? AND ${c.field} = ?`).bind(c.ref, c.text));
-      work.push(leaveNote(db, c.person_id, noteFor(c)));
-      tell = [c.person_id];
+      if (c.kind === 'card') work.push(db.prepare(`UPDATE neighbor_cards SET shared_at = NULL, name = '' WHERE id = ? AND ${only.sql}`).bind(c.ref, ...only.values));
+      if (c.kind === 'post') work.push(db.prepare(`DELETE FROM neighbor_posts WHERE id = ? AND ${only.sql}`).bind(c.ref, ...only.values));
+      if (c.kind === 'line' && LINES.includes(c.field as Line)) {
+        // The line may say something else by now, and that stays. The same words in other capitals don't.
+        const now = (await db.prepare(`SELECT ${c.field} AS text FROM neighbor_cards WHERE id = ?`).bind(c.ref).first<{ text: string }>())?.text ?? '';
+        if (sameWord(now, c.text)) work.push(db.prepare(`UPDATE neighbor_cards SET ${c.field} = '' WHERE id = ? AND ${c.field} = ? AND ${only.sql}`).bind(c.ref, now, ...only.values));
+      }
+      work.push(leaveNote(db, person, noteFor(c), only));
+      tell = [person];
     }
   }
-  const same = c.kind === 'talk' ? '' : ' AND lower(text) = lower(?)';
-  await db.batch([
-    ...work,
+  const [settled] = await db.batch<{ id: number }>([
     db
-      .prepare(`UPDATE neighbor_reports SET settled_at = ?, settled_by = ?, outcome = ? WHERE settled_at IS NULL AND kind = ? AND ref = ? AND field = ?${same}`)
-      .bind(by.at, by.actor, verdict === 'back' ? 'back' : 'off', c.kind, c.ref, c.field, ...(same ? [c.text] : [])),
-    audit(db, by, verdict, `report ${c.id}`),
+      .prepare('UPDATE neighbor_reports SET settled_at = ?, settled_by = ?, outcome = ? WHERE settled_at IS NULL AND id IN (SELECT value FROM json_each(?)) RETURNING id')
+      .bind(by.at, by.actor, outcome, JSON.stringify(c.reports)),
+    ...work,
+    audit(db, by, verdict, `report ${c.id}`, only),
   ]);
-  return tell;
+  return settled.results.length ? tell : null;
 }
 
 export interface Stop {
@@ -634,19 +660,21 @@ export async function words(db: Database): Promise<Words> {
   return { listed: of('listed'), left: of('left'), blocked: of('blocked') };
 }
 
-const wordState = (db: Database, word: string, state: WordState, by: { actor: string; at: string }): Statement =>
-  db.prepare('INSERT INTO neighbor_words (word, state, at, by) VALUES (?, ?, ?, ?) ON CONFLICT (word) DO UPDATE SET state = excluded.state, at = excluded.at, by = excluded.by').bind(word, state, by.at, by.actor);
+const wordState = (db: Database, word: string, state: WordState, by: { actor: string; at: string }, only = ALWAYS): Statement =>
+  db.prepare(`INSERT INTO neighbor_words (word, state, at, by) SELECT ?, ?, ?, ? WHERE ${only.sql} ON CONFLICT (word) DO UPDATE SET state = excluded.state, at = excluded.at, by = excluded.by`).bind(word, state, by.at, by.actor, ...only.values);
 
 /** Decides about a word, or forgets what was decided (null). One that isn't allowed comes off every card. */
 export async function decideWord(db: Database, word: string, state: WordState | null, by: { actor: string; at: string }): Promise<string[]> {
   const off = state === 'blocked' ? await takeWordOff(db, word, null, `“${capital(word)}” came off your card. Whoever checks the cards doesn't allow it here. You can write something else.`) : { work: [], people: [] };
-  await db.batch([...off.work, state ? wordState(db, word, state, by) : db.prepare('DELETE FROM neighbor_words WHERE word = ?').bind(word), audit(db, by, state ? `word-${state}` : 'word-allowed', word)]);
+  // The audit log keeps the word's number and not the word, which its writer can take back.
+  const log = db.prepare("INSERT INTO audit_log (at, actor, action, target) SELECT ?, ?, ?, 'word ' || id FROM neighbor_words WHERE word = ?").bind(by.at, by.actor, `neighbors:${state ? `word-${state}` : 'word-allowed'}`, word);
+  await db.batch([...off.work, ...(state ? [wordState(db, word, state, by), log] : [log, db.prepare('DELETE FROM neighbor_words WHERE word = ?').bind(word)])]);
   return off.people;
 }
 
 /** What the app offers someone who types their own word, with how many cards say it. */
 export function suggestions(c: Circle, w: Words): Array<{ word: string; cards: number }> {
-  const all = ENJOY.concat(MORE, w.listed);
+  const all = ENJOY.concat(MORE, w.listed).filter((l) => !stops(l, w.blocked));
   const cards = shownCards(c);
   return all.map((word) => ({ word, cards: cards.filter((f) => f.likes.some((l) => sameWord(l, word))).length }));
 }
@@ -683,9 +711,12 @@ export async function tidy(db: Database, day: string, now: Date): Promise<void> 
     db.prepare('DELETE FROM neighbor_reports WHERE settled_at < ?').bind(ago(KEEP_REPORTS)),
     db.prepare('DELETE FROM neighbor_mail WHERE at < ?').bind(ago(KEEP_REPORTS)),
   ]);
-  const { results } = await db
-    .prepare(`SELECT person_id FROM neighbor_cards c WHERE updated_at < ? AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.person_id = c.person_id AND ${LINKED}) LIMIT 5`)
-    .bind(ago(YEAR))
-    .all<{ person_id: string }>();
+  // Counted from the first time someone is seen without a home here, not from their last change to the card.
+  const home = `EXISTS (SELECT 1 FROM memberships m WHERE m.person_id = neighbor_cards.person_id AND ${LINKED})`;
+  const [, , { results }] = await db.batch<{ person_id: string }>([
+    db.prepare(`UPDATE neighbor_cards SET unlinked_at = NULL WHERE unlinked_at IS NOT NULL AND ${home}`),
+    db.prepare(`UPDATE neighbor_cards SET unlinked_at = ? WHERE unlinked_at IS NULL AND NOT ${home}`).bind(stamp(now)),
+    db.prepare('SELECT person_id FROM neighbor_cards WHERE unlinked_at < ? LIMIT 5').bind(ago(YEAR)),
+  ]);
   for (const r of results) await removeCard(db, r.person_id);
 }

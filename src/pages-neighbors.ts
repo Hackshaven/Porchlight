@@ -4,7 +4,7 @@
 import type { Pack } from './types.ts';
 import type { Circle, Card, CardText, Face, Line, Message, Post, PostKind, PostText, Talk, TalkLine } from './neighbors.ts';
 import { anyWords, CARD_MAX, faceOf, LINE_NAMES, mayWrite, MESSAGE_MAX, otherOf, POST_MAX, SPANS, WHYS } from './neighbors.ts';
-import { capital, ENJOY, listed, OWN_MAX, OWN_MOST } from './neighbor-words.ts';
+import { capital, listed, OWN_MAX, OWN_MOST } from './neighbor-words.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { QUILT_PATH, QUILTS, quiltColors, quiltName, QUILT_SETS, quiltSpot } from './quilts.ts';
 import { layout, type PageHead } from './render.ts';
@@ -64,12 +64,12 @@ export const NEIGHBORS_STYLE = `
 a.pick{color:var(--ink);text-decoration:none}a.pick:hover{text-decoration:underline}
 .pick input:checked+span{background:var(--brand);border-color:var(--brand);color:var(--on-brand);font-weight:700}
 .pick span i{margin-left:8px;color:var(--muted);font-size:14px;font-style:normal}.pick input:checked+span i{color:inherit}
-.pick input:focus-visible+span,.quilts input:focus-visible+.quilt{outline:3px solid var(--highlight);outline-offset:2px}
 .quilts{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:10px 8px;align-items:start;margin-bottom:14px}
 .quilts label{display:block;font-size:13px;line-height:1.25;text-align:center}
 .quilts .quilt{width:100%;height:auto;aspect-ratio:1;margin-bottom:6px;background-position-y:var(--set)}
 ${Array.from({ length: QUILT_SETS }, (_, i) => `.quiltpart:has(#set-${i}:checked) .quilts{--set:${((i / (QUILT_SETS - 1)) * 100).toFixed(3)}%}`).join('\n')}
 .quilts input:checked+.quilt{outline:3px solid var(--brand);outline-offset:2px}.quilts input:checked~b{font-weight:700}.quilts b{font-weight:400}
+.pick input:focus-visible+span,.quilts input:focus-visible+.quilt{outline:3px solid var(--highlight);outline-offset:2px}
 @media (forced-colors:active){.pick input:checked+span,.show input:checked{outline:3px solid}}
 .acts{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:0 0 12px}.acts.loose{gap:0 28px;margin:0}
 .hands{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 32px;align-items:start}
@@ -243,6 +243,8 @@ export interface EditView {
   own: { typed: string; problem: string; note: string };
   /** Words the app offers as someone types. */
   offers: string[];
+  /** The words to pick from: the app's own, without any that aren't allowed here. */
+  enjoy: string[];
   /** Words other cards have, with how many. */
   used: Array<{ word: string; cards: number }>;
   held: Circle['held'];
@@ -268,7 +270,7 @@ export function editPage(pack: Pack, v: EditView): string {
     return `<div class="part"><div class="fhead"><label class="q" for="${line}">${label}</label>${showSwitch(t, line)}</div>${hint ? `<span class="hint" id="${line}-hint">${hint}</span>` : ''}
 <input id="${line}" name="${line}" type="text" maxlength="${CARD_MAX[line]}" autocomplete="off" placeholder=" "${described ? ` aria-describedby="${described}"` : ''} value="${e(t[line])}">${warn(v.problems[line], `${line}-problem`)}${heldNote(line)}</div>`;
   };
-  const own = t.likes.filter((l) => !ENJOY.includes(l));
+  const own = t.likes.filter((l) => !v.enjoy.includes(l));
   const used = v.used.filter((u) => !t.likes.some((l) => l.toLowerCase() === u.word.toLowerCase()));
   const canShare = !v.stopped;
   const buttons = shared
@@ -289,7 +291,7 @@ export function editPage(pack: Pack, v: EditView): string {
 ${textLine('ask', 'Ask me about…', "Something you'd happily talk about over a fence.")}
 
 <div class="part enjoy" id="enjoy" role="group" aria-labelledby="enjoy-name"><div class="fhead"><span class="q" id="enjoy-name">Things you enjoy</span>${showSwitch(t, 'likes')}</div>
-<div class="picks" style="padding-top:6px">${ENJOY.map((l) => pick('checkbox', 'likes', l, l, t.likes.includes(l))).join('')}${own.map((l) => pick('checkbox', 'likes', l, capital(l), true)).join('')}</div>${warn(v.problems.likes)}${heldNote('likes')}
+<div class="picks" style="padding-top:6px">${v.enjoy.map((l) => pick('checkbox', 'likes', l, l, t.likes.includes(l))).join('')}${own.map((l) => pick('checkbox', 'likes', l, capital(l), true)).join('')}</div>${warn(v.problems.likes)}${heldNote('likes')}
 <div class="own" id="own-words"><label for="own">Add your own</label><span class="hint" id="own-hint">A word or two, up to ${OWN_MOST} of them.</span>
 <div class="line"><input id="own" name="own" type="text" list="offers" maxlength="${OWN_MAX}" autocomplete="off" autocapitalize="none" aria-describedby="own-hint${v.own.problem ? ' own-problem' : ''}" value="${e(v.own.typed)}"><button class="btn outline" type="submit" name="action" value="add" formaction="${CARD}#own-words">Add</button></div>
 <datalist id="offers">${v.offers.map((o) => `<option value="${e(capital(o))}"></option>`).join('')}</datalist>${warn(v.own.problem, 'own-problem')}${v.own.note ? `<p class="small" role="status" style="margin:10px 0 0">${e(v.own.note)}</p>` : ''}
@@ -485,7 +487,7 @@ ${talks.length ? `<ul class="talks">${talks.map(row).join('')}</ul>` : '<div cla
 ${hid.length ? `<section style="margin-top:32px;max-width:760px" aria-labelledby="h-hid"><h2 id="h-hid" style="font-size:22px">People you've hidden your card from</h2><p class="small">They can't see your card or write to you. We don't tell them.</p><ul style="list-style:none;padding:0;margin:0">${hid.map((f) => `<li><form class="inline-form" method="post" action="${NEIGHBORS}/messages"><input type="hidden" name="who" value="${f.id}"><strong>${e(f.name)}</strong><button class="link" type="submit" name="action" value="unhide">Take that back<span class="sr"> for ${e(f.name)}</span></button></form></li>`).join('')}</ul></section>` : ''}`);
 }
 
-export function talkPage(pack: Pack, c: Circle, talk: Talk, messages: Message[], d: Draft, notice: string, when: (at: string) => string): string {
+export function talkPage(pack: Pack, c: Circle, talk: Talk, messages: Message[], d: Draft, notice: string, when: (at: string) => string, more: { earlier: boolean; later: boolean }): string {
   const f = faceOf(c, otherOf(talk, c.me));
   const here = `${NEIGHBORS}/messages/${talk.id}`;
   const line = (m: Message) => {
@@ -493,7 +495,7 @@ export function talkPage(pack: Pack, c: Circle, talk: Talk, messages: Message[],
     return `<li class="${mine ? 'me' : 'them'}" id="m-${m.id}">${quilt(pack, faceOf(c, m.from_id), 's')}<div class="say"><p class="meta">${mine ? 'You' : e(f.name)}, ${e(when(m.at))}${m.about ? `<br>About "${e(m.about)}"` : ''}</p><p class="pre">${e(m.body)}</p></div></li>`;
   };
   const names = e(f.name);
-  return page(pack, { title: `You and ${f.name}`, up: UP_MESSAGES }, `${said(notice)}<ul class="talk">${messages.map(line).join('')}</ul>
+  return page(pack, { title: `You and ${f.name}`, up: UP_MESSAGES }, `${said(notice)}${more.earlier ? `<p><a class="link" href="${here}?before=${messages[0].id}">Earlier messages</a></p>` : ''}<ul class="talk">${messages.map(line).join('')}</ul>${more.later ? `<p><a class="link" href="${here}">Newest messages</a></p>` : ''}
 <div style="max-width:720px">${writeBox(c, f, here, d, 'Write back', 'Send', `${names} gets an email with a link to this page, not what you wrote. Neither of you sees the other's address.`, Boolean(talk.closed_at))}
 <div class="quiet"><div class="acts loose">${c.hid.has(f.person) ? '' : `<form method="post" action="${here}"><button class="link" type="submit" name="action" value="hide">Stop messages from ${names}</button></form>`}<a class="link" href="${here}/report">Report this conversation</a></div></div></div>`);
 }

@@ -41,10 +41,10 @@ export interface DeskView {
 }
 
 const heading = (c: Case): string => {
-  const whose = `${e(c.name)}'s`;
+  const whose = `${e(c.about[0].name)}'s`;
   if (c.kind === 'card') return `${whose} whole card`;
   if (c.kind === 'line') return `On ${whose} card, under ${c.field ? LINE_NAMES[c.field] : ''}`;
-  return c.kind === 'post' ? `${whose} post in Lend a hand` : `A conversation with ${e(c.name)}`;
+  return c.kind === 'post' ? `${whose} post in Lend a hand` : `A conversation with ${c.about.map((p) => e(p.name)).join(' and ')}`;
 };
 
 function words(c: Case, when: DeskView['when']): string {
@@ -65,11 +65,11 @@ function caseRow(c: Case, v: DeskView): string {
       ? 'Hidden from everyone while it waits for you.'
       : 'Still showing. Someone looked at this before and put it back, or one person reported a lot in a day.';
   const send = (value: string, label: string, cls: string) => `<button class="${cls}" type="submit" name="action" value="${value}">${label}</button>`;
-  const stopped = v.stopped.some((s) => s.person_id === c.person_id);
-  const acts = c.person_id === v.me
+  const canStop = c.about.map((p, i) => ({ ...p, action: i ? 'stop-other' : 'stop' })).filter((p) => !v.stopped.some((s) => s.person_id === p.person));
+  const acts = c.about.some((p) => p.person === v.me)
     ? '<p><strong>This one is about you, so someone else has to settle it.</strong></p>'
     : v.canAct
-    ? `<form class="acts" method="post" action="${DESK_NEIGHBORS}"><input type="hidden" name="report" value="${c.id}">${send('off', OFF[c.kind], 'btn')}${send('back', c.kind === 'talk' ? 'Leave it open' : c.hidden ? 'Put it back' : 'Leave it up', 'btn outline')}${c.kind === 'line' && c.field === 'likes' ? send('ban', "Take it off and don't allow it again", 'link') : ''}${stopped ? '' : send('stop', `Stop ${e(c.name)} from sharing or writing`, 'link')}</form>`
+    ? `<form class="acts" method="post" action="${DESK_NEIGHBORS}"><input type="hidden" name="report" value="${c.id}">${send('off', OFF[c.kind], 'btn')}${send('back', c.kind === 'talk' ? 'Leave it open' : c.hidden ? 'Put it back' : 'Leave it up', 'btn outline')}${c.kind === 'line' && c.field === 'likes' ? send('ban', "Take it off and don't allow it again", 'link') : ''}${canStop.map((p) => send(p.action, `Stop ${e(p.name)} from sharing or writing`, 'link')).join('')}</form>`
     : '';
   return `<li><p class="label">${heading(c)}</p>${words(c, v.when)}<p>${who} said: ${why}</p><p class="small">${state} Whoever reported it isn't named here. Reported ${e(v.when(c.at))}.</p>${acts}</li>`;
 }

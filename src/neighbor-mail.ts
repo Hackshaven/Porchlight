@@ -33,17 +33,22 @@ async function deliver(db: Database, m: NeighborMail, kind: NeighborMailKind, to
     const now = new Date();
     let error: string | null = null;
     try {
-      const since = stamp(new Date(now.getTime() - 3600_000));
-      const sent = await db.prepare("SELECT COUNT(*) AS n FROM neighbor_mail WHERE at > ? AND (error IS NULL OR error <> 'hourly-limit')").bind(since).first<{ n: number }>();
-      if ((sent?.n ?? 0) >= m.hourly) error = 'hourly-limit';
-      else await m.mailer.send({ from: { email: m.from, name: m.site }, to: address, ...mail });
+      // The row comes first, so two emails at once can't both take the hour's last place.
+      const place = await db
+        .prepare('INSERT INTO neighbor_mail (at, kind, ok) SELECT ?, ?, 0 WHERE (SELECT COUNT(*) FROM neighbor_mail WHERE at > ?) < ? RETURNING id')
+        .bind(stamp(now), kind, stamp(new Date(now.getTime() - 3600_000)), m.hourly)
+        .first<{ id: number }>();
+      if (!place) error = 'hourly-limit';
+      else {
+        try {
+          await m.mailer.send({ from: { email: m.from, name: m.site }, to: address, ...mail });
+        } catch (err) {
+          error = errorCode(err);
+        }
+        await db.prepare('UPDATE neighbor_mail SET ok = ?, error = ? WHERE id = ?').bind(error ? 0 : 1, error, place.id).run();
+      }
     } catch (err) {
-      error = errorCode(err);
-    }
-    try {
-      await db.prepare('INSERT INTO neighbor_mail (at, kind, ok, error) VALUES (?, ?, ?, ?)').bind(stamp(now), kind, error ? 0 : 1, error).run();
-    } catch {
-      // Only a count, for the hourly limit.
+      error ??= errorCode(err);
     }
     console.log(JSON.stringify({ event: 'neighbors', step: 'email', kind, ok: !error, ...(error ? { error } : {}) }));
   }

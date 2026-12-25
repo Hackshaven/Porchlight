@@ -178,6 +178,7 @@ export async function neighborRoutes(request: Request, url: URL, path: string, d
     const render = (problem: string, problems: EditView['problems'], status = 200) =>
       http.page(editPage(pack, {
         card: c.mine, text: card, places, preview: previewOf(card, places), problem, problems, own, held: c.held, stopped: c.stopped.has(me),
+        enjoy: ENJOY.filter((l) => !stops(l, known.blocked)),
         offers: offers.map((o) => o.word).filter((w) => !card.likes.some((l) => sameWord(l, w))),
         used: offers.filter((o) => o.cards && !ENJOY.includes(o.word)).sort((a, b) => b.cards - a.cards).slice(0, 6),
       }), status);
@@ -277,9 +278,10 @@ export async function neighborRoutes(request: Request, url: URL, path: string, d
       return http.page(messagesPage(pack, c, await talksFor(db, me), notice));
     }
     const [, id, reporting] = /^\/neighbors\/messages\/(\d{1,9})(\/report)?$/.exec(path) || [];
-    const open = id ? await talkFor(db, me, Number(id)) : null;
+    const before = /^\d{1,9}$/.exec(url.searchParams.get('before') || '')?.[0];
+    const open = id ? await talkFor(db, me, Number(id), isPost || reporting ? 0 : Number(before ?? 0)) : null;
     if (!open) return http.notFound();
-    const { talk, messages: all } = open;
+    const { talk, messages: all, earlier } = open;
     const f = faceOf(c, otherOf(talk, me));
     const here = `${MESSAGES}/${talk.id}`;
     if (reporting) {
@@ -295,13 +297,13 @@ export async function neighborRoutes(request: Request, url: URL, path: string, d
     }
     if (!isPost) {
       await sawTalk(db, me, talk, all[all.length - 1]?.id ?? 0);
-      return http.page(talkPage(pack, c, talk, all, EMPTY, notice, whenIn(pack)));
+      return http.page(talkPage(pack, c, talk, all, EMPTY, notice, whenIn(pack), { earlier, later: !isPost && Boolean(before) }));
     }
     if (action === 'hide' || action === 'unhide') {
       await hideFrom(db, me, f.person, action === 'hide', now);
       return http.redirect(action === 'hide' ? `${MESSAGES}?did=hid` : `${here}?did=unhid`);
     }
-    return send(f, '', Boolean(talk.closed_at), false, (d, status) => http.page(talkPage(pack, c, talk, all, d, '', whenIn(pack)), status));
+    return send(f, '', Boolean(talk.closed_at), false, (d, status) => http.page(talkPage(pack, c, talk, all, d, '', whenIn(pack), { earlier, later: !isPost && Boolean(before) }), status));
   }
 
   /** Sends what is in the form to one neighbor, or draws the page again with what stands in the way. */
@@ -407,13 +409,17 @@ export async function deskNeighborRoutes(request: Request, url: URL, path: strin
     }
     const c = cases.find((x) => x.id === Number(form.get('report')));
     if (!c) return done('gone');
-    if (c.person_id === me) return http.refused(403, 'This report is about you, so someone else has to settle it.');
-    if (action === 'stop') {
-      await stopPerson(db, { person: c.person_id, name: c.name }, true, by);
-      return done(action);
+    if (c.about.some((p) => p.person === me)) return http.refused(403, 'This report is about you, so someone else has to settle it.');
+    if (action === 'stop' || action === 'stop-other') {
+      const who = c.about[action === 'stop' ? 0 : 1];
+      if (!who) return done('gone');
+      await stopPerson(db, who, true, by);
+      return done('stop');
     }
     if (action !== 'off' && action !== 'back' && !(action === 'ban' && c.field === 'likes')) return http.refused(400, 'Unknown action.');
-    await tell(await settle(db, c, action as Verdict, by));
+    const told = await settle(db, c, action as Verdict, by);
+    if (!told) return done('gone');
+    await tell(told);
     return done(c.kind === 'talk' ? (action === 'off' ? 'closed' : 'open') : action);
   }
   const known = await words(db);

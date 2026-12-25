@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
 import { dueDate, today } from '../src/clocks.ts';
-import { casesWaiting, MOST, tidy } from '../src/neighbors.ts';
+import { casesWaiting, MOST, openCases, settle, TALK_PAGE, tidy } from '../src/neighbors.ts';
 import { finds, hasPhrase, inGroup, listed, mayBeOurs, stops, tooMuch } from '../src/neighbor-words.ts';
 import { QUILT_PATH, quiltPicture, QUILTS } from '../src/quilts.ts';
 import { timeZoneOf } from '../src/requests.ts';
@@ -349,8 +349,8 @@ test('one report hides one line until someone has looked, and nobody learns who 
   await walt.share('Walt', { own: "june's terrible piano" });
   const form = main(await june.get(`/neighbors/c/${card}/report`));
   assert.match(form, /The whole card[\s\S]*Ask me about[\s\S]*Dogs[\s\S]*June&#39;s terrible piano/);
-  assert.equal((await june.post(`/neighbors/c/${card}/report`, { part: 'likes-1', why: '1' })).to, '/neighbors?did=reported-line');
-  assert.match((await june.post(`/neighbors/c/${card}/report`, { part: 'likes-1', why: '1' })).to, /did=line-gone$/, 'a second press leaves the rest of the card alone');
+  assert.equal((await june.post(`/neighbors/c/${card}/report`, { part: "likes:June's terrible piano", why: '1' })).to, '/neighbors?did=reported-line');
+  assert.match((await june.post(`/neighbors/c/${card}/report`, { part: "likes:June's terrible piano", why: '1' })).to, /did=line-gone$/, 'a second press leaves the rest of the card alone');
 
   const seen = main(await walt.get(`/neighbors/c/${card}`));
   assert.match(seen, /old trucks/);
@@ -368,7 +368,7 @@ test('one report hides one line until someone has looked, and nobody learns who 
 
   await s.desk(undefined, { report: '1', action: 'back' });
   assert.match(main(await walt.get(`/neighbors/c/${card}`)), /piano/);
-  assert.equal((await june.post(`/neighbors/c/${card}/report`, { part: 'likes-1', why: '1' })).to, '/neighbors?did=reported', 'put back once, it stays up while someone looks again');
+  assert.equal((await june.post(`/neighbors/c/${card}/report`, { part: "likes:June's terrible piano", why: '1' })).to, '/neighbors?did=reported', 'put back once, it stays up while someone looks again');
   assert.match(main(await walt.get(`/neighbors/c/${card}`)), /piano/);
 
   const mail = s.sent.length;
@@ -430,18 +430,129 @@ test("whoever checks reports can't settle one about themselves", async () => {
   const s = site();
   const [me, june] = [await s.person(checker.who), await s.person('june@example.org')];
   const card = await me.share('Chris', { ask: 'nothing' });
-  await june.post(`/neighbors/c/${card}/report`, { part: 'ask', why: '0' });
+  await june.post(`/neighbors/c/${card}/report`, { part: 'ask:nothing', why: '0' });
   assert.match((await s.desk()).body, /This one is about you/);
   assert.equal((await s.desk(undefined, { report: '1', action: 'back' })).status, 403);
   assert.equal(await casesWaiting(s.db), 1);
 });
 
+test('when both people report a conversation, it is about both of them', async () => {
+  for (const about of ['checker', 'others']) {
+    const s = site();
+    const [gil, june] = [await s.person('gil@example.org'), await s.person(about === 'checker' ? checker.who : 'june@example.org')];
+    const card = await gil.share('Gil');
+    await june.share('June');
+    await june.post(`/neighbors/c/${card}`, { action: 'send', text: 'Hello Gil' });
+    // The first report is about Gil, and the second about June.
+    await june.post('/neighbors/messages/1/report', { why: '0' });
+    await gil.post('/neighbors/messages/1/report', { why: '0' });
+    const desk = (await s.desk()).body;
+    assert.equal(await casesWaiting(s.db), 1);
+    assert.match(desk, /A conversation with Gil and June/);
+    if (about === 'checker') {
+      assert.match(desk, /This one is about you/);
+      for (const action of ['off', 'back', 'stop', 'stop-other']) assert.equal((await s.desk(undefined, { report: '1', action })).status, 403, action);
+      continue;
+    }
+    assert.match(desk, /value="stop">Stop Gil[\s\S]*value="stop-other">Stop June/);
+    await s.desk(undefined, { report: '1', action: 'stop-other' });
+    assert.match((await s.desk()).body, /value="stop">Stop Gil(?![\s\S]*Stop June)[\s\S]*for now[\s\S]*June/);
+    await s.desk(undefined, { report: '1', action: 'back' });
+    assert.equal(await casesWaiting(s.db), 0, 'both reports are settled');
+  }
+});
+
+test('the first decision about a report is the one that counts', async () => {
+  const s = site();
+  const [gil, june] = [await s.person('gil@example.org'), await s.person('june@example.org')];
+  const card = await gil.share('Gil', { ask: 'old trucks', own: 'loud engines' });
+  await june.post(`/neighbors/c/${card}/report`, { part: 'ask:old trucks', why: '0' });
+  await june.post(`/neighbors/c/${card}/report`, { part: 'likes:loud engines', why: '0' });
+  // Two people have the page open, with the same two things on it.
+  const [ask, word] = await openCases(s.db);
+  const [one, two] = [{ actor: 'one@example.org', at: '2026-12-25T18:00:00Z' }, { actor: 'two@example.org', at: '2026-12-25T18:00:00Z' }];
+  assert.deepEqual(await settle(s.db, ask, 'back', one), []);
+  assert.deepEqual(await settle(s.db, word, 'back', one), []);
+  assert.equal(await settle(s.db, ask, 'off', two), null);
+  assert.equal(await settle(s.db, word, 'ban', two), null);
+  const mine = main(await gil.get('/neighbors/card'));
+  assert.match(mine, /value="old trucks"[\s\S]*value="loud engines" checked/);
+  assert.doesNotMatch(main(await gil.get('/neighbors')), /came off your card/);
+  assert.equal((await s.db.prepare("SELECT COUNT(*) AS n FROM neighbor_words WHERE state = 'blocked'").first<{ n: number }>())!.n, 0);
+  assert.equal((await s.db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE actor = 'two@example.org'").first<{ n: number }>())!.n, 0);
+});
+
+test('taking a line down takes it in any capitals, and leaves new words alone', async () => {
+  const s = site();
+  const [gil, june] = [await s.person('gil@example.org'), await s.person('june@example.org')];
+  const card = await gil.share('Gil', { ask: 'old trucks', pets: 'a goat' });
+  await june.post(`/neighbors/c/${card}/report`, { part: 'ask:old trucks', why: '0' });
+  await june.post(`/neighbors/c/${card}/report`, { part: 'pets:a goat', why: '0' });
+  await gil.share('Gil', { ask: 'Old Trucks', pets: 'a goat named Pickles' });
+  await s.desk(undefined, { report: '1', action: 'off' });
+  await s.desk(undefined, { report: '2', action: 'off' });
+  assert.deepEqual({ ...(await s.db.prepare('SELECT ask, pets FROM neighbor_cards WHERE id = ?').bind(card).first()) }, { ask: '', pets: 'a goat named Pickles' });
+});
+
+test("a word that isn't allowed is gone from the app's own list too, and the audit log doesn't repeat it", async () => {
+  const s = site();
+  const gil = await s.person('gil@example.org');
+  await gil.share('Gil', { likes: ['Dogs', 'Books'] });
+  await s.desk(undefined, { action: 'block', word: 'dogs' });
+  assert.doesNotMatch(main(await gil.get('/neighbors/card')), /value="Dogs"/);
+  assert.match(main(await gil.get('/neighbors/card')), /value="Books" checked/);
+  assert.equal((await gil.post('/neighbors/card', { name: 'Gil', ...lines(), likes: ['Dogs'], action: 'share' })).status, 422);
+  await s.desk(undefined, { action: 'allow', word: 'dogs' });
+  assert.match(main(await gil.get('/neighbors/card')), /value="Dogs"/);
+  const { results } = await s.db.prepare("SELECT action || ' ' || target AS line FROM audit_log WHERE action LIKE 'neighbors:word%' ORDER BY id").all<{ line: string }>();
+  assert.deepEqual(results.map((r) => r.line), ['neighbors:word-blocked word 1', 'neighbors:word-allowed word 1']);
+});
+
+test('a card goes a year after its owner has no home here, however long ago they last changed it', async () => {
+  const s = site();
+  const [gil, june] = [await s.person('gil@example.org'), await s.person('june@example.org')];
+  await gil.share('Gil');
+  await june.share('June');
+  await s.db.prepare("UPDATE neighbor_cards SET updated_at = '2020-01-01T00:00:00Z'").run();
+  const later = (days: number) => tidy(s.db, day, new Date(Date.now() + days * 86_400_000));
+  const left = async () => (await s.db.prepare('SELECT name FROM neighbor_cards ORDER BY id').all<{ name: string }>()).results.map((r) => r.name);
+  const home = (await s.db.prepare('SELECT * FROM memberships WHERE person_id = ?').bind(gil.id).first<{ home_id: string }>())!.home_id;
+  const unlink = () => s.db.prepare('DELETE FROM memberships WHERE person_id = ?').bind(gil.id).run();
+  await unlink();
+  await later(0);
+  await later(364);
+  assert.deepEqual(await left(), ['Gil', 'June']);
+  // Linked again, and the year starts over the next time.
+  await s.db.prepare("INSERT INTO memberships (person_id, home_id, role, verified_at) VALUES (?, ?, 'owner', '2026-12-01T00:00:00Z')").bind(gil.id, home).run();
+  await later(366);
+  await unlink();
+  await later(367);
+  await later(700);
+  assert.deepEqual(await left(), ['Gil', 'June']);
+  await later(733);
+  assert.deepEqual(await left(), ['June']);
+});
+
+test('every message in a long conversation can be read', async () => {
+  const s = site();
+  const [gil, june] = [await s.person('gil@example.org'), await s.person('june@example.org')];
+  await gil.post(`/neighbors/c/${await june.share('June')}`, { action: 'send', name: 'Gil', text: 'Message 1.' });
+  for (let i = 2; i <= TALK_PAGE + 1; i++) await s.db.prepare("INSERT INTO neighbor_messages (talk_id, from_id, about, body, at) VALUES (1, ?, '', ?, '2026-12-25T18:00:00Z')").bind(gil.id, `Message ${i}.`).run();
+  const newest = main(await june.get('/neighbors/messages/1'));
+  assert.doesNotMatch(newest, /Message 1\.|Newest messages/);
+  const earlier = newest.match(/href="(\/neighbors\/messages\/1\?before=\d+)">Earlier messages/)![1];
+  const first = main(await june.get(earlier));
+  assert.match(first, /Message 1\.[\s\S]*Newest messages/);
+  assert.doesNotMatch(first, /Message 2\.|Earlier messages/);
+});
+
 test('one person can only report so much in a day, and past the first few nothing is hidden', async () => {
   const s = site();
   const [gil, june] = [await s.person('gil@example.org'), await s.person('june@example.org')];
-  const card = await gil.share('Gil', { ask: 'one', pets: 'two', langs: 'three', likes: ['Dogs', 'Books', 'Music', 'Trails', 'Bikes', 'Baking', 'Cooking', 'Birding'] });
+  const likes = ['Dogs', 'Books', 'Trails', 'Gardening', 'Cooking', 'Bikes'];
+  const card = await gil.share('Gil', { ask: 'one', likes });
   const went: string[] = [];
-  for (let i = 0; i < MOST.reports + 1; i++) went.push((await june.post(`/neighbors/c/${card}/report`, { part: 'likes-0', why: '0' })).to.split('=')[1]);
+  for (let i = 0; i < MOST.reports + 1; i++) went.push((await june.post(`/neighbors/c/${card}/report`, { part: `likes:${likes[Math.min(i, 5)]}`, why: '0' })).to.split('=')[1]);
   assert.deepEqual(went.slice(0, 5), Array(5).fill('reported-line'));
   assert.equal(await casesWaiting(s.db), 6, 'one that stays up is one case, however often it is reported');
   assert.equal(went[5], 'reported');
@@ -454,7 +565,7 @@ test('deleting a card takes everything off the site, for the other person too, b
   const hers = await june.share('June');
   await gil.post('/neighbors/hands/new', { kind: 'offer', title: 'Truck advice', action: 'post' });
   await gil.post(`/neighbors/c/${hers}`, { action: 'send', text: 'Hello June' });
-  await june.post(`/neighbors/c/${card}/report`, { part: 'ask', why: '0' });
+  await june.post(`/neighbors/c/${card}/report`, { part: 'ask:old trucks', why: '0' });
   assert.match((await gil.get('/neighbors/card/delete')).body, /your messages with neighbors, for them too/);
   assert.equal((await gil.post('/neighbors/card/delete', {})).to, '/neighbors?did=deleted');
   for (const table of ['neighbor_posts', 'neighbor_talks', 'neighbor_messages']) assert.equal((await s.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())!.n, 0, table);
@@ -474,8 +585,8 @@ test('the person who checks reports hears about the first one, and a volunteer r
   const card = await gil.share('Gil', { ask: 'old trucks', pets: 'a goat' });
   assert.match((await s.desk()).body, /Nothing to check/);
   assert.doesNotMatch((await s.desk()).body, /Nobody gets an email/);
-  await june.post(`/neighbors/c/${card}/report`, { part: 'ask', why: '0' });
-  await june.post(`/neighbors/c/${card}/report`, { part: 'pets', why: '0' });
+  await june.post(`/neighbors/c/${card}/report`, { part: 'ask:old trucks', why: '0' });
+  await june.post(`/neighbors/c/${card}/report`, { part: 'pets:a goat', why: '0' });
   assert.deepEqual(s.sent.map((m) => m.to), ['friend@example.org'], 'one email, and none to a role that leaves this closed');
   assert.doesNotMatch(JSON.stringify(s.sent), /trucks|Gil/);
 
@@ -490,6 +601,13 @@ test('emails about neighbors stop at the hourly limit, and a failed one changes 
   await walt.post(`/neighbors/c/${card}`, { action: 'send', name: 'Walt', text: 'Hello' });
   await theo.post(`/neighbors/c/${card}`, { action: 'send', name: 'Theo', text: 'Hello' });
   assert.equal(s.sent.length, 1);
+  // Two at the same moment: the first takes the hour's only place before it's on its way.
+  const busy = site({ NOTICE_HOURLY_LIMIT: '1' });
+  const [ann, bea, cal] = [await busy.person('ann@example.org'), await busy.person('bea@example.org'), await busy.person('cal@example.org')];
+  const hers = await ann.share('Ann');
+  const his = await cal.share('Cal');
+  await Promise.all([bea.post(`/neighbors/c/${hers}`, { action: 'send', name: 'Bea', text: 'Hello' }), ann.post(`/neighbors/c/${his}`, { action: 'send', text: 'Hello' })]);
+  assert.equal(busy.sent.length, 1);
   const broken = site({ EMAIL: { send: async () => { throw Object.assign(new Error('no'), { code: 'E_RECIPIENT_PLAN_RESTRICTED' }); } } } as never);
   const [a, b] = [await broken.person('a@example.org'), await broken.person('b@example.org')];
   const id = await a.share('Ana');
