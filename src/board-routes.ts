@@ -10,7 +10,7 @@ import { timeZoneOf } from './requests.ts';
 import {
   addDecision, addFeedback, addItem, applyImport, changesFor, checkValues, columnLabel, editableColumns, formValues, getItem, itemsCsv, listDecisions, listFeedback, listItems, meetingOn,
   planImport, readCsv, readDecision, removeDecision, setArchived, setFeedbackDone, STALE_EDIT, statusGroup, updateItem,
-  boardSummary, calendarEntries, calendarEvents, isMeeting, valueOf, type BoardItem, type ItemKind,
+  calendarEntries, calendarEvents, isMeeting, valueOf, type BoardItem, type ItemKind,
 } from './board.ts';
 import { calendarFile } from './ics.ts';
 import { sharedFrom } from './news.ts';
@@ -37,7 +37,7 @@ import { listReads } from './agents.ts';
 import { agentsPage } from './pages-agents.ts';
 import { createFeed, feedPath, listFeeds, turnOffFeed } from './feeds.ts';
 import {
-  AGENTS, boardHome, calendarPage, datePage, decisionsPage, feedbackPage, feedsPage, forPart, has, importPage, meetingPage, meetingsPage, newItemPage, newMeetingPage, projectPage, projectsPage,
+  AGENTS, calendarPage, datePage, decisionsPage, feedbackPage, feedsPage, forPart, has, importPage, meetingPage, meetingsPage, newItemPage, newMeetingPage, projectPage, projectsPage,
   type BoardContext, type MeetingParts, type ProjectFilter,
 } from './pages-board.ts';
 
@@ -74,10 +74,10 @@ export async function boardCalendarFile(db: Database, pack: Pack, origin: string
 }
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-/** A board room address to come back to, or the front page when it isn't one. */
+/** An address to come back to after feedback: a page of the board room, or the desk's front page. */
 function boardPath(value: unknown): string {
   const s = String(value || '');
-  return s.length <= 200 && /^\/desk\/board(\/[A-Za-z0-9._~%-]+)*$/.test(s) ? s : '/desk/board';
+  return s.length <= 200 && /^\/desk\/board(\/[A-Za-z0-9._~%-]+)+$/.test(s) ? s : '/desk';
 }
 
 const IMPORT_LIMIT = 400_000;
@@ -144,10 +144,8 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
   const field = (k: string) => (form ? form.get(k) : null);
   const action = String(field('action') || '');
 
-  if (path === '/desk/board') {
-    if (isPost) return http.refused(405, 'Nothing to send here.');
-    return http.page(boardHome(pack, ctx, await boardSummary(db, pack, ctx.today, user)));
-  }
+  // What needs the board is on the desk's front page, so the board room has none of its own.
+  if (path === '/desk/board') return isPost ? http.refused(405, 'Nothing to send here.') : http.redirect('/desk');
 
   const report = await reportRoutes(form, url, path, db, pack, ctx, http, ai, now);
   if (report) return report;

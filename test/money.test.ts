@@ -487,8 +487,8 @@ test('the pages are on when reports are, and an address that names nothing is no
   const env = envWithDb();
   const off = { ...pack, board: { ...pack.board!, reports: undefined } } as Pack;
   for (const path of ['', '/reserves', '/insurance', '/accounts']) assert.equal((await get(env, page + path, undefined, off)).status, 404, path);
-  assert.doesNotMatch(await (await get(env, '/desk/board', undefined, off)).text(), /board\/money/);
-  assert.match(await text(env, '/desk/board'), /href="\/desk\/board\/money"/);
+  assert.doesNotMatch(await (await get(env, '/desk', undefined, off)).text(), /board\/money/);
+  assert.match(await text(env, '/desk'), /href="\/desk\/board\/money"/);
   for (const path of ['/nothing', '/reserves/9', '/reserves/0', '/reserves/abc', '/reserves/9.csv', '/reserves/9/work/new', '/insurance/9', '/insurance/x']) assert.equal((await get(env, page + path)).status, 404, path);
   for (const path of ['', '/reserves', '/insurance', '/accounts']) assert.equal((await post(env, page + path, {})).status, 405, path);
   assert.notEqual((await get({ DB: env.DB, STAFF_EMAILS: staff }, page)).status, 200, 'only for people who are signed in');

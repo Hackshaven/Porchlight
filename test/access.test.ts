@@ -109,7 +109,7 @@ test('someone on the requests-only list gets that access, even when also on the 
 
 test('a requests-only sign-in opens the requests desk and no other address on it', () => {
   const manager = { who: 'manager@example.org', canAct: true, requestsOnly: true };
-  for (const path of ['/desk', '/desk/r/M-0001', '/desk/r/M-0001/f/f_abcdefghijklmnop']) assert.equal(mayOpenDesk(manager, path), true, path);
-  for (const path of ['/desk/', '/desk/new-page', '/desk/r', '/desk/r/', '/desk/r/M-0001/', '/desk/r/M-0001/extra', '/desk/r/M-0001/f/a/b', '/desk/r/../board', '/desk/r/M-0001%2F..%2Fboard', '/desk/board']) assert.equal(mayOpenDesk(manager, path), false, path);
+  for (const path of ['/desk', '/desk/requests', '/desk/r/M-0001', '/desk/r/M-0001/f/f_abcdefghijklmnop']) assert.equal(mayOpenDesk(manager, path), true, path);
+  for (const path of ['/desk/', '/desk/new-page', '/desk/requests/', '/desk/requests/M-0001', '/desk/r', '/desk/r/', '/desk/r/M-0001/', '/desk/r/M-0001/extra', '/desk/r/M-0001/f/a/b', '/desk/r/../board', '/desk/r/M-0001%2F..%2Fboard', '/desk/board']) assert.equal(mayOpenDesk(manager, path), false, path);
   assert.equal(mayOpenDesk({ who: 'board@example.org', canAct: true }, '/desk/board'), true);
 });

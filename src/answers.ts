@@ -697,6 +697,14 @@ export async function openNotes(db: Database): Promise<NoteRow[]> {
   return (await db.prepare('SELECT id, answer_id, text, at FROM answer_notes WHERE done_at IS NULL ORDER BY id DESC').all<NoteRow>()).results;
 }
 
+/** What waits for someone who keeps the answers: notes nobody has gone through, and answers whose day to look again has come. */
+export async function answersWaiting(db: Database, day: string): Promise<{ notes: number; due: number }> {
+  return (await db
+    .prepare('SELECT (SELECT COUNT(*) FROM answer_notes WHERE done_at IS NULL) AS notes, (SELECT COUNT(*) FROM answers WHERE live_version IS NOT NULL AND check_on <= ?) AS due')
+    .bind(day)
+    .first<{ notes: number; due: number }>())!;
+}
+
 export async function findNote(db: Database, id: number): Promise<NoteRow | null> {
   return Number.isInteger(id) ? db.prepare('SELECT id, answer_id, text, at FROM answer_notes WHERE id = ? AND done_at IS NULL').bind(id).first<NoteRow>() : null;
 }

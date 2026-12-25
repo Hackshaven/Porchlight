@@ -262,7 +262,7 @@ test('only a staff page with a box for it runs the editor', async () => {
     assert.ok(page.scripts.includes(`<script type="module" src="/editor/${js}">`), path);
     assert.match(page.csp, /script-src 'self'/, path);
   }
-  for (const path of ['/desk/answers', '/desk/board', '/desk/board/minutes', '/faq', '/faq/suggest', '/desk', `/r/${token}`]) {
+  for (const path of ['/desk/answers', '/desk/requests', '/desk/board/minutes', '/faq', '/faq/suggest', '/desk', `/r/${token}`]) {
     const page = await look(path);
     assert.deepEqual([page.boxes, page.scripts], [[], []], path);
     assert.match(page.csp, /script-src 'none'/, path);

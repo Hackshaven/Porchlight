@@ -93,7 +93,7 @@ test('every page carries the demo bar, and looking around starts no private copy
 
 test('the desk starts with the made-up requests, with deadlines ahead', async () => {
   const { env } = setup();
-  const { body } = await visitor(env).go('/desk');
+  const { body } = await visitor(env).go('/desk/requests');
   for (const r of REQUESTS) assert.equal(body.includes(r.title), r.status !== 'closed', r.id);
   assert.match(body, /\d+ days left/);
   assert.doesNotMatch(body, /days? late/);
@@ -174,14 +174,15 @@ test('a visitor can see the desk the way a requests-only sign-in does, and go ba
   const v = visitor(env);
   assert.match((await v.go('/desk')).body, /href="\/demo\/desk\?as=requests"/);
   assert.equal((await v.go('/demo/desk?as=requests')).location, '/desk');
-  const desk = await v.go('/desk');
+  assert.equal((await v.go('/desk')).location, '/desk/requests');
+  const desk = await v.go('/desk/requests');
   assert.match(desk.body, /Open the whole desk/);
-  assert.doesNotMatch(desk.body, /href="\/desk\/board"/);
-  assert.equal((await v.go('/desk/board')).status, 403);
+  assert.doesNotMatch(desk.body, /href="\/desk\/board/);
+  assert.equal((await v.go('/desk/board/projects')).status, 403);
   assert.match((await v.go('/desk/r/M-0002')).body, /Open it in Google Maps/);
   assert.equal((await v.go('/desk/r/C-0002')).status, 404, 'the one only the board sees');
   assert.equal((await v.go('/demo/desk')).location, '/desk');
-  assert.equal((await v.go('/desk/board')).status, 200);
+  assert.equal((await v.go('/desk/board/projects')).status, 200);
   const boardOnly = (await v.go('/desk/r/C-0002')).body;
   assert.match(boardOnly, /asked for that, so it can't be shared/);
   assert.match(boardOnly, /This is what the board sees\. The manager's sign-in can't open it\./);
@@ -192,13 +193,14 @@ test('a visitor can change a role and see the desk the way someone with it does'
   const v = visitor(setup().env);
   assert.match((await v.go('/desk/accounts')).body, /href="\/demo\/desk\?as=review".*href="\/demo\/desk\?as=look"/);
   await v.go('/demo/desk?as=look');
-  const look = (await v.go('/desk/board')).body;
+  const look = (await v.go('/desk')).body;
   assert.match(look, /This is the desk for Lee Novak/);
   assert.match(look, /Signed in as <span>lee\.novak@example\.org/);
   assert.equal((await v.go('/desk/news/new', { title: 'x' })).status, 403);
   await v.go('/demo/desk?as=manager');
   assert.match((await v.go('/desk/board/reports')).body, /This is the desk for Jamie Cole/);
-  assert.equal((await v.go('/desk/board')).status, 403);
+  assert.match((await v.go('/desk')).body, /<h1>\d+ things? needs? you<\/h1>/);
+  assert.equal((await v.go('/desk/board/projects')).status, 403);
   await v.go('/demo/desk?as=review');
   assert.equal((await v.go('/desk')).location, '/desk/reviews');
   assert.match((await v.go('/desk/forms')).body, /Your sign-in doesn't open this page/);
@@ -348,7 +350,7 @@ test('the About page explains each kind of file in the package', async () => {
 test('the board room starts with made-up projects and a meeting coming up', async () => {
   const { env } = setup();
   const v = visitor(env);
-  const home = await v.go('/desk/board');
+  const home = await v.go('/desk');
   assert.equal(home.status, 200);
   assert.match(home.body, /class="demobar"/);
   assert.match(home.body, /3 projects come to the Quarterly board meeting/);
@@ -406,7 +408,7 @@ test('the sample disclosures and records requests fit the time of year', async (
       assert.match(page.body, says);
       const requests = await go('/desk/board/records/requests?year=2027');
       assert.match(requests.body, /The contract with the manager[\s\S]*2027 in numbers/);
-      assert.match((await go('/desk/board')).body, /Answer an owner who asked to see records/);
+      assert.match((await go('/desk')).body, /Answer an owner who asked to see records/);
       assert.match((await go('/desk/board/records/requests/2')).body, /Two bids for the second half of the work/);
     } finally {
       mock.timers.reset();
@@ -426,7 +428,7 @@ test('the sample inbox, recording and minutes are there to try', async () => {
   assert.match((await go('/desk/board/filed/1')).body, /I move that we approve the Example Tree Care proposal for \$5,100/);
   const draft = await go('/desk/board/minutes/1');
   assert.match(draft.body, /check: \$2,500 not heard there/);
-  assert.match((await go('/desk/board')).body, /href="\/desk\/board\/minutes\/1"/);
+  assert.match((await go('/desk')).body, /href="\/desk\/board\/minutes\/1"/);
   assert.match((await go('/desk/board/filed/2')).body, /Fountain pump: repair or replace/);
   const file = await go('/desk/board/minutes/1.html');
   assert.doesNotMatch(file.body, /class="demobar"/, 'a download has only the minutes in it');

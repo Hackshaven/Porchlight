@@ -1,4 +1,4 @@
-// The board room's pages on the staff desk: what needs the board, projects, the calendar, meetings,
+// The board room's pages on the staff desk: projects, the calendar, meetings,
 // decisions and feedback. Pages run no script: every action is a link or a form.
 
 import type { BoardColumn, Pack } from './types.ts';
@@ -7,11 +7,12 @@ import { opens, type Area, type DeskUser, type Level } from './roles.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { layout } from './render.ts';
 import { dayOf, daysBetween, showDate } from './clocks.ts';
+import type { PacketState } from './packets.ts';
 import { stampText } from './pages-requests.ts';
 import { timeZoneOf } from './requests.ts';
 import {
-  columnLabel, columnsFor, editableColumns, HISTORY_SHOWN, isMeeting, meetingHref, OTHER, pickerTime, readTime, RESULTS, statusGroup, valueOf,
-  type BoardItem, type BoardSummary, type CalendarEntry, type ChangeRow, type DecisionRow, type FeedbackRow, type ImportPlan, type ItemKind, type Meeting, type ParsedCsv,
+  columnLabel, columnsFor, editableColumns, HISTORY_SHOWN, isMeeting, meetingHref, OTHER, packetWords, pickerTime, readTime, RESULTS, statusGroup, valueOf,
+  type BoardItem, type CalendarEntry, type ChangeRow, type DecisionRow, type FeedbackRow, type ImportPlan, type ItemKind, type Meeting, type ParsedCsv,
 } from './board.ts';
 
 export interface BoardContext {
@@ -29,10 +30,10 @@ export interface BoardContext {
   feeds?: boolean;
 }
 
-const STYLE = `
-.proto{background:var(--warm);border-radius:6px;padding:8px 20px;margin:8px 0 16px}
+/** The board room's look, which the staff desk's front page shares. */
+export const BOARD_STYLE = `
+.proto{background:var(--warm);border-radius:6px;padding:2px 16px;margin:0 0 24px}.proto .badge{white-space:nowrap}
 .proto p{margin:10px 0}
-.proto.line{padding:2px 16px;margin:0 0 24px}.proto .badge{white-space:nowrap}
 .proto form{margin:4px 0 16px}
 .needs{list-style:none;margin:0 0 28px;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:16px}
 .need{background:var(--raised);border:1px solid var(--line);border-top:6px solid var(--brand);border-radius:6px;padding:14px 18px 18px;display:flex;flex-direction:column;gap:8px}
@@ -136,26 +137,22 @@ function feedbackForm(ctx: BoardContext, id: string, label: string, about = ''):
 <div><button class="btn" type="submit">Send feedback</button></div></form>`;
 }
 
-/** Says the board room is a trial. The front page has it in full. Every other page keeps it to one line that opens, so the page itself comes first. */
-function prototypeNote(pack: Pack, ctx: BoardContext, front: boolean): string {
+/** Says the board room is a trial, in one line that opens, so the page itself comes first. */
+export function prototypeNote(pack: Pack, ctx: BoardContext): string {
   const note = pack.board?.prototype;
   if (!note) return '';
   const form = ctx.canAct && has(ctx, 'board', 'change') ? feedbackForm(ctx, 'fb-proto', 'What would make this page more useful? What is missing or wrong?') : '';
   const thanks = ctx.thanks ? '<p role="status"><strong>Thank you. Your note is saved.</strong></p>' : '';
-  const badge = '<span class="badge">Trying it out</span>';
-  const inner = front
-    ? `<p>${badge} ${e(note)}</p>${thanks}${form ? `<details><summary>Tell us what would help on this page</summary>${form}</details>` : ''}`
-    : `${thanks}<details><summary>${badge} ${form ? 'Tell us what would help' : 'About this trial'}</summary><p>${e(note)}</p>${form}</details>`;
-  return `<section class="proto${front ? '' : ' line'}" aria-label="About this trial">${inner}</section>`;
+  return `<section class="proto" aria-label="About this trial">${thanks}<details><summary><span class="badge">Trying it out</span> ${form ? 'Tell us what would help' : 'About this trial'}</summary><p>${e(note)}</p>${form}</details></section>`;
 }
 
 /** A page of the board room. `active` is the page of the staff menu it belongs to, which its own address doesn't always say. */
 export function shell(pack: Pack, ctx: BoardContext, active: string, title: string, inner: string, style = ''): string {
   const body = `<main id="content" data-under="${active}"><div class="wrap">
-${prototypeNote(pack, ctx, active === '/desk/board')}
+${prototypeNote(pack, ctx)}
 <div class="board-main">${inner}</div>
 </div></main>`;
-  return layout(pack, `${title} · Board room`, '/desk', body, undefined, STYLE + style);
+  return layout(pack, `${title} · Board room`, '/desk', body, undefined, BOARD_STYLE + style);
 }
 
 export function statusBadge(pack: Pack, status: string | null): string {
@@ -164,8 +161,8 @@ export function statusBadge(pack: Pack, status: string | null): string {
   return `<span class="badge${group === 'active' ? '' : ` ${group}`}">${e(status)}</span>`;
 }
 
-const short = (date: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(`${date}T00:00:00Z`));
-const longDate = (date: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' }).format(new Date(`${date}T00:00:00Z`));
+export const shortDate = (date: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(`${date}T00:00:00Z`));
+export const longDate = (date: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' }).format(new Date(`${date}T00:00:00Z`));
 
 function dueCell(item: BoardItem, today: string): string {
   const text = item.due_text || '';
@@ -179,47 +176,14 @@ export function clip(text: string, max: number): string {
 }
 
 export const projectHref = (id: string) => `/desk/board/projects/${encodeURIComponent(id)}`;
-const dateHref = (id: string) => `/desk/board/calendar/${encodeURIComponent(id)}`;
+export const dateHref = (id: string) => `/desk/board/calendar/${encodeURIComponent(id)}`;
 
-function projectTable(pack: Pack, items: BoardItem[], today: string, caption: string): string {
+export function projectTable(pack: Pack, items: BoardItem[], today: string, caption: string): string {
   if (!items.length) return '<p>No projects here.</p>';
   const rows = items
     .map((p) => `<tr><th scope="row"><a href="${projectHref(p.id)}">${e(p.id)}</a></th><td>${e(p.title)}</td><td>${e(p.owner || '')}</td><td>${statusBadge(pack, p.status)}</td><td class="next">${e(clip(p.fields.next || '', 160))}</td><td>${dueCell(p, today)}</td></tr>`)
     .join('');
   return `<div class="table-wrap"><table><caption class="sr">${e(caption)}</caption><thead><tr><th scope="col">${e(columnLabel(pack, 'project', 'id'))}</th><th scope="col">${e(columnLabel(pack, 'project', 'title'))}</th><th scope="col">${e(columnLabel(pack, 'project', 'owner'))}</th><th scope="col">${e(columnLabel(pack, 'project', 'status'))}</th><th scope="col">${e(columnLabel(pack, 'project', 'next'))}</th><th scope="col">${e(columnLabel(pack, 'project', 'due'))}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
-}
-
-/** The board room's front page. */
-export function boardHome(pack: Pack, ctx: BoardContext, s: BoardSummary): string {
-  const n = s.needs.length;
-  const meetingLine = s.meeting ? ` · ${daysBetween(ctx.today, s.meeting.item.on_date!)} days to the ${short(s.meeting.item.on_date!)} meeting` : '';
-  const needs = n
-    ? `<h2 class="sr">What needs the board</h2><ul class="needs">${s.needs
-        .map((x) => `<li class="need ${x.tone}"><p class="label">${e(x.label)}</p><h3>${e(x.title)}</h3>${x.text ? `<p>${e(x.text)}</p>` : ''}<a class="btn outline" href="${e(x.href)}">${e(x.action)}<span class="sr">: ${e(x.title)}</span></a></li>`)
-        .join('')}</ul>`
-    : '<p class="card">Nothing is due in the next two weeks, no deadline is close, and no request is waiting on a reply.</p>';
-  const clocks = s.clocks.length
-    ? `<ul>${s.clocks.map((c) => `<li><strong>${e(c.label)}</strong>: ${c.open} open, the soonest due ${e(short(c.soonest))}</li>`).join('')}</ul>`
-    : '<p>No request clocks are running.</p>';
-  const upcoming = s.upcoming.length
-    ? `<ul>${s.upcoming.map((d) => `<li><strong>${e(short(d.on_date!))}</strong>: <a href="${isMeeting(pack, d) ? meetingHref(d) : dateHref(d.id)}">${e(d.title)}</a></li>`).join('')}</ul><p><a href="/desk/board/calendar">The whole calendar</a></p>`
-    : '<p>Nothing on the calendar yet. <a href="/desk/board/calendar">Add dates</a>.</p>';
-  const changes = s.changes.length ? `<ul>${s.changes.map((c) => `<li>${e(c)}</li>`).join('')}</ul>` : '<p>Nothing changed in the last week.</p>';
-  const ideas = coming(pack)
-    .map((c) => `<li><strong>${e(c.title)}</strong><p>${e(c.text)}</p><a href="/desk/board/feedback?about=${encodeURIComponent(c.id)}#send">Would this help? Tell us<span class="sr"> about ${e(c.title.toLowerCase())}</span></a></li>`)
-    .join('');
-  const inner = `<p class="meta">${e(longDate(ctx.today))}${e(meetingLine)}</p>
-<h1>${n ? `${n} thing${n === 1 ? ' needs' : 's need'} the board` : 'Nothing needs the board right now'}</h1>
-${needs}
-<section aria-labelledby="h-projects"><div class="titlebar"><h2 id="h-projects">Open projects</h2><p><a href="/desk/board/projects">All projects</a></p></div>
-${projectTable(pack, s.projects, ctx.today, 'Open projects, soonest due first')}</section>
-<div class="boardcols">
-<section class="card" aria-labelledby="h-upcoming"><h2 id="h-upcoming">Coming up</h2>${upcoming}</section>
-${has(ctx, 'requests') ? `<section class="card" aria-labelledby="h-clocks"><h2 id="h-clocks">Clocks running</h2><p class="meta">Deadlines on requests, from the rule each one names.</p>${clocks}</section>` : ''}
-<section class="card" aria-labelledby="h-changed"><h2 id="h-changed">What changed this week</h2>${changes}</section>
-</div>
-${ideas ? `<section aria-labelledby="h-coming"><h2 id="h-coming">Ideas for later</h2><p>Not built yet. Say which would help and how.</p><ul class="coming">${ideas}</ul></section>` : ''}`;
-  return shell(pack, ctx, '/desk/board', 'Needs the board', inner);
 }
 
 export interface ProjectFilter {
@@ -348,7 +312,7 @@ export function historyList(pack: Pack, changes: ChangeRow[], all: string | null
 function decisionList(decisions: DecisionRow[], withProject = true): string {
   if (!decisions.length) return '<p>None recorded.</p>';
   const rows = decisions
-    .map((d) => `<tr><td>${e(short(d.decided_on))}</td><td>${e(d.text)}</td><td>${e(d.result)}${d.vote ? `<br><small>${e(d.vote)}</small>` : ''}</td>${withProject ? `<td>${d.project_id ? `<a href="${projectHref(d.project_id)}">${e(d.project_id)}</a>` : ''}</td>` : ''}<td>${e(d.source || '')}</td></tr>`)
+    .map((d) => `<tr><td>${e(shortDate(d.decided_on))}</td><td>${e(d.text)}</td><td>${e(d.result)}${d.vote ? `<br><small>${e(d.vote)}</small>` : ''}</td>${withProject ? `<td>${d.project_id ? `<a href="${projectHref(d.project_id)}">${e(d.project_id)}</a>` : ''}</td>` : ''}<td>${e(d.source || '')}</td></tr>`)
     .join('');
   return `<div class="table-wrap"><table><thead><tr><th scope="col">Date</th><th scope="col">Decision</th><th scope="col">Result</th>${withProject ? '<th scope="col">Project</th>' : ''}<th scope="col">Source</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
@@ -408,13 +372,13 @@ function dateLine(pack: Pack, d: BoardItem, details = false, id = '', projects =
   const lead = d.owner ? `<small>${e(columnLabel(pack, 'date', 'owner'))}: ${e(d.owner)}</small>` : '';
   const time = d.fields.time ? `<small>${e(columnLabel(pack, 'date', 'time'))}: ${e(d.fields.time)}</small>` : '';
   const due = meeting && projects ? `<small>${projects} project${projects === 1 ? ' comes' : 's come'} to this meeting</small>` : '';
-  return `<li${id ? ` id="${id}"` : ''}><time datetime="${e(d.on_date || '')}">${e(d.on_date ? short(d.on_date) : '')}</time><div>${link}${cat}${time}${lead}${due}${meeting ? ` <small><a href="${dateHref(d.id)}">Details of this date</a></small>` : ''}</div></li>`;
+  return `<li${id ? ` id="${id}"` : ''}><time datetime="${e(d.on_date || '')}">${e(d.on_date ? shortDate(d.on_date) : '')}</time><div>${link}${cat}${time}${lead}${due}${meeting ? ` <small><a href="${dateHref(d.id)}">Details of this date</a></small>` : ''}</div></li>`;
 }
 
 /** A project due on a day with no meeting, in a list of dates. */
 function dueLine(pack: Pack, p: BoardItem, id = ''): string {
   const owner = p.owner ? `<small>${e(columnLabel(pack, 'project', 'owner'))}: ${e(p.owner)}</small>` : '';
-  return `<li${id ? ` id="${id}"` : ''}><time datetime="${e(p.on_date || '')}">${e(p.on_date ? short(p.on_date) : '')}</time><div><a href="${projectHref(p.id)}">Due: ${e(p.id)} ${e(p.title)}</a> ${statusBadge(pack, p.status)}${owner}</div></li>`;
+  return `<li${id ? ` id="${id}"` : ''}><time datetime="${e(p.on_date || '')}">${e(p.on_date ? shortDate(p.on_date) : '')}</time><div><a href="${projectHref(p.id)}">Due: ${e(p.id)} ${e(p.title)}</a> ${statusBadge(pack, p.status)}${owner}</div></li>`;
 }
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -509,7 +473,7 @@ export function feedsPage(pack: Pack, ctx: BoardContext, feeds: FeedRow[], made?
 <li><strong>Outlook:</strong> choose Add calendar, then Subscribe from web, and paste the link.</li>
 </ul></section>`
     : '';
-  const when = (at: string | null) => (at ? short(dayOf(timeZoneOf(pack), at)) : '');
+  const when = (at: string | null) => (at ? shortDate(dayOf(timeZoneOf(pack), at)) : '');
   const items = feeds
     .map((f) => {
       const state = f.turned_off_at ? `Turned off ${e(when(f.turned_off_at))}${f.turned_off_by ? ` by ${e(f.turned_off_by)}` : ''}` : f.last_used_at ? `Last checked ${e(when(f.last_used_at))}` : 'Not used yet';
@@ -552,7 +516,7 @@ ${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}`;
     const weather = view.weather ?? new Map<string, DayMark>();
     const lines = [
       ...mine.map((x) => ({ date: x.date, html: () => (x.kind === 'project' ? dueLine(pack, x.item, anchor(x.date)) : dateLine(pack, x.item, false, anchor(x.date), x.projects)) })),
-      ...[...weather].map(([date, w]) => ({ date, html: () => { const id = anchor(date); return `<li${id ? ` id="${id}"` : ''}><time datetime="${date}">${e(short(date))}</time><div>${w.lines}</div></li>`; } })),
+      ...[...weather].map(([date, w]) => ({ date, html: () => { const id = anchor(date); return `<li${id ? ` id="${id}"` : ''}><time datetime="${date}">${e(shortDate(date))}</time><div>${w.lines}</div></li>`; } })),
     ].sort((a, b) => a.date.localeCompare(b.date));
     const list = lines.length
       ? `<ul class="dates">${lines.map((l) => l.html()).join('')}</ul>`
@@ -650,7 +614,7 @@ export function meetingPage(pack: Pack, ctx: BoardContext, m: Meeting, decisions
   const sameDay = m.sameDay.length ? `<section aria-labelledby="h-same"><h2 id="h-same">Also on the calendar that day</h2><ul class="dates">${m.sameDay.map((d) => dateLine(pack, d)).join('')}</ul></section>` : '';
   const note = m.item.fields.note ? `<section class="card" aria-labelledby="h-note"><h2 id="h-note">${e(columnLabel(pack, 'date', 'note'))}</h2><p style="white-space:pre-line;margin:0">${e(m.item.fields.note)}</p></section>` : '';
   const record = forPart(ctx, 'board').canAct ? `<details${problems.length ? ' open' : ''}><summary>Record a decision from this meeting</summary>${decisionForm(ctx, projects, { decided_on: date, ...values }, problems, meetingHref(m.item))}</details>` : '';
-  const more = others.filter((o) => o !== m.item && o.id !== m.item.id).map((o) => `<a href="${meetingHref(o)}">${e(short(o.on_date!))}${o.on_date === date ? `: ${e(o.title)}` : ''}</a>`).join(' · ');
+  const more = others.filter((o) => o !== m.item && o.id !== m.item.id).map((o) => `<a href="${meetingHref(o)}">${e(shortDate(o.on_date!))}${o.on_date === date ? `: ${e(o.title)}` : ''}</a>`).join(' · ');
   const [home, homeName] = meetingsHome(ctx);
   const inner = `<p class="label"><a href="${home}">${homeName}</a></p>
 <h1>${e(m.item.title)}</h1>
@@ -667,12 +631,8 @@ ${more ? `<p>Other meetings: ${more}</p>` : ''}`;
 }
 
 /** The board's meetings and how far each one's packet is, for someone whose role leaves out the calendar. */
-export function meetingsPage(pack: Pack, ctx: BoardContext, meetings: BoardItem[], packets: Array<{ meeting_id: string; status: 'draft' | 'checked' }>): string {
-  const state = (m: BoardItem) => {
-    const own = packets.filter((p) => p.meeting_id === m.id);
-    return own.some((p) => p.status === 'checked') ? 'The packet is summed up' : own.length ? 'A draft summary of the packet waits to be checked' : 'No packet yet';
-  };
-  const list = (items: BoardItem[]) => `<ul class="dates">${items.map((m) => `<li><time datetime="${m.on_date!}">${e(showDate(m.on_date!))}</time><div><a href="${meetingHref(m)}">${e(m.title)}</a><p class="meta">${m.fields.time ? `${e(m.fields.time)}. ` : ''}${state(m)}.</p></div></li>`).join('')}</ul>`;
+export function meetingsPage(pack: Pack, ctx: BoardContext, meetings: BoardItem[], packets: PacketState[]): string {
+  const list = (items: BoardItem[]) => `<ul class="dates">${items.map((m) => `<li><time datetime="${m.on_date!}">${e(showDate(m.on_date!))}</time><div><a href="${meetingHref(m)}">${e(m.title)}</a><p class="meta">${m.fields.time ? `${e(m.fields.time)}. ` : ''}${packetWords(m, packets)}.</p></div></li>`).join('')}</ul>`;
   const next = meetings.filter((m) => m.on_date! >= ctx.today);
   const past = meetings.filter((m) => m.on_date! < ctx.today).reverse();
   const inner = `<h1>Meetings</h1><p>Open a meeting to add its packet or read the summary.</p>
@@ -685,7 +645,7 @@ export function decisionsPage(pack: Pack, ctx: BoardContext, decisions: Decision
   const record = ctx.canAct ? `<details${problems.length || values.project_id || values.text ? ' open' : ''}><summary>Record a decision</summary>${decisionForm(ctx, projects, values, problems, back)}</details>` : '';
   const rows = decisions.length
     ? `<div class="table-wrap"><table><thead><tr><th scope="col">Date</th><th scope="col">Decision</th><th scope="col">Result</th><th scope="col">Project</th><th scope="col">Source</th><th scope="col"><span class="sr">Remove</span></th></tr></thead><tbody>${decisions
-        .map((d) => `<tr><td>${e(short(d.decided_on))}</td><td>${e(d.text)}<br><small>Recorded by ${e(d.created_by)}</small></td><td>${e(d.result)}${d.vote ? `<br><small>${e(d.vote)}</small>` : ''}</td><td>${d.project_id ? `<a href="${projectHref(d.project_id)}">${e(d.project_id)}</a>` : ''}</td><td>${e(d.source || '')}</td><td>${ctx.canAct ? `<form method="post" action="/desk/board/decisions"><input type="hidden" name="action" value="remove"><input type="hidden" name="id" value="${d.id}"><button class="btn outline" type="submit" style="min-height:44px;font-size:14px;padding:0 12px">Remove<span class="sr"> the decision of ${e(short(d.decided_on))}</span></button></form>` : ''}</td></tr>`)
+        .map((d) => `<tr><td>${e(shortDate(d.decided_on))}</td><td>${e(d.text)}<br><small>Recorded by ${e(d.created_by)}</small></td><td>${e(d.result)}${d.vote ? `<br><small>${e(d.vote)}</small>` : ''}</td><td>${d.project_id ? `<a href="${projectHref(d.project_id)}">${e(d.project_id)}</a>` : ''}</td><td>${e(d.source || '')}</td><td>${ctx.canAct ? `<form method="post" action="/desk/board/decisions"><input type="hidden" name="action" value="remove"><input type="hidden" name="id" value="${d.id}"><button class="btn outline" type="submit" style="min-height:44px;font-size:14px;padding:0 12px">Remove<span class="sr"> the decision of ${e(shortDate(d.decided_on))}</span></button></form>` : ''}</td></tr>`)
         .join('')}</tbody></table></div>`
     : '<p>No decisions recorded yet. Record them as the board makes them, so anyone can find what was decided and when.</p>';
   const inner = `<h1>Decisions</h1>${notice ? `<p role="status" class="callout">${e(notice)}</p>` : ''}

@@ -123,8 +123,9 @@ ${aiHelps ? `<p class="noprint" style="margin:0"><small>${AI_HELPS}${offerBoardO
   }, spot && SPOT_STYLE);
 }
 
-export function statusBadge(status: keyof typeof STATUSES): string {
-  return `<span class="badge${status === 'waiting' ? ' owner' : ''}">${e(STATUSES[status])}</span>`;
+/** Where a request stands, in the words its sender reads. In a list for staff, "you" would be the wrong person. */
+export function statusBadge(status: keyof typeof STATUSES, forStaff = false): string {
+  return `<span class="badge${status === 'waiting' ? ' owner' : ''}">${e(forStaff && status === 'waiting' ? 'Waiting on the sender' : STATUSES[status])}</span>`;
 }
 
 /** Marks a request the manager doesn't see. */
@@ -277,12 +278,14 @@ export function staffOnly(pack: Pack): string {
   return layout(pack, 'Staff only', '', main(`<h1>This page is for the board and the manager</h1><p>Sign in with an email on the staff list. If you should have access, ask the site's administrator.</p><p><a class="btn outline" href="/desk/sign-out">Sign in with another email</a></p>`));
 }
 
-/** The parts of the desk this person's role opens, besides requests. The board room's own parts are listed only for someone who can't open the board room itself. */
+/** The parts of the desk this person's role opens. The board room's own parts are listed only for someone who can't open the board room itself. */
 export function deskParts(pack: Pack, user: DeskUser): Array<[href: string, name: string, area: Area]> {
   const inside = !opens(user, 'board') && pack.board;
   const parts: Array<[string, string, Area, unknown]> = [
+    ['/desk/requests', AREAS.requests.name, 'requests', true],
     ['/desk/reviews', 'Architectural reviews', 'reviews', pack.reviews],
-    ['/desk/board', 'Board room', 'board', pack.board],
+    // Its front page is the desk's own.
+    ['/desk', 'Board room', 'board', pack.board],
     ['/desk/board/meetings', AREAS.meetings.name, 'meetings', inside],
     ['/desk/board/reports', AREAS.reports.name, 'reports', inside && inside.reports],
     ['/desk/board/money', AREAS.money.name, 'money', inside && inside.reports],
@@ -300,31 +303,25 @@ export function deskParts(pack: Pack, user: DeskUser): Array<[href: string, name
 /** For someone at a page their role doesn't open. It says what does open. */
 export function closedPage(pack: Pack, user: DeskUser): string {
   const parts = deskParts(pack, user);
-  const requests = opens(user, 'requests');
-  const [title, text] = requests && !parts.length
+  const requests = parts.length === 1 && parts[0][2] === 'requests';
+  const [title, text] = requests
     ? ['Your sign-in opens requests only', "This page isn't part of it."]
-    : ["Your sign-in doesn't open this page", `It opens ${listWords([...(requests ? ['Requests'] : []), ...parts.map(([, name]) => name)])}.`];
+    : ["Your sign-in doesn't open this page", `It opens ${listWords(parts.map(([, name]) => name))}.`];
   return layout(pack, title, '', main(`<h1>${title}</h1><p>${e(text)} If you need it, ask the site's administrator.</p><p><a class="btn" href="/desk">${requests ? 'Go to the requests' : 'Go to the staff desk'}</a></p><p><a class="btn outline" href="/desk/sign-out">Sign in with another email</a></p>`));
 }
 
-/** The desk's front page for someone who can't open requests: what they can open. */
-export function deskMenu(pack: Pack, user: DeskUser): string {
-  const cards = deskParts(pack, user).map(([href, name, area]) => `<li class="card"><h2 style="font-size:21px"><a href="${href}">${e(name)}</a></h2><p style="margin:0">${e(AREAS[area].about)}</p></li>`);
-  return layout(pack, 'Staff desk', '/desk', main(`<h1>What you can open</h1><ul class="hits">${cards.join('')}</ul>`));
-}
-
 export function desk(pack: Pack, rows: DeskRow[], show: 'open' | 'closed'): string {
-  const tabs = `<ul class="seg" style="margin-bottom:16px"><li><a href="/desk"${show === 'open' ? ' aria-current="true"' : ''}>Open</a></li><li><a href="/desk?show=closed"${show === 'closed' ? ' aria-current="true"' : ''}>Closed</a></li></ul>`;
+  const tabs = `<ul class="seg" style="margin-bottom:16px"><li><a href="/desk/requests"${show === 'open' ? ' aria-current="true"' : ''}>Open</a></li><li><a href="/desk/requests?show=closed"${show === 'closed' ? ' aria-current="true"' : ''}>Closed</a></li></ul>`;
   const table = rows.length
     ? `<div class="table-wrap"><table><thead><tr><th scope="col">Request</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Urgency</th><th scope="col">Sent</th><th scope="col">Next deadline</th></tr></thead><tbody>${rows
         .map(
           (r) =>
-            `<tr><th scope="row"><a href="/desk/r/${e(r.id)}">${e(r.id)}</a></th><td>${e(r.title)}<br><small>${e(KINDS[r.kind].label)}</small></td><td>${statusBadge(r.status)}${r.board_only ? `<br>${boardOnlyBadge}` : ''}</td><td>${e(URGENCIES[r.urgency])}</td><td>${e(stampText(pack, r.created_at))}</td><td>${r.next_due ? dueText(pack, r.next_due) : '<small>None</small>'}</td></tr>`,
+            `<tr><th scope="row"><a href="/desk/r/${e(r.id)}">${e(r.id)}</a></th><td>${e(r.title)}<br><small>${e(KINDS[r.kind].label)}</small></td><td>${statusBadge(r.status, true)}${r.board_only ? `<br>${boardOnlyBadge}` : ''}</td><td>${e(URGENCIES[r.urgency])}</td><td>${e(stampText(pack, r.created_at))}</td><td>${r.next_due ? dueText(pack, r.next_due) : '<small>None</small>'}</td></tr>`,
         )
         .join('')}</tbody></table></div>`
     : `<p>No ${show} requests.</p>`;
   const body = main(`<h1>Requests</h1>${tabs}${table}`);
-  return layout(pack, 'Staff desk', '/desk', body);
+  return layout(pack, 'Requests · Staff desk', '/desk', body);
 }
 
 export interface Requester {
@@ -502,7 +499,7 @@ export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: 
     .filter((c) => canAct && !c.stopped_on)
     .map((c) => `<form method="post" action="/desk/r/${e(req.id)}" class="inline-form"><input type="hidden" name="action" value="stop-clock"><input type="hidden" name="clock" value="${c.id}"><button class="btn outline" type="submit">Stop the ${e(c.label.toLowerCase())} clock</button></form>`)
     .join('');
-  const body = main(`<p class="label"><a href="/desk">Requests</a> · ${e(req.id)} · ${e(KINDS[req.kind].label)}</p>
+  const body = main(`<p class="label"><a href="/desk/requests">Requests</a> · ${e(req.id)} · ${e(KINDS[req.kind].label)}</p>
 <h1>${e(req.title)}</h1>
 ${problem ? `<div class="problems" role="alert">${e(problem)}</div>` : ''}
 <div class="cols" style="margin-top:16px"><div>
