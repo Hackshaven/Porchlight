@@ -27,7 +27,7 @@ It fits the Workers Free plan: no D1 database, no email setup and no secrets. St
 
 ## Changing it
 
-- **Samples:** `demo/samples.ts`, with the manager's reports and the meeting packet in `demo/reports.ts`, the reserve funds and insurance in `demo/money.ts`, the yearly disclosures and records requests in `demo/records.ts` and 25 years of made-up weather in `demo/weather.ts`. Ages are in days, so nothing goes stale. Use `example.org` addresses and 555-01xx numbers; a test checks.
+- **Samples:** `demo/samples.ts`, with the manager's reports and the meeting packet in `demo/reports.ts`, the reserve funds and insurance in `demo/money.ts`, the yearly disclosures and records requests in `demo/records.ts` and 25 years of made-up weather in `demo/weather.ts`. The weather on the home page is always a windy day with a few clouds, from `demo/sandbox.ts`. Ages are in days, so nothing goes stale. Use `example.org` addresses and 555-01xx numbers; a test checks.
 - **The community:** `packs/demo`. Its history, names, dates and look are in [demo-brand.md](demo-brand.md); read that before you add content or art, so the story stays one story. When you add a kind of file, describe it in `PACKAGE` in `demo/pages.ts`. Until then the About page lists it under "Also in the package".
 - **New bindings:** if the app starts using one, add it to `wrangler.demo.jsonc` and pass it in `appEnv()` in `demo/sandbox.ts`.
 

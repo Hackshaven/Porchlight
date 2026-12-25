@@ -55,6 +55,8 @@ Text and background pairs in `packs/demo/theme.json` meet WCAG AA (4.5 to 1). Ch
 
 **Red is for the maple.** In any scene, only the Old Maple has red leaves. Apples, doors and barn trim can be red, but nothing else that big.
 
+**In the weather.** The Old Maple keeps its leaves in the snow. It's stubborn. The December lights go on the mill and the homes, never on the tree: the Declaration says so (2.6).
+
 **The row.** The dots between page sections are the orchard: eight in the line color, one in red (`"divider": "row"`).
 
 **Acorn**, the AI helper, is a squirrel in an acorn-cap hat who remembers where everything is buried. Acorn is polite, brief and shows the page. Acorn never decides anything.
@@ -72,6 +74,7 @@ Say that it's made up wherever someone could take the history for real: the Our 
 | `logo.svg` | The mark |
 | `art/logo-with-name.svg` | The mark, name and motto |
 | `art/home-banner.svg` | The orchard, the mill and the Old Maple, for the home page |
+| `art/banner/` | The same scene in layers, so the home page can show the weather ([banner.md](banner.md)): the land, the land under snow, lit windows, Acorn in a scarf, under a leaf and with a lantern, and pictures for December, Bucket Day and the end of October |
 | `art/page-banner.svg` | The row, for page headings |
 | `art/footer.svg` | The neighborhood at dusk with the porch lights on |
 | `art/crate-label.svg` | Ida's 1911 label |

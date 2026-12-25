@@ -38,6 +38,9 @@ export function artReferences(pack: Pick<Pack, 'theme' | 'community' | 'maintena
   };
   const art = pack.theme?.art || {};
   for (const key of ['logoLarge', 'homeBanner', 'pageBanner', 'footer', 'icon'] as const) add(art[key]?.file, `theme.art.${key}`);
+  const layers = art.homeBanner?.weather;
+  for (const key of ['land', 'snow', 'lights'] as const) add(layers?.[key], `theme.art.homeBanner.weather.${key}`);
+  for (const x of Array.isArray(layers?.extras) ? layers.extras : []) add(x?.file, 'theme.art.homeBanner.weather.extras');
   add(pack.community?.assistant?.avatar, 'community.assistant.avatar');
   add(pack.timeline?.picture?.file, 'timeline.picture');
   add(pack.timeline?.panorama?.file, 'timeline.panorama');

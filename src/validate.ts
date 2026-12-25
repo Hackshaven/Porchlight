@@ -1,10 +1,11 @@
-import { CLIMATE_SECTIONS, DISCLOSURE_FROM, FIELD_TYPES, LIBRARY_KINDS, SPOTS, TEXT_FROM, type BoardPack, type DisclosureItem, type DisclosureWay, type FieldType, type FormDef, type FormField, type HoldReason, type LibraryManifest, type OnlyWhen, type Pack, type RecordsRequestRules, type WeatherPack, type Who } from './types.ts';
+import { BANNER_MOVES, CLIMATE_SECTIONS, DISCLOSURE_FROM, FIELD_TYPES, LIBRARY_KINDS, SKY_WORDS, SPOTS, TEXT_FROM, type BannerWeather, type BoardPack, type DisclosureItem, type DisclosureWay, type FieldType, type FormDef, type FormField, type HoldReason, type LibraryManifest, type OnlyWhen, type Pack, type RecordsRequestRules, type WeatherPack, type Who } from './types.ts';
 import { ABOUT_KEYS, FORM_MAX, perHome } from './forms.ts';
 import { readAnswerFile } from './answers.ts';
 import { pagePictures } from './art.ts';
 import { isDay } from './clocks.ts';
 import { KINDS } from './requests.ts';
 import { skillProblems } from './skill.ts';
+import { DAY_OF_YEAR } from './weather-now.ts';
 
 const WHO: Who[] = ['association', 'owner', 'shared', 'ask'];
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -91,6 +92,7 @@ export function validatePack(pack: Pack): string[] {
     if (t.divider !== undefined && t.divider !== 'rails' && t.divider !== 'row') errors.push('theme.divider must be "rails", "row" or left out');
     const rise = t.art?.homeBanner?.rise;
     if (rise !== undefined && !(typeof rise === 'number' && rise >= 1 && rise <= 40)) errors.push('theme.art.homeBanner.rise must be a number from 1 to 40');
+    if (t.art?.homeBanner?.weather !== undefined) errors.push(...bannerProblems(t.art.homeBanner.weather, pack.art));
     for (const [key, banner] of Object.entries(t.art || {})) {
       if (!['logoLarge', 'homeBanner', 'pageBanner', 'footer', 'icon'].includes(key)) errors.push(`theme.art.${key} isn't a known picture; use logoLarge, homeBanner, pageBanner, footer or icon`);
       if (!banner || !str(banner.file)) errors.push(`theme.art.${key} needs a file`);
@@ -382,6 +384,38 @@ const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
 const isGroup = (v: unknown): boolean => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/** Checks the layers that let the home page's banner show the weather. */
+export function bannerProblems(b: BannerWeather, art?: Pack['art']): string[] {
+  const errors: string[] = [];
+  const at = 'theme.art.homeBanner.weather';
+  if (!isGroup(b)) return [`${at} must be a group of settings`];
+  const percent = (v: unknown, low: number, high: number) => typeof v === 'number' && v >= low && v <= high;
+  if (!str(b.land)) errors.push(`${at}.land must be the banner with a clear sky, such as "art/banner-land.svg"`);
+  if (!percent(b.horizon, 5, 95)) errors.push(`${at}.horizon must be a number from 5 to 95`);
+  if (b.sun !== undefined && !(isGroup(b.sun) && (b.sun.left === undefined || percent(b.sun.left, 0, 100)) && (b.sun.size === undefined || percent(b.sun.size, 1, 30)))) errors.push(`${at}.sun takes left (0 to 100) and size (1 to 30)`);
+  if (b.moon !== undefined && !(isGroup(b.moon) && (b.moon.left === undefined || percent(b.moon.left, 0, 100)))) errors.push(`${at}.moon takes left (0 to 100)`);
+  const daysOk = (days: unknown) => Array.isArray(days) && days.length > 0 && days.every((d) => d === 'thanksgiving-week' || (str(d) && d.split('/').length <= 2 && d.split('/').every((p) => DAY_OF_YEAR.test(p))));
+  const DAYS = 'days such as "07-04", "10-25/10-31" or "thanksgiving-week"';
+  if (b.fireworks !== undefined && !daysOk(b.fireworks)) errors.push(`${at}.fireworks must be a list of ${DAYS}`);
+  if (b.extras !== undefined && (!Array.isArray(b.extras) || b.extras.length > 40)) errors.push(`${at}.extras must be a list of up to 40 pictures`);
+  const extras = Array.isArray(b.extras) ? b.extras : [];
+  for (const x of extras) {
+    const name = `${at}.extras: "${x?.file}"`;
+    if (!str(x?.file)) errors.push(`${at}.extras: each needs a file`);
+    if (x?.days !== undefined && !daysOk(x.days)) errors.push(`${name} needs ${DAYS}`);
+    if (x?.when !== undefined && !(Array.isArray(x.when) && x.when.every((w) => (SKY_WORDS as readonly string[]).includes(w)))) errors.push(`${name}: when takes ${SKY_WORDS.join(', ')}`);
+    if (x?.move !== undefined && !(BANNER_MOVES as readonly string[]).includes(x.move)) errors.push(`${name}: move takes ${BANNER_MOVES.join(', ')}`);
+    if (x?.group !== undefined && !str(x.group)) errors.push(`${name}: group must be a name`);
+  }
+  // The layers lie on each other, so one of another shape would be out of place.
+  const land = art?.[b.land];
+  for (const file of [b.snow, b.lights, ...extras.map((x) => x?.file)]) {
+    const layer = file ? art?.[file] : undefined;
+    if (land && layer && (land.width !== layer.width || land.height !== layer.height)) errors.push(`${at}: "${file}" is ${layer.width} by ${layer.height}; it must be the size of the land, ${land.width} by ${land.height}`);
+  }
+  return errors;
+}
+
 /** Checks weather.json. */
 export function weatherProblems(weather: WeatherPack): string[] {
   const errors: string[] = [];
@@ -390,6 +424,7 @@ export function weatherProblems(weather: WeatherPack): string[] {
   if (!Array.isArray(at) || at.length !== 2 || !at.every((n) => typeof n === 'number' && Number.isFinite(n)) || Math.abs(at[0]) > 90 || Math.abs(at[1]) > 180) errors.push('weather.at must be the latitude and longitude of the community, such as [39.0, -104.5]');
   if (weather.near !== undefined && !(typeof weather.near === 'number' && weather.near > 0 && weather.near <= 30)) errors.push('weather.near must be a number of miles, up to 30');
   if (weather.alerts !== undefined && typeof weather.alerts !== 'boolean') errors.push('weather.alerts must be true or false');
+  if (weather.now !== undefined && (!Array.isArray(weather.now) || !weather.now.length || weather.now.length > 3 || !weather.now.every((s) => /^[A-Z0-9]{3,8}$/.test(String(s?.id)) && str(s.name) && s.name.length <= 40))) errors.push('weather.now must be a list of 1 to 3 weather stations, each with an id such as "KXYZ" and a name of 40 characters or fewer');
   if (weather.skip !== undefined && (!Array.isArray(weather.skip) || !weather.skip.every(str))) errors.push('weather.skip must be a list of NOAA IDs');
   if (weather.agreements !== undefined && !Array.isArray(weather.agreements)) errors.push('weather.agreements must be a list');
   for (const a of Array.isArray(weather.agreements) ? weather.agreements : []) {

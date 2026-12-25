@@ -19,7 +19,7 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 | `hero.svg` | no | Wide artwork along the bottom of the home page banner (served at `/hero.svg`) |
 | `art/` | no | Pictures named in `theme.json`, `maintenance.json`, `timeline.json`, `community.json` or a custom page (see [Pictures](#pictures)) |
 | `board.json` | no | Turns on the board room on the staff desk, with the columns of the board's project tracker and calendar (see [board.md](board.md)) and when the manager's reports are expected, which also turns on the money pages (see [reports.md](reports.md) and [money.md](money.md)). It can also turn on the yearly disclosures and the records request log (see [records.md](records.md)) |
-| `weather.json` | no | The community's location and snow agreements. Puts snow and hail days on the board calendar and adds a climate page, both filled from public records (see [climate.md](climate.md)). It can also show weather alerts on the home page (see [news.md](news.md#weather-alerts)). Needs `board.json` |
+| `weather.json` | no | The community's location and snow agreements. Puts snow and hail days on the board calendar and adds a climate page, both filled from public records (see [climate.md](climate.md)). It can also show weather alerts on the home page (see [news.md](news.md#weather-alerts)) and the weather now (see [banner.md](banner.md)). Needs `board.json` |
 | `map/` | no | A 3D map of the community's land, homes, trees and more, with layers that can be for everyone, residents or the board (see [map.md](map.md)) |
 
 ## community.json
@@ -80,7 +80,7 @@ Two more colors are optional. `header` is the background of the site header and 
 ```
 
 - `logoLarge`: the full logo with the name, shown large at the top of the home page. Use a transparent background and make it at least 64 px tall on a phone (about 350 px wide for a 4:1 logo).
-- `homeBanner`: wide art along the bottom of the home page banner, in place of `hero.svg`. Its top edge should be the `header` color so it blends in. On phones it is cropped to 190 px tall; `focus` (a CSS `object-position`) says which part stays in view. For taller art, `rise` (1 to 40) lets it reach up behind the text on wide screens, by that percent of its width, and never by more than its height. Then keep the left side of the picture calm, because the text sits on it, and phones show 240 px of it.
+- `homeBanner`: wide art along the bottom of the home page banner, in place of `hero.svg`. Its top edge should be the `header` color so it blends in. On phones it is cropped to 190 px tall; `focus` (a CSS `object-position`) says which part stays in view. For taller art, `rise` (1 to 40) lets it reach up behind the text on wide screens, by that percent of its width, and never by more than its height. Then keep the left side of the picture calm, because the text sits on it, and phones show 240 px of it. `weather` gives the banner layers, so it can show the weather, the hour and some days of the year: [banner.md](banner.md).
 - `pageBanner`: a strip along the bottom of the heading on the inner pages, cropped to 150 px (96 px on phones). It can be the same file as `homeBanner` with a different `focus`.
 - `footer`: art that rises into the footer, such as a skyline. Its bottom edge should be the `brand` color.
 

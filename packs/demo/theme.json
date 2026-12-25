@@ -20,7 +20,31 @@
   },
   "art": {
     "logoLarge": { "file": "art/logo-with-name.svg", "alt": "Maple Commons, stubborn since 1888" },
-    "homeBanner": { "file": "art/home-banner.svg", "focus": "84% 50%", "rise": 15 },
+    "homeBanner": {
+      "file": "art/home-banner.svg",
+      "focus": "84% 50%",
+      "rise": 15,
+      "weather": {
+        "land": "art/banner/banner-land.svg",
+        "snow": "art/banner/banner-snow.svg",
+        "lights": "art/banner/banner-lights.svg",
+        "horizon": 28,
+        "sun": { "left": 75, "size": 22 },
+        "moon": { "left": 93 },
+        "extras": [
+          { "file": "art/banner/december-a.svg", "days": ["12-01/01-01"], "when": ["night"], "move": "twinkle" },
+          { "file": "art/banner/december-b.svg", "days": ["12-01/01-01"], "when": ["night"], "move": "twinkle" },
+          { "file": "art/banner/buckets.svg", "days": ["04-01/04-07"] },
+          { "file": "art/banner/pumpkins.svg", "days": ["10-25/10-31"] },
+          { "file": "art/banner/pumpkins-lit.svg", "days": ["10-25/10-31"], "when": ["night"], "move": "twinkle" },
+          { "file": "art/banner/leaves.svg", "when": ["wind"], "move": "blow" },
+          { "file": "art/banner/acorn-snow.svg", "when": ["snow"], "move": "bob", "group": "acorn" },
+          { "file": "art/banner/acorn-rain.svg", "when": ["rain"], "move": "bob", "group": "acorn" },
+          { "file": "art/banner/acorn-lantern.svg", "when": ["night"], "group": "acorn" }
+        ],
+        "fireworks": ["07-04", "12-31/01-01"]
+      }
+    },
     "pageBanner": { "file": "art/page-banner.svg", "focus": "72% 100%" },
     "footer": { "file": "art/footer.svg" },
     "icon": { "file": "art/icon.png" }
