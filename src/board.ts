@@ -1103,6 +1103,17 @@ export async function boardSummary(db: Database, pack: Pack, day: string, user?:
         when: due,
       });
     }
+    if (r.replied && sees('contracts')) {
+      needs.push({
+        tone: 'info',
+        label: 'Questions for the manager',
+        title: `The manager answered ${r.replied} question${r.replied === 1 ? '' : 's'}`,
+        text: `Say if ${r.replied === 1 ? 'the answer settles it' : 'each answer settles its question'} or you still need more.`,
+        href: '/desk/board/reports/questions#h-replied',
+        action: r.replied === 1 ? 'Read the answer' : 'Read the answers',
+        when: day,
+      });
+    }
     // What stands out in a report, and what to ask about it, are the board's.
     if ((r.fresh || r.ready) && sees('contracts')) {
       needs.push({

@@ -55,6 +55,18 @@ A management report's page also matches its items to the board's projects by the
 
 Each question is suggested once. When next month's report shows the same thing, it isn't suggested again. When the figures or dates change, that is a new question.
 
+### The manager's side
+
+A manager who signs in with a role that can change **The manager's reports** sees the questions the board has sent at the top of the staff desk's front page, the longest wait first, above everything else that waits. **Answer** opens `/desk/board/reports/asked`, where they write a reply, add files, or both. "Send, with more to come" keeps the question on their page.
+
+- **They see what was sent, and nothing before that.** Suggestions, questions that are ready but not sent, and ones the board left out aren't on their page. Neither is what the board wrote down as the answer, nor a file the board added. **See what the manager sees**, on the board's list, opens their page to look at. Only someone whose role opens neither the board room nor the contracts can answer there.
+- **The board says when a question is settled.** A reply shows on the board's front page and at the top of its list, with "That settles it" and "We still need more". The second puts the question back on the manager's page, with what they wrote still in the box. Until it's settled, the manager can change the answer or take away a file they sent.
+- **Email still works.** When the answer comes by email, someone on the board writes it down as below, and the question leaves the manager's page.
+
+Nobody gets an email from this: the board sends its questions itself, and looks at the front page for the answers.
+
+### Writing an answer down
+
 An answer can be words, files or both, such as a signed contract the board asked for. "Save, still waiting for more" keeps the question on the waiting list when only part has come. A saved answer can be changed later, and more files added.
 
 Files need the R2 bucket that [requests](requests.md#photos-and-pdfs) use, bound as `FILES`. Without it, answers take words only. The same checks apply: photos lose their camera details, and PDFs with scripts, attachments or a password are refused. Up to 6 files and 30 MB at a time, 10 MB a file, 12 files a question. They don't count toward `UPLOAD_DAILY_LIMIT`, which is there for forms anyone can send. A file keeps its own name, so two contracts can be told apart. Only staff can open one, PDFs only download, and removing one deletes the stored copy and leaves a line in the audit log. The app's copy is for convenience: keep the original with the association's records.
@@ -100,4 +112,4 @@ Packet summaries work on any meeting's page, with or without `reports`. Drafting
 
 ## Records
 
-`migrations/0009_reports.sql` adds `board_reports` (what was read from each report, as JSON), `board_questions` and `board_packets` (summaries, never the packet). `migrations/0010_question_files.sql` adds `board_question_files`, one row for each file that came with an answer. All of these hold balances of the association, vendors' names and the board's working notes, so they belong in the records database and never in the pack or in git. Only staff can open them.
+`migrations/0009_reports.sql` adds `board_reports` (what was read from each report, as JSON), `board_questions` and `board_packets` (summaries, never the packet). `migrations/0010_question_files.sql` adds `board_question_files`, one row for each file that came with an answer. `migrations/0031_question_replies.sql` adds the manager's replies, apart from the board's own answers. All of these hold balances of the association, vendors' names and the board's working notes, so they belong in the records database and never in the pack or in git. Only staff can open them.
