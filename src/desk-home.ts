@@ -9,12 +9,15 @@ import { dueDate, showDate } from './clocks.ts';
 import { unlinkedPeople } from './homes.ts';
 import { listForDesk, type DeskRow } from './requests.ts';
 import { reviewHref } from './pages-reviews.ts';
+import { sentQuestions, waitsOnManager, type SentQuestion } from './reports.ts';
 import { reviewQueue, stageOf, STAGES, type QueueRow, type Stage } from './reviews.ts';
-import { opens, sharedOnly, type DeskUser } from './roles.ts';
+import { answersBoard, opens, sharedOnly, type DeskUser } from './roles.ts';
 
 export interface DeskHome extends BoardSummary {
   /** Open requests, soonest deadline first, or null for someone who can't open them. */
   requests: DeskRow[] | null;
+  /** What the board has asked and still waits to hear, longest waiting first. Only for someone who can answer: the board has its own list. */
+  questions: SentQuestion[];
 }
 
 /** The steps of a review that wait on the reviewers, not on the owner. */
@@ -87,5 +90,6 @@ export async function deskHomeFor(db: Database, pack: Pack, day: string, user: D
     meeting: pack.board ? board.meeting : null,
     needs: [...board.needs, ...more].filter(there).sort(byUrgency),
     requests: opens(user, 'requests') ? await listForDesk(db, 'open', shared) : null,
+    questions: pack.board?.reports && answersBoard(user) ? (await sentQuestions(db)).filter(waitsOnManager) : [],
   };
 }

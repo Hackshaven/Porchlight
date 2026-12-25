@@ -17,7 +17,7 @@ After signing in, everyone lands on `/desk`, which is **Home** in the menu. It h
 | Who | What's first | Below it |
 | --- | --- | --- |
 | Someone whose role opens the board room | "7 things need the board": a card for [everything that waits](board.md#what-it-shows), late first | Open requests, what's coming up, what changed this week, open projects |
-| Anyone else, such as a community manager | "3 things need you": only what their role can do something about, such as a request nobody has answered, a report that's due or a meeting without a packet | Open requests, board meetings and how far each packet is, the next reports, and what else is open to them |
+| Anyone else, such as a community manager | "3 things need you": only what their role can do something about, such as a request nobody has answered, a report that's due or a meeting without a packet. For a manager, [the questions the board has sent](reports.md#the-managers-side) come first | Open requests, board meetings and how far each packet is, the next reports, and what else is open to them |
 
 A part with nothing in it says so in one line. Someone whose role opens one part of the desk, such as the review committee, goes straight to it.
 
@@ -60,7 +60,7 @@ What the parts are:
 | The board's map | [Pins, conditions](map.md) and where requests are |
 | Board room | The board's own work: [projects, calendar, decisions, minutes](board.md), [records](records.md), filed email and each person's inbox |
 | Meetings and packets | When the board meets, and each meeting's [packet on one page](reports.md#a-packet-on-one-page). Without the board room, a meeting's page leaves out its notes, projects, decisions, minutes and filed email |
-| The manager's reports | [The monthly financial and management reports](reports.md), and adding them. Taking one off the list also needs the board room, since the board checks each month against the ones before |
+| The manager's reports | [The monthly financial and management reports](reports.md), and adding them. Without the part for contracts and questions, also [the questions the board has sent](reports.md#the-managers-side), and answering them, unless the role opens the board room too. Taking a report off the list also needs the board room, since the board checks each month against the ones before |
 | Money | [Budget, reserves, insurance and bank accounts](money.md) |
 | Contracts and questions for the manager | [What each vendor charges](board.md#contracts), the manager included. What stands out in the reports, and [the questions](reports.md#questions-for-the-manager) before they're sent |
 

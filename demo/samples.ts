@@ -295,7 +295,7 @@ export async function loadSamples(db: Database, pack: Pack, staff: string, manag
   if (pack.forms) formSamples(add, at, day, pack, staff);
   if (pack.board) boardSamples(add, at, day, staff);
   if (pack.board) contractSamples(add, at, day, staff);
-  if (pack.board?.reports) reportSamples(add, at, day, staff, pack.board.reports.known || []);
+  if (pack.board?.reports) reportSamples(add, at, day, staff, manager, pack.board.reports.known || []);
   if (pack.board?.reports) moneySamples(add, at, day, staff);
   if (pack.board?.records) recordsSamples(add, at, day, staff, pack);
   newsSamples(add, at, day, staff, Boolean(pack.board));
@@ -676,14 +676,16 @@ function weatherSamples(add: Add, at: (ago: number, minutes?: number) => string,
 }
 
 /** Questions the board already has, beside the ones the sample reports raise. Ages in days. */
-const SAMPLE_QUESTIONS: Array<{ text: string; status: 'kept' | 'asked' | 'answered'; added: number; asked?: number; changed: number; answer?: string }> = [
+const SAMPLE_QUESTIONS: Array<{ text: string; status: 'kept' | 'asked' | 'answered'; added: number; asked?: number; changed: number; answer?: string; reply?: { ago: number; text: string } }> = [
   { text: 'Is the west side gutter cleaning finished, or is it waiting on the weather?', status: 'answered', added: 60, asked: 58, changed: 50, answer: 'Finished. The crew is sending photos of each building.' },
+  { text: 'Can the watering bill be split by meter, so we can see which beds use the most?', status: 'asked', added: 26, asked: 23, changed: 23 },
+  { text: 'Which buildings did the crew check after the last windstorm, and did they find any damage?', status: 'asked', added: 26, asked: 23, changed: 23, reply: { ago: 1, text: 'Buildings 2 and 5. Two loose shingles on building 5 were nailed down the same day.' } },
   { text: 'What does the pond contract cover while the fountain pump is off?', status: 'asked', added: 12, asked: 9, changed: 9 },
   { text: 'Please list the day each open item was first reported, so we can see how long it has waited.', status: 'kept', added: 4, changed: 4 },
 ];
 
 /** Six months of figures with one month missing, a management report for each meeting, and two packets. */
-function reportSamples(add: Add, at: (ago: number, minutes?: number) => string, day: (ago: number) => string, staff: string, known: string[]): void {
+function reportSamples(add: Add, at: (ago: number, minutes?: number) => string, day: (ago: number) => string, staff: string, manager: string, known: string[]): void {
   const report = (kind: 'financial' | 'management', asOf: string, data: unknown, ago: number) =>
     add('INSERT INTO board_reports (kind, period, as_of, data, source, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)', kind, asOf.slice(0, 7), asOf, JSON.stringify(data), 'https://example.org/files', at(ago), staff);
   const daysSince = (date: string) => Math.round((Date.parse(day(0)) - Date.parse(date)) / DAY);
@@ -699,8 +701,8 @@ function reportSamples(add: Add, at: (ago: number, minutes?: number) => string, 
     if (data) report('management', data.date, data, Math.max(1, ago + 1));
   });
   SAMPLE_QUESTIONS.forEach((q, i) => {
-    add('INSERT INTO board_questions (key, text, status, answer, asked_on, created_at, created_by, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      `own:sample-${i + 1}`, q.text, q.status, q.answer ?? null, q.asked === undefined ? null : day(q.asked), at(q.added), staff, at(q.changed), staff);
+    add('INSERT INTO board_questions (key, text, status, answer, asked_on, created_at, created_by, updated_at, updated_by, reply, reply_at, reply_by, reply_done) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      `own:sample-${i + 1}`, q.text, q.status, q.answer ?? null, q.asked === undefined ? null : day(q.asked), at(q.added), staff, at(q.changed), staff, q.reply?.text ?? null, q.reply ? at(q.reply.ago) : null, q.reply ? manager : null, q.reply ? 1 : 0);
   });
   const packet = 'INSERT INTO board_packets (meeting_id, summary, docs, source, drafted_by, status, created_at, created_by, updated_at, updated_by, checked_at, checked_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
   add(packet, 'D-1', SAMPLE_CHECKED, JSON.stringify(SAMPLE_CHECKED_DOCS), 'https://example.org/files', 'ai', 'checked', at(81), staff, at(80), staff, at(80), staff);

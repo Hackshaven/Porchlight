@@ -11,15 +11,16 @@ import { sortPages, splitPages, type ReportKind } from './report-text.ts';
 import { readFinancials } from './financials.ts';
 import { HELD_TEXT, readManagement } from './management.ts';
 import {
-  addQuestion, addReport, allFindings, decideQuestions, listQuestions, listReports, markAsked, removeReport, reportFindings, suggestedQuestions, updateQuestion,
+  addQuestion, addReport, allFindings, decideQuestions, listQuestions, listReports, markAsked, removeReport, reportFindings, sentQuestions, settleReply, suggestedQuestions, updateQuestion,
   type FinancialReport, type ManagementReport, type Report, type Reports,
 } from './reports.ts';
 import { chosenFiles, FILE_LIMITS } from './files.ts';
 import { errorCode } from './notices.ts';
-import { answerQuestion, findQuestionFile, questionFileKey, questionFiles, removeQuestionFile } from './question-files.ts';
+import { answerQuestion, findQuestionFile, questionFileKey, questionFiles, removeQuestionFile, removeReplyFile } from './question-files.ts';
 import {
-  type AnswerProblem, addReportPage, financialPage, financialPreview, managementPage, managementPreview, moneyPage, questionsPage, reportHref, reportsHome,
+  type AnswerProblem, addReportPage, ASKED, askedPage, financialPage, financialPreview, managementPage, managementPreview, moneyPage, QUESTIONS, questionsPage, reportHref, reportsHome,
 } from './pages-reports.ts';
+import { answersBoard } from './roles.ts';
 import { addPacket, CHECK, docsOf, draftSummary, getPacket, PACKET_MAX, readPacket, removePacket, savePacket, summaryBlocks } from './packets.ts';
 import { choosePagesPage, newPacketPage, packetHref, packetPage, type PageChoice } from './pages-packets.ts';
 
@@ -32,7 +33,6 @@ export interface PacketAi {
 }
 
 const REPORTS = '/desk/board/reports';
-export const QUESTIONS = `${REPORTS}/questions`;
 export const field = (form: FormData, k: string) => String(form.get(k) ?? '').replace(/\r\n?/g, '\n');
 
 /** An https address, or a problem. Empty is fine. */
@@ -113,10 +113,62 @@ async function questionsHome(db: Database, pack: Pack, ctx: BoardContext, http: 
   return http.page(questionsPage(pack, ctx, await suggestedQuestions(db, found), questions, { files, uploads: Boolean(http.files), notice, problem }), status);
 }
 
-/** The Questions page after a form too big to read. What was typed is lost with it, so it says so. */
-export function questionsTooBig(db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp): Promise<Response> {
+/** The manager's page of the questions the board sent. Of the files, it has only the ones the manager added. */
+async function askedHome(db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, notice = '', problem?: AnswerProblem, status = 200): Promise<Response> {
+  const questions = await sentQuestions(db);
+  const files = (await questionFiles(db, questions.map((q) => q.id))).filter((f) => f.from_reply);
+  return http.page(askedPage(pack, ctx, questions, { files, uploads: Boolean(http.files), notice, problem }), status);
+}
+
+/** The pages whose answers can bring files. */
+export const takesAnswers = (path: string): boolean => path === QUESTIONS || path === ASKED;
+
+/** The page after a form too big to read. What was typed is lost with it, so it says so. */
+export function questionsTooBig(path: string, db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp): Promise<Response> {
   const text = `The files add up to more than ${FILE_LIMITS.totalBytes / 1_000_000} MB, so nothing was saved. Send fewer or smaller ones, and write the answer again.`;
-  return questionsHome(db, pack, ctx, http, '', { problems: [text] }, 413);
+  return (path === ASKED ? askedHome : questionsHome)(db, pack, ctx, http, '', { problems: [text] }, 413);
+}
+
+/** Saves an answer with its files, or takes one of the files away, from the board's page or the manager's. Null for any other form. */
+async function answerForm(form: FormData, reply: boolean, db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, ai: PacketAi, now: Date): Promise<Response | null> {
+  const [here, home] = reply ? [ASKED, askedHome] : [QUESTIONS, questionsHome];
+  const id = Number(field(form, 'id'));
+  const about = reply ? 'reply' : 'question';
+  if (field(form, 'form-action') === 'answer') {
+    const text = field(form, 'answer');
+    const files = http.files ? chosenFiles(form) : [];
+    let problems: string[];
+    try {
+      problems = await answerQuestion(db, http.files, id, { text, files, waiting: form.has('waiting'), reply }, ctx.staff, now);
+    } catch (err) {
+      if (!files.length) throw err;
+      ai.log({ event: 'files', step: 'save-failed', about, reason: errorCode(err) });
+      return home(db, pack, ctx, http, '', { id, text, problems: ["The files couldn't be saved just now, so nothing was. Try again in a minute.", CHOOSE_AGAIN] }, 503);
+    }
+    if (files.length) ai.log({ event: 'files', step: problems.length ? 'refused' : 'saved', about, count: files.length });
+    if (problems.length) return home(db, pack, ctx, http, '', { id, text, problems: files.length ? [...problems, CHOOSE_AGAIN] : problems }, 422);
+    return http.redirect(`${here}?${reply ? 'sent' : 'saved'}=1`);
+  }
+  if (field(form, 'form-action') === 'remove-file') {
+    try {
+      if (http.files && !reply) await removeQuestionFile(db, http.files, id, field(form, 'file'), ctx.staff, now);
+      else if (http.files && !(await removeReplyFile(db, http.files, id, field(form, 'file'), ctx.staff, now))) {
+        return home(db, pack, ctx, http, '', { problems: ["The board isn't waiting for an answer to that one any more, so the file stays."] }, 422);
+      }
+    } catch (err) {
+      ai.log({ event: 'files', step: 'remove-failed', about, reason: errorCode(err) });
+      return home(db, pack, ctx, http, '', { problems: ["The file couldn't be removed just now. Try again in a minute."] }, 503);
+    }
+    return http.redirect(`${here}?saved=1`);
+  }
+  return null;
+}
+
+async function askedRoute(form: FormData | null, url: URL, db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, ai: PacketAi, now: Date): Promise<Response> {
+  // Anyone else can only look at the manager's page. The board writes answers down on its own.
+  if (!ctx.user || !answersBoard(ctx.user)) return form ? http.refused(403, 'Only the manager answers here. The board writes answers down on its own page of questions.') : askedHome(db, pack, { ...ctx, canAct: false }, http);
+  if (!form) return askedHome(db, pack, ctx, http, url.searchParams.has('sent') ? 'Sent to the board. Thank you.' : url.searchParams.has('saved') ? 'Saved.' : '');
+  return (await answerForm(form, true, db, pack, ctx, http, ai, now)) || http.refused(400, 'That form could not be read.');
 }
 
 async function questionsRoute(form: FormData | null, url: URL, db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, ai: PacketAi, now: Date): Promise<Response> {
@@ -140,28 +192,9 @@ async function questionsRoute(form: FormData | null, url: URL, db: Database, pac
     case 'own':
       await addQuestion(db, field(form, 'text'), ctx.staff, now);
       return http.redirect(`${here}?saved=1`);
-    case 'answer': {
-      const text = field(form, 'answer');
-      const files = http.files ? chosenFiles(form) : [];
-      let problems: string[];
-      try {
-        problems = await answerQuestion(db, http.files, id, { text, files, waiting: form.has('waiting') }, ctx.staff, now);
-      } catch (err) {
-        if (!files.length) throw err;
-        ai.log({ event: 'files', step: 'save-failed', about: 'question', reason: errorCode(err) });
-        return questionsHome(db, pack, ctx, http, '', { id, text, problems: ["The files couldn't be saved just now, so nothing was. Try again in a minute.", CHOOSE_AGAIN] }, 503);
-      }
-      if (files.length) ai.log({ event: 'files', step: problems.length ? 'refused' : 'saved', about: 'question', count: files.length });
-      if (problems.length) return questionsHome(db, pack, ctx, http, '', { id, text, problems: files.length ? [...problems, CHOOSE_AGAIN] : problems }, 422);
-      return http.redirect(`${here}?saved=1`);
-    }
-    case 'remove-file':
-      try {
-        if (http.files) await removeQuestionFile(db, http.files, id, field(form, 'file'), ctx.staff, now);
-      } catch (err) {
-        ai.log({ event: 'files', step: 'remove-failed', about: 'question', reason: errorCode(err) });
-        return questionsHome(db, pack, ctx, http, '', { problems: ["The file couldn't be removed just now. Try again in a minute."] }, 503);
-      }
+    case 'settle':
+    case 'more':
+      await settleReply(db, id, field(form, 'form-action') === 'settle', ctx.staff, now);
       return http.redirect(`${here}?saved=1`);
     case 'text':
       await updateQuestion(db, id, { text: field(form, 'text') }, ctx.staff, now);
@@ -171,7 +204,7 @@ async function questionsRoute(form: FormData | null, url: URL, db: Database, pac
       await updateQuestion(db, id, { status: field(form, 'form-action') === 'keep' ? 'kept' : 'dropped' }, ctx.staff, now);
       return http.redirect(`${here}?saved=1`);
   }
-  return http.refused(400, 'That form could not be read.');
+  return (await answerForm(form, false, db, pack, ctx, http, ai, now)) || http.refused(400, 'That form could not be read.');
 }
 
 async function newPacket(form: FormData | null, url: URL, db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, ai: PacketAi, now: Date): Promise<Response> {
@@ -251,9 +284,12 @@ export async function reportRoutes(form: FormData | null, url: URL, path: string
   if (!pack.board?.reports || (path !== REPORTS && !path.startsWith(`${REPORTS}/`))) return null;
   if (path === `${REPORTS}/add`) return addRoute(form, url, db, pack, ctx, http, now);
   if (path === QUESTIONS) return questionsRoute(form, url, db, pack, ctx, http, ai, now);
-  const file = /^\/desk\/board\/reports\/questions\/(\d{1,9})\/f\/([^/]+)$/.exec(path);
+  if (path === ASKED) return askedRoute(form, url, db, pack, ctx, http, ai, now);
+  const file = /^\/desk\/board\/reports\/(questions|asked)\/(\d{1,9})\/f\/([^/]+)$/.exec(path);
   if (file) {
-    const row = form ? null : await findQuestionFile(db, Number(file[1]), file[2]);
+    const found = form ? null : await findQuestionFile(db, Number(file[2]), file[3]);
+    // The manager's page opens only what the manager sent.
+    const row = file[1] === 'questions' || found?.from_reply ? found : null;
     return row ? http.sendFile(questionFileKey(row.question_id, row.id), row, row.name) : http.refused(404, 'File not found.');
   }
   const one = /^\/desk\/board\/reports\/(\d{1,9})$/.exec(path);
