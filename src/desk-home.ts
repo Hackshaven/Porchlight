@@ -7,6 +7,7 @@ import { answersWaiting } from './answers.ts';
 import { boardSummary, byUrgency, isFor, type BoardSummary, type Need } from './board.ts';
 import { dueDate, showDate } from './clocks.ts';
 import { unlinkedPeople } from './homes.ts';
+import { casesWaiting } from './neighbors.ts';
 import { listForDesk, type DeskRow } from './requests.ts';
 import { reviewHref } from './pages-reviews.ts';
 import { reviewQueue, stageOf, STAGES, type QueueRow, type Stage } from './reviews.ts';
@@ -67,6 +68,20 @@ async function deskNeeds(db: Database, pack: Pack, day: string, user: DeskUser):
         text: 'Until someone links them, they see only their own requests.',
         href: '/desk/people',
         action: 'Open the list',
+        when,
+      });
+    }
+  }
+  if (pack.community.neighbors && opens(user, 'neighbors')) {
+    const n = await casesWaiting(db);
+    if (n) {
+      needs.push({
+        tone: 'info',
+        label: 'Neighbor cards',
+        title: `Neighbors reported ${n} ${n === 1 ? 'thing' : 'things'}`,
+        text: `${n === 1 ? "It's" : "They're"} hidden until someone has looked.`,
+        href: '/desk/neighbors',
+        action: 'Open Cards to check',
         when,
       });
     }

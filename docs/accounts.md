@@ -39,10 +39,10 @@ A role gives each part of the desk a level: **Closed**, **Look**, or **Look and 
 | Role | What it opens |
 | --- | --- |
 | Administrator | Everything, and this page. It can't be changed, and it opens parts of the desk added later |
-| Board member | Everything except this page |
+| Board member | Everything except this page and what neighbors report |
 | Community manager | Requests, without the ones sent to only the board. Meetings and packets, and the manager's reports. Can look at money. For the company that writes the reports and puts the packet together |
 | Review committee | Architectural reviews |
-| Look only | Reads everything except this page and requests sent to only the board. Changes nothing |
+| Look only | Reads everything except this page, what neighbors report and requests sent to only the board. Changes nothing |
 
 Change any of them except Administrator, add your own, or start a new one from one you have. A change counts from the next click of everyone who has the role. A role nobody has can be deleted.
 
@@ -58,6 +58,7 @@ What the parts are:
 | News and dates | [Announcements and the residents' calendar](news.md) |
 | Forms | [Forms](forms.md) with every answer |
 | The board's map | [Pins, conditions](map.md) and where requests are |
+| Neighbor cards | [What neighbors report](neighbors.md#checking-reports) about cards, posts and messages. A volunteer can have this and nothing else |
 | Board room | The board's own work: [projects, calendar, decisions, minutes](board.md), [records](records.md), filed email and each person's inbox |
 | Meetings and packets | When the board meets, and each meeting's [packet on one page](reports.md#a-packet-on-one-page). Without the board room, a meeting's page leaves out its notes, projects, decisions, minutes and filed email |
 | The manager's reports | [The monthly financial and management reports](reports.md), and adding them. Taking one off the list also needs the board room, since the board checks each month against the ones before |
@@ -72,7 +73,7 @@ What the parts are:
 ## Adding someone
 
 1. Choose **Add someone**. Type the address they'll sign in with, and choose a role. A personal address is better than one several people share: the desk writes down who did what by address.
-2. **Request emails** are a choice for each person. They get the ones their role opens, up to 10 people in all with the settings' lists. On Cloudflare's free plan, email reaches only [addresses the account has checked](signin.md#setting-up-the-sending-domain).
+2. **Request emails** are a choice for each person. They get the ones their role opens, what neighbors report included, up to 10 people in all with the settings' lists. On Cloudflare's free plan, email reaches only [addresses the account has checked](signin.md#setting-up-the-sending-domain).
 3. The next page says whether they can sign in yet, and has a message to send them. The site never writes to them by itself.
 
 If nobody but members of your Cloudflare account can sign in, turn on emailed codes once: step 2 of [Put the sign-in in front](setup.md#5-put-the-sign-in-in-front-then-open-the-address).

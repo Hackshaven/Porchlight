@@ -4,6 +4,7 @@ import { readAnswerFile } from './answers.ts';
 import { artReferences, pagePictures } from './art.ts';
 import { contrast } from './banner.ts';
 import { isDay } from './clocks.ts';
+import { QUILT_SETS } from './quilts.ts';
 import { KINDS } from './requests.ts';
 import { skillProblems } from './skill.ts';
 import { DAY_OF_YEAR } from './weather-now.ts';
@@ -98,6 +99,19 @@ export function validatePack(pack: Pack): string[] {
     else if (c.calendar.intro !== undefined) {
       if (!str(c.calendar.intro) || c.calendar.intro.length > 400) errors.push('community.calendar.intro must be 400 characters or fewer');
       else for (const [, href] of c.calendar.intro.matchAll(LINKS)) if (!linkOk(href) && !/^(mailto|tel):/.test(href)) errors.push(`community.calendar.intro links to "${href}"; use an address on this site such as /library, or https`);
+    }
+  }
+
+  if (c.neighbors !== undefined) {
+    if (typeof c.neighbors !== 'object' || c.neighbors === null) errors.push('community.neighbors must be an object, such as {}');
+    else {
+      if (!c.signIn) errors.push('community.neighbors is for people linked to a home, so community.json needs signIn');
+      const { intro, quilts } = c.neighbors;
+      if (intro !== undefined && (!str(intro) || intro.length > 200)) errors.push('community.neighbors.intro must be 200 characters or fewer');
+      if (quilts !== undefined) {
+        if (!Array.isArray(quilts) || quilts.length !== QUILT_SETS) errors.push(`community.neighbors.quilts must have ${QUILT_SETS} sets of colors`);
+        else for (const q of quilts) if (!str(q?.name) || q.name.length > 20 || ![q.main, q.center, q.accent, q.ground].every((v) => HEX.test(String(v)))) errors.push('community.neighbors.quilts entries need a name of 20 characters or fewer, and main, center, accent and ground as #rrggbb colors');
+      }
     }
   }
 

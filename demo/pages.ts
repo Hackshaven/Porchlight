@@ -39,6 +39,8 @@ export const SIDES = {
   deskAnswers: '<p>This is what staff see. Change an answer and publish it, then look at the site.</p><a href="/faq">See what residents see</a>',
   calendar: '<p>This is what residents see. Staff choose which dates go here.</p><a href="/desk/news">Change them as staff</a>',
   deskNews: '<p>This is what staff see. Publish an announcement or add a date, then look at the home page.</p><a href="/">See what residents see</a>',
+  neighbors: '<p>Only residents who have signed in see this. The neighbors are made up, and nobody gets your messages.</p><a href="/desk/neighbors">See what the person checking reports sees</a>',
+  deskNeighbors: '<p>This is what the person checking reports sees. Take something down or put it back, then look at the cards.</p><a href="/neighbors">See what residents see</a>',
   desk: '<p>This is what staff see. On a real site, only people the board lets in can open it.</p>',
   deskHome: '<p>This is what staff see. On a real site, only people the board lets in can open it.</p><a href="/demo/desk?as=manager">See it as the management company</a><a href="/demo/desk?as=requests">See it with requests only</a>',
   accounts: '<p>This is what an administrator sees. Change a role, then look at the desk the way someone with it does.</p><a href="/demo/desk?as=manager">As the management company</a><a href="/demo/desk?as=review">As the review committee</a><a href="/demo/desk?as=look">As someone who can only look</a>',
@@ -90,7 +92,7 @@ interface PackageFile {
 
 /** What each file in a community pack does. docs/pack-format.md has every field. */
 export const PACKAGE: PackageFile[] = [
-  { match: /^community\.json$/, name: 'community.json', required: true, does: 'The name, home types, contacts, emergency line, deadlines, disclaimer and home page links. It also turns on the residents\' calendar.', gather: 'Legal name, the manager\'s contact details, the after-hours number and the days the board has to decide an application.', see: [['Home', '/'], ['Calendar', '/calendar'], ['Deadlines on the desk', '/desk/requests']] },
+  { match: /^community\.json$/, name: 'community.json', required: true, does: 'The name, home types, contacts, emergency line, deadlines, disclaimer and home page links. It also turns on the residents\' calendar and the neighbor cards.', gather: 'Legal name, the manager\'s contact details, the after-hours number and the days the board has to decide an application.', see: [['Home', '/'], ['Calendar', '/calendar'], ['Deadlines on the desk', '/desk/requests']] },
   { match: /^theme\.json$/, name: 'theme.json', required: true, does: 'Colors, fonts and where the artwork goes.', gather: 'A brand sheet, or a handful of colors that read well together.', see: [['Any page', '/']] },
   { match: /^logo\.svg$/, name: 'logo.svg', does: 'The mark beside the name at the top of every page.', gather: 'A simple logo that still reads at the size of a fingertip.', see: [['Home', '/']] },
   { match: /^maintenance\.json$/, name: 'maintenance.json', does: 'Who looks after each part of a home, whether a change needs approval, and where that rule is written.', gather: 'The maintenance chart in the governing documents, with a section number for every rule and a column for each kind of home.', see: [['Who fixes this?', '/explorer'], ['An owner\'s page', '/me']] },
@@ -129,6 +131,7 @@ ${pack.map?.manifest.flat ? '<li>Open <a href="/forms/repair">the repair form</a
 <li>Open <a href="${pack.reviews ? '/desk/reviews/A-0002' : '/desk/r/A-0002'}">a solar panel application</a> and mark it complete. That starts the board's ${pack.community.clocks.architecturalDecisionDays ?? 45}-day clock.</li>
 ${pack.reviews ? '<li>Work through <a href="/desk/reviews/A-0001">a fence request</a>: read the rules and what was decided before, record the decision, then send the letter and see <a href="/r/sample-link-for-request-A-0001">what the owner sees</a>.</li>' : ''}
 ${pack.community.calendar ? '<li>Write <a href="/desk/news/new">an announcement</a>, publish it, and see it on <a href="/">the home page</a>. Then put the next board meetings on <a href="/calendar">the residents\' calendar</a> from <a href="/desk/news">News and dates</a>.</li>' : ''}
+${pack.community.neighbors ? '<li>Sign in as Jordan Lee and <a href="/neighbors/card">make a neighbor card</a>, answer someone in <a href="/neighbors/hands">Lend a hand</a>, or report a card. Then <a href="/desk/neighbors">decide about it</a> as the person who checks reports.</li>' : ''}
 ${pack.forms ? '<li>Fill in <a href="/forms/exterior-change">an exterior change request</a>: pick a fence or solar panels and the form asks about them. Then <a href="/desk/forms">start an RSVP or a straw poll</a> from a template and watch the totals.</li>' : ''}
 <li>Someone sent <a href="/desk/r/Q-0002">a repair as a question</a>. See how the AI would sort it and the reply it drafted, then fix the draft and post it yourself.</li>
 <li>See <a href="/me">an owner's page</a> as Jordan Lee, with their paint colors and requests.</li>

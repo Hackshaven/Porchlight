@@ -26,6 +26,7 @@ export const SIGNIN_NOTICES = {
   everywhere: "You're signed out on every phone and computer.",
   expired: 'That code or link has expired or was already used. Ask for a new one.',
   needed: 'Sign in to see your home page.',
+  neighbors: 'Sign in to see neighbor cards and your messages.',
 } as const;
 
 function problemBox(text: string): string {
@@ -148,7 +149,7 @@ function requestList(pack: Pack, rows: DeskRow[]): string {
     .join('')}</ul>`;
 }
 
-export function homePage(pack: Pack, person: Person, homes: HomeRow[], requests: DeskRow[], notice = '', waiting = '', staff = false, signedInOn = 1): string {
+export function homePage(pack: Pack, person: Person, homes: HomeRow[], requests: DeskRow[], notice = '', waiting = '', staff = false, signedInOn = 1, neighbors = ''): string {
   const portal = pack.community.contacts.portal;
   const body = main(`<div class="titlebar"><div><p class="label">Signed in as ${e(person.email)}</p><h1>Your home</h1></div>
 <form method="post" action="/signout"><button class="btn outline" type="submit">Sign out</button></form></div>
@@ -160,7 +161,7 @@ ${homes.length ? homes.map((h, i) => homeCard(pack, h, i)).join('') : notLinked(
 ${requestList(pack, requests)}
 <p><a class="btn" href="/request">Send a request</a></p></section>
 </div><aside>
-${staff ? `<section class="card" aria-labelledby="h-staff">${h2('h-staff', 'Staff desk')}<p>Your email also opens the pages for the ${pack.community.contacts.manager ? 'board and the manager' : 'board'}. They have their own sign-in.</p><p style="margin:0"><a class="btn" href="/desk">Open the staff desk</a></p></section>\n` : ''}<section class="card" aria-labelledby="h-details">${h2('h-details', 'Your details')}
+${staff ? `<section class="card" aria-labelledby="h-staff">${h2('h-staff', 'Staff desk')}<p>Your email also opens the pages for the ${pack.community.contacts.manager ? 'board and the manager' : 'board'}. They have their own sign-in.</p><p style="margin:0"><a class="btn" href="/desk">Open the staff desk</a></p></section>\n` : ''}${neighbors}<section class="card" aria-labelledby="h-details">${h2('h-details', 'Your details')}
 <p><small>Used to fill in your requests. Only the board and the manager see them.</small></p>
 <form class="stack" method="post" action="/me">
 <input type="hidden" name="action" value="details">

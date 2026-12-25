@@ -42,7 +42,7 @@ export interface AccountsContext {
 
 /** The parts of the desk this site uses, so nobody is asked about one it doesn't have. */
 function areasOn(pack: Pack): Area[] {
-  const off: Partial<Record<Area, boolean>> = { reviews: !pack.reviews, people: !pack.community.signIn, forms: !pack.forms, map: !pack.map };
+  const off: Partial<Record<Area, boolean>> = { reviews: !pack.reviews, people: !pack.community.signIn, forms: !pack.forms, map: !pack.map, neighbors: !pack.community.neighbors };
   if (!pack.board) for (const a of BOARD_AREAS) off[a] = true;
   if (!pack.board?.reports) off.reports = off.money = true;
   return AREA_IDS.filter((a) => !off[a]);
@@ -140,7 +140,7 @@ function personFields(ctx: AccountsContext, roles: Role[], t: AccountText): stri
 <fieldset><legend>Role</legend><div class="pick">${roles
     .map((r) => `<label class="radio"><input type="radio" name="role" value="${e(r.id)}" required${r.id === t.role ? ' checked' : ''}> <span><strong>${e(r.name)}</strong> <small>${e(accessWords(r.access, on))}</small></span></label>`)
     .join('')}</div></fieldset>
-<label class="radio"><input type="checkbox" name="notices" value="1"${t.notices ? ' checked' : ''}> <span>Email them about new requests and messages, if their role opens them</span></label>`;
+<label class="radio"><input type="checkbox" name="notices" value="1"${t.notices ? ' checked' : ''}> <span>Email them about new requests and messages${on.includes('neighbors') ? ', and what neighbors report' : ''}, if their role opens them</span></label>`;
 }
 
 export function addPage(ctx: AccountsContext, roles: Role[], t: AccountText, problems: string[]): string {

@@ -9,7 +9,7 @@ import type { Database } from './db.ts';
 import { playRecording } from './recordings.ts';
 import { customPage, explorer, hasForms, notFound, paint, porch, withStaffMenu } from './render.ts';
 import { isAccountsPath, staffAccountRoutes } from './account-routes.ts';
-import { accountFor, accountsToTell, everyone, inboxOwners, keptFromManager, roleOf } from './accounts.ts';
+import { accountFor, accountsToTell, everyone, inboxOwners, keptFromManager, reportCheckers, roleOf } from './accounts.ts';
 import { canKeepToBoard, deskUser, listedUser, type AccessSettings } from './access.ts';
 import { atPath, deskPart, mayOpenDesk, openLinks, opens, seesAll, sharedOnly, type DeskUser } from './roles.ts';
 import { signInList } from './signin-list.ts';
@@ -60,6 +60,11 @@ import { CALENDAR_PATH, calendarRoutes, deskNewsRoutes, newsNow, type NewsHttp }
 import { dayHere, liveBanner, type LiveBanner } from './banner.ts';
 import { previewScene, sceneAt, weatherNow } from './weather-now.ts';
 import { homeNews, NEWS_STYLE, type HomeNews } from './pages-news.ts';
+import { deskNeighborRoutes, isNeighborsPath, neighborRoutes, type NeighborHttp } from './neighbor-routes.ts';
+import { neighborMail, type NeighborMail } from './neighbor-mail.ts';
+import { unreadFor } from './neighbors.ts';
+import { homeBox } from './pages-neighbors.ts';
+import { QUILT_PATH, quiltPicture } from './quilts.ts';
 import {
   CODE_MINUTES,
   SESSION_COOKIE,
@@ -666,7 +671,8 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
     const homes = await homesFor(db, person.id);
     // Someone on the board or the manager may start here. The desk still checks its own sign-in.
     const staff = Boolean(listedUser(accessSettings(env, pack), person.email) || (await accountFor(db, person.email)));
-    return privateHtml(homePage(pack, person, homes, await requestsFor(db, person.id), notice, waitingForms(await waitingFor(db, pack, person.id, homes, now)), staff, await sessionCount(db, person.id, now)));
+    const neighbors = pack.community.neighbors && homes.length ? homeBox(await unreadFor(db, person.id)) : '';
+    return privateHtml(homePage(pack, person, homes, await requestsFor(db, person.id), notice, waitingForms(await waitingFor(db, pack, person.id, homes, now)), staff, await sessionCount(db, person.id, now), neighbors));
   }
 
   const [, id, fileId] = /^\/me\/r\/([A-Z]-\d{4,})(?:\/f\/(.+))?$/.exec(path) || [];
@@ -780,6 +786,16 @@ function newsHttp(pack: Pack, env: Env): NewsHttp {
     eventHost: eventHost(env),
     calendar: (body, filename) => new Response(body, { headers: { 'content-type': ICS_TYPE, 'content-disposition': `inline; filename="${filename}"`, 'cache-control': 'public, no-cache', 'x-robots-tag': 'noindex', ...SECURITY_HEADERS } }),
   };
+}
+
+function neighborHttp(pack: Pack): NeighborHttp {
+  return { page: privateHtml, redirect: (location) => redirect(location), refused, readForm, notFound: () => privateHtml(notFound(pack), 404) };
+}
+
+/** Emails about neighbor cards. The people who check reports get theirs when the site emails its staff. */
+function mailToNeighbors(env: Env, db: Database, pack: Pack, origin: string): NeighborMail | null {
+  const staff = (env.NOTICES || '').split(',').some((s) => s.trim().toLowerCase() === 'staff');
+  return neighborMail(env, pack, origin, async () => (staff ? reportCheckers(accessSettings(env, pack), db) : []));
 }
 
 /**
@@ -946,6 +962,7 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
   }
   if (pack.forms && (path === '/desk/forms' || path.startsWith('/desk/forms/'))) return deskFormRoutes(request, url, path, env.DB, pack, user, formHttp(pack, env));
   if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return deskAnswerRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), { ai: env.AI, model: env.AI_MODEL, log });
+  if (pack.community.neighbors && path === '/desk/neighbors') return deskNeighborRoutes(request, url, path, env.DB, pack, user, neighborHttp(pack), { mail: mailToNeighbors(env, env.DB, pack, url.origin), later });
   if (path === '/desk/news' || path.startsWith('/desk/news/')) return deskNewsRoutes(request, url, path, env.DB, pack, user, newsHttp(pack, env), () => weatherAlerts(pack, new Date(), env.WEATHER_SERVICE, log));
   if (pack.reviews && isReviewPath(path)) return reviewRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), { ai: env.AI, model: env.AI_MODEL, notices, later, log });
   if (isAccountsPath(path)) return staffAccountRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), accessSettings(env, pack), signInList(env, log));
@@ -1158,6 +1175,13 @@ async function respond(request: Request, env: Env, pack: Pack, waitUntil?: (work
     if (!pack.community.signIn) return html(notFound(pack), 404);
     if (!signinOn) return privateHtml(signinOff(pack), 503);
     return accountRoutes(request, url, path, env.DB!, env, pack, notices, later);
+  }
+
+  // Neighbor cards, Lend a hand and messages, for people linked to a home.
+  if (pack.community.neighbors && isNeighborsPath(path)) {
+    if (path === QUILT_PATH && !isPost) return svg(quiltPicture(pack));
+    if (!signinOn) return privateHtml(signinOff(pack), 503);
+    return neighborRoutes(request, url, path, env.DB!, pack, neighborHttp(pack), { mail: mailToNeighbors(env, env.DB!, pack, url.origin), later, allowed: () => underFormLimit(env, request, 'neighbors') });
   }
 
   // Requests from owners and residents.

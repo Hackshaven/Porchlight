@@ -4,9 +4,12 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { COPY_HEADER, GONE_HEADER, DemoSandbox, type DemoBuild, type DemoEnv, type SandboxStorage } from '../demo/sandbox.ts';
 import { demo, type WorkerEnv } from '../demo/worker.ts';
+import { NEIGHBORS, POSTS, TALKS } from '../demo/neighbors.ts';
 import { PEOPLE, REQUESTS } from '../demo/samples.ts';
 import { PACKAGE } from '../demo/pages.ts';
 import { SAMPLE_PACKET } from '../demo/reports.ts';
+import { stops } from '../src/neighbor-words.ts';
+import { BLANK, cardProblems } from '../src/neighbors.ts';
 
 const build = JSON.parse(readFileSync(new URL('../src/generated/demo.json', import.meta.url), 'utf8')) as DemoBuild;
 const origin = 'https://demo.example.org';
@@ -341,6 +344,42 @@ test('the samples are plainly made up and fit the demo community', () => {
     for (const [field, value] of [['f-part', r.part], ['f-soon', r.urgency]] as const) if (form?.[field]) assert.equal(form[field][0], value, `${r.id}: ${field}`);
   }
   for (const p of PEOPLE) if (p.home) assert.ok(types.has(p.home.type), p.id);
+});
+
+test('the made-up neighbors are plainly made up, and wrote nothing the app would turn away', () => {
+  const types = new Set(build.pack.community.homeTypes.map((t) => t.id));
+  const streets = new Set(NEIGHBORS.flatMap((n) => (n.home ? [`street:${n.home.label.replace(/^\d+ /, '')}`] : [])));
+  for (const n of NEIGHBORS) {
+    if (n.home) assert.ok(types.has(n.home.type), n.name);
+    assert.ok(n.place === '' || streets.has(n.place) || n.place === `type:${n.home!.type}`, n.name);
+    assert.deepEqual(cardProblems({ ...BLANK, name: n.name, ask: n.ask, likes: n.likes, pets: n.pets ?? '', langs: n.langs ?? '' }, []), {}, n.name);
+  }
+  for (const p of POSTS) assert.equal(stops(`${p.title} ${p.more}`, []), '', p.title);
+  for (const name of [...POSTS.map((p) => p.who), ...TALKS.map((t) => t.with)]) assert.ok(NEIGHBORS.some((n) => n.name === name), name);
+});
+
+test('a visitor can look at the neighbor cards, write to someone, and decide about a report', async () => {
+  const { env } = setup();
+  const v = visitor(env);
+  assert.equal((await v.go('/neighbors')).location, '/signin?notice=neighbors');
+  assert.equal((await v.go('/neighbors/quilts.svg')).status, 200);
+  await v.go('/demo/signin', {});
+  const cards = await v.go('/neighbors');
+  assert.equal(cards.status, 200);
+  assert.match(cards.body, /See what the person checking reports sees/);
+  assert.match(cards.body, /Biscuit, a very slow beagle|Cora/);
+  // One of the two conversations has something new in it.
+  assert.match((await v.go('/neighbors/messages')).body, /I have oil/);
+  assert.match((await v.go('/neighbors/messages/1')).body, /Cocoa accepted/);
+  const all = await v.go('/neighbors?more=12');
+  assert.doesNotMatch(all.body, /terrible piano/, 'a reported line is out of sight');
+  assert.doesNotMatch((await v.go('/neighbors/hands')).body, /My cousin cleans houses/);
+
+  const desk = await v.go('/desk/neighbors');
+  assert.equal(desk.status, 200);
+  assert.match(desk.body, /terrible piano/);
+  assert.match(desk.body, /My cousin cleans houses/);
+  assert.match(desk.body, /mysteries/);
 });
 
 test('the About page explains each kind of file in the package', async () => {
