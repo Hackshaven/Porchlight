@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
 import { dueDate, today } from '../src/clocks.ts';
-import { casesWaiting, MOST, openCases, settle, TALK_PAGE, tidy } from '../src/neighbors.ts';
+import { addPost, casesWaiting, MOST, openCases, report, settle, TALK_PAGE, tidy, writeTo } from '../src/neighbors.ts';
 import { finds, hasPhrase, inGroup, listed, mayBeOurs, stops, tooMuch } from '../src/neighbor-words.ts';
 import { QUILT_PATH, quiltPicture, QUILTS } from '../src/quilts.ts';
 import { timeZoneOf } from '../src/requests.ts';
@@ -482,6 +482,47 @@ test('the first decision about a report is the one that counts', async () => {
   assert.equal((await s.db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE actor = 'two@example.org'").first<{ n: number }>())!.n, 0);
 });
 
+test('two decisions about one card at the same moment both hold, and so does what its owner just changed', async () => {
+  const s = site();
+  const [gil, june] = [await s.person('gil@example.org'), await s.person('june@example.org')];
+  const card = await gil.share('Gil', { likes: ['Dogs', 'Books', 'Trails'] });
+  await june.post(`/neighbors/c/${card}/report`, { part: 'likes:Dogs', why: '0' });
+  await june.post(`/neighbors/c/${card}/report`, { part: 'likes:Books', why: '0' });
+  // The card changes after both have read it and before either saves.
+  const slow = { ...s.db, batch: async (work: Parameters<typeof s.db.batch>[0]) => {
+    await new Promise((r) => setTimeout(r, 5));
+    await s.db.prepare("UPDATE neighbor_cards SET likes = json_insert(likes, '$[#]', 'chess') WHERE likes NOT LIKE '%chess%'").run();
+    return s.db.batch(work);
+  } } as typeof s.db;
+  const by = { actor: 'one@example.org', at: '2026-12-25T18:00:00Z' };
+  await Promise.all((await openCases(s.db)).map((c) => settle(slow, c, 'off', by)));
+  assert.equal((await s.db.prepare('SELECT likes FROM neighbor_cards WHERE id = ?').bind(card).first<{ likes: string }>())!.likes, '["Trails","chess"]');
+});
+
+test("limits hold when several things are sent at the same moment", async () => {
+  const s = site();
+  const now = new Date();
+  const [gil, june] = [await s.person('gil@example.org'), await s.person('june@example.org')];
+  const many = <T>(n: number, one: (i: number) => Promise<T>) => Promise.all(Array.from({ length: n }, (_, i) => one(i)));
+  const count = async (table: string) => (await s.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())!.n;
+
+  const posts = await many(MOST.posts + 2, (i) => addPost(s.db, gil.id, { kind: 'ask', title: `Post ${i}`, more: '' }, day, day, now));
+  assert.equal(posts.filter(Boolean).length, MOST.posts);
+  assert.equal(await count('neighbor_posts'), MOST.posts);
+
+  const sent = await many(MOST.messages + 2, (i) => writeTo(s.db, gil.id, june.id, '', `Hello ${i}`, now));
+  assert.equal(sent.filter(Boolean).length, MOST.messages);
+  assert.equal(sent.filter((m) => m?.tell).length, 1);
+  const others = await many(MOST.talks + 2, (i) => s.person(`p${i}@example.org`));
+  const started = await Promise.all(others.map((p) => writeTo(s.db, june.id, p.id, '', 'Hello', now)));
+  assert.equal(started.filter(Boolean).length, MOST.talks);
+  assert.equal(await count('neighbor_talks'), MOST.talks + 1, 'a message that is not sent starts nothing');
+
+  const about = { person: gil.id, name: 'Gil' } as Parameters<typeof report>[2]['about'];
+  const took = await many(MOST.reports + 2, (i) => report(s.db, june.id, { kind: 'line', ref: 1, field: 'likes', text: `Word ${i}`, why: 'Something else', about }, now));
+  assert.deepEqual([took.filter((r) => r.took).length, took.filter((r) => r.hidden).length, took.filter((r) => r.first).length], [MOST.reports, MOST.hides, 1]);
+});
+
 test('taking a line down takes it in any capitals, and leaves new words alone', async () => {
   const s = site();
   const [gil, june] = [await s.person('gil@example.org'), await s.person('june@example.org')];
@@ -497,8 +538,9 @@ test('taking a line down takes it in any capitals, and leaves new words alone', 
 test("a word that isn't allowed is gone from the app's own list too, and the audit log doesn't repeat it", async () => {
   const s = site();
   const gil = await s.person('gil@example.org');
-  await gil.share('Gil', { likes: ['Dogs', 'Books'] });
+  await gil.share('Gil', { likes: ['Dogs', 'Books'], own: 'big dogs, small gardens' });
   await s.desk(undefined, { action: 'block', word: 'dogs' });
+  assert.equal((await s.db.prepare('SELECT likes FROM neighbor_cards').first<{ likes: string }>())!.likes, '["Books"]', 'and from any longer line with it');
   assert.doesNotMatch(main(await gil.get('/neighbors/card')), /value="Dogs"/);
   assert.match(main(await gil.get('/neighbors/card')), /value="Books" checked/);
   assert.equal((await gil.post('/neighbors/card', { name: 'Gil', ...lines(), likes: ['Dogs'], action: 'share' })).status, 422);

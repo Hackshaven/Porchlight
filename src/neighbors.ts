@@ -4,7 +4,7 @@
 
 import type { Database, Statement } from './db.ts';
 import type { Pack } from './types.ts';
-import { ENJOY, MORE, OWN_MAX, sameWord, stops, capital } from './neighbor-words.ts';
+import { ENJOY, hasPhrase, MORE, OWN_MAX, sameWord, stops, capital } from './neighbor-words.ts';
 import { QUILTS, QUILT_SETS } from './quilts.ts';
 import { stamp } from './signin.ts';
 
@@ -326,8 +326,16 @@ export async function postsFor(db: Database, c: Circle, day: string): Promise<Po
   return results.filter((p) => p.person_id === c.me || (c.linked.has(p.person_id) && !c.stopped.has(p.person_id) && !c.hidFromMe.has(p.person_id) && c.faces.has(p.person_id)));
 }
 
-export async function addPost(db: Database, me: string, p: PostText, until: string, now: Date): Promise<void> {
-  await db.prepare('INSERT INTO neighbor_posts (person_id, kind, title, more, until, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(me, p.kind, p.title, p.more, until, stamp(now)).run();
+/** Puts a post up, unless this person has as many up as one person can. Counted as it's saved, so two at once can't slip past. */
+export async function addPost(db: Database, me: string, p: PostText, until: string, day: string, now: Date): Promise<boolean> {
+  const { results } = await db
+    .prepare(
+      `INSERT INTO neighbor_posts (person_id, kind, title, more, until, created_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6
+      WHERE (SELECT COUNT(*) FROM neighbor_posts WHERE person_id = ?1 AND until >= ?7) < ${MOST.posts} RETURNING id`,
+    )
+    .bind(me, p.kind, p.title, p.more, until, stamp(now), day)
+    .all();
+  return results.length > 0;
 }
 
 export const takeDownPost = (db: Database, me: string, id: number): Promise<unknown> => db.prepare('DELETE FROM neighbor_posts WHERE id = ? AND person_id = ?').bind(id, me).run();
@@ -400,29 +408,30 @@ export async function sawTalk(db: Database, me: string, talk: Talk, last: number
   if (last > talk[seen]) await db.prepare(`UPDATE neighbor_talks SET ${seen} = MAX(${seen}, ?) WHERE id = ?`).bind(last, talk.id).run();
 }
 
-/** Whether this person has written as much as one person can in a day. */
-export async function wroteTooMuch(db: Database, me: string, isNew: boolean, now: Date): Promise<boolean> {
-  const since = stamp(new Date(now.getTime() - 86_400_000));
-  const row = await db
-    .prepare('SELECT (SELECT COUNT(*) FROM neighbor_messages WHERE from_id = ?1 AND at > ?2) AS messages, (SELECT COUNT(*) FROM neighbor_talks WHERE started_by = ?1 AND created_at > ?2) AS talks')
-    .bind(me, since)
-    .first<{ messages: number; talks: number }>();
-  return (row?.messages ?? 0) >= MOST.messages || (isNew && (row?.talks ?? 0) >= MOST.talks);
-}
-
-/** Sends one message. `tell` is whether the other person had read everything, and so gets an email about it. */
-export async function writeTo(db: Database, me: string, other: string, about: string, body: string, now: Date): Promise<{ talk: number; tell: boolean }> {
+/**
+ * Sends one message, or answers null when this person has written as much as one person can in a day.
+ * `tell` is whether the other person had read everything, and so gets an email about it.
+ */
+export async function writeTo(db: Database, me: string, other: string, about: string, body: string, now: Date): Promise<{ talk: number; tell: boolean } | null> {
   const at = stamp(now);
+  const since = stamp(new Date(now.getTime() - 86_400_000));
   const [a, b] = pair(me, other);
-  await db.prepare('INSERT OR IGNORE INTO neighbor_talks (a_id, b_id, started_by, created_at, last_at) VALUES (?, ?, ?, ?, ?)').bind(a, b, me, at, at).run();
-  const talk = (await talkBetween(db, me, other))!;
   const seen = a === me ? 'b_seen' : 'a_seen';
-  const [waiting] = await db.batch<{ n: number }>([
-    db.prepare(`SELECT COUNT(*) AS n FROM neighbor_messages WHERE talk_id = ? AND from_id = ? AND id > (SELECT ${seen} FROM neighbor_talks WHERE id = ?)`).bind(talk.id, me, talk.id),
-    db.prepare('INSERT INTO neighbor_messages (talk_id, from_id, about, body, at) VALUES (?, ?, ?, ?, ?)').bind(talk.id, me, about, body, at),
-    db.prepare('UPDATE neighbor_talks SET last_at = ? WHERE id = ?').bind(at, talk.id),
+  // Counted as it's saved, so two at once can't slip past.
+  const room = `(SELECT COUNT(*) FROM neighbor_messages WHERE from_id = ?3 AND at > ?4) < ${MOST.messages}`;
+  const [, waiting, sent] = await db.batch<{ n: number }>([
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO neighbor_talks (a_id, b_id, started_by, created_at, last_at) SELECT ?1, ?2, ?3, ?5, ?5
+        WHERE ${room} AND (SELECT COUNT(*) FROM neighbor_talks WHERE started_by = ?3 AND created_at > ?4) < ${MOST.talks}`,
+      )
+      .bind(a, b, me, since, at),
+    db.prepare(`SELECT COUNT(*) AS n FROM neighbor_messages m JOIN neighbor_talks t ON t.id = m.talk_id WHERE t.a_id = ? AND t.b_id = ? AND m.from_id = ? AND m.id > t.${seen}`).bind(a, b, me),
+    db.prepare(`INSERT INTO neighbor_messages (talk_id, from_id, about, body, at) SELECT id, ?3, ?5, ?6, ?7 FROM neighbor_talks WHERE a_id = ?1 AND b_id = ?2 AND ${room} RETURNING talk_id AS n`).bind(a, b, me, since, about, body, at),
+    db.prepare('UPDATE neighbor_talks SET last_at = COALESCE((SELECT MAX(at) FROM neighbor_messages WHERE talk_id = neighbor_talks.id), last_at) WHERE a_id = ? AND b_id = ?').bind(a, b),
   ]);
-  return { talk: talk.id, tell: !waiting.results[0]?.n };
+  const talk = sent.results[0]?.n;
+  return talk ? { talk, tell: !waiting.results[0]?.n } : null;
 }
 
 // ---- Reports
@@ -477,25 +486,25 @@ export function saidIn(text: string): Said[] {
  */
 export async function report(db: Database, me: string, r: NewReport, now: Date): Promise<{ took: boolean; hidden: boolean; first: boolean }> {
   const since = stamp(new Date(now.getTime() - 86_400_000));
-  const same = "kind = ? AND ref = ? AND field = ? AND text = ?";
-  const it = [r.kind, r.ref, r.field, r.text] as const;
-  const [today, before, open] = await db.batch<{ n: number }>([
-    db.prepare('SELECT COUNT(*) AS n FROM neighbor_reports WHERE by_person = ? AND at > ?').bind(me, since),
-    db.prepare(`SELECT COUNT(*) AS n FROM neighbor_reports WHERE ${same} AND outcome = 'back'`).bind(...it),
-    db.prepare('SELECT COUNT(*) AS n FROM neighbor_reports WHERE settled_at IS NULL'),
-  ]);
-  const count = today.results[0]?.n ?? 0;
-  if (count >= MOST.reports) return { took: false, hidden: false, first: false };
+  const same = 'kind = ?1 AND ref = ?2 AND field = ?3 AND text = ?4';
+  const waiting = `${same} AND by_person = ?5 AND settled_at IS NULL`;
+  const it = [r.kind, r.ref, r.field, r.text, me] as const;
+  // Counted as it's saved, so several at once can't slip past what one person can report or hide.
+  const today = '(SELECT COUNT(*) FROM neighbor_reports WHERE by_person = ?5 AND at > ?6)';
   // A conversation stays as it is: hiding it would tell the other person who reported it.
-  const hidden = r.kind !== 'talk' && count < MOST.hides && !before.results[0]?.n;
-  await db
-    .prepare(
-      `INSERT INTO neighbor_reports (kind, ref, field, text, why, person_id, name, by_person, hides, at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-      WHERE NOT EXISTS (SELECT 1 FROM neighbor_reports WHERE ${same} AND by_person = ? AND settled_at IS NULL)`,
-    )
-    .bind(...it, r.why, r.about.person, r.about.name, me, hidden ? 1 : 0, stamp(now), ...it, me)
-    .run();
-  return { took: true, hidden, first: !open.results[0]?.n };
+  const hides = `?1 <> 'talk' AND ${today} < ${MOST.hides} AND NOT EXISTS (SELECT 1 FROM neighbor_reports WHERE ${same} AND outcome = 'back')`;
+  const [open, , took] = await db.batch<{ n: number }>([
+    db.prepare('SELECT COUNT(*) AS n FROM neighbor_reports WHERE settled_at IS NULL'),
+    db
+      .prepare(
+        `INSERT INTO neighbor_reports (kind, ref, field, text, by_person, why, person_id, name, at, hides) SELECT ?1, ?2, ?3, ?4, ?5, ?7, ?8, ?9, ?10, ${hides}
+        WHERE ${today} < ${MOST.reports} AND NOT EXISTS (SELECT 1 FROM neighbor_reports WHERE ${waiting})`,
+      )
+      .bind(...it, since, r.why, r.about.person, r.about.name, stamp(now)),
+    db.prepare(`SELECT hides AS n FROM neighbor_reports WHERE ${waiting}`).bind(...it),
+  ]);
+  const mine = took.results[0];
+  return { took: Boolean(mine), hidden: Boolean(mine?.n), first: Boolean(mine) && !open.results[0]?.n };
 }
 
 // ---- For whoever checks reports
@@ -569,14 +578,24 @@ function noteFor(c: Case): string {
 const leaveNote = (db: Database, person: string, note: string, only = ALWAYS): Statement =>
   db.prepare(`UPDATE neighbor_cards SET note = CASE WHEN note = '' THEN ?1 WHEN instr(note, ?1) THEN note ELSE note || char(10) || ?1 END WHERE person_id = ?2 AND ${only.sql}`).bind(note, person, ...only.values);
 
-/** Takes a word off one card, or off every card that has it, with a note to each owner. */
+/**
+ * Takes a word off one card, or, when it isn't allowed any more, off every card with it anywhere in a
+ * line, as `stops` would. Each owner gets a note.
+ */
 async function takeWordOff(db: Database, word: string, card: string | null, note: string, only = ALWAYS): Promise<{ work: Statement[]; people: string[] }> {
   const { results } = await db.prepare("SELECT * FROM neighbor_cards WHERE likes <> '[]'").all<CardRow>();
-  const cards = results.map(toCard).filter((c) => (!card || c.person_id === card) && c.likes.some((l) => sameWord(l, word)));
+  const cards = results
+    .map(toCard)
+    .filter((c) => !card || c.person_id === card)
+    .map((c) => ({ ...c, gone: c.likes.filter((l) => sameWord(l, word) || (!card && hasPhrase(l, [word]))) }))
+    .filter((c) => c.gone.length);
   return {
     people: cards.map((c) => c.person_id),
     work: cards.flatMap((c) => [
-      db.prepare(`UPDATE neighbor_cards SET likes = ? WHERE id = ? AND ${only.sql}`).bind(JSON.stringify(c.likes.filter((l) => !sameWord(l, word))), c.id, ...only.values),
+      // Taken out of what the card has by then, so nothing else that changed in between comes back.
+      db
+        .prepare(`UPDATE neighbor_cards SET likes = (SELECT json_group_array(value) FROM (SELECT value FROM json_each(neighbor_cards.likes) WHERE value NOT IN (SELECT value FROM json_each(?)) ORDER BY key)) WHERE id = ? AND ${only.sql}`)
+        .bind(JSON.stringify(c.gone), c.id, ...only.values),
       leaveNote(db, c.person_id, note, only),
     ]),
   };

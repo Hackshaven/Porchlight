@@ -13,7 +13,7 @@ import { tellCheckers, tellOfMessage, tellOfNote, type NeighborMail } from './ne
 import { capital, ENJOY, finds, GROUP_IDS, groupName, inGroup, mayBeOurs, OWN_MAX, OWN_MOST, sameWord, stops, tooMuch } from './neighbor-words.ts';
 import {
   addPost, BLANK, cardOf, cardProblems, circle, decideWord, faceById, faceOf, hideCard, hideFrom, mayWrite, MESSAGE_MAX, MOST, newWords, openCases, otherOf, placesFor, POST_MAX, postsFor, readCard, readNote, removeCard, report, reportable,
-  saveCard, saveName, sawTalk, settle, shownCards, SPANS, stopPerson, stoppedPeople, suggestions, takeDownPost, talkAsText, talkBetween, talkFor, talksFor, tidy, unreadFor, WHYS, words, writeTo, wroteTooMuch, CARD_MAX,
+  saveCard, saveName, sawTalk, settle, shownCards, SPANS, stopPerson, stoppedPeople, suggestions, takeDownPost, talkAsText, talkBetween, talkFor, talksFor, tidy, unreadFor, WHYS, words, writeTo, CARD_MAX,
   type CardText, type Circle, type Face, type NewReport, type PostKind, type PostText, type Verdict,
 } from './neighbors.ts';
 import {
@@ -149,7 +149,7 @@ export async function neighborRoutes(request: Request, url: URL, path: string, d
       await hideFrom(db, me, f.person, action === 'hide', now);
       return http.redirect(`${here}?did=${action === 'hide' ? 'hid' : 'unhid'}`);
     }
-    return send(f, '', Boolean(talk?.closed_at), !talk, (d, status) => http.page(personPage(pack, c, f, d, '', talk), status));
+    return send(f, '', Boolean(talk?.closed_at), (d, status) => http.page(personPage(pack, c, f, d, '', talk), status));
   }
 
   if (path === HANDS || path.startsWith(`${HANDS}/`)) return hands();
@@ -241,7 +241,7 @@ export async function neighborRoutes(request: Request, url: URL, path: string, d
       await hideFrom(db, me, p.person_id, false, now);
       return http.redirect(here);
     }
-    return send(f, p.title, closed, !talk, (d, status) => http.page(handPage(pack, c, p, d, closed), status));
+    return send(f, p.title, closed, (d, status) => http.page(handPage(pack, c, p, d, closed), status));
   }
 
   async function newPost(mine: number): Promise<Response> {
@@ -257,12 +257,12 @@ export async function neighborRoutes(request: Request, url: URL, path: string, d
     const why = stops(said, blocked);
     const render = (problem: string, status = 200) => http.page(postPage(pack, c, { text: post, span, until, name, problem, warn: isPost ? why : '', ours }), status);
     if (!isPost || action === 'preview') return render('');
-    const problem = nameProblem(name, blocked) || (post.title.length < 3 ? 'Say what it is, in a few words.' : why ? 'This needs a change before it goes up. Look for the note under it.' : mine >= MOST.posts ? `You have ${mine} posts up already. Take one down to make room.` : '');
+    const problem = nameProblem(name, blocked) || (post.title.length < 3 ? 'Say what it is, in a few words.' : why ? 'This needs a change before it goes up. Look for the note under it.' : mine >= MOST.posts ? FULL_BOARD : '');
     if (problem) return render(problem, 422);
     if (ours && action !== 'post-anyway') return render('', 422);
     if (!(await work.allowed())) return render(FORM_LIMIT_PROBLEM, 429);
     if (!c.mine?.name) await saveName(db, me, name, now);
-    await addPost(db, me, post, until, now);
+    if (!(await addPost(db, me, post, until, day, now))) return render(FULL_BOARD, 422);
     return http.redirect(`${HANDS}?did=posted&days=${span}`);
   }
 
@@ -303,11 +303,11 @@ export async function neighborRoutes(request: Request, url: URL, path: string, d
       await hideFrom(db, me, f.person, action === 'hide', now);
       return http.redirect(action === 'hide' ? `${MESSAGES}?did=hid` : `${here}?did=unhid`);
     }
-    return send(f, '', Boolean(talk.closed_at), false, (d, status) => http.page(talkPage(pack, c, talk, all, d, '', whenIn(pack), { earlier, later: !isPost && Boolean(before) }), status));
+    return send(f, '', Boolean(talk.closed_at), (d, status) => http.page(talkPage(pack, c, talk, all, d, '', whenIn(pack), { earlier, later: !isPost && Boolean(before) }), status));
   }
 
   /** Sends what is in the form to one neighbor, or draws the page again with what stands in the way. */
-  async function send(to: Face, about: string, closed: boolean, isNew: boolean, again: (d: Draft, status: number) => Response): Promise<Response> {
+  async function send(to: Face, about: string, closed: boolean, again: (d: Draft, status: number) => Response): Promise<Response> {
     const draft: Draft = { ...EMPTY, text: text('text', MESSAGE_MAX), name: c.mine?.name || line('name', CARD_MAX.name) };
     if (mayWrite(c, to.person, closed) !== 'ok') return again(draft, 409);
     const problem = nameProblem(draft.name, (await words(db)).blocked) || (draft.text ? '' : 'Write a few words first.');
@@ -315,9 +315,9 @@ export async function neighborRoutes(request: Request, url: URL, path: string, d
     const doubt = action === 'send-anyway' ? '' : tooMuch(draft.text);
     if (doubt) return again({ ...draft, doubt }, 422);
     if (!(await work.allowed())) return again({ ...draft, problem: FORM_LIMIT_PROBLEM }, 429);
-    if (await wroteTooMuch(db, me, isNew, now)) return again({ ...draft, problem: "That's a lot of messages for one day. Please send this one tomorrow." }, 429);
     if (!c.mine?.name) await saveName(db, me, draft.name, now);
     const sent = await writeTo(db, me, to.person, about, draft.text, now);
+    if (!sent) return again({ ...draft, problem: "That's a lot of messages for one day. Please send this one tomorrow." }, 429);
     if (sent.tell && work.mail) await work.later(tellOfMessage(db, work.mail, to.person, sent.talk));
     return http.redirect(`${MESSAGES}/${sent.talk}?did=sent`);
   }
@@ -336,6 +336,7 @@ export async function neighborRoutes(request: Request, url: URL, path: string, d
   }
 }
 
+const FULL_BOARD = `You have ${MOST.posts} posts up already. Take one down to make room.`;
 const FULL = `That's ${OWN_MOST} of your own already. Take one off to make room.`;
 const shortDay = (day: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }).format(new Date(`${day}T00:00:00Z`));
 
