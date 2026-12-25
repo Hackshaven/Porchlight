@@ -1,0 +1,99 @@
+// The staff desk's front page: what needs the person who signed in, then the parts of the desk they
+// look at most. Everyone has the same page, and each part of it shows only to a role that opens it.
+
+import type { Pack } from './types.ts';
+import { daysBetween, showDate } from './clocks.ts';
+import { isMeeting, meetingHref, packetWords, type Need } from './board.ts';
+import { monthLabel } from './findings.ts';
+import type { DeskHome } from './desk-home.ts';
+import { escapeHtml as e } from './markdown.ts';
+import { BOARD_STYLE, dateHref, has, longDate, projectTable, prototypeNote, shortDate, type BoardContext } from './pages-board.ts';
+import { boardOnlyBadge, deskParts, dueText, statusBadge } from './pages-requests.ts';
+import { layout } from './render.ts';
+import { REPORT_WORDS } from './reports.ts';
+import type { DeskRow } from './requests.ts';
+import { AREAS, type Area, type DeskUser } from './roles.ts';
+
+/** Things to do show as cards up to this many. With more, the first few do and the others are lines below, so a busy week still fits. */
+const CARDS_MOST = 9;
+const CARDS_FIRST = 6;
+/** How many of these the page shows. The rest are a press away. */
+const REQUESTS_SHOWN = 5;
+const PROJECTS_SHOWN = 8;
+
+const STYLE = `
+.more a{display:inline-flex;align-items:center;min-height:44px}
+.more{margin:8px 0 -8px}
+.board-main .rows{list-style:none;margin:0;padding:0}
+.board-main .rows li{margin:0}
+.rows a{display:block;min-height:44px;padding:12px 0 4px;font-weight:700}
+.rows small{display:block;color:var(--muted)}
+.also{margin-bottom:28px}
+.also .rows{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr));gap:0 24px}`;
+
+const card = (id: string, title: string, inner: string, more?: [href: string, words: string]) =>
+  `<section class="card" aria-labelledby="h-${id}"><h2 id="h-${id}">${title}</h2>${inner}${more ? `<p class="more"><a href="${more[0]}">${more[1]}</a></p>` : ''}</section>`;
+
+const needCard = (x: Need) =>
+  `<li class="need ${x.tone}"><p class="label">${e(x.label)}</p><h3>${e(x.title)}</h3>${x.text ? `<p>${e(x.text)}</p>` : ''}<a class="btn outline" href="${e(x.href)}">${e(x.action)}<span class="sr">: ${e(x.title)}</span></a></li>`;
+
+function needsList(needs: Need[], whom: string): string {
+  const cards = needs.length > CARDS_MOST ? CARDS_FIRST : CARDS_MOST;
+  const rest = needs.slice(cards);
+  const lines = rest.map((x) => `<li><a href="${e(x.href)}">${e(x.title)}</a><small>${e(x.label)}</small></li>`).join('');
+  return `<h2 class="sr">What needs ${whom}</h2><ul class="needs">${needs.slice(0, cards).map(needCard).join('')}</ul>${lines ? `<section class="card also" aria-labelledby="h-also"><h2 id="h-also">And ${rest.length} more</h2><ul class="rows">${lines}</ul></section>` : ''}`;
+}
+
+function requestsCard(pack: Pack, rows: DeskRow[]): string {
+  const line = (r: DeskRow) =>
+    `<li><a href="/desk/r/${e(r.id)}">${e(r.id)}: ${e(r.title)}</a><small>${statusBadge(r.status, true)}${r.board_only ? ` ${boardOnlyBadge}` : ''}${r.next_due ? ` Due ${dueText(pack, r.next_due)}` : ''}</small></li>`;
+  return card('requests', rows.length ? `Open requests (${rows.length})` : 'Requests', rows.length ? `<ul class="rows">${rows.slice(0, REQUESTS_SHOWN).map(line).join('')}</ul>` : '<p>No open requests.</p>', rows.length ? ['/desk/requests', 'All open requests'] : ['/desk/requests?show=closed', 'Closed requests']);
+}
+
+function comingCard(pack: Pack, h: DeskHome): string {
+  const list = h.upcoming.map((d) => `<li><a href="${isMeeting(pack, d) ? meetingHref(d) : dateHref(d.id)}">${e(d.title)}</a><small>${e(shortDate(d.on_date!))}</small></li>`).join('');
+  return card('upcoming', 'Coming up', list ? `<ul class="rows">${list}</ul>` : '<p>Nothing on the calendar yet.</p>', ['/desk/board/calendar', 'The whole calendar']);
+}
+
+function meetingsCard(h: DeskHome): string {
+  const list = h.meetings.map((m) => `<li><a href="${meetingHref(m)}">${e(m.title)}</a><small>${e(showDate(m.on_date!))}. ${packetWords(m, h.packets)}.</small></li>`).join('');
+  return card('meetings', 'Board meetings', list ? `<ul class="rows">${list}</ul>` : '<p>No meeting is on the calendar yet.</p>', ['/desk/board/meetings', 'All meetings']);
+}
+
+function reportsCard(h: DeskHome): string {
+  const list = h.reports.map((r) => `<li><strong>${e(monthLabel(r.period))}</strong> ${REPORT_WORDS[r.kind]}, due ${e(showDate(r.due))}</li>`).join('');
+  return card('reports', 'Next reports', list ? `<ul>${list}</ul>` : '<p>No report is on the way.</p>', ['/desk/board/reports', 'All reports']);
+}
+
+export function deskHome(pack: Pack, ctx: BoardContext & { user: DeskUser }, h: DeskHome): string {
+  const { user } = ctx;
+  const board = Boolean(pack.board) && has(ctx, 'board');
+  const n = h.needs.length;
+  const verb = n === 1 ? 'needs' : 'need';
+  const whom = board ? 'the board' : 'you';
+  const cards = [
+    h.requests && requestsCard(pack, h.requests),
+    board && comingCard(pack, h),
+    board && card('changed', 'What changed this week', h.changes.length ? `<ul>${h.changes.map((c) => `<li>${e(c)}</li>`).join('')}</ul>` : '<p>Nothing changed in the last week.</p>'),
+    pack.board && !board && has(ctx, 'meetings') && meetingsCard(h),
+    pack.board?.reports && !board && has(ctx, 'reports') && reportsCard(h),
+  ].filter(Boolean);
+  const projects = h.projects.slice(0, PROJECTS_SHOWN);
+  const ideas = (board && pack.board?.coming || [])
+    .map((c) => `<li><strong>${e(c.title)}</strong><p>${e(c.text)}</p><a href="/desk/board/feedback?about=${encodeURIComponent(c.id)}#send">Would this help? Tell us<span class="sr"> about ${e(c.title.toLowerCase())}</span></a></li>`)
+    .join('');
+  // The menu names every page. Someone with a few of them, and maybe new here, also gets what the ones without a card above are for.
+  const above: Area[] = ['requests', 'meetings', 'reports'];
+  const parts = board ? [] : deskParts(pack, user).filter(([, , area]) => !above.includes(area));
+  return layout(pack, 'Home · Staff desk', '/desk', `<main id="content" data-under="/desk"><div class="wrap">
+${board ? prototypeNote(pack, ctx) : ''}
+<div class="board-main"><p class="meta">${e(longDate(ctx.today))}${h.meeting ? ` · ${daysBetween(ctx.today, h.meeting.item.on_date!)} days to the ${e(shortDate(h.meeting.item.on_date!))} meeting` : ''}</p>
+<h1>${n ? `${n} thing${n === 1 ? '' : 's'} ${verb} ${whom}` : `Nothing needs ${whom} right now`}</h1>
+${n ? needsList(h.needs, whom) : '<p>When something does, it shows here, the most urgent first.</p>'}
+${cards.length ? `<div class="boardcols">${cards.join('')}</div>` : ''}
+${board ? `<section aria-labelledby="h-projects"><div class="titlebar"><h2 id="h-projects">Open projects</h2><p><a href="/desk/board/projects">${h.projects.length > projects.length ? `All ${h.projects.length} open projects` : 'All projects'}</a></p></div>
+${projectTable(pack, projects, ctx.today, 'Open projects, soonest due first')}</section>` : ''}
+${ideas ? `<section aria-labelledby="h-coming"><h2 id="h-coming">Ideas for later</h2><p>Not built yet. Say which would help and how.</p><ul class="coming">${ideas}</ul></section>` : ''}
+${parts.length ? `<section aria-labelledby="h-parts"><h2 id="h-parts">${cards.length ? 'Also open to you' : 'What you can open'}</h2><ul class="coming">${parts.map(([href, name, area]) => `<li><strong><a href="${href}">${e(name)}</a></strong><p>${e(AREAS[area].about.split(' Change: ')[0])}</p></li>`).join('')}</ul></section>` : ''}
+</div></div></main>`, undefined, BOARD_STYLE + STYLE);
+}

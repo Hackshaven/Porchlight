@@ -24,7 +24,7 @@ Bylaws rarely change. For things like that, one press says that last year's answ
 
 **Giving them to owners** records the day, how, and where. For a web page, owners also have to be told its address, so the page asks for the day that went out until someone writes it down. **Words for a notice to owners** lists what is ready, to copy into an email or a letter.
 
-The front page of the board room has a card from 60 days before the deadline until someone writes down that owners have them and, for a web page, the day they were told its address. A late year keeps its card after work on the next one begins. Years before the first one with something written down here get none, so a board that starts this year isn't chased about the past.
+The desk's front page has a card for the board from 60 days before the deadline until someone writes down that owners have them and, for a web page, the day they were told its address. A late year keeps its card after work on the next one begins. Years before the first one with something written down here get none, so a board that starts this year isn't chased about the past.
 
 ## Records requests
 

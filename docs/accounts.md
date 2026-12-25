@@ -10,6 +10,17 @@ Residents have [their own sign-in](signin.md) and aren't part of this.
 - **Your home** has an **Open the staff desk** button for someone whose email opens the desk. The desk still asks for its own sign-in.
 - **The staff menu** is one list with every page of the desk, the board room's pages included, in groups: owners, the board room, money, the website, the neighborhood and settings. Each person sees only the pages their role opens. A wide window has it down the side of every staff page. A phone has it behind **Menu** at the top, the same button residents use. Under the list are who is signed in, **Sign out** and **Main site**, which goes back.
 
+### The front page
+
+After signing in, everyone lands on `/desk`, which is **Home** in the menu. It has the same shape for each person, and only the parts their role opens:
+
+| Who | What's first | Below it |
+| --- | --- | --- |
+| Someone whose role opens the board room | "7 things need the board": a card for [everything that waits](board.md#what-it-shows), late first | Open requests, what's coming up, what changed this week, open projects |
+| Anyone else, such as a community manager | "3 things need you": only what their role can do something about, such as a request nobody has answered, a report that's due or a meeting without a packet | Open requests, board meetings and how far each packet is, the next reports, and what else is open to them |
+
+A part with nothing in it says so in one line. Someone whose role opens one part of the desk, such as the review committee, goes straight to it.
+
 ## Who gets in
 
 Two questions are asked at the door, by two different doorkeepers:
@@ -39,7 +50,7 @@ What the parts are:
 
 | Part | What's in it |
 | --- | --- |
-| Requests | The list at `/desk`, each request with its files, contact details and internal notes |
+| Requests | The list at `/desk/requests`, each request with its files, contact details and internal notes |
 | Requests sent to only the board | Open or closed. Closed, these [aren't there](requests.md#only-the-board): not in a list, not on the map, not in an email |
 | Architectural reviews | [The review screen](reviews.md), past decisions and letters, with the files sent with an application |
 | People and homes | Who has signed in, and which home is theirs |
@@ -54,7 +65,7 @@ What the parts are:
 | Contracts and questions for the manager | [What each vendor charges](board.md#contracts), the manager included. What stands out in the reports, and [the questions](reports.md#questions-for-the-manager) before they're sent |
 
 - **New parts start closed.** When an update adds a page, only administrators open it until someone gives it to a role.
-- **Pages show only what the person may open.** The budget leaves out vendors' names and prices for a role without contracts, the board room's front page leaves out money for a role without that, and links to closed pages aren't shown.
+- **Pages show only what the person may open.** The budget leaves out vendors' names and prices for a role without contracts, the front page leaves out the board's projects for a role without the board room, and links to closed pages aren't shown.
 - **A manager who already had the role keeps what it opened.** Before the board room was split into parts, Community manager opened requests alone. An update opens the rest only on a site where nobody has the role and nobody has changed it. Anywhere else, an administrator can open the parts on the role's page.
 - **Accounts come only with Administrator**, because whoever gives out roles could give themselves any of them.
 
@@ -104,4 +115,5 @@ What the site does with it: it reads the list when an administrator opens the pa
 - `src/accounts.ts` keeps `staff_accounts` and `staff_roles` in the database (migrations 0027 and 0028), and `signin_list_turn`, which lets one change to Cloudflare's list go at a time. `src/signin-list.ts` is the only code that talks to Cloudflare's API.
 - A new page on the desk needs a line in `DESK_PAGES` or `BOARD_PAGES`, and a place in `PAGES` in `scripts/screenshots.ts`. `test/accounts.test.ts` then opens it with every role, and fails if a page links to one the role can't open.
 - `asStaff` in `src/index.ts` puts the staff menu on every page of the desk, so a new page gets it without doing anything. To list a page in the menu, add a line to `groups` in `src/desk-menu.ts`. A new part of the desk also needs a line in `deskParts` in `src/pages-requests.ts`.
+- The front page is `src/desk-home.ts` (what waits) and `src/pages-desk-home.ts` (the page). Each card is a `Need` with a link, and `isFor` in `src/board.ts` drops the ones whose link the person can't open or, outside the board room, can't do anything about.
 - Hiding a link isn't enough. If a page shows something from another part, such as a request on the map, leave it out of the query for people who can't open that part.

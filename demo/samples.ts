@@ -628,7 +628,7 @@ function boardSamples(add: Add, at: (ago: number, minutes?: number) => string, d
   add('INSERT INTO board_decisions (decided_on, text, result, vote, project_id, source, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     day(79), 'Asked for a third bid on the fountain pump before deciding.', 'By consensus', null, 'G-1', 'Minutes of the meeting', at(78, 5), staff);
   add('INSERT INTO feedback (page, about, text, actor, created_at) VALUES (?, ?, ?, ?, ?)',
-    '/desk/board', null, 'Could the meeting page also show what we decided last time?', staff, at(1));
+    '/desk', null, 'Could the meeting page also show what we decided last time?', staff, at(1));
 
   // The visitor's own inbox, what's been filed, and the last meeting's minutes, waiting to be checked.
   const inbox = 'INSERT INTO intake_items (owner, kind, title, sender, forwarder, sent_on, text, attachments, via, trusted, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';

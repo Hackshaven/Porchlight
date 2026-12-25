@@ -26,12 +26,11 @@ type Page = [href: string, name: string, on?: unknown, count?: number, waiting?:
 
 const groups = (pack: Pack, user: DeskUser, facts: MenuFacts): Array<[name: string, pages: Page[]]> => [
   ['Owners', [
-    ['/desk', 'Requests', opens(user, 'requests')],
+    ['/desk/requests', 'Requests', true],
     ['/desk/reviews', 'Reviews', pack.reviews],
     ['/desk/people', 'People', pack.community.signIn],
   ]],
   ['Board room', [
-    ['/desk/board', 'Needs the board', pack.board],
     ['/desk/board/projects', 'Projects', pack.board],
     ['/desk/board/calendar', 'Calendar', pack.board],
     // The calendar lists the meetings too, so only someone without it needs them by themselves.
@@ -62,13 +61,12 @@ const groups = (pack: Pack, user: DeskUser, facts: MenuFacts): Array<[name: stri
   ]],
 ];
 
-/** Whether a page is at this address or belongs under it. The two front pages have nothing else under them. */
-const holds = (href: string, here: string): boolean =>
-  here === href || (href === '/desk' ? here.startsWith('/desk/r/') : href !== '/desk/board' && here.startsWith(`${href}/`));
+/** Whether a page is at this address or belongs under it. A request's own page has a shorter address than the list. */
+const holds = (href: string, here: string): boolean => here === href || here.startsWith(href === '/desk/requests' ? '/desk/r/' : `${href}/`);
 
 /** The menu for someone at `path`. `under` is the page of the menu it belongs to, when its address doesn't say. */
 export function staffMenu(pack: Pack, user: DeskUser, path: string, under = path, facts: MenuFacts = {}): MenuGroup[] {
-  return groups(pack, user, facts)
+  const open = groups(pack, user, facts)
     .map(([name, pages]) => ({
       name,
       pages: pages
@@ -76,4 +74,7 @@ export function staffMenu(pack: Pack, user: DeskUser, path: string, under = path
         .map(([href, label, , count, waiting]) => ({ href, label, here: href === path ? ('page' as const) : holds(href, under) ? ('true' as const) : undefined, count, waiting })),
     }))
     .filter((g) => g.pages.length);
+  // Someone with one page goes straight to it, so they have no front page to go back to.
+  const one = open.length === 1 && open[0].pages.length === 1;
+  return one ? open : [{ name: '', pages: [{ href: '/desk', label: 'Home', here: path === '/desk' ? 'page' : undefined }] }, ...open];
 }

@@ -228,10 +228,10 @@ test('nobody else on staff can see, file or delete what is in an inbox', async (
   const env = deskEnv();
   assert.equal((await post(env, '/desk/board/inbox', { 'form-action': 'add', title: 'Pump notes', text: 'The motor is cracked.' })).headers.get('location'), '/desk/board/inbox?done=added');
   assert.match(await page(env, '/desk/board/inbox/1'), /The motor is cracked/);
-  assert.match(await page(env, '/desk/board'), /aria-label="1 waiting"|Your inbox/);
+  assert.match(await page(env, '/desk'), /aria-label="1 waiting"|Your inbox/);
   for (const user of [as(other), viewer]) {
     assert.equal((await get(env, '/desk/board/inbox/1', user)).status, 404);
-    for (const path of ['/desk/board', '/desk/board/inbox', '/desk/board/minutes']) assert.doesNotMatch(await page(env, path, user), /Pump notes|cracked/);
+    for (const path of ['/desk', '/desk/board/inbox', '/desk/board/minutes']) assert.doesNotMatch(await page(env, path, user), /Pump notes|cracked/);
   }
   assert.equal((await post(env, '/desk/board/inbox/1', { 'form-action': 'delete' }, as(other))).status, 404);
   assert.equal((await post(env, '/desk/board/inbox/1', { 'form-action': 'file', about: 'project:G-1', title: 'x', text: 'x' }, as(other))).status, 404);

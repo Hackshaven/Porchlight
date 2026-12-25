@@ -9,12 +9,13 @@ import { contractLabel, contractViews, listContracts, type ContractView } from '
 import { disclosureLabel, disclosureNeeds } from './disclosures.ts';
 import { moneyLabel, type MoneyKind } from './money-records.ts';
 import { recordsLabel, recordsNeeds } from './records.ts';
-import { mayOpenDesk, opens, sharedOnly, type Area, type DeskUser } from './roles.ts';
+import { areaOf, mayOpenDesk, opens, sharedOnly, type Area, type DeskUser } from './roles.ts';
 import type { CalendarEvent } from './ics.ts';
 import { dayLabel, listWords, monthLabel } from './findings.ts';
 import { openMinutes } from './minutes.ts';
-import { draftPackets } from './packets.ts';
+import { draftPackets, packetStates, type PacketState } from './packets.ts';
 import { REPORT_WORDS, reportsWaiting } from './reports.ts';
+import type { ReportKind } from './report-text.ts';
 import { timeZoneOf } from './requests.ts';
 
 export type ItemKind = 'project' | 'date';
@@ -736,7 +737,7 @@ export async function setFeedbackDone(db: Database, id: number, done: boolean, a
   await db.prepare('UPDATE feedback SET done_at = ?, done_by = ? WHERE id = ?').bind(done ? stamp(now) : null, done ? actor : null, id).run();
 }
 
-// The board room's front page.
+// What the staff desk's front page says about the board's work and the requests.
 
 export interface Need {
   tone: 'late' | 'soon' | 'info';
@@ -745,14 +746,8 @@ export interface Need {
   text: string;
   href: string;
   action: string;
-  /** Sorts the cards: overdue first, then by date. */
+  /** The day it counts from, for the order of the cards. */
   when: string;
-}
-
-export interface RunningClock {
-  label: string;
-  open: number;
-  soonest: string;
 }
 
 export interface Meeting {
@@ -768,7 +763,11 @@ export interface BoardSummary {
   projects: BoardItem[];
   upcoming: BoardItem[];
   meeting: Meeting | null;
-  clocks: RunningClock[];
+  /** Meetings still ahead, and how far each packet is, for someone who opens the meetings without the board room. */
+  meetings: BoardItem[];
+  packets: PacketState[];
+  /** The next report of each kind, for someone who sends them in. */
+  reports: Array<{ kind: ReportKind; period: string; due: string }>;
   changes: string[];
 }
 
@@ -893,6 +892,12 @@ function firstSentence(text: string, max = 160): string {
   return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
 }
 
+/** How far a meeting's packet is. */
+export function packetWords(meeting: BoardItem, packets: PacketState[]): string {
+  const own = packets.filter((p) => p.meeting_id === meeting.id);
+  return own.some((p) => p.status === 'checked') ? 'The packet is summed up' : own.length ? 'A draft summary of the packet waits to be checked' : 'No packet yet';
+}
+
 /** One card for the contracts to act on, however many there are: their own page has the rest. */
 function contractNeed(views: ContractView[]): Need | null {
   const looks = views.filter((v) => v.look).sort((a, b) => a.look!.when.localeCompare(b.look!.when));
@@ -933,10 +938,28 @@ async function depositNeeds(db: Database, day: string): Promise<Need[]> {
 /** The requests someone may hear about here, as more of a WHERE on requests `r`. Without anyone named, all of them. */
 const seenBy = (user?: DeskUser) => (!user ? '' : !opens(user, 'requests') ? ' AND 0' : sharedOnly(user) ? ' AND r.board_only IS NULL' : '');
 
-/** Everything the board room's front page shows, worked out from the records. With `user`, only what their role opens. */
+/**
+ * Whether a card is for this person. Someone in the board room hears of everything their role opens,
+ * because all of it is the board's. Anyone else hears only of what their role can do something about.
+ */
+export function isFor(user: DeskUser, need: Need): boolean {
+  const path = need.href.replace(/[?#].*$/, '');
+  const area = areaOf(path);
+  return mayOpenDesk(user, path) && (opens(user, 'board') || Boolean(area && opens(user, area, 'change')));
+}
+
+const TONES: Need['tone'][] = ['late', 'soon', 'info'];
+
+/** Late first, then what's due soon, then the rest, each by day. */
+export const byUrgency = (a: Need, b: Need): number => TONES.indexOf(a.tone) - TONES.indexOf(b.tone) || a.when.localeCompare(b.when);
+
+/** What the desk's front page says about the board's work and the requests, worked out from the records. With `user`, only what their role opens. */
 export async function boardSummary(db: Database, pack: Pack, day: string, user?: DeskUser): Promise<BoardSummary> {
-  const projects = (await listItems(db, 'project')).filter((p) => statusGroup(pack, p.status) !== 'done');
+  const sees = (area: Area) => !user || opens(user, area);
+  // The projects are the board's own: without them here, no card for anyone else can name one.
+  const projects = sees('board') ? (await listItems(db, 'project')).filter((p) => statusGroup(pack, p.status) !== 'done') : [];
   const dates = await listItems(db, 'date');
+  const packets = sees('board') ? [] : await packetStates(db);
   const needs: Need[] = [];
   const meeting = meetingOn(pack, projects, dates, day);
   // Each meeting in the next 45 days gets a card, up to two, so a meeting with projects due at it
@@ -949,15 +972,17 @@ export async function boardSummary(db: Database, pack: Pack, day: string, user?:
     meetings.push(meetingOn(pack, projects, dates, d.on_date, true)!);
   }
   for (const m of meetings) {
+    // Outside the board room, getting ready means the packet. Once there is one, the page's list of meetings says so.
+    if (!sees('board') && packets.some((p) => p.meeting_id === m.item.id)) continue;
     const n = m.projects.length;
     const left = daysBetween(day, m.item.on_date!);
     needs.push({
       tone: left <= 14 ? 'soon' : 'info',
       label: `${left === 0 ? 'Today' : left === 1 ? 'Tomorrow' : `In ${left} days`} · ${showShort(m.item.on_date!)}`,
       title: n ? `${n} project${n === 1 ? ' comes' : 's come'} to the ${m.item.title}` : m.item.title,
-      text: n ? m.projects.slice(0, 6).map((p) => p.id).join(', ') + (n > 6 ? ' and more' : '') : 'No projects are marked for this meeting yet.',
+      text: !sees('board') ? `${packetWords(m.item, packets)}.` : n ? m.projects.slice(0, 6).map((p) => p.id).join(', ') + (n > 6 ? ' and more' : '') : 'No projects are marked for this meeting yet.',
       href: meetingHref(m.item),
-      action: 'Get ready',
+      action: sees('board') ? 'Get ready' : 'Open the meeting',
       when: m.item.on_date!,
     });
   }
@@ -1019,7 +1044,7 @@ export async function boardSummary(db: Database, pack: Pack, day: string, user?:
       label: `Due by ${showShort(more[more.length - 1].due_on)}`,
       title: `${more.length} more request deadline${more.length === 1 ? '' : 's'} in the next two weeks`,
       text: `${more.map((c) => c.request_id).join(', ')}${late ? `. ${late} already passed.` : '.'}`,
-      href: '/desk',
+      href: '/desk/requests',
       action: 'Open the requests',
       when: more[0].due_on,
     });
@@ -1039,26 +1064,43 @@ export async function boardSummary(db: Database, pack: Pack, day: string, user?:
       label: 'Waiting for a reply',
       title: `${stale.length} request${stale.length === 1 ? ' has' : 's have'} had no answer for 2 days or more`,
       text: stale.slice(0, 6).map((r) => r.id).join(', '),
-      href: '/desk',
+      href: '/desk/requests',
       action: 'Open the requests',
       when: day,
     });
   }
+  let reports: BoardSummary['reports'] = [];
   if (pack.board?.reports) {
     needs.push(...(await depositNeeds(db, day)));
     const r = await reportsWaiting(db, pack, day);
+    reports = r.next;
     for (const { kind, late } of r.late) {
       needs.push({
         tone: 'late',
         label: 'Report not here',
         title: `${late.length === 1 ? `The ${REPORT_WORDS[kind]} for ${monthLabel(late[0])}` : `${late.length} ${REPORT_WORDS[kind]}s`} should be in by now`,
-        text: late.length === 1 ? 'If it came, add it. If not, ask the manager for it.' : `${listWords(late.map(monthLabel))}. Add the ones that came, and ask for the rest.`,
+        text: sees('board')
+          ? late.length === 1 ? 'If it came, add it. If not, ask the manager for it.' : `${listWords(late.map(monthLabel))}. Add the ones that came, and ask for the rest.`
+          : late.length === 1 ? 'Add it here so the board can read it.' : `${listWords(late.map(monthLabel))}. Add them here so the board can read them.`,
         href: '/desk/board/reports',
         action: 'Open the reports',
         when: day,
       });
     }
-    if (r.fresh || r.ready) {
+    for (const { kind, period, due } of sees('board') ? [] : r.next) {
+      if (due > soon) continue;
+      needs.push({
+        tone: 'soon',
+        label: `Due ${showShort(due)}`,
+        title: `Add the ${REPORT_WORDS[kind]} for ${monthLabel(period)}`,
+        text: 'The board reads it here, with the months before it.',
+        href: '/desk/board/reports/add',
+        action: 'Add the report',
+        when: due,
+      });
+    }
+    // What stands out in a report, and what to ask about it, are the board's.
+    if ((r.fresh || r.ready) && sees('contracts')) {
       needs.push({
         tone: 'info',
         label: r.fresh ? 'New report' : 'Questions for the manager',
@@ -1110,20 +1152,18 @@ export async function boardSummary(db: Database, pack: Pack, day: string, user?:
       when: day,
     });
   }
-  needs.sort((a, b) => (a.tone === 'late' ? 0 : 1) - (b.tone === 'late' ? 0 : 1) || a.when.localeCompare(b.when));
-
-  const running = await db
-    .prepare(`SELECT c.label, COUNT(*) AS open, MIN(c.due_on) AS soonest FROM clocks c JOIN requests r ON r.id = c.request_id
-      WHERE c.stopped_on IS NULL AND r.status <> 'closed'${seenBy(user)} GROUP BY c.label ORDER BY soonest`)
-    .all<RunningClock>();
+  needs.sort(byUrgency);
 
   return {
-    needs: user ? needs.filter((n) => mayOpenDesk(user, n.href.replace(/[?#].*$/, ''))) : needs,
+    needs: user ? needs.filter((n) => isFor(user, n)) : needs,
     projects: [...projects].sort((a, b) => (a.on_date || '9999').localeCompare(b.on_date || '9999') || a.sort - b.sort),
     upcoming: dates.filter((d) => d.on_date && d.on_date >= day).slice(0, 6),
     meeting,
-    clocks: running.results,
-    changes: await recentChanges(db, pack, dueDate(day, -7, 'calendar'), user),
+    meetings: sees('board') ? [] : dates.filter((d) => d.on_date && d.on_date >= day && isMeeting(pack, d)).slice(0, 3),
+    packets,
+    reports,
+    // The list names decisions and filed email, which are the board's.
+    changes: sees('board') ? await recentChanges(db, pack, dueDate(day, -7, 'calendar'), user) : [],
   };
 }
 

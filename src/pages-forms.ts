@@ -310,7 +310,7 @@ ${templates.length ? `<section aria-labelledby="h-tpl"><h2 id="h-tpl">Templates<
     .join('')}</ul></section>` : ''}
 ${open.length ? `<section aria-labelledby="h-open"><h2 id="h-open">Always open</h2>${table(['Form', 'What it is', 'Answers', 'Last answer'], open.map((f) => row(f, e(f.def.summary))))}</section>` : ''}
 ${kept.length ? `<section aria-labelledby="h-kept"><h2 id="h-kept">Records staff keep</h2>${table(['Record', 'What it is', 'Entries', 'Last one'], kept.map((f) => row(f, e(f.def.summary))))}</section>` : ''}
-${requests.length ? `<section aria-labelledby="h-req"><h2 id="h-req">Request forms</h2><p>What comes in on these is on the <a href="/desk">requests list</a>, with a number and a history. To enter one that came on paper, fill in the form for the person.</p>${table(['Form', 'Kind of request', 'Sent', 'Last one'], requests
+${requests.length ? `<section aria-labelledby="h-req"><h2 id="h-req">Request forms</h2><p>What comes in on these is on the <a href="/desk/requests">requests list</a>, with a number and a history. To enter one that came on paper, fill in the form for the person.</p>${table(['Form', 'Kind of request', 'Sent', 'Last one'], requests
     .map((f) => `<tr><th scope="row"><a href="/forms/${e(f.key)}">${e(f.title)}</a></th><td>${e(KINDS[f.def.kind as Kind].label)}</td><td>${f.answers}</td><td>${f.last ? e(stampText(pack, f.last)) : '<small>None yet</small>'}</td></tr>`))}</section>` : ''}
 <p><small>The forms and templates come from the community pack. To add one or change its questions, change forms.json there.</small></p>`);
   return layout(pack, 'Forms · Staff desk', '/desk', body, undefined, FORM_STYLE);

@@ -120,6 +120,8 @@ export function reportFindings(pack: Pack, reports: Reports, day: string): { lat
 export interface ReportsWaiting {
   /** Months whose report should be here and isn't. */
   late: Array<{ kind: ReportKind; late: string[] }>;
+  /** The next one coming, for each kind the pack expects. */
+  next: Array<{ kind: ReportKind; period: string; due: string }>;
   /** The newest report, when it came in the last two weeks and nobody has gone through the questions since. */
   fresh?: { id: number; kind: ReportKind; period: string; as_of: string };
   /** Questions ready to send, and ones sent with no answer yet. */
@@ -127,22 +129,25 @@ export interface ReportsWaiting {
   asked: number;
 }
 
-/** What the reports need from the board, without reading any report's figures: the front page asks on every visit. */
+/** What the reports need from someone, without reading any report's figures: the front page asks on every visit. */
 export async function reportsWaiting(db: Database, pack: Pack, day: string): Promise<ReportsWaiting> {
   const rows = (await db.prepare('SELECT id, kind, period, as_of, created_at FROM board_reports WHERE removed_at IS NULL ORDER BY id DESC LIMIT ?').bind(MOST_REPORTS).all<{ id: number; kind: ReportKind; period: string; as_of: string; created_at: string }>()).results;
   const settings = pack.board?.reports;
   const late: ReportsWaiting['late'] = [];
+  const next: ReportsWaiting['next'] = [];
   // A board that has never added a report isn't behind on them yet.
   if (rows.length) {
     for (const [kind, schedule] of [['financial', settings?.financials], ['management', settings?.management]] as const) {
-      const months = schedule ? lateMonths(rows.filter((r) => r.kind === kind).map((r) => r.period), schedule, day).late : [];
-      if (months.length) late.push({ kind, late: months });
+      if (!schedule) continue;
+      const months = lateMonths(rows.filter((r) => r.kind === kind).map((r) => r.period), schedule, day);
+      if (months.late.length) late.push({ kind, late: months.late });
+      next.push({ kind, ...months.next });
     }
   }
   const q = await db.prepare("SELECT SUM(status = 'kept') AS ready, SUM(status = 'asked') AS asked, MAX(updated_at) AS last FROM board_questions").first<{ ready: number | null; asked: number | null; last: string | null }>();
   const [newest] = rows;
   const isNew = newest && newest.created_at > (q?.last || '') && dayOf(timeZoneOf(pack), newest.created_at) >= dueDate(day, -14, 'calendar');
-  return { late, ...(isNew ? { fresh: newest } : {}), ready: q?.ready || 0, asked: q?.asked || 0 };
+  return { late, next, ...(isNew ? { fresh: newest } : {}), ready: q?.ready || 0, asked: q?.asked || 0 };
 }
 
 export const allFindings = (f: ReturnType<typeof reportFindings>): Finding[] => [...f.late, ...f.money, ...f.management];

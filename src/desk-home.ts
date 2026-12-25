@@ -1,0 +1,91 @@
+// The staff desk's front page, worked out from the records: what waits for the person who signed in, by
+// what their role opens. The page itself is in src/pages-desk-home.ts, and docs/accounts.md describes it.
+
+import type { Database } from './db.ts';
+import type { Pack } from './types.ts';
+import { answersWaiting } from './answers.ts';
+import { boardSummary, byUrgency, isFor, type BoardSummary, type Need } from './board.ts';
+import { dueDate, showDate } from './clocks.ts';
+import { unlinkedPeople } from './homes.ts';
+import { listForDesk, type DeskRow } from './requests.ts';
+import { reviewHref } from './pages-reviews.ts';
+import { reviewQueue, stageOf, STAGES, type QueueRow, type Stage } from './reviews.ts';
+import { opens, sharedOnly, type DeskUser } from './roles.ts';
+
+export interface DeskHome extends BoardSummary {
+  /** Open requests, soonest deadline first, or null for someone who can't open them. */
+  requests: DeskRow[] | null;
+}
+
+/** The steps of a review that wait on the reviewers, not on the owner. */
+const OUR_TURN: Stage[] = ['check', 'decide', 'record', 'letter'];
+
+/** One card for the applications to work on. `carded` are the ones whose deadline has a card of its own. */
+function reviewNeed(rows: QueueRow[], carded: Set<string>, day: string): Need | null {
+  const ours = rows.map((r) => ({ r, stage: stageOf(r) })).filter(({ r, stage }) => OUR_TURN.includes(stage) && !carded.has(r.id));
+  if (!ours.length) return null;
+  const due = ours.map(({ r }) => r.due_on).filter((d): d is string => Boolean(d)).sort()[0];
+  const [{ r, stage }] = ours;
+  const one = ours.length === 1;
+  return {
+    tone: !due || due > dueDate(day, 14, 'calendar') ? 'info' : due < day ? 'late' : 'soon',
+    label: due ? `${due < day ? 'Was due' : 'Decide by'} ${showDate(due)}` : one ? 'Architectural review' : 'Architectural reviews',
+    title: one ? r.title : `${ours.length} applications to review`,
+    text: one ? `${r.id}. ${STAGES[stage]}.` : `${ours.slice(0, 4).map((o) => `${o.r.id}: ${STAGES[o.stage].charAt(0).toLowerCase()}${STAGES[o.stage].slice(1)}`).join('. ')}.${ours.length > 4 ? ` ${ours.length - 4} more.` : ''}`,
+    href: one ? reviewHref(r.id) : '/desk/reviews',
+    action: one ? 'Open the review' : 'Open the reviews',
+    when: due || day,
+  };
+}
+
+/** What waits on the desk outside the board room and the requests. Nothing here has a deadline, so it comes after what's due this week. */
+async function deskNeeds(db: Database, pack: Pack, day: string, user: DeskUser): Promise<Need[]> {
+  const needs: Need[] = [];
+  const when = dueDate(day, 7, 'calendar');
+  if (opens(user, 'answers')) {
+    const { notes, due } = await answersWaiting(db, day);
+    const waiting = [notes && `${notes} note${notes === 1 ? '' : 's'} from readers`, due && `${due} answer${due === 1 ? '' : 's'} due for a check`].filter(Boolean);
+    if (waiting.length) {
+      needs.push({
+        tone: 'info',
+        label: 'Questions and answers',
+        title: waiting.join(' and '),
+        text: notes ? 'Readers can suggest a question, or say what is missing from an answer.' : 'Details can change. Someone chose this day to look again.',
+        href: notes ? '/desk/answers#notes' : '/desk/answers?show=due#h-all',
+        action: 'Open the answers',
+        when,
+      });
+    }
+  }
+  if (pack.community.signIn && opens(user, 'people')) {
+    const n = await unlinkedPeople(db);
+    if (n) {
+      needs.push({
+        tone: 'info',
+        label: 'People',
+        title: `${n} ${n === 1 ? "person who signed in isn't" : "people who signed in aren't"} linked to a home`,
+        text: 'Until someone links them, they see only their own requests.',
+        href: '/desk/people',
+        action: 'Open the list',
+        when,
+      });
+    }
+  }
+  return needs;
+}
+
+export async function deskHomeFor(db: Database, pack: Pack, day: string, user: DeskUser): Promise<DeskHome> {
+  const shared = sharedOnly(user);
+  const board = await boardSummary(db, pack, day, user);
+  const carded = new Set(board.needs.map((n) => /^\/desk\/r\/(.+)$/.exec(n.href)?.[1]).filter((id): id is string => Boolean(id)));
+  const review = pack.reviews && opens(user, 'reviews') ? reviewNeed(await reviewQueue(db, shared), carded, day) : null;
+  const more = [...(review ? [review] : []), ...(await deskNeeds(db, pack, day, user))].filter((n) => isFor(user, n));
+  // Without a board room its pages aren't there, even when its records still are.
+  const there = (n: Need) => Boolean(pack.board) || !n.href.startsWith('/desk/board');
+  return {
+    ...board,
+    meeting: pack.board ? board.meeting : null,
+    needs: [...board.needs, ...more].filter(there).sort(byUrgency),
+    requests: opens(user, 'requests') ? await listForDesk(db, 'open', shared) : null,
+  };
+}

@@ -44,7 +44,7 @@ test('every staff page outside the requests desk is closed to a requests-only si
   const id = await send(board);
   // The Screenshots script lists the desk's pages, so a page added there is checked here too.
   const listed = [...readFileSync(new URL('../scripts/screenshots.ts', import.meta.url), 'utf8').matchAll(/path: '(\/desk[^']*)'/g)].map((m) => m[1]);
-  const closed = listed.filter((p) => p !== '/desk' && !p.startsWith('/desk/r/'));
+  const closed = listed.filter((p) => !['/desk', '/desk/requests'].includes(p.replace(/\?.*$/, '')) && !p.startsWith('/desk/r/'));
   assert.ok(closed.length > 20, 'the list was found');
   closed.push('/desk/board/projects.csv', '/desk/board/calendar.ics', '/desk/board/calendar/links', '/desk/board/import?kind=project', '/desk/map/map.json', '/desk/map/added.json', '/desk/forms/rsvp.csv', '/desk/people/p_abcdefgh', '/desk/not-a-page');
   for (const path of closed) {
@@ -53,10 +53,11 @@ test('every staff page outside the requests desk is closed to a requests-only si
     assert.match(await res.text(), /Your sign-in opens requests only/, path);
     assert.equal((await post(manager, path, { action: 'x' })).status, 403, `POST ${path}`);
   }
-  assert.equal((await get(board, '/desk/board')).status, 200, 'the board still gets in');
-  for (const path of ['/desk', `/desk/r/${id}`, '/desk/board']) assert.match(await text(manager, path), /href="\/desk\/sign-out"/, `${path} has a way to sign out`);
+  assert.equal((await get(board, '/desk/board/projects')).status, 200, 'the board still gets in');
+  for (const path of ['/desk/requests', `/desk/r/${id}`, '/desk/board/projects']) assert.match(await text(manager, path), /href="\/desk\/sign-out"/, `${path} has a way to sign out`);
   assert.equal((await get({ ...manager, ACCESS_TEAM_DOMAIN: 'https://team.example' }, '/desk/sign-out')).headers.get('location'), '/cdn-cgi/access/logout');
-  for (const path of ['/desk', '/desk?show=closed', `/desk/r/${id}`]) assert.equal((await get(manager, path)).status, 200, path);
+  for (const path of ['/desk/requests', '/desk/requests?show=closed', `/desk/r/${id}`]) assert.equal((await get(manager, path)).status, 200, path);
+  assert.equal((await get(manager, '/desk')).headers.get('location'), '/desk/requests', 'straight to the one page they have');
 });
 
 test('the requests desk works for a requests-only sign-in and links to nothing it cannot open', async () => {
@@ -66,12 +67,12 @@ test('the requests desk works for a requests-only sign-in and links to nothing i
   await board.DB!.prepare("INSERT INTO people (id, email, created_at) VALUES ('p_owner123', 'owner@example.org', '2026-01-01T00:00:00Z')").run();
   await board.DB!.prepare("UPDATE requests SET opened_by = 'p_owner123' WHERE id = ?").bind(id).run();
 
-  assert.match(await text(board, '/desk'), /href="\/desk\/board"/);
+  assert.match(await text(board, '/desk/requests'), /href="\/desk\/board\/projects"/);
   assert.match(await text(board, here), /href="\/desk\/people\/p_owner123"/);
-  for (const path of ['/desk', here]) {
+  for (const path of ['/desk/requests', here]) {
     const links = [...(await text(manager, path)).matchAll(/(?:href|action)="(\/desk[^"]*)"/g)].map((m) => m[1]);
     assert.ok(links.length > 0);
-    for (const link of links) assert.match(link, /^\/desk(\?|$|\/r\/|\/sign-out$)/, `${path} links to ${link}`);
+    for (const link of links) assert.match(link, /^\/desk(\/requests(\?|$)|\/r\/|\/sign-out$)/, `${path} links to ${link}`);
   }
 
   assert.equal((await post(manager, here, { action: 'reply', text: 'Thanks, one question.' })).status, 303);
@@ -136,9 +137,9 @@ test("a request for only the board never reaches a requests-only sign-in, by pag
   assert.match(sent[0].text!, /Only the board sees this request/);
   assert.match(sent[1].text!, /Only the board can see it\. The manager can't\./);
 
-  assert.match(await text(board, '/desk'), new RegExp(`${id}[\\s\\S]*Only the board`));
+  assert.match(await text(board, '/desk/requests'), new RegExp(`${id}[\\s\\S]*Only the board`));
   assert.match(await text(board, `/desk/r/${id}`), /Marked by the person who sent this/, 'the board sees the spot they marked');
-  for (const path of ['/desk', '/desk?show=closed']) assert.doesNotMatch(await text(manager, path), /Calls not returned|C-0001/, path);
+  for (const path of ['/desk/requests', '/desk/requests?show=closed']) assert.doesNotMatch(await text(manager, path), /Calls not returned|C-0001/, path);
   const missing = await get(manager, '/desk/r/C-0999');
   for (const path of [`/desk/r/${id}`, `/desk/r/${id}/f/f_abcdefghijklmnop`]) {
     const res = await get(manager, path);

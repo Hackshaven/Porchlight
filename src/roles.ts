@@ -73,7 +73,7 @@ export const REQUEST_FILE = /^\/desk\/r\/[A-Z]-\d{4,}\/f\/[^/]+$/;
 
 /** The area an address on the desk belongs to, or null when it isn't in one. */
 export function areaOf(path: string): Area | null {
-  if (path === '/desk' || REQUEST.test(path) || REQUEST_FILE.test(path)) return 'requests';
+  if (path === '/desk/requests' || REQUEST.test(path) || REQUEST_FILE.test(path)) return 'requests';
   const [, desk, page, sub = '', below] = path.split('/');
   if (desk !== 'desk') return null;
   // Kept with the reports, and closed to the manager who writes them.
@@ -87,7 +87,7 @@ export const seesAll = (user: DeskUser): boolean => AREA_IDS.every((a) => opens(
 
 /** Whether this person may open an address on the staff desk. */
 export function mayOpenDesk(user: DeskUser, path: string): boolean {
-  // The desk's front page lists what they do open.
+  // The desk's front page shows each person what their own role opens.
   if (path === '/desk') return true;
   const area = areaOf(path);
   if (!area) return seesAll(user);
