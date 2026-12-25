@@ -1,6 +1,6 @@
-// Weather watches, warnings and advisories from the National Weather Service, for the home page.
-// United States only, and only when the pack's weather.json asks for them (docs/news.md). The page
-// never waits long for them: without an answer it shows none.
+// What the site asks the National Weather Service: its watches, warnings and advisories, for the home
+// page, and the readings of a weather station (weather-now.ts). United States only, and only when the
+// pack's weather.json asks for them (docs/news.md). A page never waits long: without an answer it shows none.
 
 import type { Pack } from './types.ts';
 
@@ -9,6 +9,8 @@ export interface WeatherAlert {
   event: string;
   /** When it ends, as an ISO time, if it says. */
   ends?: string;
+  /** Extreme or severe: nothing playful shows on the home page's banner while it's on. */
+  serious?: boolean;
 }
 
 /** Fetches a page. The site uses its own fetch; the demo and tests answer with made-up alerts. */
@@ -49,35 +51,55 @@ export function readAlerts(data: unknown, now: Date): WeatherAlert[] {
     // The same kind of alert can be out twice, for one stretch of days after another. The later end counts.
     if (!had || (ends && (!had.ends || ends > had.ends))) found.set(p.event, { event: p.event.slice(0, 80), ends, rank: Math.min(rank, had?.rank ?? rank) });
   }
-  return [...found.values()].sort((a, b) => a.rank - b.rank).map(({ event, ends }) => ({ event, ends }));
+  return [...found.values()].sort((a, b) => a.rank - b.rank).map(({ event, ends, rank }) => ({ event, ends, ...(rank < 2 ? { serious: true } : {}) }));
 }
 
-// One running copy of the site keeps the last answer, so most visits don't ask at all.
-let last: { url: string; data: unknown; at: number; tried: number } | null = null;
+// One running copy of the site keeps the last answer to each question, so most visits don't ask at all.
+const kept = new Map<string, { data: unknown; at: number; tried: number }>();
+
+export interface Asking {
+  now: Date;
+  /** Answers in place of the Weather Service, for the demo and tests. It's asked each time. */
+  fetcher?: Fetcher;
+  log: (data: Record<string, unknown>) => void;
+  /** What the log calls it. */
+  event: string;
+  /** Finishes work after the page is sent. With it, a page shows a recent answer and the next one comes in behind it. */
+  later?: (work: Promise<unknown>) => void;
+}
+
+/** The Weather Service's answer to a question, or null when there is none newer than half an hour. */
+export async function askWeatherService(path: string, { now, fetcher, log, event, later }: Asking): Promise<unknown> {
+  const url = `https://api.weather.gov${path}`;
+  const time = now.getTime();
+  if (fetcher) kept.delete(url);
+  const before = kept.get(url);
+  if (!before || (time - before.at >= KEEP && time - before.tried >= RETRY)) {
+    // Set before asking, so visits that come while this one waits don't all ask too.
+    kept.set(url, { data: before?.data ?? null, at: before?.at ?? 0, tried: time });
+    const asking = (async () => {
+      try {
+        const answer = await (fetcher ?? fetch)(url, {
+          // The Weather Service wants every program to say what it is.
+          headers: { 'user-agent': 'Porchlight (open-source neighborhood association website)', accept: 'application/geo+json' },
+          signal: AbortSignal.timeout(WAIT),
+          cf: { cacheTtl: KEEP / 1000, cacheEverything: true },
+        } as RequestInit);
+        if (!answer.ok) throw new Error(`answered ${answer.status}`);
+        kept.set(url, { data: await answer.json(), at: time, tried: time });
+      } catch (err) {
+        log({ event, step: 'failed', reason: err instanceof Error ? err.message.slice(0, 80) : 'unknown' });
+      }
+    })();
+    if (later && before && time - before.at < TOO_OLD) later(asking);
+    else await asking;
+  }
+  const last = kept.get(url);
+  return last && time - last.at < TOO_OLD ? last.data : null;
+}
 
 /** The alerts for the community now. None when the pack doesn't ask for them, or nothing current is known. */
-export async function weatherAlerts(pack: Pack, now: Date, fetcher: Fetcher | undefined, log: (data: Record<string, unknown>) => void): Promise<WeatherAlert[]> {
+export async function weatherAlerts(pack: Pack, now: Date, fetcher: Fetcher | undefined, log: Asking['log']): Promise<WeatherAlert[]> {
   if (!pack.weather?.alerts) return [];
-  const url = `https://api.weather.gov/alerts/active?point=${pointOf(pack.weather.at).join(',')}`;
-  const time = now.getTime();
-  // A made-up source is asked each time.
-  if (last?.url !== url || fetcher) last = null;
-  if (!last || (time - last.at >= KEEP && time - last.tried >= RETRY)) {
-    const before = last;
-    // Set before asking, so visits that come while this one waits don't all ask too.
-    last = { url, data: before?.data ?? null, at: before?.at ?? 0, tried: time };
-    try {
-      const answer = await (fetcher ?? fetch)(url, {
-        // The Weather Service wants every program to say what it is.
-        headers: { 'user-agent': 'Porchlight (open-source neighborhood association website)', accept: 'application/geo+json' },
-        signal: AbortSignal.timeout(WAIT),
-        cf: { cacheTtl: KEEP / 1000, cacheEverything: true },
-      } as RequestInit);
-      if (!answer.ok) throw new Error(`answered ${answer.status}`);
-      last = { url, data: await answer.json(), at: time, tried: time };
-    } catch (err) {
-      log({ event: 'weather-alerts', step: 'failed', reason: err instanceof Error ? err.message.slice(0, 80) : 'unknown' });
-    }
-  }
-  return time - last.at < TOO_OLD ? readAlerts(last.data, now) : [];
+  return readAlerts(await askWeatherService(`/alerts/active?point=${pointOf(pack.weather.at).join(',')}`, { now, fetcher, log, event: 'weather-alerts' }), now);
 }

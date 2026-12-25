@@ -1,4 +1,5 @@
 import type { Banner, BuildingView, HomeBanner, HomeType, Pack, Part, PartRule, Who } from './types.ts';
+import type { LiveBanner } from './banner.ts';
 import { PAGE_BLOCK } from './art.ts';
 import { escapeHtml as e, inline, phoneLinks, renderMarkdown, slugify } from './markdown.ts';
 import { houseDrawing } from './house.ts';
@@ -463,8 +464,11 @@ function pageFigure(pack: Pack, file: string, alt: string, caption: string | und
   return `<figure>${img}${caption ? `<figcaption>${e(caption)}</figcaption>` : ''}</figure>`;
 }
 
-/** The home page. `news` is what goes above its tasks, as HTML, with the styles it needs. */
-export function porch(pack: Pack, news = '', newsStyle = ''): string {
+/**
+ * The home page. `news` is what goes above its tasks, as HTML, with the styles it needs. `live` draws the
+ * banner for the weather; without it the banner is the pack's picture as it is.
+ */
+export function porch(pack: Pack, news = '', newsStyle = '', live?: LiveBanner): string {
   const c = pack.community;
   const views = pack.maintenance?.views || [];
   const hasAsk = Boolean(pack.library && c.assistant);
@@ -516,13 +520,13 @@ export function porch(pack: Pack, news = '', newsStyle = ''): string {
   const art = banner || (pack.assets?.hero ? '<img class="hero-art" src="/hero.svg" alt="">' : '');
   const lockup = ta?.logoLarge ? picture(pack, ta.logoLarge.file, ta.logoLarge.alt ?? c.name, 'class="lockup"') : '';
   const story = storyBlock(pack);
-  const body = `<section class="hero${banner ? ' brand' : art ? '' : ' plain'}"><div class="wrap">
+  const body = `<section class="hero${banner ? ' brand' : art ? '' : ' plain'}${live?.front ? ' wx' : ''}">${live?.back ?? ''}<div class="wrap">
 ${lockup}<p class="label" style="color:var(--tint)">${e(c.porch?.tagline || c.place)}</p>
 <h1>What do you need today?</h1>
 <p>Answers come from the neighborhood's own documents. No sign-in needed.</p>
 <form class="ask" action="/faq" method="get" role="search"><label class="sr" for="q">Search the questions</label><input id="q" name="q" type="search" placeholder="Search rules, repairs, meetings or dues"><button class="btn light" type="submit">Search</button></form>
 ${quick ? `<ul class="quick" aria-label="Common questions">${quick}</ul>` : ''}
-</div>${art}</section>
+${live?.now ?? ''}</div>${live?.front || art}</section>
 <main id="content"><div class="wrap">
 ${news}<h2>Start with a task</h2>
 <ul class="features">${features}</ul>
@@ -530,7 +534,7 @@ ${tileHtml ? `<ul class="tiles small">${tileHtml}</ul>` : ''}
 ${story ? `${divider(pack)}${story}` : ''}
 <div class="below">${contactSections(pack)}</div>
 </div></main>`;
-  return layout(pack, 'Home', '/', body, undefined, news ? newsStyle : '');
+  return layout(pack, 'Home', '/', body, undefined, (news ? newsStyle : '') + (live?.css ?? ''));
 }
 
 function ruleDetail(pack: Pack, part: Part, rule: PartRule, typeLabel: string, note = ''): string {

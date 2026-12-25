@@ -44,7 +44,7 @@ async function site(extra: Partial<Env> = {}, samples = false) {
     CALENDAR_FEEDS: 'on',
     AGENT_HOST: 'agents.example.org',
     AGENT_ACCESS_AUD: 'made-up',
-    WEATHER_ALERTS: (async () => Response.json({ features: [] })) as Env['WEATHER_ALERTS'],
+    WEATHER_SERVICE: (async () => Response.json({ features: [] })) as Env['WEATHER_SERVICE'],
     ...extra,
   };
   /** A browser signed in as someone. */

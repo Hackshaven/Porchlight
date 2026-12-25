@@ -51,8 +51,29 @@ export interface DemoEnv {
   SANDBOX?: { idFromName(name: string): unknown; get(id: unknown): { fetch(request: Request): Promise<Response> } };
 }
 
-/** The one weather alert the demo ever has, in the form the National Weather Service sends. It never asks them. */
-const madeUpAlert = async () => Response.json({ features: [{ properties: { event: 'Wind Advisory', status: 'Actual', messageType: 'Alert', severity: 'Moderate', ends: new Date(Math.ceil(Date.now() / 3_600_000 + 9) * 3_600_000).toISOString() } }] });
+/** Around the average for each month, in Fahrenheit. */
+const TYPICAL = [36, 39, 48, 56, 66, 77, 83, 81, 72, 58, 45, 37];
+/**
+ * The demo's weather, in the forms the National Weather Service sends: it's always a windy day with a few
+ * clouds, and a wind advisory is on. The demo never asks them.
+ */
+export const madeUpWeather = async (url: string) => {
+  const now = Date.now();
+  if (new URL(url).pathname.startsWith('/stations/')) {
+    // Stations report once an hour, a few minutes before it.
+    const at = new Date(Math.floor((now + 420_000) / 3_600_000) * 3_600_000 - 420_000);
+    return Response.json({ properties: {
+      timestamp: at.toISOString(),
+      temperature: { unitCode: 'wmoUnit:degC', value: (TYPICAL[at.getUTCMonth()] - 32) / 1.8 },
+      windSpeed: { unitCode: 'wmoUnit:km_h-1', value: 38.6 },
+      windGust: { unitCode: 'wmoUnit:km_h-1', value: 56.3 },
+      windDirection: { unitCode: 'wmoUnit:degree_(angle)', value: 290 },
+      cloudLayers: [{ amount: 'SCT' }],
+      presentWeather: [],
+    } });
+  }
+  return Response.json({ features: [{ properties: { event: 'Wind Advisory', status: 'Actual', messageType: 'Alert', severity: 'Moderate', ends: new Date(Math.ceil(now / 3_600_000 + 9) * 3_600_000).toISOString() } }] });
+};
 
 /** The name of the copy everyone who has only looked shares today. */
 export const sharedCopy = (build: DemoBuild, now = new Date()) => `${build.version}/shared/${today(timeZoneOf(build.pack), now)}`;
@@ -230,7 +251,7 @@ export class DemoSandbox {
       // Shows the page about agents. The demo never answers at this made-up hostname, so none can connect.
       AGENT_HOST: 'agents.example.org',
       AGENT_ACCESS_AUD: 'made-up',
-      WEATHER_ALERTS: madeUpAlert,
+      WEATHER_SERVICE: madeUpWeather,
     };
   }
 

@@ -54,6 +54,8 @@ Add `"alerts": true` to the pack's `weather.json` ([climate.md](climate.md)). Th
 
 The site asks `api.weather.gov` at most every five minutes, only sends it the community's location, and waits two seconds at most. If there is no answer it uses the last one for up to half an hour, then shows none. The home page is never the way to find out about danger: phones get the most serious warnings on their own.
 
+The home page can show the weather now as well, in words and in its banner: [banner.md](banner.md).
+
 ## Where it is kept
 
 Migration 0026 adds the tables `announcements` and `public_dates`, and 0029 adds the places each is at. `src/news-map.ts` turns those into pins. `src/news.ts` reads and writes them, `src/alerts.ts` asks for the alerts, and `src/news-routes.ts` has the addresses.

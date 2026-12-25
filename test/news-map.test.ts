@@ -17,7 +17,7 @@ const by = { actor: staff.who, at: '2027-01-05T18:00:00Z' };
 const day = today(timeZoneOf(pack), new Date());
 const ahead = (days: number) => dueDate(day, days, 'calendar');
 
-const env = (): Env => ({ DB: testDatabase(), WEATHER_ALERTS: async () => Response.json({ features: [] }) }) as unknown as Env;
+const env = (): Env => ({ DB: testDatabase(), WEATHER_SERVICE: async () => Response.json({ features: [] }) }) as unknown as Env;
 const get = (e: Env, path: string, p = pack, who?: typeof staff) => handle(new Request(origin + path), e, p, undefined, who);
 const text = async (e: Env, path: string, p = pack, who?: typeof staff) => (await get(e, path, p, who)).text();
 /** The pins the map is sent. */

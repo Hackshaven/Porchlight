@@ -114,6 +114,45 @@ export interface Banner {
 export interface HomeBanner extends Banner {
   /** How far the picture reaches up behind the home page text on wide screens, in percent of its width (1 to 40). */
   rise?: number;
+  /** Lets the banner show the weather and the time of day (docs/banner.md). */
+  weather?: BannerWeather;
+}
+
+/** What the banner's extra pictures can wait for. "day" is until the sun sets. "clear", "partly" and "cloudy" mean dry. */
+export const SKY_WORDS = ['day', 'night', 'clear', 'partly', 'cloudy', 'rain', 'snow', 'thunder', 'fog', 'smoke', 'wind', 'hot'] as const;
+export type SkyWord = (typeof SKY_WORDS)[number];
+/** How an extra picture moves, for people who haven't asked for less motion. */
+export const BANNER_MOVES = ['twinkle', 'bob', 'cross', 'blow'] as const;
+
+/** Layers for the banner. The app draws the sky behind them. Every picture here has the same size as `land`. */
+export interface BannerWeather {
+  /** The banner with a clear (transparent) sky. */
+  land: string;
+  /** The same with snow on the ground, for when it snows. */
+  snow?: string;
+  /** What lights up after dark, such as windows. */
+  lights?: string;
+  /** Where the land meets the sky, in percent of the picture's height from its bottom. */
+  horizon: number;
+  /** Where the sun is, in percent from the left of the page, and how big, in percent of its width. */
+  sun?: { left?: number; size?: number };
+  /** Where the moon is. In the sun's place when left out. */
+  moon?: { left?: number };
+  /** Pictures laid over the land on some days or in some weather. */
+  extras?: BannerExtra[];
+  /** Days with fireworks after dark. */
+  fireworks?: string[];
+}
+
+export interface BannerExtra {
+  file: string;
+  /** "07-04", "10-25/10-31" or "thanksgiving-week". Any day when left out. */
+  days?: string[];
+  /** It shows when all of these are so. */
+  when?: SkyWord[];
+  move?: (typeof BANNER_MOVES)[number];
+  /** Of the pictures in one group, only the first that fits shows, such as one animal in different coats. */
+  group?: string;
 }
 
 export interface Theme {
@@ -522,6 +561,11 @@ export interface WeatherPack {
   near?: number;
   /** Show National Weather Service watches, warnings and advisories on the home page (docs/news.md). */
   alerts?: boolean;
+  /**
+   * Up to three weather stations near the community, the best one first, such as { "id": "KXYZ", "name": "Example airport" }.
+   * The home page shows the reading of the first that has one, and draws its banner to match (docs/banner.md).
+   */
+  now?: Array<{ id: string; name: string }>;
   /** NOAA IDs of gauges, stations or airports to leave out. */
   skip?: string[];
   agreements?: SnowAgreement[];
