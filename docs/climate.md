@@ -16,7 +16,7 @@ Only people who can open the board room see any of it. It describes past weather
    { "at": [39.0, -103.0] }
    ```
 
-   The board room has to be on too ([board.md](board.md)). Add `"alerts": true` to show weather alerts on the home page as well ([news.md](news.md#weather-alerts)); that part needs none of the steps below.
+   The board room has to be on too ([board.md](board.md)). Add `"alerts": true` to show weather alerts on the home page as well ([news.md](news.md#weather-alerts)), and `now` to show the weather there ([banner.md](banner.md)); neither needs the steps below.
 2. Fill the database, after its migrations are applied:
 
    ```sh

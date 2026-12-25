@@ -56,6 +56,8 @@ import { today } from './clocks.ts';
 import { answerRoutes, answersAsFile, deskAnswerRoutes, FAQ_PATH, type AnswerHttp } from './answer-routes.ts';
 import { weatherAlerts, type Fetcher } from './alerts.ts';
 import { CALENDAR_PATH, calendarRoutes, deskNewsRoutes, newsNow, type NewsHttp } from './news-routes.ts';
+import { dayHere, liveBanner, type LiveBanner } from './banner.ts';
+import { previewScene, sceneAt, weatherNow } from './weather-now.ts';
 import { homeNews, NEWS_STYLE, type HomeNews } from './pages-news.ts';
 import {
   CODE_MINUTES,
@@ -214,8 +216,8 @@ export interface Env {
   SITE_URL?: string;
   /** Comma-separated hostnames the site had before, such as app.example.org. They forward to SITE_URL (docs/running.md). */
   OLD_HOSTS?: string;
-  /** Answers in place of api.weather.gov: the demo's made-up alert, or a test's. No setting turns it on. */
-  WEATHER_ALERTS?: Fetcher;
+  /** Answers in place of api.weather.gov: the demo's made-up weather, or a test's. No setting turns it on. */
+  WEATHER_SERVICE?: Fetcher;
 }
 
 const SECURITY_HEADERS: Record<string, string> = {
@@ -742,10 +744,21 @@ function newsHttp(pack: Pack, env: Env): NewsHttp {
   };
 }
 
-/** The home page, with what is new. It still opens when the news can't be read. */
-async function home(env: Env, pack: Pack): Promise<Response> {
+/**
+ * The home page, with what is new and the weather. It still opens when the news can't be read, and without
+ * a reading its banner is the pack's picture as it is.
+ */
+async function home(env: Env, pack: Pack, url: URL, waitUntil?: (work: Promise<unknown>) => void): Promise<Response> {
   const now = new Date();
-  const alerts = await weatherAlerts(pack, now, env.WEATHER_ALERTS, log);
+  const day = dayHere(pack, now);
+  const preview = pack.theme.art?.homeBanner?.weather ? previewScene(url.searchParams, day.slice(0, 4)) : null;
+  const [alerts, reading] = await Promise.all([
+    weatherAlerts(pack, now, env.WEATHER_SERVICE, log),
+    preview ? null : weatherNow(pack, { now, fetcher: env.WEATHER_SERVICE, log, later: waitUntil }),
+  ]);
+  const scene = preview ?? (reading && sceneAt(pack.weather!.at, reading.sky, day, now));
+  // A warning that's on now counts in a preview too.
+  const live: LiveBanner | undefined = scene ? liveBanner(pack, { scene, reading, alerts }) : undefined;
   let news: HomeNews = { alerts, announcements: [], dates: [], now };
   try {
     if (env.DB) news = await newsNow(env.DB, pack, alerts, now);
@@ -753,7 +766,7 @@ async function home(env: Env, pack: Pack): Promise<Response> {
     log({ event: 'news', step: 'failed', reason: errorCode(err) });
   }
   // Asked for again each time, so an announcement shows as soon as it's published.
-  return html(porch(pack, homeNews(pack, news), NEWS_STYLE), 200, { 'cache-control': 'public, no-cache' });
+  return html(porch(pack, homeNews(pack, news), NEWS_STYLE, live), 200, { 'cache-control': 'public, no-cache' });
 }
 
 /** Who is asking for the public map: a signed-in person with a home here is a resident. */
@@ -891,7 +904,7 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
   }
   if (pack.forms && (path === '/desk/forms' || path.startsWith('/desk/forms/'))) return deskFormRoutes(request, url, path, env.DB, pack, user, formHttp(pack, env));
   if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return deskAnswerRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), { ai: env.AI, model: env.AI_MODEL, log });
-  if (path === '/desk/news' || path.startsWith('/desk/news/')) return deskNewsRoutes(request, url, path, env.DB, pack, user, newsHttp(pack, env), () => weatherAlerts(pack, new Date(), env.WEATHER_ALERTS, log));
+  if (path === '/desk/news' || path.startsWith('/desk/news/')) return deskNewsRoutes(request, url, path, env.DB, pack, user, newsHttp(pack, env), () => weatherAlerts(pack, new Date(), env.WEATHER_SERVICE, log));
   if (pack.reviews && isReviewPath(path)) return reviewRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), { ai: env.AI, model: env.AI_MODEL, notices, later, log });
   if (isAccountsPath(path)) return staffAccountRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), accessSettings(env, pack), signInList(env, log));
   if (path === '/desk' && !isPost) {
@@ -1294,7 +1307,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
 
   switch (path) {
     case '/':
-      return home(env, pack);
+      return home(env, pack, url, waitUntil);
     case '/explorer': {
       const page = explorer(pack, url);
       return page ? html(page) : html(notFound(pack), 404);

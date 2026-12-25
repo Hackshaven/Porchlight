@@ -1,6 +1,7 @@
 {
   "at": [39.0, -103.0],
   "alerts": true,
+  "now": [{ "id": "XMPL", "name": "Example airport" }],
   "agreements": [
     { "label": "2023-26 agreement", "from": "2023-10-01", "to": "2026-05-15", "shovel": 3, "plow": 6 },
     { "label": "2026-29 agreement", "from": "2026-10-01", "to": "2029-05-15", "shovel": 2, "plow": 5, "emergency": 10 }

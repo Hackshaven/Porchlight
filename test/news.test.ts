@@ -20,7 +20,7 @@ const day = today(timeZoneOf(pack), new Date());
 const ahead = (days: number) => dueDate(day, days, 'calendar');
 
 const quiet: Fetcher = async () => Response.json({ features: [] });
-const env = (extra: Partial<Env> = {}): Env => ({ DB: testDatabase(), WEATHER_ALERTS: quiet, ...extra }) as Env;
+const env = (extra: Partial<Env> = {}): Env => ({ DB: testDatabase(), WEATHER_SERVICE: quiet, ...extra }) as Env;
 const get = (e: Env, path: string, p = pack, who = staff) => handle(new Request(origin + path), e, p, undefined, who);
 const text = async (e: Env, path: string, p = pack) => (await get(e, path, p)).text();
 const post = (e: Env, path: string, fields: Record<string, string | string[]>, who = staff) => {
@@ -251,9 +251,9 @@ test('a community without the calendar has no calendar pages', async () => {
 });
 
 test('the home page opens without a database, or when the news cannot be read', async () => {
-  assert.equal((await get({ WEATHER_ALERTS: quiet } as Env, '/')).status, 200);
+  assert.equal((await get({ WEATHER_SERVICE: quiet } as Env, '/')).status, 200);
   const broken = { prepare: () => { throw new Error('no such table: announcements'); } } as unknown as Env['DB'];
-  const res = await get({ DB: broken, WEATHER_ALERTS: quiet } as Env, '/');
+  const res = await get({ DB: broken, WEATHER_SERVICE: quiet } as Env, '/');
   assert.equal(res.status, 200);
   assert.match(await res.text(), /Start with a task/);
 });
@@ -271,9 +271,11 @@ test('weather alerts: the ones that are on, worst first, one of each kind', () =
     alert({ event: 'Dense Fog Advisory', ends: '2027-01-05T18:00:00Z' }),
     { properties: null }, null,
   ] }, NOON), [
-    { event: 'Winter Storm Warning', ends: '2027-01-07T00:00:00.000Z' },
+    { event: 'Winter Storm Warning', ends: '2027-01-07T00:00:00.000Z', serious: true },
     { event: 'Wind Advisory', ends: '2027-01-05T20:00:00.000Z' },
   ]);
+  const [later, sooner] = [alert({ severity: 'Moderate', ends: '2027-01-08T06:00:00Z' }), alert({ severity: 'Severe', ends: '2027-01-06T06:00:00Z' })];
+  for (const features of [[later, sooner], [sooner, later]]) assert.deepEqual(readAlerts({ features }, NOON), [{ event: 'Winter Storm Warning', ends: '2027-01-08T06:00:00.000Z', serious: true }], 'the later end and the most severe, in either order');
   for (const bad of [null, 'no', {}, { features: 'x' }]) assert.deepEqual(readAlerts(bad, NOON), []);
   assert.equal(forecastHref([39.123456, -105]), 'https://forecast.weather.gov/MapClick.php?lat=39.1235&lon=-105');
 });
@@ -297,7 +299,7 @@ test('weather alerts are asked for only when the pack turns them on, and trouble
   assert.equal(logged.length, 2);
 
   const soon = new Date(Date.now() + 3_600_000).toISOString();
-  const home = await text(env({ WEATHER_ALERTS: async () => Response.json({ features: [alert({ event: 'Wind <b>Advisory</b>', ends: soon })] }) }), '/');
+  const home = await text(env({ WEATHER_SERVICE: async () => Response.json({ features: [alert({ event: 'Wind <b>Advisory</b>', ends: soon })] }) }), '/');
   assert.match(home, /Wind &lt;b&gt;Advisory/);
   assert.match(home, /https:\/\/forecast\.weather\.gov\/MapClick\.php\?lat=39&amp;lon=-103/);
 });

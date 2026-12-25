@@ -15,7 +15,7 @@ const site = 'https://example.org';
 
 /** A site that was at app.example.org and is now at example.org, with nobody signed in. */
 const movedSite = (more: Partial<Env> = {}) =>
-  ({ DB: testDatabase(), SITE_URL: `${site}/`, OLD_HOSTS: 'app.example.org, WWW.example.org', CALENDAR_FEEDS: 'on', STAFF_EMAILS: staff, WEATHER_ALERTS: async () => Response.json({ features: [] }), ...more }) as Env & { DB: ReturnType<typeof testDatabase> };
+  ({ DB: testDatabase(), SITE_URL: `${site}/`, OLD_HOSTS: 'app.example.org, WWW.example.org', CALENDAR_FEEDS: 'on', STAFF_EMAILS: staff, WEATHER_SERVICE: async () => Response.json({ features: [] }), ...more }) as Env & { DB: ReturnType<typeof testDatabase> };
 const visit = (env: Env, url: string, init?: RequestInit) => handle(new Request(url, init), env, pack);
 const unfold = (ics: string) => ics.replace(/\r\n /g, '');
 

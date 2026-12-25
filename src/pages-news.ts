@@ -73,7 +73,7 @@ function announcementCard(pack: Pack, a: Announcement): string {
 /** The home page's news, or '' when there is none. */
 export function homeNews(pack: Pack, n: HomeNews): string {
   const cards = [
-    ...n.alerts.map((a) => `<section class="card alert"><p class="label">Weather alert</p><h3>${e(a.event)}</h3>${a.ends ? `<p>Until ${e(endWords(pack, a.ends, n.now))}.</p>` : ''}<p class="more"><a href="${e(forecastHref(pack.weather!.at))}">Read it at the National Weather Service</a></p></section>`),
+    ...n.alerts.map((a, i) => `<section class="card alert"${i ? '' : ' id="alerts"'}><p class="label">Weather alert</p><h3>${e(a.event)}</h3>${a.ends ? `<p>Until ${e(endWords(pack, a.ends, n.now))}.</p>` : ''}<p class="more"><a href="${e(forecastHref(pack.weather!.at))}">Read it at the National Weather Service</a></p></section>`),
     ...n.announcements.map((a) => announcementCard(pack, a)),
     n.dates.length
       ? `<section class="card soon" aria-labelledby="h-soon"><h3 id="h-soon">Coming up</h3><ul>${n.dates.map((d) => `<li><strong>${e(d.title)}</strong><time datetime="${e(d.on_date)}">${e([shortDay(d.on_date), d.time].filter(Boolean).join(', '))}</time></li>`).join('')}</ul><p class="more"><a href="/calendar">Open the calendar</a></p></section>`

@@ -21,7 +21,10 @@ import { chromium, type Browser, type Page } from 'playwright-core';
  * `status` is the answer to expect, if not 200.
  */
 const PAGES: Array<{ name: string; title: string; path: string; signedIn?: boolean; as?: 'requests' | 'manager' | 'review' | 'look'; status?: number }> = [
-  { name: 'home', title: 'Home', path: '/' },
+  // A set hour and a set sky, so two runs at different times of day are the same.
+  { name: 'home', title: 'Home', path: '/?weather=partly' },
+  { name: 'home-snow', title: 'Home on a snowy night in December', path: '/?weather=snow&time=night&day=12-24' },
+  { name: 'home-storm', title: 'Home in a thunderstorm', path: '/?weather=storm' },
   { name: 'explorer', title: 'Who fixes this?', path: '/explorer' },
   { name: 'explorer-part', title: 'Who fixes this? (gutters)', path: '/explorer?part=gutters' },
   { name: 'faq', title: 'Questions', path: '/faq' },
