@@ -9,7 +9,7 @@ import { showDate, today } from './clocks.ts';
 import { timeZoneOf } from './requests.ts';
 import {
   addDecision, addFeedback, addItem, applyImport, changesFor, checkValues, columnLabel, editableColumns, formValues, getItem, itemsCsv, listDecisions, listFeedback, listItems, meetingOn,
-  openFeedbackCount, planImport, readCsv, readDecision, removeDecision, setArchived, setFeedbackDone, STALE_EDIT, statusGroup, updateItem,
+  planImport, readCsv, readDecision, removeDecision, setArchived, setFeedbackDone, STALE_EDIT, statusGroup, updateItem,
   boardSummary, calendarEntries, calendarEvents, isMeeting, valueOf, type BoardItem, type ItemKind,
 } from './board.ts';
 import { calendarFile } from './ics.ts';
@@ -18,7 +18,7 @@ import { boardDateNote } from './pages-news.ts';
 import { QUESTIONS, questionsTooBig, reportRoutes, suggestedNext, TEXT_LIMIT, type PacketAi } from './report-routes.ts';
 import { packetsFor, packetStates } from './packets.ts';
 import { PACKET_STYLE, packetSection } from './pages-packets.ts';
-import { countItems, filedFor } from './intake.ts';
+import { filedFor } from './intake.ts';
 import { intakeRoutes } from './intake-routes.ts';
 import { listMinutes, outcomeOf } from './minutes.ts';
 import { fromMinutes, minutesRoutes } from './minutes-routes.ts';
@@ -51,6 +51,8 @@ export interface BoardHttp {
   readUpload(request: Request): Promise<{ form: FormData | null; tooBig: boolean }>;
   /** Where files are kept. Without it the forms take none. */
   files?: FileStore;
+  /** The name in calendar events' ids, when it isn't the address's own (address.ts). */
+  eventHost?: string;
   /** The address forwarded email comes in at. Each person's own address is made from it. Without it they can only add things by hand. */
   intake?: string;
   /** Sends a meeting's recording, or the stretch of it that a player asks for. */
@@ -64,11 +66,11 @@ export interface BoardHttp {
 export const ICS_TYPE = 'text/calendar; charset=utf-8';
 
 /** The board calendar as a calendar file: every date and open project due on a day with no meeting, or the meetings only. */
-export async function boardCalendarFile(db: Database, pack: Pack, origin: string, meetingsOnly: boolean, now = new Date(), refresh?: string): Promise<string> {
+export async function boardCalendarFile(db: Database, pack: Pack, origin: string, meetingsOnly: boolean, now = new Date(), refresh?: string, eventHost?: string): Promise<string> {
   let entries = calendarEntries(pack, await listItems(db, 'date'), await listItems(db, 'project'));
   if (meetingsOnly) entries = entries.filter((x) => x.meeting);
   const name = `${pack.community.name}: ${meetingsOnly ? 'board meetings' : 'board calendar'}`;
-  return calendarFile(name, calendarEvents(pack, entries, origin), now, refresh, timeZoneOf(pack));
+  return calendarFile(name, calendarEvents(pack, entries, origin, eventHost), now, refresh, timeZoneOf(pack));
 }
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -127,13 +129,10 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     staff,
     user,
     canAct: user.canAct,
-    openFeedback: await openFeedbackCount(db),
     path,
     thanks: url.searchParams.has('thanks'),
     today: today(timeZoneOf(pack), now),
     feeds,
-    inbox: user.canAct ? await countItems(db, staff) : 0,
-    agents,
   };
   const recording = await recordingRoutes(request, url, path, db, pack, ctx, http, now);
   if (recording) return recording;
@@ -233,7 +232,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
   if (path === '/desk/board/calendar.ics') {
     if (isPost) return http.refused(405, 'Nothing to send here.');
     const meetingsOnly = url.searchParams.get('only') === 'meetings';
-    return http.download(await boardCalendarFile(db, pack, url.origin, meetingsOnly, now), `${meetingsOnly ? 'board-meetings' : 'board-calendar'}-${ctx.today}.ics`, ICS_TYPE, true);
+    return http.download(await boardCalendarFile(db, pack, url.origin, meetingsOnly, now, undefined, http.eventHost), `${meetingsOnly ? 'board-meetings' : 'board-calendar'}-${ctx.today}.ics`, ICS_TYPE, true);
   }
   // Live calendar links. Also before the item pages, whose pattern would take "links" as an ID.
   if (path === '/desk/board/calendar/links') {
@@ -265,7 +264,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     const item = await getItem(db, 'date', id);
     if (!item || !item.on_date || item.archived) return http.notFound();
     const entry = calendarEntries(pack, [item], await listItems(db, 'project')).find((x) => x.kind === 'date')!;
-    return http.download(calendarFile(`${pack.community.name}: ${item.title}`, calendarEvents(pack, [entry], url.origin), now, undefined, timeZoneOf(pack)), `${id}.ics`, ICS_TYPE, true);
+    return http.download(calendarFile(`${pack.community.name}: ${item.title}`, calendarEvents(pack, [entry], url.origin, http.eventHost), now, undefined, timeZoneOf(pack)), `${id}.ics`, ICS_TYPE, true);
   }
 
   const one = /^\/desk\/board\/(projects|calendar)\/([^/]+)$/.exec(path);

@@ -46,7 +46,7 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
   const day = today(timeZoneOf(pack), now);
   // Someone whose role leaves out requests sent to only the board gets nothing about them here either.
   const shared = sharedOnly(user);
-  if (path === REVIEWS) return isPost ? http.refused(405, 'Nothing to send here.') : http.page(reviewsPage(pack, user.who, await reviewQueue(db, shared)));
+  if (path === REVIEWS) return isPost ? http.refused(405, 'Nothing to send here.') : http.page(reviewsPage(pack, await reviewQueue(db, shared)));
 
   if (path === DECISIONS || path === `${DECISIONS}.csv`) {
     if (isPost) return http.refused(405, 'Nothing to send here.');
@@ -54,14 +54,14 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
     if (path !== DECISIONS) return http.download(toCsv(decisionTable(all)), `architectural-decisions-${day}.csv`, 'text/csv; charset=utf-8');
     const q = (url.searchParams.get('q') || '').trim().slice(0, 100);
     const change = (url.searchParams.get('change') || '').slice(0, 120);
-    return http.page(decisionsPage(pack, user.who, user.canAct, all, searchDecisions(all, q, change), q, change, EARLIER_NOTICES[url.searchParams.get('done') || '']));
+    return http.page(decisionsPage(pack, user.canAct, all, searchDecisions(all, q, change), q, change, EARLIER_NOTICES[url.searchParams.get('done') || '']));
   }
 
   if (path.startsWith(`${DECISIONS}/`)) {
     const key = path.slice(DECISIONS.length + 1);
     const decision = /^[1-9]\d{0,9}$/.test(key) ? await earlierDecision(db, Number(key)) : null;
     if (!decision && key !== 'new') return http.notFound();
-    if (!isPost) return http.page(earlierPage(pack, user.who, user.canAct, decision, null, [], EARLIER_NOTICES[url.searchParams.get('done') || '']));
+    if (!isPost) return http.page(earlierPage(pack, user.canAct, decision, null, [], EARLIER_NOTICES[url.searchParams.get('done') || '']));
     const form = await http.readForm(request);
     if (!form) return http.refused(400, 'That form could not be read.');
     if (decision && form.get('action') === 'remove') {
@@ -70,9 +70,9 @@ export async function reviewRoutes(request: Request, url: URL, path: string, db:
     }
     const { values, row, problems } = readDecision(form, changeOptions(pack), day);
     const seen = Number(form.get('seen'));
-    if (!row) return http.page(earlierPage(pack, user.who, user.canAct, decision, values, problems, '', seen), 422);
+    if (!row) return http.page(earlierPage(pack, user.canAct, decision, values, problems, '', seen), 422);
     const id = await saveEarlier(db, row, decision ? { id: decision.id, seen } : null, user.who, now);
-    if (id === null) return http.page(earlierPage(pack, user.who, user.canAct, await earlierDecision(db, Number(key)), values, [STALE]), 409);
+    if (id === null) return http.page(earlierPage(pack, user.canAct, await earlierDecision(db, Number(key)), values, [STALE]), 409);
     return http.redirect(`${DECISIONS}/${id}?done=saved`);
   }
 

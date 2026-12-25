@@ -124,6 +124,8 @@ If `/desk` says it's for the board and the manager, your email is missing from `
 
 The app checks the staff sign-in itself too, so a mistake in Access can't open the desk.
 
+If the site should also get a shorter address on this day, such as `example.org` in place of `app.example.org`, do both together: [Moving to another address](running.md#moving-to-another-address).
+
 ### Turning on more
 
 Each of these is a few lines in `wrangler.jsonc`, where the starter has them ready to turn on.

@@ -41,7 +41,8 @@ import {
   type Urgency,
 } from './requests.ts';
 import { clearSuggestion, forReplyBox, mayRead, saveSuggestion, suggest, suggestionFor } from './request-ai.ts';
-import { closedPage, desk, deskMenu, deskParts, deskRequest, notSetUp, reviewedElsewhere, requestForm, staffMenu, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
+import { menuFacts, staffMenu } from './desk-menu.ts';
+import { closedPage, desk, deskMenu, deskParts, deskRequest, notSetUp, reviewedElsewhere, requestForm, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
 import { getDocument, lastChecked, listDocuments, readPage, searchLibrary } from './library.ts';
 import { documentPage, libraryEmpty, libraryHome, pageView } from './pages-library.ts';
 import { askLibrary, QUESTION_MAX, type AiBinding } from './ask.ts';
@@ -90,6 +91,7 @@ import {
 } from './homes.ts';
 import { SIGNIN_NOTICES, SIGNIN_PROBLEMS, codePage, homePage, linkPage, signinOff, signinPage } from './pages-signin.ts';
 import { waitingForms } from './pages-forms.ts';
+import { eventHost, moved } from './address.ts';
 import { agentAddress, agentDoor, isAgentHost } from './agents.ts';
 import { peopleList, personPage } from './pages-people.ts';
 import { manifestFor, mayFetch, mayOpen, sameForAll, type BuiltMap, type MapAudience } from './map.ts';
@@ -205,8 +207,10 @@ export interface Env {
   AGENT_ACCESS_AUD?: string;
   /** Optional Workers rate limiter for agents, keyed by the person who signed the agent in. */
   AGENT_LIMIT?: RateLimiter;
-  /** The site's own address, such as https://hoa.example.org, so what agents read can link to its page. */
+  /** The site's own address, such as https://hoa.example.org, for links in what agents read, calendars and the helper's download. */
   SITE_URL?: string;
+  /** Comma-separated hostnames the site had before, such as app.example.org. They forward to SITE_URL (docs/running.md). */
+  OLD_HOSTS?: string;
   /** Answers in place of api.weather.gov: the demo's made-up alert, or a test's. No setting turns it on. */
   WEATHER_ALERTS?: Fetcher;
 }
@@ -497,6 +501,7 @@ function boardHttp(pack: Pack, env: Env): BoardHttp {
     readForm,
     readUpload: readUploadForm,
     files: env.FILES,
+    eventHost: eventHost(env),
     // A plus sign starts the part that says whose inbox it is, so the address itself can't have one.
     intake: /^[^\s@+]+@[^\s@+]+$/.test(env.INTAKE_ADDRESS || '') ? env.INTAKE_ADDRESS : undefined,
     async sendFile(key, file, name) {
@@ -726,9 +731,10 @@ function answerHttp(pack: Pack): AnswerHttp {
   };
 }
 
-function newsHttp(pack: Pack): NewsHttp {
+function newsHttp(pack: Pack, env: Env): NewsHttp {
   return {
     ...answerHttp(pack),
+    eventHost: eventHost(env),
     calendar: (body, filename) => new Response(body, { headers: { 'content-type': ICS_TYPE, 'content-disposition': `inline; filename="${filename}"`, 'cache-control': 'public, no-cache', 'x-robots-tag': 'noindex', ...SECURITY_HEADERS } }),
   };
 }
@@ -831,9 +837,11 @@ async function mapAdded(request: Request, db: Database | undefined, map: BuiltMa
  * (src/roles.ts), and from here on `user.canAct` says what they may do in the area at hand.
  */
 /** A desk page as this person gets it: with the staff menu, and without links to what they can't open. Files and downloads go as they are. */
-async function asStaff(res: Response, pack: Pack, user: DeskUser, path: string): Promise<Response> {
+async function asStaff(res: Response, pack: Pack, user: DeskUser, path: string, env: Env): Promise<Response> {
   if (res.headers.has('content-disposition') || !res.headers.get('content-type')?.startsWith('text/html')) return res;
-  const html = withStaffMenu(await res.text(), staffMenu(pack, user, path));
+  const page = await res.text();
+  const under = /<main id="content" data-under="([^"]*)"/.exec(page)?.[1];
+  const html = withStaffMenu(page, staffMenu(pack, user, path, under, await menuFacts(env.DB, pack, user, Boolean(agentAddress(env, pack)))), user.who);
   return new Response(seesAll(user) ? html : openLinks(html, user), res);
 }
 
@@ -861,7 +869,7 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
   }
   if (pack.forms && (path === '/desk/forms' || path.startsWith('/desk/forms/'))) return deskFormRoutes(request, url, path, env.DB, pack, user, formHttp(pack, env));
   if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return deskAnswerRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), { ai: env.AI, model: env.AI_MODEL, log });
-  if (path === '/desk/news' || path.startsWith('/desk/news/')) return deskNewsRoutes(request, url, path, env.DB, pack, user, newsHttp(pack), () => weatherAlerts(pack, new Date(), env.WEATHER_ALERTS, log));
+  if (path === '/desk/news' || path.startsWith('/desk/news/')) return deskNewsRoutes(request, url, path, env.DB, pack, user, newsHttp(pack, env), () => weatherAlerts(pack, new Date(), env.WEATHER_ALERTS, log));
   if (pack.reviews && isReviewPath(path)) return reviewRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), { ai: env.AI, model: env.AI_MODEL, notices, later, log });
   if (isAccountsPath(path)) return staffAccountRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), accessSettings(env, pack), signInList(env, log));
   if (path === '/desk' && !isPost) {
@@ -870,11 +878,11 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
       return parts.length === 1 ? redirect(parts[0][0]) : privateHtml(deskMenu(pack, user));
     }
     const show = url.searchParams.get('show') === 'closed' ? 'closed' : 'open';
-    return privateHtml(desk(pack, user, await listForDesk(env.DB, show, shared), show));
+    return privateHtml(desk(pack, await listForDesk(env.DB, show, shared), show));
   }
   if (pack.community.signIn && path === '/desk/people' && !isPost) {
     const q = (url.searchParams.get('q') || '').trim().slice(0, 100);
-    return privateHtml(peopleList(pack, staff, await listPeople(env.DB, q, shared), q, opens(user, 'requests')));
+    return privateHtml(peopleList(pack, await listPeople(env.DB, q, shared), q, opens(user, 'requests')));
   }
   const who = pack.community.signIn ? /^\/desk\/people\/(p_[A-Za-z0-9_-]{6,40})$/.exec(path) : null;
   if (who) {
@@ -1005,7 +1013,11 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
  * sign-in. Only the demo in demo/ passes it, over made-up records; no setting turns it on.
  */
 export async function handle(request: Request, env: Env = {}, pack: Pack = builtPack, waitUntil?: (work: Promise<unknown>) => void, demoStaff?: DeskUser): Promise<Response> {
-  const url = new URL(request.url);
+  const asked = new URL(request.url);
+  // The agents' own hostname never moves with the site, even if it's on the list of old ones.
+  const move = isAgentHost(env, asked.hostname) ? null : moved(env, asked);
+  // A file an old address answers for itself is the new address's file, links and all.
+  const url = move?.inPlace ? new URL(move.to) : asked;
   const method = request.method;
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const isPost = method === 'POST';
@@ -1014,6 +1026,9 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
   if (method !== 'GET' && method !== 'HEAD' && !isPost) {
     return new Response('Method not allowed', { status: 405, headers: { allow: 'GET, HEAD, POST', ...SECURITY_HEADERS } });
   }
+  if (move && isPost) return refused(409, `This site has moved to ${new URL(move.to).origin}, so nothing was sent. Go back to copy what you wrote, then send it from there.`);
+  // Browsers keep a permanent forward for good unless it says for how long, and a site may have to move back.
+  if (move && !move.inPlace) return new Response(null, { status: 301, headers: { location: move.to, ...SECURITY_HEADERS, 'cache-control': 'private, max-age=3600' } });
   if (isPost && !sameOrigin(request, url)) return refused(403, 'This form must be sent from this site.');
   const db = env.DB;
   const notices = db ? noticesFrom(env, pack, url.origin, (req) => accountsToTell(accessSettings(env, pack), db, req)) : null;
@@ -1144,7 +1159,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
       return new Response('This calendar link is turned off or was never made.', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS, ...PRIVATE_HEADERS } });
     }
     log({ event: 'feed', step: 'served', meetings: Boolean(row.only_meetings) });
-    const body = await boardCalendarFile(env.DB, pack, url.origin, Boolean(row.only_meetings), new Date(), 'PT1H');
+    const body = await boardCalendarFile(env.DB, pack, url.origin, Boolean(row.only_meetings), new Date(), 'PT1H', eventHost(env));
     return new Response(body, { headers: { 'content-type': ICS_TYPE, 'content-disposition': 'inline; filename="board-calendar.ics"', ...SECURITY_HEADERS, ...PRIVATE_HEADERS } });
   }
 
@@ -1156,7 +1171,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
   if (path === '/desk' || path.startsWith('/desk/')) {
     const user = demoStaff ?? await deskUser(request, accessSettings(env, pack));
     if (!user) return privateHtml(staffOnly(pack), 403);
-    return asStaff(await deskRoutes(request, url, path, env, pack, user, notices, later), pack, user, path);
+    return asStaff(await deskRoutes(request, url, path, env, pack, user, notices, later), pack, user, path, env);
   }
 
   // The knowledge base: questions and answers from the records database, or the pack until staff bring them in.
@@ -1172,7 +1187,7 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
   // The residents' calendar. Calendar apps follow /calendar.ics, so it answers without a sign-in of its own.
   if (pack.community.calendar && CALENDAR_PATH.test(path)) {
     if (isPost) return refused(405, 'Nothing to send here.');
-    return calendarRoutes(path, env.DB, pack, (env.SITE_URL || url.origin).replace(/\/+$/, ''), newsHttp(pack));
+    return calendarRoutes(path, env.DB, pack, (env.SITE_URL || url.origin).replace(/\/+$/, ''), newsHttp(pack, env));
   }
 
   // The helper as a download for people's own AI apps, put together now so its answers are today's.

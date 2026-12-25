@@ -53,7 +53,7 @@ const STYLE = `
 .follow p{margin:0}
 .follow a{display:inline-flex;align-items:center;min-height:44px;font-weight:700;margin-right:20px}
 input[type=file]{min-height:48px;width:100%;font:17px/1.4 var(--body)}
-@media print{header.site,footer.site,.footer-sky,.skip,.board-nav,.proto,.noprint,.board-main>.label,.wrap>.label{display:none!important}.board{display:block;margin:0}.minutes{border:0;padding:0;background:none}body{background:#fff}}
+@media print{header.site,footer.site,.footer-sky,.skip,.proto,.noprint,.board-main>.label{display:none!important}.minutes{border:0;padding:0;background:none}body{background:#fff}}
 `;
 
 export const STATUS_WORDS: Record<MinutesRow['status'], string> = { draft: 'Draft to check', checked: 'Ready for the board', approved: 'Approved' };

@@ -23,6 +23,8 @@ export const CALENDAR_PATH = /^\/calendar(?:(\.ics)|\/(\d{1,9})\.ics)?$/;
 export interface NewsHttp extends AnswerHttp {
   /** A calendar file, which a phone opens in its calendar. */
   calendar(body: string, filename: string): Response;
+  /** The name in calendar events' ids, when it isn't the address's own (address.ts). */
+  eventHost?: string;
 }
 
 /** What the home page shows now. */
@@ -37,10 +39,10 @@ export async function calendarRoutes(path: string, db: Database | undefined, pac
   const [, all, one] = CALENDAR_PATH.exec(path)!;
   const day = today(timeZoneOf(pack), now);
   const name = `${pack.community.shortName} calendar`;
-  if (all) return http.calendar(calendarFile(name, dateEvents(pack, db ? await datesFrom(db, fileFrom(day)) : [], site), now, 'PT12H', timeZoneOf(pack)), 'calendar.ics');
+  if (all) return http.calendar(calendarFile(name, dateEvents(pack, db ? await datesFrom(db, fileFrom(day)) : [], site, http.eventHost), now, 'PT12H', timeZoneOf(pack)), 'calendar.ics');
   if (one) {
     const d = db ? await publicDate(db, Number(one)) : null;
-    return d ? http.calendar(calendarFile(d.title, dateEvents(pack, [d], site), now, undefined, timeZoneOf(pack)), `date-${d.id}.ics`) : http.notFound();
+    return d ? http.calendar(calendarFile(d.title, dateEvents(pack, [d], site, http.eventHost), now, undefined, timeZoneOf(pack)), `date-${d.id}.ics`) : http.notFound();
   }
   return http.open(calendarForAll(pack, db ? await datesFrom(db, day) : [], site));
 }
@@ -99,7 +101,7 @@ export async function deskNewsRoutes(request: Request, url: URL, path: string, d
       }
     }
     const byId = new Map(board.map((b) => [b.id, b]));
-    return http.page(newsDesk(pack, user.who, {
+    return http.page(newsDesk(pack, {
       announcements: await allAnnouncements(db), dates, drift: new Map(withBoard ? dates.map((d) => [d.id, drift(d, byId.get(d.board_date || ''), showDate)]) : []), meetings, pick, problems, alerts: await alerts(), canAct: user.canAct, day, notice,
     }), problems.length ? 422 : 200);
   }
@@ -111,7 +113,7 @@ export async function deskNewsRoutes(request: Request, url: URL, path: string, d
     const from = d?.board_date && withBoard ? await getItem(db, 'date', d.board_date) : null;
     const off = d && withBoard ? drift(d, from, showDate) : '';
     const typed = isPost || !d ? readDate() : d;
-    const page = (problems: string[], status = 200) => http.page(datePageForAll(pack, user.who, d, typed, problems, user.canAct, off, from ? `/desk/board/calendar/${encodeURIComponent(from.id)}` : ''), status);
+    const page = (problems: string[], status = 200) => http.page(datePageForAll(pack, d, typed, problems, user.canAct, off, from ? `/desk/board/calendar/${encodeURIComponent(from.id)}` : ''), status);
     if (!isPost) return page([]);
     if (d && action === 'remove') return http.redirect(`${NEWS}?did=${(await removeDate(db, d.id, seen)) ? 'removed' : 'stale'}`);
     const problems = dateProblems(typed);
@@ -131,7 +133,7 @@ export async function deskNewsRoutes(request: Request, url: URL, path: string, d
   const typed: AnnouncementText = isPost || !a
     ? { title: line('title', NEWS_MAX.title), body: text('body', NEWS_MAX.body * 2).replace(/\r\n?/g, '\n').trim(), show_from: text('show_from', 10) || (isPost ? '' : day), show_until: text('show_until', 10) || (isPost ? '' : dueDate(day, SHOW_DAYS, 'calendar')) }
     : a;
-  const page = (problems: string[], status = 200) => http.page(announcementPage(pack, user.who, a, typed, problems, user.canAct, day, notice), status);
+  const page = (problems: string[], status = 200) => http.page(announcementPage(pack, a, typed, problems, user.canAct, day, notice), status);
   if (!isPost) return page([]);
   if (a && action === 'down') return http.redirect(`${here}?did=${(await takeDown(db, a.id, seen, by)) ? 'down' : 'stale'}`);
   if (a && action === 'delete') return (await deleteDraft(db, a.id, seen)) ? http.redirect(`${NEWS}?did=deleted`) : http.redirect(`${here}?did=stale`);

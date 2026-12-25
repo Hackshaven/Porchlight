@@ -3,11 +3,11 @@
 
 import type { BoardColumn, Pack } from './types.ts';
 import type { FeedRow } from './feeds.ts';
-import { mayOpenDesk, opens, type Area, type DeskUser, type Level } from './roles.ts';
+import { opens, type Area, type DeskUser, type Level } from './roles.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { layout } from './render.ts';
 import { dayOf, daysBetween, showDate } from './clocks.ts';
-import { atDesk, stampText } from './pages-requests.ts';
+import { stampText } from './pages-requests.ts';
 import { timeZoneOf } from './requests.ts';
 import {
   columnLabel, columnsFor, editableColumns, HISTORY_SHOWN, isMeeting, meetingHref, OTHER, pickerTime, readTime, RESULTS, statusGroup, valueOf,
@@ -20,7 +20,6 @@ export interface BoardContext {
   /** The person, for what their role opens. Without it, everything. */
   user?: DeskUser;
   /** Feedback notes nobody has marked done. */
-  openFeedback: number;
   /** The page's own path, so feedback says where it came from. */
   path: string;
   /** Set after feedback was sent from this page. */
@@ -28,22 +27,12 @@ export interface BoardContext {
   today: string;
   /** Live calendar links are turned on (CALENDAR_FEEDS). */
   feeds?: boolean;
-  /** What waits in this person's own inbox. */
-  inbox?: number;
-  /** The address people's own AI agents read the board room at, when it's on (AGENT_HOST). */
-  agents?: string | null;
 }
 
 const STYLE = `
-.board{display:grid;grid-template-columns:200px minmax(0,1fr);gap:32px;align-items:start;margin-top:8px}
-.board-nav{display:flex;flex-direction:column;gap:4px;position:sticky;top:12px}
-.board-nav a{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:0 12px;border-radius:6px;color:var(--ink);text-decoration:none;font-weight:700;font-size:15px}
-.board-nav a:hover{background:var(--tint)}
-.board-nav a[aria-current]{background:var(--brand);color:var(--on-brand)}
-.board-nav .count{background:var(--warm);color:var(--ink);border-radius:999px;padding:0 8px;font-size:13px}
-@media (max-width:820px){.board{grid-template-columns:minmax(0,1fr);gap:16px}.board-nav{position:static;flex-direction:row;flex-wrap:wrap}}
 .proto{background:var(--warm);border-radius:6px;padding:8px 20px;margin:8px 0 16px}
 .proto p{margin:10px 0}
+.proto.line{padding:2px 16px;margin:0 0 24px}.proto .badge{white-space:nowrap}
 .proto form{margin:4px 0 16px}
 .needs{list-style:none;margin:0 0 28px;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:16px}
 .need{background:var(--raised);border:1px solid var(--line);border-top:6px solid var(--brand);border-radius:6px;padding:14px 18px 18px;display:flex;flex-direction:column;gap:8px}
@@ -128,28 +117,9 @@ input[type=date],input[type=time]{min-height:48px;padding:10px 12px;border:1px s
 
 const coming = (pack: Pack) => pack.board?.coming || [];
 
-const REPORTS = '/desk/board/reports';
-const MONEY = '/desk/board/money';
 const CLIMATE = '/desk/board/climate';
-const RECORDS = '/desk/board/records';
 const MEETINGS = '/desk/board/meetings';
 export const AGENTS = '/desk/board/agents';
-const NAV: Array<[string, string]> = [
-  ['/desk/board', 'Needs the board'],
-  ['/desk/board/projects', 'Projects'],
-  ['/desk/board/calendar', 'Calendar'],
-  [MEETINGS, 'Meetings'],
-  ['/desk/board/contracts', 'Contracts'],
-  [CLIMATE, 'Climate'],
-  ['/desk/board/decisions', 'Decisions'],
-  ['/desk/board/minutes', 'Minutes'],
-  [REPORTS, 'Reports'],
-  [MONEY, 'Money'],
-  [RECORDS, 'Records'],
-  ['/desk/board/inbox', 'Your inbox'],
-  [AGENTS, 'AI agents'],
-  ['/desk/board/feedback', 'Feedback'],
-];
 
 /** Whether the person looking has this part of the desk. */
 export const has = (ctx: BoardContext, area: Area, level?: Level) => !ctx.user || opens(ctx.user, area, level);
@@ -166,29 +136,25 @@ function feedbackForm(ctx: BoardContext, id: string, label: string, about = ''):
 <div><button class="btn" type="submit">Send feedback</button></div></form>`;
 }
 
-function prototypeNote(pack: Pack, ctx: BoardContext): string {
+/** Says the board room is a trial. The front page has it in full. Every other page keeps it to one line that opens, so the page itself comes first. */
+function prototypeNote(pack: Pack, ctx: BoardContext, front: boolean): string {
   const note = pack.board?.prototype;
   if (!note) return '';
-  const form = ctx.canAct && has(ctx, 'board', 'change')
-    ? `<details><summary>Tell us what would help on this page</summary>${feedbackForm(ctx, 'fb-proto', 'What would make this page more useful? What is missing or wrong?')}</details>`
-    : '';
+  const form = ctx.canAct && has(ctx, 'board', 'change') ? feedbackForm(ctx, 'fb-proto', 'What would make this page more useful? What is missing or wrong?') : '';
   const thanks = ctx.thanks ? '<p role="status"><strong>Thank you. Your note is saved.</strong></p>' : '';
-  return `<section class="proto" aria-label="About this trial"><p><span class="badge">Trying it out</span> ${e(note)}</p>${thanks}${form}</section>`;
+  const badge = '<span class="badge">Trying it out</span>';
+  const inner = front
+    ? `<p>${badge} ${e(note)}</p>${thanks}${form ? `<details><summary>Tell us what would help on this page</summary>${form}</details>` : ''}`
+    : `${thanks}<details><summary>${badge} ${form ? 'Tell us what would help' : 'About this trial'}</summary><p>${e(note)}</p>${form}</details>`;
+  return `<section class="proto${front ? '' : ' line'}" aria-label="About this trial">${inner}</section>`;
 }
 
+/** A page of the board room. `active` is the page of the staff menu it belongs to, which its own address doesn't always say. */
 export function shell(pack: Pack, ctx: BoardContext, active: string, title: string, inner: string, style = ''): string {
-  const nav = NAV.filter(([href]) => ((href !== REPORTS && href !== MONEY) || pack.board?.reports) && (href !== CLIMATE || pack.weather) && (href !== RECORDS || pack.board?.records) && (href !== AGENTS || ctx.agents) && (href !== MEETINGS || !has(ctx, 'board')) && (!ctx.user || mayOpenDesk(ctx.user, href))).map(([href, label]) => {
-    const [n, what] = href === '/desk/board/feedback' ? [ctx.openFeedback, 'not done'] : href === '/desk/board/inbox' ? [ctx.inbox, 'waiting'] : [0, ''];
-    const count = n ? ` <span class="count" aria-label="${n} ${what}">${n}</span>` : '';
-    return `<a href="${href}"${href === active ? ' aria-current="page"' : ''}>${e(label)}${count}</a>`;
-  }).join('');
-  const body = `<main id="content"><div class="wrap">
-<p class="label"><a href="/desk">Staff desk</a> · Board room · ${atDesk(ctx.staff)}</p>
-${prototypeNote(pack, ctx)}
-<div class="board">
-<nav class="board-nav" aria-label="Board room">${nav}</nav>
+  const body = `<main id="content" data-under="${active}"><div class="wrap">
+${prototypeNote(pack, ctx, active === '/desk/board')}
 <div class="board-main">${inner}</div>
-</div></div></main>`;
+</div></main>`;
   return layout(pack, `${title} · Board room`, '/desk', body, undefined, STYLE + style);
 }
 
@@ -712,7 +678,7 @@ export function meetingsPage(pack: Pack, ctx: BoardContext, meetings: BoardItem[
   const inner = `<h1>Meetings</h1><p>Open a meeting to add its packet or read the summary.</p>
 ${next.length ? list(next) : '<p class="card">No meeting is on the calendar yet.</p>'}
 ${past.length ? `<details><summary>Earlier meetings (${past.length})</summary>${list(past)}</details>` : ''}`;
-  return shell(pack, ctx, MEETINGS, 'Meetings', inner);
+  return shell(pack, ctx, meetingsHome(ctx)[0], 'Meetings', inner);
 }
 
 export function decisionsPage(pack: Pack, ctx: BoardContext, decisions: DecisionRow[], projects: BoardItem[], problems: string[] = [], values: Record<string, string> = {}, notice = '', back = '/desk/board/decisions'): string {

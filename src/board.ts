@@ -839,9 +839,8 @@ export function eventTimes(date: string, time: TimeOfDay | null, zone: string): 
   return { start, end: end && end > start ? end : new Date(start.getTime() + DEFAULT_MINUTES * 60_000) };
 }
 
-/** The entries as events for a calendar file, each linking back to its page here. */
-export function calendarEvents(pack: Pack, entries: CalendarEntry[], origin: string): CalendarEvent[] {
-  const host = new URL(origin).host;
+/** The entries as events for a calendar file, each linking back to its page here. `host` is the name in their ids. */
+export function calendarEvents(pack: Pack, entries: CalendarEntry[], origin: string, host = new URL(origin).host): CalendarEvent[] {
   const zone = pack.community.timeZone || 'UTC';
   return entries.map((x) => {
     const i = x.item;

@@ -136,6 +136,24 @@ test('the public pack API leaves out contacts', async () => {
   assert.equal(JSON.stringify(data).includes('manager@example.org'), false);
 });
 
+test('a missing page offers a search and the pages this community has', async () => {
+  const res = await get('/no-such-page');
+  assert.equal(res.status, 404);
+  const body = await res.text();
+  assert.match(body, /<h1>We can.{1,5}t find that page<\/h1>/);
+  const main = (html: string) => /<main[\s\S]*<\/main>/.exec(html)![0];
+  assert.match(main(body), /<form class="ask" action="\/faq" method="get" role="search"/);
+  for (const href of ['/request', '/explorer', '/faq', '/library', '/calendar', '/']) assert.ok(main(body).includes(`href="${href}"`), href);
+  const small = structuredClone(built);
+  delete small.library;
+  delete small.maintenance;
+  delete small.community.calendar;
+  delete small.theme.art;
+  const less = main(await (await get('/no-such-page', small)).text());
+  for (const href of ['/explorer', '/library', '/calendar']) assert.ok(!less.includes(`href="${href}"`), href);
+  assert.match(less, /href="\/request"/);
+});
+
 test('a pack with nothing on who fixes what has no page, menu item or tile for it', async () => {
   const bare = structuredClone(built);
   delete bare.maintenance;

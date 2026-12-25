@@ -149,16 +149,16 @@ export async function deskFormRoutes(request: Request, url: URL, path: string, d
       const count = (f.def.becomes === 'request' ? requests : answers).get(f.key);
       return { ...f, answers: count?.n ?? 0, last: count?.last ?? null };
     });
-    return http.page(deskForms(pack, staff, forms, user.canAct, closed.more));
+    return http.page(deskForms(pack, forms, user.canAct, closed.more));
   }
 
   if (path === '/desk/forms/new') {
     const from = isPost ? typed.from?.[0] : url.searchParams.get('from');
     const def = (pack.forms || []).find((f) => f.id === from && f.template);
     if (!def) return http.notFound();
-    if (!isPost) return http.page(startPage(pack, staff, def, {}, []));
+    if (!isPost) return http.page(startPage(pack, def, {}, []));
     const made = await startForm(db, pack, def, staff, typed, now);
-    if ('problems' in made) return http.page(startPage(pack, staff, def, typed, made.problems), 422);
+    if ('problems' in made) return http.page(startPage(pack, def, typed, made.problems), 422);
     return http.redirect(`/desk/forms/${made.key}?started=1`);
   }
 
@@ -173,7 +173,7 @@ export async function deskFormRoutes(request: Request, url: URL, path: string, d
     return http.download(toCsv(answerTable(form.def, await answersFor(db, form.key))), name, 'text/csv; charset=utf-8');
   }
 
-  const adding = async (problems: string[] = []) => http.page(addPage(pack, staff, form, typed, problems, perHome(form.def) ? await homeLabels(db) : []), problems.length ? 422 : 200);
+  const adding = async (problems: string[] = []) => http.page(addPage(pack, form, typed, problems, perHome(form.def) ? await homeLabels(db) : []), problems.length ? 422 : 200);
   // Where each home has one answer, closing the form ends the count, on paper too.
   const canAdd = form.open || !perHome(form.def);
   const closedNow = 'This form is closed. Open it again to add an answer.';
@@ -215,5 +215,5 @@ export async function deskFormRoutes(request: Request, url: URL, path: string, d
   const has = (k: string) => url.searchParams.has(k);
   const notice = isPost ? '' : has('started') ? 'The form is open. Share its link with the people it is for.' : has('added') ? 'Saved.' : has('removed') ? 'Removed.' : '';
   const settings: Typed = typed.action?.[0] === 'change' ? typed : { title: [form.title], details: [form.details || ''], closes_on: [form.closesOn || ''] };
-  return http.page(deskForm(pack, staff, form, { link: `${url.origin}/forms/${form.key}`, rows, totals: whoFor(form.def) === 'staff' ? [] : totals(form.def, rows), typed: settings, problems, notice, canAct: user.canAct }), problems.length ? 422 : 200);
+  return http.page(deskForm(pack, form, { link: `${url.origin}/forms/${form.key}`, rows, totals: whoFor(form.def) === 'staff' ? [] : totals(form.def, rows), typed: settings, problems, notice, canAct: user.canAct }), problems.length ? 422 : 200);
 }

@@ -4,7 +4,7 @@
 
 import type { Pack } from './types.ts';
 import { escapeHtml as e, inline, messageHtml, phoneLinks } from './markdown.ts';
-import { layout, type MenuItem } from './render.ts';
+import { layout } from './render.ts';
 import { dayOf, daysBetween, showDate, today } from './clocks.ts';
 import {
   KINDS,
@@ -28,7 +28,7 @@ import { modelName } from './drafting.ts';
 import { gapIn, markGaps } from './gaps.ts';
 import { mayRead, promisesIn, type SuggestionRow } from './request-ai.ts';
 import { SPOT_STYLE, spotField, spotPicture, spotScript } from './pages-spot.ts';
-import { areaOf, AREAS, BOARD_AREAS, opens, type Area, type DeskUser, type Level } from './roles.ts';
+import { AREAS, opens, type Area, type DeskUser, type Level } from './roles.ts';
 import { listWords } from './findings.ts';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
@@ -273,40 +273,28 @@ export function trackingMissing(pack: Pack): string {
   return layout(pack, 'Request not found', '', main(`<h1>We couldn't find that request</h1><p>Check that the whole link was copied. If it still doesn't work, <a href="/request">send a new request</a> and mention the old one.</p>`));
 }
 
-/** Who is signed in to the desk, with the way out. */
-export const atDesk = (staff: string) => `signed in as ${e(staff)} · <a href="/desk/sign-out" style="display:inline-block;padding:14px 8px;margin:-14px -8px">Sign out</a>`;
-
 export function staffOnly(pack: Pack): string {
   return layout(pack, 'Staff only', '', main(`<h1>This page is for the board and the manager</h1><p>Sign in with an email on the staff list. If you should have access, ask the site's administrator.</p><p><a class="btn outline" href="/desk/sign-out">Sign in with another email</a></p>`));
 }
 
-/** The parts of the desk this person's role opens, besides requests. `short` is the name in the staff menu. The board room's own parts are listed only for someone who can't open the board room itself. */
-export function deskParts(pack: Pack, user: DeskUser): Array<[href: string, name: string, area: Area, short: string]> {
+/** The parts of the desk this person's role opens, besides requests. The board room's own parts are listed only for someone who can't open the board room itself. */
+export function deskParts(pack: Pack, user: DeskUser): Array<[href: string, name: string, area: Area]> {
   const inside = !opens(user, 'board') && pack.board;
-  const parts: Array<[string, string, Area, string, unknown]> = [
-    ['/desk/reviews', 'Architectural reviews', 'reviews', 'Reviews', pack.reviews],
-    ['/desk/board', 'Board room', 'board', 'Board room', pack.board],
-    ['/desk/board/meetings', AREAS.meetings.name, 'meetings', 'Meetings', inside],
-    ['/desk/board/reports', AREAS.reports.name, 'reports', 'Reports', inside && inside.reports],
-    ['/desk/board/money', AREAS.money.name, 'money', 'Money', inside && inside.reports],
-    ['/desk/board/contracts', AREAS.contracts.name, 'contracts', 'Contracts', inside],
-    ['/desk/news', 'News and dates', 'news', 'News', true],
-    ['/desk/answers', 'Questions and answers', 'answers', 'Questions', true],
-    ['/desk/forms', 'Forms', 'forms', 'Forms', pack.forms],
-    ['/desk/people', 'People and homes', 'people', 'People', pack.community.signIn],
-    ['/desk/map', 'Map', 'map', 'Map', pack.map],
-    ['/desk/accounts', 'Accounts and roles', 'accounts', 'Accounts', true],
+  const parts: Array<[string, string, Area, unknown]> = [
+    ['/desk/reviews', 'Architectural reviews', 'reviews', pack.reviews],
+    ['/desk/board', 'Board room', 'board', pack.board],
+    ['/desk/board/meetings', AREAS.meetings.name, 'meetings', inside],
+    ['/desk/board/reports', AREAS.reports.name, 'reports', inside && inside.reports],
+    ['/desk/board/money', AREAS.money.name, 'money', inside && inside.reports],
+    ['/desk/board/contracts', AREAS.contracts.name, 'contracts', inside],
+    ['/desk/news', 'News and dates', 'news', true],
+    ['/desk/answers', 'Questions and answers', 'answers', true],
+    ['/desk/forms', 'Forms', 'forms', pack.forms],
+    ['/desk/people', 'People and homes', 'people', pack.community.signIn],
+    ['/desk/map', 'Map', 'map', pack.map],
+    ['/desk/accounts', 'Accounts and roles', 'accounts', true],
   ];
-  return parts.filter(([, , area, , on]) => on && opens(user, area)).map(([href, name, area, short]) => [href, name, area, short]);
-}
-
-/** The staff menu: what this person's role opens, with the part they're in marked. */
-export function staffMenu(pack: Pack, user: DeskUser, path: string): MenuItem[] {
-  const at = areaOf(path);
-  const parts: Array<[string, string, Area]> = deskParts(pack, user).map(([href, , area, short]) => [href, short, area]);
-  if (opens(user, 'requests')) parts.unshift(['/desk', 'Requests', 'requests']);
-  const part = at && BOARD_AREAS.includes(at) && opens(user, 'board') ? 'board' : at;
-  return parts.map(([href, name, area]) => [href, name, href === path ? 'page' : area === part ? 'true' : '']);
+  return parts.filter(([, , area, on]) => on && opens(user, area)).map(([href, name, area]) => [href, name, area]);
 }
 
 /** For someone at a page their role doesn't open. It says what does open. */
@@ -322,10 +310,10 @@ export function closedPage(pack: Pack, user: DeskUser): string {
 /** The desk's front page for someone who can't open requests: what they can open. */
 export function deskMenu(pack: Pack, user: DeskUser): string {
   const cards = deskParts(pack, user).map(([href, name, area]) => `<li class="card"><h2 style="font-size:21px"><a href="${href}">${e(name)}</a></h2><p style="margin:0">${e(AREAS[area].about)}</p></li>`);
-  return layout(pack, 'Staff desk', '/desk', main(`<p class="label">Staff desk · ${atDesk(user.who)}</p><h1>What you can open</h1><ul class="hits">${cards.join('')}</ul>`));
+  return layout(pack, 'Staff desk', '/desk', main(`<h1>What you can open</h1><ul class="hits">${cards.join('')}</ul>`));
 }
 
-export function desk(pack: Pack, user: DeskUser, rows: DeskRow[], show: 'open' | 'closed'): string {
+export function desk(pack: Pack, rows: DeskRow[], show: 'open' | 'closed'): string {
   const tabs = `<ul class="seg" style="margin-bottom:16px"><li><a href="/desk"${show === 'open' ? ' aria-current="true"' : ''}>Open</a></li><li><a href="/desk?show=closed"${show === 'closed' ? ' aria-current="true"' : ''}>Closed</a></li></ul>`;
   const table = rows.length
     ? `<div class="table-wrap"><table><thead><tr><th scope="col">Request</th><th scope="col">Title</th><th scope="col">Status</th><th scope="col">Urgency</th><th scope="col">Sent</th><th scope="col">Next deadline</th></tr></thead><tbody>${rows
@@ -335,7 +323,7 @@ export function desk(pack: Pack, user: DeskUser, rows: DeskRow[], show: 'open' |
         )
         .join('')}</tbody></table></div>`
     : `<p>No ${show} requests.</p>`;
-  const body = main(`<p class="label">Staff desk · ${atDesk(user.who)}</p><h1>Requests</h1>${tabs}${table}`);
+  const body = main(`<h1>Requests</h1>${tabs}${table}`);
   return layout(pack, 'Staff desk', '/desk', body);
 }
 
@@ -514,7 +502,7 @@ export function deskRequest(pack: Pack, staff: string, req: RequestRow, events: 
     .filter((c) => canAct && !c.stopped_on)
     .map((c) => `<form method="post" action="/desk/r/${e(req.id)}" class="inline-form"><input type="hidden" name="action" value="stop-clock"><input type="hidden" name="clock" value="${c.id}"><button class="btn outline" type="submit">Stop the ${e(c.label.toLowerCase())} clock</button></form>`)
     .join('');
-  const body = main(`<p class="label"><a href="/desk">Staff desk</a> · ${e(req.id)} · ${e(KINDS[req.kind].label)} · ${atDesk(staff)}</p>
+  const body = main(`<p class="label"><a href="/desk">Requests</a> · ${e(req.id)} · ${e(KINDS[req.kind].label)}</p>
 <h1>${e(req.title)}</h1>
 ${problem ? `<div class="problems" role="alert">${e(problem)}</div>` : ''}
 <div class="cols" style="margin-top:16px"><div>
