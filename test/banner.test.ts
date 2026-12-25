@@ -58,6 +58,7 @@ test('a report as the airport sent it fills the holes in the reading', () => {
   assert.deepEqual(sent('METAR KXYZ 051845Z 18030G45KT 1SM +TSRA BKN020 19/17 A2990')!.sky, { cover: 'cloudy', falling: 'rain', amount: 3, thunder: true, windy: true });
   assert.equal(sent('KXYZ 051845Z 00000KT 1/4SM FZFG VV001 M02/M02 A3010')!.sky.haze, 'fog');
   assert.equal(sent('KXYZ 051845Z 00000KT 1/4SM FZFG VV001 M02/M02 A3010')!.windFrom, undefined);
+  for (const [far, haze] of [['1/2SM', 'fog'], ['1SM', 'fog'], ['1 1/2SM', undefined]]) assert.equal(sent(`KXYZ 051845Z 01005KT ${far} BR OVC005 08/08 A3001`)!.sky.haze, haze, far);
   assert.equal(sent('KXYZ 051845Z VRB03KT 3SM FU SKC 31/02 A3010')!.sky.haze, 'smoke');
   for (const near of ['VCSH', 'VCTS', 'BLSN', 'MIFG', 'IC']) assert.deepEqual(sent(`KXYZ 051845Z 27009KT 10SM ${near} SCT040 05/M01 A3001`)!.sky, { cover: 'partly' }, near);
   assert.equal(sent('KXYZ 051845Z AUTO 32004KT 10SM 05/M13 A2985 RMK AO2 SNB1242'), null, 'the sky is unknown, and the remarks are about earlier');
@@ -175,6 +176,11 @@ test('the home page shows the weather now, or its usual banner without a reading
   const preview = await get('/?weather=snow&time=night&day=12-24', async (url) => (asked.push(url), Response.json({ features: [] })));
   assert.match(preview, /<strong>Preview:<\/strong> snow at night<\/p><p>This isn’t the weather now\./);
   assert.ok(asked.every((url) => url.includes('/alerts/')));
+  const extra = pack.art!['art/banner/acorn-snow.svg'].src;
+  assert.ok(preview.includes(extra));
+  const warned = await get('/?weather=snow&time=night&day=12-24', async () => Response.json({ features: [{ properties: { event: 'Blizzard Warning', status: 'Actual', messageType: 'Alert', severity: 'Extreme', ends: new Date(Date.now() + 3_600_000).toISOString() } }] }));
+  assert.match(warned, /<p class="warn"><a href="#alerts">Blizzard Warning<\/a>/, 'a real warning counts in a preview');
+  assert.ok(!warned.includes(extra));
   for (const odd of ['/?weather=frogs', '/?time=noon', '/?day=13-01', '/?weather=__proto__']) assert.doesNotMatch(await get(odd, madeUpWeather), /Preview:/, odd);
   // Without layers there are only the words, over the usual banner.
   const plain = structuredClone(pack);

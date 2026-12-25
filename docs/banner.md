@@ -82,7 +82,7 @@ Anyone can open the home page with a made-up sky:
 - `/?time=night`: `dawn`, `day`, `dusk` or `night`
 - `/?day=12-24`: any day of the year
 
-They go together, such as `/?weather=snow&time=night&day=12-24`. The page then says that it's a preview and isn't the weather now. Alerts that are really on still show under it.
+They go together, such as `/?weather=snow&time=night&day=12-24`. The page then says that it's a preview and isn't the weather now. Alerts that are really on still show, and a severe one still turns the fun off.
 
 ## What it takes care of
 

@@ -274,6 +274,8 @@ test('weather alerts: the ones that are on, worst first, one of each kind', () =
     { event: 'Winter Storm Warning', ends: '2027-01-07T00:00:00.000Z', serious: true },
     { event: 'Wind Advisory', ends: '2027-01-05T20:00:00.000Z' },
   ]);
+  const [later, sooner] = [alert({ severity: 'Moderate', ends: '2027-01-08T06:00:00Z' }), alert({ severity: 'Severe', ends: '2027-01-06T06:00:00Z' })];
+  for (const features of [[later, sooner], [sooner, later]]) assert.deepEqual(readAlerts({ features }, NOON), [{ event: 'Winter Storm Warning', ends: '2027-01-08T06:00:00.000Z', serious: true }], 'the later end and the most severe, in either order');
   for (const bad of [null, 'no', {}, { features: 'x' }]) assert.deepEqual(readAlerts(bad, NOON), []);
   assert.equal(forecastHref([39.123456, -105]), 'https://forecast.weather.gov/MapClick.php?lat=39.1235&lon=-105');
 });
