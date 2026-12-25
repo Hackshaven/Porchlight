@@ -5,7 +5,7 @@ import { handle, type Env } from '../src/index.ts';
 import { dueDate, today } from '../src/clocks.ts';
 import type { MapSpot } from '../src/map.ts';
 import { addAnnouncement, addDates, allAnnouncements, announcement, datesFrom, publicDate } from '../src/news.ts';
-import { choices, DAYS_AHEAD, keysOf, mapHref, newsSpots, readOnMap, SPOTS_MAX } from '../src/news-map.ts';
+import { choices, DAYS_AHEAD, keysOf, mapHref, newsSpots, placeNames, readOnMap, SPOTS_MAX } from '../src/news-map.ts';
 import { timeZoneOf } from '../src/requests.ts';
 import type { Pack } from '../src/types.ts';
 import { testDatabase } from './helpers/d1.ts';
@@ -146,6 +146,7 @@ test('a place for the board is in nothing residents or their forms see', () => {
   assert.equal(mapHref(map, { spots: at('pump-room', 'the-green'), pin: '' }), '/map?at=the-green');
   map.spots!['pump-room'].audience = 'residents';
   assert.equal(mapHref(map, row), '', 'everyone reads the home page, so it names no place only residents see');
+  assert.deepEqual(placeNames(map, { spots: at('pump-room', 'the-green', 'the-moon'), pin: '' }), ['The green'], 'and neither does a date on the calendar');
 });
 
 test('the news on the map is never kept by a browser or a shared cache', async () => {

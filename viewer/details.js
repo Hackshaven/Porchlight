@@ -100,14 +100,14 @@ function spotCard(l, f) {
   const [, place] = placeWith(f.properties.id) || [];
   const p = (place || f).properties;
   const { x, y } = heart(area, place || f);
-  const t = place && now.solid.find((o) => o.userData.t && placeBy(area, o.userData.t.at)?.[1] === place)?.userData.t;
-  card(news.length ? 'Happening here' : l.name, p.title, [], ...news.map(notice), p.detail, wayThere(p.arrive || degrees(area, x, y)), ...factList([...(p.rows || []), ...thingRows(t)]), t?.board?.detail);
+  const t = place && now.solid.find((o) => o.userData.t && placeBy(area, o.userData.t)?.[1] === place)?.userData.t;
+  card(news.length ? 'Happening here' : l.name, p.title, [], ...news.map(notice), p.detail, wayThere(p.arrive || degrees(area, x, y)), ...factList([...(p.rows || []), ...thingRows(t)]), t?.detail !== p.detail && t?.detail, t?.board?.detail);
 }
 
 /** What a small structure's card says. The board gets more. */
 const thingRows = (t) => [...(t?.rows || []), ...(t?.board?.rows || [])];
 function thing(t) {
-  const place = placeBy(area, t.at);
+  const place = placeBy(area, t);
   return place ? spotCard(...place) : card('Small structure', t.title, thingRows(t), t.detail, t.board?.detail);
 }
 

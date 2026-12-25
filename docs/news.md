@@ -42,7 +42,7 @@ With a [3D map](map.md) that isn't only the board's, an announcement or a date c
 
 - An announcement has its pins on the days it shows. A date has them from 60 days ahead until its day is over. Nobody has to take a pin down.
 - The pin's card says what is going on and links to the announcement or the calendar, and those link back to the map. The map's plain list starts with the same news, under "Happening now".
-- A date with no "Where" gets the names of its places.
+- A date with no "Where" gets the names of its places, except a place that only residents see.
 - The choices are the places in the pack's map, and the homes. A place only the board can see isn't offered. If a place leaves the map, its pins go too and the news stays.
 - A meeting picked from the board's calendar has no pin until someone opens that date and adds one.
 

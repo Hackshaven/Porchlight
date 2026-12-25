@@ -35,8 +35,8 @@ export const newsWith = (key, always) => {
 /** Every place, in the pack's order. */
 export const allPlaces = () => layers.filter((l) => l.places).flatMap((l) => (l.geo?.features || []).map((f) => [l, f]));
 
-/** The place a small structure is part of, such as a shelter that holds the mailboxes. */
-export const placeBy = (area, [x, y]) => allPlaces().find(([, f]) => f.geometry.type === 'Point' && Math.hypot(...local(area, f.geometry.coordinates).map((v, i) => v - [x, y][i])) < 4);
+/** The place a small structure is, such as the shelter that holds the mailboxes: the same title at the same spot. */
+export const placeBy = (area, { title, at }) => allPlaces().find(([, f]) => f.geometry.type === 'Point' && f.properties.title === title && Math.hypot(...local(area, f.geometry.coordinates).map((v, i) => v - at[i])) < 4);
 
 /** Where a home is in the finder, from its key: "area:addresses:number". */
 export function homeWith(key) {

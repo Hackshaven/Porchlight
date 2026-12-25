@@ -145,7 +145,7 @@ Each area names these `files`:
 | `roofs` | One picture holding every roof, which the buildings' `uv` numbers point into |
 | `buildings` | A list of buildings (below) |
 | `trees` | A list of trees: `x`, `y`, height `h`, crown radius `r`, lowest branches `lo`, shape `pt` (under 0.3 is drawn as a conifer when no list names the tree), color `c`, and `names` by tree list. A tree people know by name can have a `title`, and one that isn't green a `leaf` color, drawn as given (other crowns are kept to greens) |
-| `things` | Optional small structures, such as a mail shelter, made of bars (`beams`) and flat `sheets` in centimeters. `rows` and `detail` fill the card, and `board` holds what only the board reads there |
+| `things` | Optional small structures, such as a mail shelter, made of bars (`beams`) and flat `sheets` in centimeters. `rows` and `detail` fill the card, and `board` holds what only the board reads there. One with the title and the spot of a place shares its card |
 
 A building has its `addresses`, `paint` group, `height`, `body` and `trim` colors, and a `mesh` of triangles in centimeters: corners `v`, picture positions `uv` in 8192nds, a direction `n` per triangle in hundredths, and a `kind` per triangle (0 roof, 1 wall, 2 trim, 4 metal roof). It can also have drawn walls: `walls` are strips along the ground with a surface (metal, siding, stone), `parts` are doors, windows and rails placed on them, `boxes` are light boxes on the roof, and `tones` are the ten colors they use, numbered 0 to 9. A building with `walls` needs all ten. `scripts/demo-map.ts` builds simple gable houses with all of these in about a hundred lines, and says what each number is.
 

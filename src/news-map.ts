@@ -51,8 +51,11 @@ export function readOnMap(map: BuiltMap | undefined, keys: string[], pin: string
   return { spots: JSON.stringify(spots), pin: Object.hasOwn(NEWS_PINS, pin) ? pin : '' };
 }
 
-/** The names of the places in a row, for the "Where" line. */
-export const placeNames = (map: BuiltMap | undefined, row: OnMap): string[] => (map ? keysOf(row).flatMap((k) => (Object.hasOwn(map.spots!, k) ? [map.spots![k].title] : [])) : []);
+/** The names of the places in a row, for the "Where" line. The calendar can be open to anyone, so only names everyone may see. */
+export function placeNames(map: BuiltMap | undefined, row: OnMap): string[] {
+  const open = new Map(map && spotsFor(map, 'everyone'));
+  return keysOf(row).flatMap((k) => open.get(k)?.title ?? []);
+}
 
 /**
  * The address that opens the map at a piece of news, or '' when it isn't on the map. The home page and
