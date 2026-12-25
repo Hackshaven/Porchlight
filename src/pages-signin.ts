@@ -17,8 +17,7 @@ export const SIGNIN_PROBLEMS = {
   limited: `We've already sent ${PER_EMAIL} codes to that address in the last ${CODE_MINUTES} minutes. Use the newest email, or try again in ${CODE_MINUTES} minutes.`,
   many: "We've sent a lot of codes to that address today. Open the link in the newest email, or try again in an hour.",
   linkOnly: "There were too many wrong codes for this address today, so codes are off until tomorrow. Open the link in the email instead. It signs you in on the phone or computer you open it on.",
-  'known-only': "Sign-in is busy right now. If you've signed in here before, look for an email from us and open the link in it. If you're new here, please try again in an hour. You can still send a request without signing in.",
-  busy: 'Sign-in is busy right now. Please try again in an hour. You can still send a request without signing in.',
+  'known-only': "Sign-in is busy right now. If you've signed in here before, look for an email from us and open the link in it. If none comes, or you're new here, please try again in an hour. You can still send a request without signing in.",
   failed: "We couldn't send the email just now. Please try again later.",
 } as const;
 

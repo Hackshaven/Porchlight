@@ -31,7 +31,7 @@ These are for owners and residents, who sign in with an emailed code. Staff sign
 | Five wrong codes for one email | That email's code stops |
 | 20 wrong codes for one address in a day | Only the link in an email signs that address in, until the day has passed |
 | Three emails to one address in 10 minutes, and 12 in a day | The page says to use the newest email. After 12, one an hour |
-| 40 emails an hour for the whole site (`SIGNIN_HOURLY_LIMIT`) | People new to the site wait an hour. A quarter of the emails is kept for people who have signed in before |
+| 40 emails an hour for the whole site (`SIGNIN_HOURLY_LIMIT`) | After three quarters of them, only people who have signed in before get one, and people new to the site wait an hour |
 
 **Nobody can lock someone else out.** Typing wrong codes for an address turns off its codes, not its links. Asking for many emails to it still leaves that person with a working link in the newest one. [signin.md](signin.md#limits) has the details.
 
@@ -65,7 +65,7 @@ Each line is a few words of JSON in the Worker's log (Cloudflare: **Workers & Pa
 | --- | --- |
 | `"event":"desk","step":"refused"` | Someone was turned away from the staff desk. `reason` is `not-staff`, `role` (their role leaves that part closed) or `read-only`. `part` is the part of the desk |
 | `"event":"form","step":"refused"` | A form came from another site |
-| `"event":"signin"` | A step of a sign-in: `sent`, `signed-in`, `signed-out-everywhere`, `send-failed`, or the limit that stopped it: `limited`, `many`, `known-only`, `busy` |
+| `"event":"signin"` | A step of a sign-in: `sent`, `signed-in`, `signed-out-everywhere`, `send-failed`, or the limit that stopped it: `limited`, `many`, `known-only` |
 | `"event":"http"` | A visit came over plain `http` |
 
 A handful of refusals is normal: links get shared, and roles change. Many in an hour, from no one you know of, is worth a look at who is on the sign-in list.

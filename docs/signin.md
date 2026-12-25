@@ -35,7 +35,7 @@ Requests sent while signed in are tied to the person (and to their home, if they
 
 - Three emails per address in 10 minutes, and 12 in a day. After that the address gets one an hour, so nobody can fill someone's inbox and the person can still get in.
 - Five wrong codes per email, and 20 per address in a day. After that only the link in the email signs that address in, until the day has passed. A link is far too long to guess, so nobody can lock a person out by typing wrong codes for them.
-- `SIGNIN_HOURLY_LIMIT` emails per hour for the whole site (40 if not set), so a script can't spend the email allowance. Addresses that have never signed in can use three quarters of it. The rest is for people who have, so they still get in on a busy day. The page says the same to both.
+- `SIGNIN_HOURLY_LIMIT` emails per hour for the whole site (40 if not set), so a script can't spend the email allowance. Anyone can use three quarters of it. The rest is for people who have signed in before, so they still get in on a busy day. The page says the same to both, and counts them the same way.
 - A hidden form field turns away simple bots. Turn on [Turnstile](requests.md#spam-guards) before the site is open to everyone.
 
 ## Privacy

@@ -82,6 +82,13 @@ export function areaOf(path: string): Area | null {
   return page && Object.hasOwn(DESK_PAGES, page) ? DESK_PAGES[page] : null;
 }
 
+/** The part of the desk an address is in, for the log: "board" for /desk/board/minutes/3. Only ever a name from this file, since a visitor can type anything after /desk/. */
+export function deskPart(path: string): string {
+  const page = path.split('/')[2] || '';
+  if (page === 'r' || page === 'requests') return 'requests';
+  return page === 'board' || Object.hasOwn(DESK_PAGES, page) ? page : 'desk';
+}
+
 /** Whether every part of the desk is open to this person, at least to look at. */
 export const seesAll = (user: DeskUser): boolean => AREA_IDS.every((a) => opens(user, a));
 

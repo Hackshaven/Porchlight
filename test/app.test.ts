@@ -226,14 +226,16 @@ test('the log says when someone is turned away, and never who', async () => {
   const viewer = { who: 'viewer@example.org', canAct: false };
   const lines = await logged(async () => {
     assert.equal((await handle(visit('/desk/board/minutes/3?who=owner@example.org'), {}, built)).status, 403);
-    assert.equal((await handle(visit('/desk'), {}, built)).status, 403);
+    for (const path of ['/desk', '/desk/robin', '/desk/constructor']) assert.equal((await handle(visit(path), {}, built)).status, 403);
+    assert.equal((await handle(visit('/desk/r/R-1004'), {}, built)).status, 403);
     assert.equal((await handle(visit('/desk/accounts'), {}, built, undefined, manager)).status, 403);
     assert.equal((await handle(post('/desk/news', 'https://demo.example'), {}, built, undefined, viewer)).status, 403);
     assert.equal((await handle(post('/request', 'https://other.example'), {}, built)).status, 403);
   });
   assert.deepEqual(lines, [
     { event: 'desk', step: 'refused', reason: 'not-staff', part: 'board' },
-    { event: 'desk', step: 'refused', reason: 'not-staff', part: 'desk' },
+    ...Array(3).fill({ event: 'desk', step: 'refused', reason: 'not-staff', part: 'desk' }),
+    { event: 'desk', step: 'refused', reason: 'not-staff', part: 'requests' },
     { event: 'desk', step: 'refused', reason: 'role', part: 'accounts' },
     { event: 'desk', step: 'refused', reason: 'read-only', part: 'news' },
     { event: 'form', step: 'refused', reason: 'other-site' },

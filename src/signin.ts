@@ -46,7 +46,7 @@ export const PER_EMAIL = 3;
 export const PER_EMAIL_DAY = 12;
 /** Sign-in emails the whole site sends in an hour, unless SIGNIN_HOURLY_LIMIT says otherwise. */
 export const DEFAULT_HOURLY = 40;
-/** The part of the hourly emails that addresses new to the site can use. The rest waits for people who have signed in before. */
+/** The part of the hourly emails that anyone can use. The rest waits for people who have signed in before. */
 const NEW_SHARE = 0.75;
 
 const TOKEN = /^[A-Za-z0-9_-]{30,64}$/;
@@ -95,15 +95,16 @@ export type StartResult =
   | { status: 'ok'; code: string; linkToken: string; browserToken: string }
   /** Too many emails to this address in the last few minutes, or today. */
   | { status: 'limited' | 'many' }
-  /** The site has sent its emails for this hour. */
-  | { status: 'busy' }
-  /** Addresses new to the site have had their share for this hour. The page must say the same to everyone. */
+  /** The hour's emails for just anyone are used up. The page must say the same to everyone. */
   | { status: 'known-only'; attempt?: { code: string; linkToken: string; browserToken: string } };
 
 const HOUR = 60;
 const DAY = 24 * HOUR;
 
-/** Record a new sign-in attempt, unless this address or the whole site has had too many. */
+/**
+ * Record a new sign-in attempt, unless this address or the whole site has had too many. What the page says
+ * depends on how often people asked, never on who has signed in before, so it can't be used to look that up.
+ */
 export async function startSignin(db: Database, email: string, options: { hourly?: number; now?: Date } = {}): Promise<StartResult> {
   const now = options.now ?? new Date();
   // Old attempts and expired sessions are of no use to anyone; clear them as we go.
@@ -113,31 +114,35 @@ export async function startSignin(db: Database, email: string, options: { hourly
   ]);
   const hourly = options.hourly ?? DEFAULT_HOURLY;
   const site = await db
-    .prepare('SELECT COUNT(*) AS n, COUNT(CASE WHEN NOT EXISTS (SELECT 1 FROM people p WHERE p.email = a.email) THEN 1 END) AS fresh FROM signin_attempts a WHERE a.created_at > ?')
+    .prepare('SELECT COUNT(*) AS asked, COUNT(CASE WHEN expires_at > created_at THEN 1 END) AS sent FROM signin_attempts WHERE created_at > ?')
     .bind(minutesAgo(now, HOUR))
-    .first<{ n: number; fresh: number }>();
-  if ((site?.n ?? 0) >= hourly) return { status: 'busy' };
+    .first<{ asked: number; sent: number }>();
   const sent = await db
     .prepare('SELECT COUNT(*) AS day, COUNT(CASE WHEN created_at > ? THEN 1 END) AS hour, COUNT(CASE WHEN created_at > ? THEN 1 END) AS now FROM signin_attempts WHERE email = ?')
     .bind(minutesAgo(now, HOUR), minutesAgo(now, CODE_MINUTES), email)
     .first<{ day: number; hour: number; now: number }>();
   const limit = (sent?.now ?? 0) >= PER_EMAIL ? 'limited' : (sent?.day ?? 0) >= PER_EMAIL_DAY && (sent?.hour ?? 0) > 0 ? 'many' : null;
-  // This comes before the address's own limits: from here on the answer can't depend on who the address belongs to.
-  if ((site?.fresh ?? 0) >= Math.ceil(hourly * NEW_SHARE)) {
+  // This comes before the address's own limits: from here on the answer is the same for every address.
+  if ((site?.asked ?? 0) >= Math.ceil(hourly * NEW_SHARE)) {
+    if (limit) return { status: 'known-only' };
     const known = await db.prepare('SELECT 1 AS yes FROM people WHERE email = ?').bind(email).first();
-    return { status: 'known-only', attempt: known && !limit ? await newAttempt(db, email, now) : undefined };
+    // Someone who gets no email is counted as having asked too. Otherwise the next answer would show who was known.
+    const sends = Boolean(known) && (site?.sent ?? 0) < hourly;
+    const attempt = await newAttempt(db, email, now, sends);
+    return { status: 'known-only', attempt: sends ? attempt : undefined };
   }
   if (limit) return { status: limit };
   return { status: 'ok', ...(await newAttempt(db, email, now)) };
 }
 
-async function newAttempt(db: Database, email: string, now: Date): Promise<{ code: string; linkToken: string; browserToken: string }> {
+/** Without `sends` it only counts as having asked: it has expired from the start, so nothing can sign in with it. */
+async function newAttempt(db: Database, email: string, now: Date, sends = true): Promise<{ code: string; linkToken: string; browserToken: string }> {
   const code = newCode();
   const linkToken = randomToken(32);
   const browserToken = randomToken(32);
   await db
     .prepare('INSERT INTO signin_attempts (email, link_hash, browser_hash, code_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .bind(email, await hashToken(linkToken), await hashToken(browserToken), await hashToken(`${browserToken}:${code}`), stamp(now), minutesFrom(now, CODE_MINUTES))
+    .bind(email, await hashToken(linkToken), await hashToken(browserToken), await hashToken(`${browserToken}:${code}`), stamp(now), sends ? minutesFrom(now, CODE_MINUTES) : stamp(now))
     .run();
   return { code, linkToken, browserToken };
 }

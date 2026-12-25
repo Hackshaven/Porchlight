@@ -181,8 +181,8 @@ test('five wrong codes end the attempt', async () => {
 });
 
 test('one address gets three emails per 10 minutes, and the site has an hourly cap', async () => {
-  const { env, db, mailer } = setup({ SIGNIN_HOURLY_LIMIT: '4' });
-  db.exec("INSERT INTO people (id, email, created_at) VALUES ('p_owner', 'owner@example.org', '2026-01-01T00:00:00Z')");
+  const { env, db, mailer } = setup({ SIGNIN_HOURLY_LIMIT: '5' });
+  db.exec("INSERT INTO people (id, email, created_at) VALUES ('p_owner', 'owner@example.org', '2026-01-01T00:00:00Z'), ('p_two', 'two@example.org', '2026-01-01T00:00:00Z'), ('p_three', 'three@example.org', '2026-01-01T00:00:00Z')");
   for (let i = 0; i < 3; i++) assert.equal((await call(env, '/signin', { fields: { email: 'owner@example.org' } })).status, 303);
   const limited = await call(env, '/signin', { fields: { email: 'owner@example.org' } });
   assert.equal(limited.status, 429);
@@ -192,6 +192,8 @@ test('one address gets three emails per 10 minutes, and the site has an hourly c
   assert.equal(busy.status, 429);
   assert.match(await busy.text(), /busy right now/);
   assert.equal(mailer.sent.length, 4);
+  for (const email of ['two@example.org', 'three@example.org']) assert.equal((await call(env, '/signin', { fields: { email } })).status, 429);
+  assert.deepEqual(mailer.sent.slice(4).map((m) => m.to), ['two@example.org'], 'the cap holds for people who have signed in before too');
 });
 
 test('people who have signed in before still get in when new addresses have used their share', async () => {
@@ -216,6 +218,44 @@ test('people who have signed in before still get in when new addresses have used
   // Three in ten minutes is still the most for one address, and the page goes on saying the same.
   for (let i = 0; i < 4; i++) assert.match(await (await ask('owner@example.org')).text(), /signed in here before/);
   assert.equal(mailer.sent.length, 15);
+});
+
+test('what the page says next never shows who has signed in before', async () => {
+  const start = Date.parse('2026-05-01T08:00:00Z');
+  /** The answers strangers get while someone keeps asking about one address, which has an account here or not. */
+  const answers = async (known: boolean, before: number, every: number) => {
+    const db = testDatabase();
+    db.exec("INSERT INTO people (id, email, created_at) VALUES ('p_a', 'a@example.org', '2026-01-01T00:00:00Z')");
+    const seen: string[] = [];
+    let sent = 0;
+    const ask = async (email: string, minute: number) => {
+      const r = await startSignin(db, email, { hourly: 8, now: new Date(start + minute * 60_000) });
+      if (r.status === 'ok' || (r.status === 'known-only' && r.attempt)) sent++;
+      seen.push(r.status);
+    };
+    for (let i = 0; i < before; i++) await ask(`x${i}@example.org`, i);
+    for (let i = 0; i < 40; i++) {
+      await ask(known ? 'a@example.org' : 'b@example.org', before + i * every);
+      await ask(`y${i}@example.org`, before + i * every);
+    }
+    return { seen, sent };
+  };
+  for (const before of [0, 4, 5, 6, 7, 8, 9]) {
+    for (const every of [0, 1, 5, 7, 13]) {
+      const known = await answers(true, before, every);
+      assert.deepEqual(known.seen, (await answers(false, before, every)).seen, `${before} asked before, then every ${every} minutes`);
+      assert.ok(known.seen.includes('known-only') || every === 13);
+    }
+  }
+  assert.ok((await answers(true, 9, 5)).sent > (await answers(false, 9, 5)).sent, 'the person with an account still gets emails');
+});
+
+test('someone who asks when only known addresses get an email leaves nothing that signs in', async () => {
+  const db = testDatabase();
+  for (let i = 0; i < 6; i++) await startSignin(db, `new${i}@example.org`, { hourly: 8 });
+  assert.deepEqual(await startSignin(db, 'stranger@example.org', { hourly: 8 }), { status: 'known-only', attempt: undefined });
+  const row = await db.prepare("SELECT created_at, expires_at FROM signin_attempts WHERE email = 'stranger@example.org'").first<{ created_at: string; expires_at: string }>();
+  assert.equal(row?.expires_at, row?.created_at, 'it had expired from the start');
 });
 
 test('one address gets a dozen emails a day, then one an hour', async () => {
@@ -333,6 +373,11 @@ test('people can sign out everywhere, and staff can do it for them', async () =>
   assert.equal(byStaff.headers.get('location'), `/desk/people/${id}?signedout=1`);
   assert.equal(await signedIn(neighbor), false);
   assert.match(await (await call(env, `/desk/people/${id}?signedout=1`)).text(), /Signed out on every phone and computer\.[\s\S]*Not signed in anywhere/);
+  await call(env, '/signin', { fields: { email: 'neighbor@example.org' } });
+  const unused = new URL(linkIn(mailer.sent.at(-1)!), origin).searchParams.get('t')!;
+  assert.match(await (await call(env, `/desk/people/${id}`)).text(), /Not signed in anywhere\.[\s\S]*sign-in email they haven't used[\s\S]*Sign them out everywhere/);
+  await call(env, `/desk/people/${id}`, { fields: { action: 'signout-everywhere' } });
+  assert.equal((await call(env, '/signin/link', { fields: { t: unused } })).headers.get('location'), '/signin?notice=expired', 'an email they never used stops too');
   const audit = await db.prepare('SELECT actor, action, target FROM audit_log').first();
   assert.deepEqual({ ...audit }, { actor: 'manager@example.org', action: 'sign-out-everywhere', target: id });
 });

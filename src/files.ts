@@ -306,8 +306,9 @@ export function cleanWebp(b: Uint8Array): { bytes: Uint8Array; details: CameraDe
 // PDF names that run scripts, start programs or carry other files.
 const ACTIVE = new Set(['JavaScript', 'JS', 'Launch', 'EmbeddedFile', 'EmbeddedFiles', 'RichMedia', 'XFA', 'GoToE', 'ImportData']);
 
-const NAME = /\/([^\s/[\]()<>{}%]+)/g;
+const NAME = /\/([^\s\0/[\]()<>{}%]+)/g;
 const plainName = (name: string) => (name.includes('#') ? name.replace(/#([0-9a-fA-F]{2})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16))) : name);
+const plainNames = (text: string) => text.replace(NAME, (_, name: string) => `/${plainName(name)}`);
 
 function activeNames(text: string, found: Set<string>): void {
   for (const m of text.matchAll(NAME)) {
@@ -316,26 +317,84 @@ function activeNames(text: string, found: Set<string>): void {
   }
 }
 
-/** The same for a stream that holds a picture or a page's drawing. Only a whole action counts, because its words can say anything. */
-function activeActions(text: string, found: Set<string>): void {
-  for (const m of text.matchAll(/\/(?:S|#53)\s*\/([^\s/[\]()<>{}%]+)/g)) {
-    const name = plainName(m[1]);
-    if (ACTIVE.has(name)) found.add(name);
+/** Whether text has the start of an object in it ("7 0 obj"). A PDF's index can point to any place in the file, words and pictures included. */
+const holdsObject = (text: string) => /(?:^|[\s\0\d])obj/.test(text);
+/** An object stream keeps other objects, packed. Only that kind says where its First object is. */
+const OBJECT_STREAM = /\/(?:ObjStm|First)\b/;
+
+/** Just past the ")" that ends the words starting at `from`, or -1. */
+function endOfWords(text: string, from: number): number {
+  const mark = /[()\\]/g;
+  mark.lastIndex = from;
+  let depth = 0;
+  for (let m = mark.exec(text); m; m = mark.exec(text)) {
+    if (m[0] === '\\') mark.lastIndex = m.index + 2;
+    else if (m[0] === '(') depth++;
+    else if (--depth === 0) return m.index + 1;
   }
+  return -1;
 }
 
 /**
- * How the object stream that `before` leads into is packed, or null for any other stream. PDF 1.5 and later
- * can keep dictionaries in object streams. `length` is -1 when the dictionary doesn't give it.
+ * The next stream after `pos`: where its dictionary starts and ends, and where its data starts. Words and
+ * comments are stepped over, so nothing in them is taken for a dictionary. 'end' when there are no more, and
+ * 'unclear' when the file isn't put together the way PDFs are, because then another program may read it differently.
  */
-function objectStream(before: string): null | { packing: 'none' | 'deflate' | 'other'; length: number } {
-  const near = before.slice(-20_000).replace(NAME, (_, name: string) => `/${plainName(name)}`);
-  // The stream's own dictionary is the text since its "obj" keyword. Only an object stream says where its First object is.
-  const dict = near.slice([...near.matchAll(/\bobj\b/g)].at(-1)?.index ?? 0);
-  if (!/\/ObjStm\b/.test(near) && !/\/First\b/.test(dict)) return null;
-  const filter = /\/Filter\b\s*(\[[^\]]*\]?|\/\w+)?/.exec(dict);
-  const deflate = /^\[?\s*\/(?:FlateDecode|Fl)\s*\]?$/.test(filter?.[1] || '') && !/\/Predictor\s+(?!1\b)/.test(dict);
-  return { packing: !filter ? 'none' : deflate ? 'deflate' : 'other', length: Number(/\/Length\s+(\d+)\b(?!\s+\d+\s+R\b)/.exec(dict)?.[1] ?? -1) };
+function nextStream(text: string, pos: number): { dict: number; close: number; data: number } | 'end' | 'unclear' {
+  const mark = /[(%)]|<<|>>|[<>]|(?<![^\s\0>\])])stream(?:[ \t]*(?:\r\n|\n|\r))?/g;
+  mark.lastIndex = pos;
+  let depth = 0;
+  let dict = -1;
+  let close = -1;
+  for (let m = mark.exec(text); m; m = mark.exec(text)) {
+    const at = m.index;
+    if (m[0] === '<<') {
+      if (depth++ === 0) dict = at;
+    } else if (m[0] === '>>') {
+      if (--depth < 0) return 'unclear';
+      if (depth === 0) close = at + 2;
+    } else if (m[0] === '(' || m[0] === '%') {
+      const line = m[0] === '%' ? text.slice(at).search(/[\r\n]/) : 0;
+      const end = m[0] === '(' ? endOfWords(text, at) : line < 0 ? text.length : at + line;
+      if (end < 0) return 'unclear';
+      const words = text.slice(at, end);
+      if (holdsObject(words) && OBJECT_STREAM.test(plainNames(words))) return 'unclear';
+      mark.lastIndex = end;
+    } else if (m[0] === '<') {
+      const hex = /<[\da-fA-F\s\0]*>/y;
+      hex.lastIndex = at;
+      if (!hex.test(text)) return 'unclear';
+      mark.lastIndex = hex.lastIndex;
+    } else if (m[0].startsWith('stream')) {
+      if (depth || close < 0 || /[^\s\0]/.test(text.slice(close, at))) return 'unclear';
+      return { dict, close, data: at + m[0].length };
+    } else return 'unclear';
+  }
+  return depth ? 'unclear' : 'end';
+}
+
+/**
+ * How an object stream is packed, from its dictionary. `length` is -1 when the dictionary doesn't give it.
+ * One with anything out of the ordinary in it counts as packed some other way.
+ */
+function objectStream(dict: string): { packing: 'none' | 'deflate' | 'other'; length: number } {
+  const other = { packing: 'other', length: -1 } as const;
+  const entry = /\s*\/(Type|N|First|Length|DL|Extends|Filter|DecodeParms)\s*(\/\w+|\[\s*\/\w+\s*\]|\d+\s+\d+\s+R\b|\d+|null\b|<<[^<>]*>>|\[\s*(?:null|<<[^<>]*>>)\s*\])/y;
+  const inside = dict.slice(2, -2);
+  const has = new Map<string, string>();
+  let at = 0;
+  for (let m = entry.exec(inside); m; m = entry.exec(inside)) {
+    if (has.has(m[1])) return other;
+    has.set(m[1], m[2]);
+    at = entry.lastIndex;
+  }
+  if (inside.slice(at).trim()) return other;
+  const length = /^\d+$/.test(has.get('Length') || '') ? Number(has.get('Length')) : -1;
+  const filter = has.get('Filter');
+  if (!filter) return { packing: 'none', length };
+  const predictor = /\/Predictor\s*(\S*)/.exec(has.get('DecodeParms') || '');
+  const deflate = /^\[?\s*\/(?:FlateDecode|Fl)\s*\]?$/.test(filter) && !/ R$/.test(has.get('DecodeParms') || '') && (!predictor || /^1(?![\d.])/.test(predictor[1]));
+  return deflate ? { packing: 'deflate', length } : other;
 }
 
 /** Unpacked bytes, or null when they are damaged, cut short or over `max`. */
@@ -366,9 +425,10 @@ export const PDF_PROBLEMS = {
 } as const;
 
 /**
- * Why a PDF can't be accepted, or null. Looks at every dictionary outside the content
- * streams and inside object streams for names that run code or carry files, and refuses object
- * streams it can't open.
+ * Why a PDF can't be accepted, or null. Looks at everything outside the streams, and inside object
+ * streams, for names that run code or carry files. What a page draws and what a picture holds can say
+ * anything, so there only a whole object counts. Refuses object streams it can't open and files whose
+ * parts it can't tell apart.
  * PDFs are only ever offered as downloads, never shown in the page.
  */
 export async function pdfProblem(b: Uint8Array): Promise<keyof typeof PDF_PROBLEMS | null> {
@@ -378,19 +438,18 @@ export async function pdfProblem(b: Uint8Array): Promise<keyof typeof PDF_PROBLE
   let inflated = 0;
   let unreadable = false;
   let pos = 0;
-  const start = /(?<!end)stream(\r\n|\n|\r)/g;
   for (;;) {
-    start.lastIndex = pos;
-    const m = start.exec(text);
-    const close = m ? text.indexOf('endstream', m.index + m[0].length) : -1;
-    if (!m || close < 0) {
+    const stream = nextStream(text, pos);
+    const close = typeof stream === 'string' ? -1 : text.indexOf('endstream', stream.data);
+    if (typeof stream === 'string' || close < 0) {
       outside.push(text.slice(pos));
+      if (stream !== 'end') unreadable = true;
       break;
     }
-    const before = text.slice(pos, m.index);
-    outside.push(before);
-    const from = m.index + m[0].length;
-    const packed = objectStream(before);
+    outside.push(text.slice(pos, stream.data));
+    const from = stream.data;
+    const dict = plainNames(text.slice(stream.dict, stream.close));
+    const packed = OBJECT_STREAM.test(dict) ? objectStream(dict) : null;
     let end = close;
     if (packed?.packing === 'deflate') {
       // The length it gives, when that is right. Otherwise up to "endstream", less the line end before it.
@@ -405,11 +464,17 @@ export async function pdfProblem(b: Uint8Array): Promise<keyof typeof PDF_PROBLE
       else unreadable = true;
     } else if (packed?.packing === 'none') activeNames(text.slice(from, close), found);
     else if (packed) unreadable = true;
-    else activeActions(text.slice(from, close), found);
+    else {
+      const data = text.slice(from, close);
+      if (holdsObject(data)) {
+        activeNames(data, found);
+        if (OBJECT_STREAM.test(plainNames(data))) unreadable = true;
+      }
+    }
     pos = end + 'endstream'.length;
   }
   const dictionaries = outside.join('\n');
-  if (/\/Encrypt\b/.test(dictionaries)) return 'encrypted';
+  if (/\/Encrypt\b/.test(plainNames(dictionaries))) return 'encrypted';
   activeNames(dictionaries, found);
   return found.size ? 'active' : unreadable ? 'unreadable' : null;
 }

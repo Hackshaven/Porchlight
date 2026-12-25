@@ -29,7 +29,7 @@ const requireList = args.includes('--require');
 const history = args.includes('--history');
 
 /** `literal` is on for plain words, which can be looked for in a whole file at once. */
-type Matcher = ((line: string) => boolean) & { literal?: boolean };
+type Matcher = ((line: string) => boolean) & { literal?: boolean; letters?: number };
 
 export function parseTerms(text: string): Matcher[] {
   return text
@@ -42,7 +42,7 @@ export function parseTerms(text: string): Matcher[] {
         return (line) => re.test(line);
       }
       const needle = term.toLowerCase();
-      return Object.assign((line: string) => line.toLowerCase().includes(needle), { literal: true });
+      return Object.assign((line: string) => line.toLowerCase().includes(needle), { literal: true, letters: needle.length });
     });
 }
 
@@ -63,18 +63,29 @@ function git(gitArgs: string[], input?: string): Buffer {
 
 const hits: string[] = [];
 
-/** A file's lines. For a binary file, the runs of plain words in it, also when they're stored two bytes a letter. */
+/**
+ * A run of letters this long in a binary file is words. A shorter one is often chance, so in those only plain
+ * terms of SHORT letters or more count: three letters turn up by themselves in most pictures.
+ */
+const WORDS = 8;
+const SHORT = 4;
+
+/** A file's lines. For a binary file, the runs of words in it, accents included, also when they're stored two bytes a letter. */
 function linesOf(bytes: Buffer): string[] {
   if (!bytes.includes(0)) return bytes.toString('utf8').split('\n');
-  return bytes.toString('latin1').replaceAll('\0', '').match(/[\x20-\x7e]{8,}/g) || [];
+  const raw = bytes.toString('latin1');
+  const wide = raw.match(/[\x20-\x7e\xc0-\xff](?:\0[\x20-\x7e\xc0-\xff]){3,}/g) || [];
+  return [...(bytes.toString('utf8').match(/[\x20-\x7e\p{L}\p{M}\p{P}]{4,}/gu) || []), ...wide.map((w) => w.replaceAll('\0', ''))];
 }
 
-function scan(label: string, lines: string[], where = 'line') {
+function scan(label: string, lines: string[], binary = false) {
+  const where = binary ? 'piece of text' : 'line';
   // Most files have none of the terms, so look at the whole text before each line.
   const all = lines.join('\n');
   matchers.forEach((m, n) => {
     if (m.literal && !m(all)) return;
     lines.forEach((line, i) => {
+      if (binary && line.length < WORDS && !(m.letters && m.letters >= SHORT)) return;
       if (m(line)) hits.push(`${label}, ${where} ${i + 1}, matches term #${n + 1}`);
     });
   });
@@ -91,7 +102,7 @@ function scanName(name: string, note = ''): boolean {
 }
 
 function scanFile(name: string, bytes: Buffer, note = '') {
-  scan(`${scanName(name, note) ? 'A file whose name matches' : name}${note}`, linesOf(bytes), bytes.includes(0) ? 'piece of text' : 'line');
+  scan(`${scanName(name, note) ? 'A file whose name matches' : name}${note}`, linesOf(bytes), bytes.includes(0));
 }
 
 const files = git(['ls-files', '-z', '--cached', '--others', '--exclude-standard']).toString('utf8').split('\0').filter(Boolean);

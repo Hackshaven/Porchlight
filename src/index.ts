@@ -11,7 +11,7 @@ import { customPage, explorer, hasForms, notFound, paint, porch, withStaffMenu }
 import { isAccountsPath, staffAccountRoutes } from './account-routes.ts';
 import { accountFor, accountsToTell, everyone, inboxOwners, keptFromManager, roleOf } from './accounts.ts';
 import { canKeepToBoard, deskUser, listedUser, type AccessSettings } from './access.ts';
-import { atPath, mayOpenDesk, openLinks, opens, seesAll, sharedOnly, type DeskUser } from './roles.ts';
+import { atPath, deskPart, mayOpenDesk, openLinks, opens, seesAll, sharedOnly, type DeskUser } from './roles.ts';
 import { signInList } from './signin-list.ts';
 import { FEED_PATH, feedFor } from './feeds.ts';
 import { deskFormRoutes, FORM_PATH, formRoutes, type FormHttp, type Sending } from './form-routes.ts';
@@ -915,9 +915,6 @@ async function asStaff(res: Response, pack: Pack, user: DeskUser, path: string, 
   const html = withStaffMenu(page, staffMenu(pack, user, path, under, await menuFacts(env.DB, pack, user, Boolean(agentAddress(env, pack)))), user.who, lookSwitch(pack, page));
   return new Response(seesAll(user) ? html : openLinks(html, user), res);
 }
-
-/** The part of the desk an address is in, for the log: "board" for /desk/board/minutes/3. Never what comes after it. */
-const deskPart = (path: string) => /^\/desk\/([a-z]{1,20})(?:\/|$)/.exec(path)?.[1] || 'desk';
 
 /** The staff desk. Everything here is closed until a role opens it. */
 async function deskRoutes(request: Request, url: URL, path: string, env: Env, pack: Pack, signedIn: DeskUser, notices: Notices | null, later: Later): Promise<Response> {

@@ -68,8 +68,15 @@ test('--history finds what a later commit or a merge changed, and passes when no
 test('words inside pictures count, and a file name that matches is not shown', () => {
   const dir = repoWith({ 'plan.png': '\0\x01\x02tEXtTitle\0Welcome to Secret Acres\0\x03', 'wide.pdf': [...'Secret Acres map'].join('\0') });
   const r = run(dir, 'Secret Acres');
-  assert.match(r.stderr, /plan\.png, piece of text 1, matches term #1/);
+  assert.match(r.stderr, /plan\.png, piece of text \d, matches term #1/);
   assert.match(r.stderr, /wide\.pdf, piece of text 1, matches term #1/);
+  const short = repoWith({ 'a.png': '\0\x01tEXt\0Oaks\0\x03', 'b.png': '\0\x01Señora Peñas\0', 'c.png': `\0\x01${[...'Peñas'].join('\0')}\0`, 'd.png': '\0\x01xOa\x02' });
+  writeFileSync(join(short, 'c.png'), Buffer.from(`\x01\x02${[...'Peñas'].join('\0')}\0`, 'latin1'));
+  const found = run(short, 'oaks\nPeñas\nxoa').stderr;
+  assert.match(found, /a\.png, piece of text \d, matches term #1/, 'a short word on its own');
+  assert.match(found, /b\.png, piece of text \d, matches term #2/, 'an accent');
+  assert.match(found, /c\.png, piece of text \d, matches term #2/, 'an accent, two bytes a letter');
+  assert.doesNotMatch(found, /d\.png/, 'three letters may be chance');
   const named = run(repoWith({ 'secret-acres.md': 'nothing here' }), 'Secret-Acres');
   assert.equal(named.status, 1);
   assert.match(named.stderr, /The name of a file matches term #1/);
