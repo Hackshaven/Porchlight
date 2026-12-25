@@ -96,9 +96,8 @@ test('the button only works from this site, and only leads back to it', async ()
 });
 
 test('a browser keeps no page in the look someone has left', async () => {
-  assert.match((await open('/faq')).headers.get('vary') || '', /cookie/i);
-  assert.match((await open('/no-such-page')).headers.get('vary') || '', /cookie/i);
-  assert.equal((await open('/faq.md')).headers.get('vary'), null, 'a file is the same for everyone');
+  for (const path of ['/', '/faq', '/paint', '/no-such-page']) assert.equal((await open(path)).headers.get('cache-control'), 'no-store', path);
+  assert.equal((await open('/faq.md')).headers.get('cache-control'), 'public, no-cache', 'a file is the same for everyone');
 });
 
 test('a page with something to type says that switching loads it again', async () => {
@@ -107,7 +106,9 @@ test('a page with something to type says that switching loads it again', async (
   assert.match(typing, /^<details class="lightswitch"><summary>/);
   assert.match(typing, /haven’t sent or saved will be lost/);
   assert.match(layout(built, 'Write to us', '/request', '<form class="stack"></form>'), /<details class="lightswitch">/);
-  assert.doesNotMatch(await (await open('/faq')).text(), /<details class="lightswitch">/);
+  assert.match(lookSwitch(built, '<input id="who" type="text">'), /^<details/);
+  for (const page of ['<input type="search" name="q">', '<input type="hidden" value="1">', '<input type="text" readonly value="https://hoa.example.org">']) assert.match(lookSwitch(built, page), /^<div/, page);
+  assert.doesNotMatch(await (await open('/faq')).text(), /<details class="lightswitch">/, 'a search box is quick to fill in again');
 });
 
 test('a picture can have a version for the dark', async () => {
@@ -127,7 +128,7 @@ test('a picture can have a version for the dark', async () => {
 test('a pack without dark colors stays as it was', async () => {
   const res = await open('/faq', '__Host-look=dark', plain);
   const html = await res.text();
-  assert.equal(res.headers.get('vary'), null);
+  assert.equal(res.headers.get('cache-control'), 'public, no-cache');
   assert.match(html, /<html lang="en">/);
   assert.doesNotMatch(html, /class="lightswitch"|data-look|color-scheme/);
   assert.equal((await press('dark', {}, plain)).status, 405);

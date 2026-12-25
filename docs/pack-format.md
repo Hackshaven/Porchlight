@@ -112,7 +112,7 @@ Two more colors are optional. `header` is the background of the site header and 
 
 The site header, the page headings and the footer look the same in both, because your banner and footer art is drawn for them. Printed pages are always light.
 
-A visitor's choice is kept for a year in a cookie in that browser (`__Host-look`), which holds the word `light` or `dark` and nothing else. Choosing what the device is already set to removes it, and pages follow the device again. The button loads the page again, so on a page with something to type it says that first.
+A visitor's choice is kept for a year in a cookie in that browser (`__Host-look`), which holds the word `light` or `dark` and nothing else. Choosing what the device is already set to removes it, and pages follow the device again. The button loads the page again, so on a page with a form to fill in it says that first. With `dark`, browsers are told not to keep pages (`cache-control: no-store`), so the Back button never shows one in the look someone just left.
 
 ## maintenance.json
 

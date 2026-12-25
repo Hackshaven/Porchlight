@@ -69,8 +69,9 @@ function buttons(words: (to: Look) => string): string {
 
 const named = (to: Look) => `${icon(to === 'dark' ? 'moon' : 'sun', 20)}${to === 'dark' ? 'Dark mode' : 'Light mode'}`;
 
-// Something to type into, which loading the page again would empty.
-const TYPING = /<textarea|class="stack| data-editor="/;
+// Something to fill in, which loading the page again would empty. A search box doesn't count: it is on
+// most pages, and a few words are quick to type again.
+const TYPING = /<textarea|class="stack| data-editor="|<input(?![^>]* readonly)[^>]* type="(?:text|email|tel|number)"/;
 
 /** The switch between light and dark, for the header or a menu. `page` is the page it goes on. */
 export function lookSwitch(pack: Pack, page: string): string {

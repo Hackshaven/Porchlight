@@ -1065,8 +1065,9 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
  */
 export async function handle(request: Request, env: Env = {}, pack: Pack = builtPack, waitUntil?: (work: Promise<unknown>) => void, demoStaff?: DeskUser): Promise<Response> {
   const res = await respond(request, env, packFor(request, pack), waitUntil, demoStaff);
-  // A page a browser kept from before someone chose light or dark is no longer the right one.
-  if (pack.theme.dark && res.headers.get('content-type')?.startsWith('text/html')) res.headers.append('vary', 'cookie');
+  // A page kept from before someone chose light or dark is no longer the right one, and the Back button
+  // shows a kept page without asking, whatever `vary` says.
+  if (pack.theme.dark && res.headers.get('content-type')?.startsWith('text/html')) res.headers.set('cache-control', 'no-store');
   return res;
 }
 
