@@ -57,9 +57,14 @@ export async function fileRoutes(form: FormData | null, path: string, db: Databa
   if (!at) return null;
   const file = await findBoardFile(db, at, fileId);
   // A request that was sent to only the board stays hidden from a role that leaves those out, and so do its files.
-  const hidden = at.record === 'records' && !(await getRecords(db, Number(at.id), Boolean(ctx.user && sharedOnly(ctx.user))));
-  if (!form) return file && !hidden ? http.sendFile(file.stored, file, file.name) : http.notFound();
-  if (hidden) return http.notFound();
+  const hidden = async () => at.record === 'records' && !(await getRecords(db, Number(at.id), Boolean(ctx.user && sharedOnly(ctx.user))));
+  if (await hidden()) return http.notFound();
+  if (!form) {
+    if (!file) return http.notFound();
+    const sent = await http.sendFile(file.stored, file, file.name);
+    // Asked again: the board may have kept its request to itself while the file was fetched.
+    return (await hidden()) ? http.notFound() : sent;
+  }
   const step = String(form.get('form-action') || '');
   if (step === 'rename') await renameBoardFile(db, at, fileId, String(form.get('name') || ''), ctx.staff, now);
   else if (step === 'remove') {

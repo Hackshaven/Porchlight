@@ -251,7 +251,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     }
     const { values, problems } = formValues(pack, kind, field, l);
     if (problems.length) return http.page(newItemPage(pack, ctx, kind, l, [...problems, ...checkValues(kind, values, true), ...chooseAgain(http, form!)], values), 422);
-    const result = await saveWithFiles(db, http, form!, kind, null, staff, now, () => addItem(db, kind, values, staff, now));
+    const result = await saveWithFiles(db, http, form!, kind, null, staff, now, (files) => addItem(db, kind, values, staff, now, files));
     if (result.id) return http.redirect(`/desk/board/${kind === 'project' ? 'projects' : 'calendar'}/${encodeURIComponent(result.id)}?saved=1`);
     return http.page(newItemPage(pack, ctx, kind, l, result.problems, values), result.status);
   }
@@ -327,8 +327,8 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
         problems = [...(stale ? [STALE_EDIT] : []), ...read.problems, ...chooseAgain(http, form!)];
         status = stale ? 409 : 422;
       } else {
-        const saved = await saveWithFiles(db, http, form!, kind, id, staff, now, async () => {
-          const wrong = await updateItem(db, kind, id, values, staff, now, seen === null ? undefined : String(seen));
+        const saved = await saveWithFiles(db, http, form!, kind, id, staff, now, async (files) => {
+          const wrong = await updateItem(db, kind, id, values, staff, now, seen === null ? undefined : String(seen), files);
           return wrong.length ? { problems: wrong } : { id };
         });
         if (saved.id) return http.redirect(`${here}?saved=1`);

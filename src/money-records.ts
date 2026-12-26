@@ -8,6 +8,7 @@ import { isDay } from './clocks.ts';
 import { readAmount } from './contracts.ts';
 import { dayLabel, money } from './findings.ts';
 import { stamp } from './signin.ts';
+import type { Along } from './board-files.ts';
 
 export type MoneyKind = 'fund' | 'work' | 'cover' | 'account';
 
@@ -262,7 +263,7 @@ export async function getMoney<K extends MoneyKind>(db: Database, kind: K, id: n
 }
 
 /** Adds a row. `fixed` holds the columns the form doesn't ask for: the fund a piece of work is for, or an account's number. */
-export async function addMoney(db: Database, kind: MoneyKind, row: MoneyColumns, actor: string, now = new Date(), fixed: { fund_id?: number; code?: string } = {}): Promise<number> {
+export async function addMoney(db: Database, kind: MoneyKind, row: MoneyColumns, actor: string, now = new Date(), fixed: { fund_id?: number; code?: string } = {}, files?: Along): Promise<number> {
   const at = stamp(now);
   const all: MoneyColumns = { ...fixed, ...row, created_at: at, created_by: actor, updated_at: at, updated_by: actor };
   const names = Object.keys(all);
@@ -270,25 +271,30 @@ export async function addMoney(db: Database, kind: MoneyKind, row: MoneyColumns,
     db.prepare(`INSERT INTO ${TABLES[kind]} (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')}) RETURNING id`).bind(...Object.values(all)),
     // IDs only go up, so the newest row is the one just added.
     db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what) SELECT ?, MAX(id), ?, ?, 'added' FROM ${TABLES[kind]}`).bind(kind, at, actor),
+    ...(files ? [files.keep({ sql: `SELECT CAST(MAX(id) AS TEXT) FROM ${TABLES[kind]}`, values: [] }), files.told] : []),
   ]);
   return made.results[0].id;
 }
 
 /** Saves over `was`, and records each changed field. False when someone else saved it since, and then nothing is. */
-export async function updateMoney<K extends MoneyKind>(db: Database, kind: K, was: MoneyRows[K], row: MoneyColumns, actor: string, now = new Date()): Promise<boolean> {
+export async function updateMoney<K extends MoneyKind>(db: Database, kind: K, was: MoneyRows[K], row: MoneyColumns, actor: string, now = new Date(), files?: Along): Promise<boolean> {
   const [old, next] = [moneyValues(kind, was), moneyValues(kind, row as Partial<MoneyRows[K]>)];
   const changed = MONEY_FIELDS[kind].filter((f) => old[f.key] !== next[f.key]);
-  if (!changed.length) return true;
+  if (!changed.length && !files) return true;
   const at = stamp(now);
   const names = Object.keys(row);
+  const found = [was.id, was.revision];
   const done = await db.batch<{ id: number }>([
-    // The history goes first, while the old revision still matches.
+    // The files and the history go first, while the old revision still matches.
+    ...(files ? [files.keep({ sql: `SELECT CAST(id AS TEXT) FROM ${TABLES[kind]} WHERE id = ? AND revision = ?`, values: found }), files.told] : []),
     ...changed.map((f) =>
       db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what, field, old, new)
           SELECT ?, id, ?, ?, 'changed', ?, ?, ? FROM ${TABLES[kind]} WHERE id = ? AND revision = ?`)
-        .bind(kind, at, actor, f.key, shown(f, old[f.key]), shown(f, next[f.key]), was.id, was.revision)),
-    db.prepare(`UPDATE ${TABLES[kind]} SET ${names.map((c) => `${c} = ?`).join(', ')}, revision = revision + 1, updated_at = ?, updated_by = ? WHERE id = ? AND revision = ? RETURNING id`)
-      .bind(...names.map((c) => row[c]), at, actor, was.id, was.revision),
+        .bind(kind, at, actor, f.key, shown(f, old[f.key]), shown(f, next[f.key]), ...found)),
+    changed.length
+      ? db.prepare(`UPDATE ${TABLES[kind]} SET ${names.map((c) => `${c} = ?`).join(', ')}, revision = revision + 1, updated_at = ?, updated_by = ? WHERE id = ? AND revision = ? RETURNING id`)
+        .bind(...names.map((c) => row[c]), at, actor, ...found)
+      : db.prepare(`SELECT id FROM ${TABLES[kind]} WHERE id = ? AND revision = ?`).bind(...found),
   ]);
   return done[done.length - 1].results.length > 0;
 }

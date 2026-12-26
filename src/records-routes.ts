@@ -82,13 +82,13 @@ async function itemRoutes(form: FormData | null, url: URL, db: Database, pack: P
   const back = () => http.redirect(`${yearHref(year)}?saved=${id}#${itemAnchor(id)}`);
   if (form.get('form-action') === 'same') {
     // Someone may have filled it in since the list was opened. Theirs stands.
-    if (canCarry(item) && (await saveItem(db, year, id, null, carried(item), ctx.staff, now)) && item.before) await carryFiles(db, { record: DISCLOSURE, id: last }, { record: DISCLOSURE, id: own }, ctx.staff, now);
+    if (canCarry(item)) await saveItem(db, year, id, null, carried(item), ctx.staff, now, item.before ? await carryFiles(db, { record: DISCLOSURE, id: last }, ctx.staff, now) : undefined);
     return back();
   }
   const { values, problems } = readItem((key) => form.get(key));
   if (String(form.get('form-seen')) !== String(item.row?.revision || 0)) return show([STALE_EDIT, ...problems, ...chooseAgain(http, form)], values, 409);
   if (problems.length) return show([...problems, ...chooseAgain(http, form)], values, 422);
-  const saved = await saveWithFiles(db, http, form, DISCLOSURE, own, ctx.staff, now, async () => ((await saveItem(db, year, id, item.row, values, ctx.staff, now)) ? { id: own } : { problems: [STALE_EDIT] }));
+  const saved = await saveWithFiles(db, http, form, DISCLOSURE, own, ctx.staff, now, async (files) => ((await saveItem(db, year, id, item.row, values, ctx.staff, now, files)) ? { id: own } : { problems: [STALE_EDIT] }));
   if (!saved.id) return show(saved.problems, values, saved.status);
   if (form.get('then') !== 'next') return back();
   // The next one that nobody has looked at, starting over at the top after the last. With none left, back to the list.
@@ -140,15 +140,15 @@ async function requestRoutes(form: FormData | null, url: URL, path: string, db: 
     const already = async (r: RecordsRow) => {
       const [kept, typed] = [recordsValues(r), row ? recordsValues({ ...r, ...row }) : values];
       if (!RECORDS_FIELDS.every(([key]) => kept[key] === typed[key])) return show(r.id, [STALE_EDIT, ...problems, ...chooseAgain(http, form)], values, 409);
-      const saved = await saveWithFiles(db, http, form, 'records', String(r.id), ctx.staff, now, async () => ({ id: String(r.id) }));
+      const saved = await saveWithFiles(db, http, form, 'records', String(r.id), ctx.staff, now, async (files) => ((await updateRecords(db, pack, r, r, ctx.staff, now, shared, files)) ? { id: String(r.id) } : { problems: [STALE_EDIT] }));
       return saved.id ? http.redirect(requestHref(r.id)) : show(r.id, saved.problems, values, saved.status);
     };
     if (known) return already(known);
     if (!row) return http.page(newRequestPage(pack, ctx, values, sent, [...problems, ...chooseAgain(http, form)]), 422);
     let tried = false;
-    const saved = await saveWithFiles(db, http, form, 'records', null, ctx.staff, now, async () => {
+    const saved = await saveWithFiles(db, http, form, 'records', null, ctx.staff, now, async (files) => {
       tried = true;
-      const id = await addRecords(db, row, sent?.id || null, ctx.staff, now, shared);
+      const id = await addRecords(db, row, sent?.id || null, ctx.staff, now, shared, files);
       return id ? { id: String(id) } : {};
     });
     if (saved.id) return http.redirect(`${requestHref(Number(saved.id))}?saved=1`);
@@ -173,7 +173,7 @@ async function requestRoutes(form: FormData | null, url: URL, path: string, db: 
   if (String(form.get('form-seen')) !== String(row.revision)) return show(row.id, [STALE_EDIT, ...problems, ...chooseAgain(http, form)], values, 409);
   if (!next) return show(row.id, [...problems, ...chooseAgain(http, form)], values, 422, row);
   const own = String(row.id);
-  const saved = await saveWithFiles(db, http, form, 'records', own, ctx.staff, now, async () => ((await updateRecords(db, pack, row, next, ctx.staff, now, shared)) ? { id: own } : { problems: [STALE_EDIT] }));
+  const saved = await saveWithFiles(db, http, form, 'records', own, ctx.staff, now, async (files) => ((await updateRecords(db, pack, row, next, ctx.staff, now, shared, files)) ? { id: own } : { problems: [STALE_EDIT] }));
   if (!saved.id) return show(row.id, saved.problems, values, saved.status, saved.status === 409 ? undefined : row);
   return http.redirect(`${requestHref(row.id)}?saved=1`);
 }

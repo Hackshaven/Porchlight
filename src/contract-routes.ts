@@ -32,7 +32,7 @@ export async function contractRoutes(form: FormData | null, url: URL, path: stri
     if (form) {
       const { values, row, problems } = readContract((key) => form.get(key));
       if (!row) return http.page(newContractPage(pack, ctx, values, names, [...problems, ...chooseAgain(http, form)]), 422);
-      const saved = await saveWithFiles(db, http, form, 'contract', null, ctx.staff, now, async () => ({ id: String(await addContract(db, row, ctx.staff, now)) }));
+      const saved = await saveWithFiles(db, http, form, 'contract', null, ctx.staff, now, async (files) => ({ id: String(await addContract(db, row, ctx.staff, now, files)) }));
       return saved.id ? http.redirect(`${contractHref(Number(saved.id))}?saved=1`) : http.page(newContractPage(pack, ctx, values, names, saved.problems), saved.status);
     }
     const before = live.find((c) => String(c.id) === url.searchParams.get('after'));
@@ -66,6 +66,6 @@ export async function contractRoutes(form: FormData | null, url: URL, path: stri
   if (String(form.get('form-seen')) !== String(contract.revision)) return show({ problems: [STALE_EDIT, ...problems, ...chooseAgain(http, form)], values }, 409);
   if (!row) return show({ problems: [...problems, ...chooseAgain(http, form)], values }, 422);
   const own = String(contract.id);
-  const saved = await saveWithFiles(db, http, form, 'contract', own, ctx.staff, now, async () => ((await updateContract(db, contract, row, ctx.staff, now)) ? { id: own } : { problems: [STALE_EDIT] }));
+  const saved = await saveWithFiles(db, http, form, 'contract', own, ctx.staff, now, async (files) => ((await updateContract(db, contract, row, ctx.staff, now, files)) ? { id: own } : { problems: [STALE_EDIT] }));
   return saved.id ? http.redirect(`${contractHref(contract.id)}?saved=1`) : show({ problems: saved.problems, values }, saved.status);
 }

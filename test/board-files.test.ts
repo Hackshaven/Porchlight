@@ -7,6 +7,7 @@ import { boardFiles, documentsText, FILES_BOX, FILES_PER_RECORD } from '../src/b
 import { takesFiles } from '../src/board-file-routes.ts';
 import { recentChanges, STALE_EDIT, type ChangeKind } from '../src/board.ts';
 import { today } from '../src/clocks.ts';
+import type { Database } from '../src/db.ts';
 import { parseCsv } from '../src/csv.ts';
 import { DISCLOSURE, disclosureList, saveItem, workingYear } from '../src/disclosures.ts';
 import { FILE_LIMITS, type FileStore } from '../src/files.ts';
@@ -171,6 +172,76 @@ test('a form that someone else got ahead of leaves no files behind', async () =>
   assert.deepEqual(await names(env, DISCLOSURE, `${year}/${NEXT}`), []);
 });
 
+/** The site, with something that happens while a form's first file is going up. */
+function during(env: FileEnv, what: () => Promise<unknown>): Env {
+  let done = false;
+  return { ...env, FILES: { ...env.FILES, put: async (...args: Parameters<FileStore['put']>) => {
+    await env.FILES.put(...args);
+    if (!done) await ((done = true), what());
+  } } } as Env;
+}
+
+const TABLES: Partial<Record<ChangeKind, string>> = { project: 'board_items', contract: 'board_contracts', cover: 'money_cover', fund: 'money_funds', work: 'money_work', records: 'records_requests', account: 'money_accounts', [DISCLOSURE]: 'disclosure_items' };
+const count = async (env: Env, table: string) => (await env.DB!.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())!.n;
+
+test('a form that only adds a file is checked against later changes too, and changes nothing else', async () => {
+  const env = envWithFiles();
+  await addMoney(env.DB!, 'account', readMoney('account', () => '').row!, staff, new Date(), { code: '1100' });
+  for (const { record, add, page: own, fields } of PLACES) {
+    const made = await send(env, add || own!, { ...save, ...fields, 'form-seen': record === 'account' ? '1' : '0' });
+    const page = own || made.headers.get('location')!.replace(/\?.*/, '');
+    const same = async () => ({ ...save, ...fields, 'form-seen': seenIn(await html(env, page)) });
+    const lines = await count(env, 'board_changes');
+    const bump = `UPDATE ${TABLES[record]} SET ${record === 'project' ? "updated_at = '2030-01-01T00:00:00Z'" : 'revision = revision + 1'}`;
+    const late = await send(during(env, () => env.DB!.prepare(bump).run()), page, await same(), [doc('late.pdf')]);
+    assert.equal(late.status, 409, page);
+    assert.equal(await count(env, 'board_files'), 0, page);
+    assert.equal(env.FILES.items.size, 0, `${page}: the copy is taken back`);
+    assert.equal(await count(env, 'board_changes'), lines, page);
+
+    const seen = await same();
+    assert.equal((await send(env, page, seen, [doc('fine.pdf')])).status, 303, page);
+    assert.equal(await count(env, 'board_changes'), lines + 1, `${page}: only the file's line`);
+    assert.equal(seenIn(await html(env, page)), seen['form-seen'], `${page}: a form someone else has open still saves`);
+    env.FILES.items.clear();
+    await env.DB!.prepare('DELETE FROM board_files').run();
+  }
+});
+
+test('a record and its files are saved together or not at all', async () => {
+  const env = envWithFiles();
+  const db = env.DB as ReturnType<typeof testDatabase>;
+  await addMoney(db, 'fund', readMoney('fund', (k) => (k === 'name' ? 'Grounds' : '')).row!, staff);
+  await addMoney(db, 'account', readMoney('account', () => '').row!, staff, new Date(), { code: '1100' });
+  db.exec("CREATE TRIGGER down BEFORE INSERT ON board_files BEGIN SELECT RAISE(ABORT, 'the database is down'); END");
+  for (const { record, add, page, fields } of PLACES) {
+    const [rows, lines] = [await count(env, TABLES[record]!), await count(env, 'board_changes')];
+    await assert.rejects(send(env, add || page!, { ...save, ...fields, 'form-seen': record === 'account' ? '1' : '0' }, [doc('one.pdf')]), /is down/, record);
+    assert.equal(await count(env, TABLES[record]!), rows, `${record}: pressing Save again can't make a second one`);
+    assert.equal(await count(env, 'board_changes'), lines, record);
+    assert.equal(env.FILES.items.size, 0, record);
+  }
+  db.exec('DROP TRIGGER down');
+
+  // Last year's files too: the button works again once the database does.
+  const [last, now] = [`${RECORDS}/${year - 1}/${ITEM}`, `${RECORDS}/${year}/${ITEM}`];
+  await send(env, last, { ...save, 'form-seen': '0', state: 'ready' }, [doc('Bylaws.pdf')]);
+  db.exec("CREATE TRIGGER down BEFORE INSERT ON board_files BEGIN SELECT RAISE(ABORT, 'the database is down'); END");
+  await assert.rejects(press(env, now, { 'form-action': 'same' }), /is down/);
+  db.exec('DROP TRIGGER down');
+  assert.match(await html(env, `${RECORDS}/${year}`), /value="same"/);
+  await press(env, now, { 'form-action': 'same' });
+  assert.deepEqual(await names(env, DISCLOSURE, `${year}/${ITEM}`), ['Bylaws']);
+});
+
+test("a stored copy stays when the database saved it and its answer got lost", async () => {
+  const env = envWithFiles();
+  const lost: Database = { ...env.DB!, batch: async (statements) => { await env.DB!.batch(statements); throw new Error('the connection dropped'); } };
+  await assert.rejects(send({ ...env, DB: lost } as Env, `${BOARD}/contracts/new`, { ...save, service: 'Snow', vendor: 'Example Plowing', paper: 'none' }, [doc('Signed.pdf')]), /dropped/);
+  assert.deepEqual(await names(env, 'contract', '1'), ['Signed']);
+  assert.equal(env.FILES.items.size, 1);
+});
+
 test('when files cannot be stored, nothing is saved and the page says so', async () => {
   const env = envWithFiles();
   let puts = 0;
@@ -196,6 +267,18 @@ test('the same file is kept once, and a record holds a limited number', async ()
   assert.equal(over.status, 422);
   assert.match(await over.text(), new RegExp(`up to ${FILES_PER_RECORD} files, and has 7`));
   assert.equal(env.FILES.items.size, 7);
+
+  // Two forms that each fit, and don't together: the later one saves nothing.
+  const three = (from: string) => six(from).slice(0, 3);
+  const both = await send(during(env, () => add(three('c'))), page, { ...save, 'form-seen': seenIn(await html(env, page)), state: 'ready' }, three('d'));
+  assert.equal(both.status, 422);
+  assert.match(await both.text(), new RegExp(`up to ${FILES_PER_RECORD} files, and has 10`));
+  assert.equal(env.FILES.items.size, 10);
+  // One that is already here takes no space, even when the record is full.
+  assert.equal((await add([doc('again.pdf', 'same'), doc('e1.pdf'), doc('e2.pdf')])).status, 303);
+  assert.equal((await add([doc('again.pdf', 'same')])).status, 303);
+  assert.equal((await names(env, DISCLOSURE, `${year}/${NEXT}`)).length, FILES_PER_RECORD);
+  assert.equal(env.FILES.items.size, FILES_PER_RECORD);
 });
 
 test('files too big to read say so on a page of their own', async () => {
@@ -288,6 +371,14 @@ test('files with a request the board keeps to itself stay hidden with it', async
   assert.equal((await get(env, at, shared)).status, 404);
   assert.equal((await press(env, at, { 'form-action': 'remove' }, shared)).status, 404);
   assert.equal(env.FILES.items.size, 1);
+  // The board keeps it to itself while someone's download is starting.
+  await env.DB!.prepare('UPDATE requests SET board_only = NULL WHERE id = ?').bind(id).run();
+  assert.equal((await get(env, at, shared)).status, 200);
+  const slow = { ...env, FILES: { ...env.FILES, get: async (...args: Parameters<FileStore['get']>) => {
+    await env.DB!.prepare("UPDATE requests SET board_only = 'board' WHERE id = ?").bind(id).run();
+    return env.FILES.get(...args);
+  } } } as Env;
+  assert.equal((await get(slow, at, shared)).status, 404);
   // The same form again, now with one more file, adds the file to what is there.
   await send(env, `${RECORDS}/requests/new?from=${id}`, { ...save, what: 'Invoices', outcome: 'given', answered_on: day, gave: 'Copies' }, [doc('More.pdf')]);
   assert.deepEqual(await names(env, 'records', page.split('/').pop()!), ['Invoices', 'More']);

@@ -11,7 +11,7 @@ import { toCsv } from './csv.ts';
 import { dayLabel, listWords, money } from './findings.ts';
 import { timeZoneOf } from './requests.ts';
 import { stamp } from './signin.ts';
-import { documentsText, type BoardFile } from './board-files.ts';
+import { documentsText, type Along, type BoardFile } from './board-files.ts';
 
 export type Outcome = 'open' | 'given' | 'partly' | 'withheld' | 'nothing' | 'withdrawn';
 export type Came = 'site' | 'email' | 'letter' | 'certified' | 'hand';
@@ -163,35 +163,40 @@ const COLUMNS = ['asked_on', 'due_on', 'who', 'what', 'came', 'outcome', 'answer
 const stillRecords = (sharedOnly: boolean) => `EXISTS (SELECT 1 FROM requests q WHERE q.kind = 'records' AND q.spam_at IS NULL${sharedOnly ? ' AND q.board_only IS NULL' : ''} AND q.id =`;
 
 /** Writes one down. For one sent on the site, null when someone else already did, when it isn't a records request any more, or, with `sharedOnly`, when only the board sees it now. */
-export async function addRecords(db: Database, row: Columns, requestId: string | null, actor: string, now = new Date(), sharedOnly = false): Promise<number | null> {
+export async function addRecords(db: Database, row: Columns, requestId: string | null, actor: string, now = new Date(), sharedOnly = false, files?: Along): Promise<number | null> {
   const at = stamp(now);
+  // The newest row is the one just added, and it has no history yet. When nothing was added, the newest one does.
+  const added = `FROM records_requests r WHERE r.id = (SELECT MAX(id) FROM records_requests)
+          AND NOT EXISTS (SELECT 1 FROM board_changes c WHERE c.kind = 'records' AND c.item_id = CAST(r.id AS TEXT))`;
   const [made] = await db.batch<{ id: number }>([
     db.prepare(`INSERT INTO records_requests (request_id, ${COLUMNS.join(', ')}, created_at, created_by, updated_at, updated_by) SELECT ?, ${COLUMNS.map(() => '?').join(', ')}, ?, ?, ?, ? WHERE ? IS NULL OR ${stillRecords(sharedOnly)} ?) ON CONFLICT DO NOTHING RETURNING id`)
       .bind(requestId, ...COLUMNS.map((c) => row[c]), at, actor, at, actor, requestId, requestId),
-    // The newest row is the one just added, and it has no history yet. When nothing was added, the newest one does.
-    db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what)
-        SELECT 'records', r.id, ?, ?, 'added' FROM records_requests r WHERE r.id = (SELECT MAX(id) FROM records_requests)
-          AND NOT EXISTS (SELECT 1 FROM board_changes c WHERE c.kind = 'records' AND c.item_id = CAST(r.id AS TEXT))`)
-      .bind(at, actor),
+    ...(files ? [files.keep({ sql: `SELECT CAST(r.id AS TEXT) ${added}`, values: [] })] : []),
+    db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what) SELECT 'records', r.id, ?, ?, 'added' ${added}`).bind(at, actor),
+    ...(files ? [files.told] : []),
   ]);
   return made.results[0]?.id ?? null;
 }
 
 /** Saves over `was`, and records each changed field. False when someone else saved it since, or this person can't see it any more, and then nothing is. */
-export async function updateRecords(db: Database, pack: Pack, was: RecordsRow, row: Columns, actor: string, now = new Date(), sharedOnly = false): Promise<boolean> {
+export async function updateRecords(db: Database, pack: Pack, was: RecordsRow, row: Columns, actor: string, now = new Date(), sharedOnly = false, files?: Along): Promise<boolean> {
   const [old, next] = [recordsValues(was), recordsValues({ ...was, ...row })];
   const changed = RECORDS_FIELDS.map(([key]) => key).filter((key) => old[key] !== next[key]);
-  if (!changed.length) return true;
+  if (!changed.length && !files) return true;
   const at = stamp(now);
+  const found = [was.id, was.revision];
   const same = `WHERE id = ? AND revision = ?${sharedOnly ? LOG_NOT_KEPT : ''}`;
   const done = await db.batch<{ id: number }>([
-    // The history goes first, while the old revision still matches.
+    // The files and the history go first, while the old revision still matches.
+    ...(files ? [files.keep({ sql: `SELECT CAST(id AS TEXT) FROM records_requests ${same}`, values: found }), files.told] : []),
     ...changed.map((key) =>
       db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what, field, old, new)
           SELECT 'records', id, ?, ?, 'changed', ?, ?, ? FROM records_requests ${same}`)
-        .bind(at, actor, key, shownRecords(pack, key, old[key]) || null, shownRecords(pack, key, next[key]) || null, was.id, was.revision)),
-    db.prepare(`UPDATE records_requests SET ${COLUMNS.map((c) => `${c} = ?`).join(', ')}, revision = revision + 1, updated_at = ?, updated_by = ? ${same} RETURNING id`)
-      .bind(...COLUMNS.map((c) => row[c]), at, actor, was.id, was.revision),
+        .bind(at, actor, key, shownRecords(pack, key, old[key]) || null, shownRecords(pack, key, next[key]) || null, ...found)),
+    changed.length
+      ? db.prepare(`UPDATE records_requests SET ${COLUMNS.map((c) => `${c} = ?`).join(', ')}, revision = revision + 1, updated_at = ?, updated_by = ? ${same} RETURNING id`)
+        .bind(...COLUMNS.map((c) => row[c]), at, actor, ...found)
+      : db.prepare(`SELECT id FROM records_requests ${same}`).bind(...found),
   ]);
   return done[done.length - 1].results.length > 0;
 }

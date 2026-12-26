@@ -5,7 +5,7 @@
 // under the address of the page it's on, so a role that can't open the page can't open the file.
 // Nothing here renders HTML. See docs/board.md#files.
 
-import type { Database } from './db.ts';
+import type { Database, Statement } from './db.ts';
 import { FILE_CHANGE, STALE_EDIT, type ChangeKind } from './board.ts';
 import { chosenFiles, FILE_ID, prepareFiles, type FileKind, type FileStore } from './files.ts';
 import { errorCode } from './notices.ts';
@@ -32,6 +32,7 @@ export interface BoardFile {
   kind: FileKind;
   content_type: string;
   bytes: number;
+  sha256: string;
   /** Its key in the bucket. */
   stored: string;
   created_at: string;
@@ -45,7 +46,7 @@ export interface FileSite {
   log(data: Record<string, unknown>): void;
 }
 
-const SHOWN = 'id, record_id, name, kind, content_type, bytes, stored, created_at, created_by';
+const SHOWN = 'id, record_id, name, kind, content_type, bytes, sha256, stored, created_at, created_by';
 
 /** The files of these records that haven't been removed, oldest first. */
 export async function boardFiles(db: Database, record: ChangeKind, ids: string[]): Promise<BoardFile[]> {
@@ -78,6 +79,60 @@ const CHOOSE_AGAIN = 'Choose the files again too. Browsers let go of them when a
 /** What to add to a form's other problems when it had files, since the browser won't send them again by itself. */
 export const chooseAgain = (site: FileSite, form: FormData): string[] => (site.files && chosenFiles(form, FILES_BOX).length ? [CHOOSE_AGAIN] : []);
 
+/** Files that are stored and wait to be listed with a record. `from` is the listed file that one shares its copy with. */
+interface NewRow {
+  id: string;
+  name: string;
+  kind: FileKind;
+  type: string;
+  bytes: number;
+  sha256: string;
+  stored: string;
+  from?: string;
+}
+
+/**
+ * A form's files, for the function that saves its record. It puts these two in the same batch as its own
+ * statements, so the record, its files and its history are saved together or not at all.
+ */
+export interface Along {
+  /**
+   * Lists the files with the record that `at` finds. `at` is a query for that record's id, as text. It finds
+   * nothing when someone else saved the record since, and then no file is listed.
+   */
+  keep(at: { sql: string; values: unknown[] }): Statement;
+  /** A line in the history for each file that was listed. It goes after `keep`. */
+  told: Statement;
+}
+
+function along(db: Database, record: ChangeKind, rows: NewRow[], actor: string, now: Date): Along {
+  const [when, list] = [stamp(now), JSON.stringify(rows)];
+  return {
+    // Two forms can add files at once. Where that makes too many the name comes out empty, which the table refuses, and nothing in the batch is saved.
+    keep: (at) =>
+      db.prepare(`WITH at (id) AS (${at.sql}),
+          held AS (SELECT f.sha256 FROM board_files f JOIN at ON at.id = f.record_id WHERE f.record = ? AND f.removed_at IS NULL)
+        INSERT INTO board_files (id, record, record_id, name, kind, content_type, bytes, sha256, stored, created_at, created_by)
+        SELECT j.value ->> 'id', ?, at.id,
+          CASE WHEN (SELECT COUNT(*) FROM (SELECT sha256 FROM held UNION SELECT value ->> 'sha256' FROM json_each(?))) <= ${FILES_PER_RECORD} THEN j.value ->> 'name' END,
+          j.value ->> 'kind', j.value ->> 'type', j.value ->> 'bytes', j.value ->> 'sha256', j.value ->> 'stored', ?, ?
+        FROM at, json_each(?) j
+        WHERE j.value ->> 'sha256' NOT IN (SELECT sha256 FROM held)
+          AND (j.value ->> 'from' IS NULL OR EXISTS (SELECT 1 FROM board_files f WHERE f.id = j.value ->> 'from' AND f.removed_at IS NULL))
+        ORDER BY j.key`)
+        .bind(...at.values, record, record, list, when, actor, list),
+    told: db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what, field, new)
+        SELECT record, record_id, ?, ?, 'changed', '${FILE_CHANGE}', name FROM board_files WHERE id IN (SELECT value ->> 'id' FROM json_each(?)) ORDER BY rowid`)
+      .bind(when, actor, list),
+  };
+}
+
+/** Last year's files, to list with this year's record too, such as the bylaws. Both share the stored copy. One that is removed meanwhile stays behind. */
+export async function carryFiles(db: Database, from: FiledWith, actor: string, now = new Date()): Promise<Along | undefined> {
+  const files = await boardFiles(db, from.record, [from.id]);
+  return files.length ? along(db, from.record, files.map((f) => ({ id: newId(), name: f.name, kind: f.kind, type: f.content_type, bytes: f.bytes, sha256: f.sha256, stored: f.stored, from: f.id })), actor, now) : undefined;
+}
+
 export interface Saved {
   /** The record's id. Missing when nothing was saved. */
   id?: string;
@@ -89,9 +144,10 @@ export interface Saved {
 /**
  * Saves a record with `save`, and the files its form brought. The files are checked and stored first, so
  * a bad one stops the save, and a save that didn't happen leaves no files behind. `id` is the record's,
- * or null for a new one. `save` gives back the id once it has saved, or the problems.
+ * or null for a new one. `save` saves the record and what it's given along with it, and gives back the
+ * id once it has, or the problems.
  */
-export async function saveWithFiles(db: Database, site: FileSite, form: FormData, record: ChangeKind, id: string | null, actor: string, now: Date, save: () => Promise<{ id?: string; problems?: string[] }>): Promise<Saved> {
+export async function saveWithFiles(db: Database, site: FileSite, form: FormData, record: ChangeKind, id: string | null, actor: string, now: Date, save: (files?: Along) => Promise<{ id?: string; problems?: string[] }>): Promise<Saved> {
   const statusOf = (problems: string[]) => (problems.includes(STALE_EDIT) ? 409 : 422);
   const store = site.files;
   const chosen = store ? chosenFiles(form, FILES_BOX) : [];
@@ -103,17 +159,21 @@ export async function saveWithFiles(db: Database, site: FileSite, form: FormData
     site.log({ event: 'files', step: status === 503 ? 'save-failed' : 'refused', about: record, count: chosen.length });
     return { problems: [...problems, CHOOSE_AGAIN], status };
   };
-  const held = id === null ? 0 : (await boardFiles(db, record, [id])).length;
-  if (held + chosen.length > FILES_PER_RECORD) return refused([`This can hold up to ${FILES_PER_RECORD} files${held ? `, and has ${held}. Remove some first` : ''}.`]);
   const { files, problems } = await prepareFiles(chosen);
   if (problems.length) return refused(problems);
+  // The same file chosen twice is one file, and one that is already here isn't added again.
+  const heldNow = async () => new Set(id === null ? [] : (await boardFiles(db, record, [id])).map((f) => f.sha256));
+  const tooMany = (held: Set<string>): string[] =>
+    new Set([...held, ...files.map((f) => f.sha256)]).size > FILES_PER_RECORD ? [`This can hold up to ${FILES_PER_RECORD} files${held.size ? `, and has ${held.size}. Remove some first` : ''}.`] : [];
+  const held = await heldNow();
+  const over = tooMany(held);
+  if (over.length) return refused(over);
 
-  const rows: Array<{ id: string; name: string; kind: FileKind; type: string; bytes: number; sha256: string; stored: string }> = [];
-  const forget = (some: typeof rows) => Promise.all(some.map((r) => store.delete(r.stored).catch(() => {})));
+  const rows: NewRow[] = [];
+  const forget = (some: NewRow[]) => Promise.all(some.map((r) => store.delete(r.stored).catch(() => {})));
   try {
     for (const [i, f] of files.entries()) {
-      // The same file chosen twice is one file.
-      if (rows.some((r) => r.sha256 === f.sha256)) continue;
+      if (held.has(f.sha256) || rows.some((r) => r.sha256 === f.sha256)) continue;
       const row = { id: newId(), name: tidyName(chosen[i].name || '', f.kind), kind: f.kind, type: f.contentType, bytes: f.bytes.length, sha256: f.sha256, stored: '' };
       row.stored = `board/${row.id}`;
       await store.put(row.stored, f.bytes, { httpMetadata: { contentType: f.contentType } });
@@ -125,53 +185,32 @@ export async function saveWithFiles(db: Database, site: FileSite, form: FormData
     return refused(["The files couldn't be saved just now, so nothing was. Try again in a minute."], 503);
   }
 
-  let kept: Set<string>;
+  // The database's answer can get lost after it has saved. So a copy goes only when its file surely isn't listed.
+  const tidyUp = async (): Promise<number> => {
+    if (!rows.length) return 0;
+    const listed = await listedIds(db, rows).catch(() => null);
+    if (listed) await forget(rows.filter((r) => !listed.has(r.id)));
+    return listed ? listed.size : rows.length;
+  };
   let saved: { id?: string; problems?: string[] };
   try {
-    saved = await save();
-    kept = saved.id === undefined ? new Set() : await addRows(db, { record, id: saved.id }, rows, actor, now);
+    saved = await save(rows.length ? along(db, record, rows, actor, now) : undefined);
   } catch (err) {
-    await forget(rows);
+    const listed = await tidyUp();
+    // Another form filled the space while these were going up.
+    const full = listed ? [] : tooMany(await heldNow());
+    if (full.length) return refused(full);
     throw err;
   }
-  // Without a saved record there are no rows. One that is already there, as when Save is pressed twice, isn't added again.
-  await forget(rows.filter((r) => !kept.has(r.id)));
+  const count = await tidyUp();
   if (saved.id === undefined) return refused(saved.problems || []);
-  site.log({ event: 'files', step: 'saved', about: record, count: kept.size });
+  site.log({ event: 'files', step: 'saved', about: record, count });
   return { id: saved.id, problems: [], status: 200 };
 }
 
-/** Writes the rows of stored files and a line in the history for each. Gives back the ids that went in. */
-async function addRows(db: Database, at: FiledWith, rows: Array<{ id: string }>, actor: string, now: Date): Promise<Set<string>> {
-  const when = stamp(now);
-  const [added] = await db.batch<{ id: string }>([
-    db.prepare(`INSERT INTO board_files (id, record, record_id, name, kind, content_type, bytes, sha256, stored, created_at, created_by)
-        SELECT value ->> 'id', ?, ?, value ->> 'name', value ->> 'kind', value ->> 'type', value ->> 'bytes', value ->> 'sha256', value ->> 'stored', ?, ? FROM json_each(?)
-        WHERE NOT EXISTS (SELECT 1 FROM board_files f WHERE f.record = ? AND f.record_id = ? AND f.removed_at IS NULL AND f.sha256 = value ->> 'sha256') ORDER BY key RETURNING id`)
-      .bind(at.record, at.id, when, actor, JSON.stringify(rows), at.record, at.id),
-    db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what, field, new)
-        SELECT record, record_id, ?, ?, 'changed', '${FILE_CHANGE}', name FROM board_files WHERE id IN (SELECT value ->> 'id' FROM json_each(?)) ORDER BY rowid`)
-      .bind(when, actor, JSON.stringify(rows)),
-  ]);
-  return new Set(added.results.map((r) => r.id));
-}
-
-/** Keeps a record's files with another one too, such as next year's bylaws with last year's. Both share the stored copy. */
-export async function carryFiles(db: Database, from: FiledWith, to: FiledWith, actor: string, now = new Date()): Promise<void> {
-  const files = await boardFiles(db, from.record, [from.id]);
-  if (!files.length) return;
-  const rows = files.map((f) => ({ id: newId(), from: f.id }));
-  const when = stamp(now);
-  await db.batch([
-    // One that was removed a moment ago stays behind, since its copy is gone.
-    db.prepare(`INSERT INTO board_files (id, record, record_id, name, kind, content_type, bytes, sha256, stored, created_at, created_by)
-        SELECT j.value ->> 'id', ?, ?, f.name, f.kind, f.content_type, f.bytes, f.sha256, f.stored, ?, ? FROM json_each(?) j JOIN board_files f ON f.id = j.value ->> 'from'
-        WHERE f.removed_at IS NULL ORDER BY j.key`)
-      .bind(to.record, to.id, when, actor, JSON.stringify(rows)),
-    db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what, field, new)
-        SELECT record, record_id, ?, ?, 'changed', '${FILE_CHANGE}', name FROM board_files WHERE id IN (SELECT value ->> 'id' FROM json_each(?)) ORDER BY rowid`)
-      .bind(when, actor, JSON.stringify(rows)),
-  ]);
+async function listedIds(db: Database, rows: NewRow[]): Promise<Set<string>> {
+  const found = await db.prepare('SELECT id FROM board_files WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(rows.map((r) => r.id))).all<{ id: string }>();
+  return new Set(found.results.map((r) => r.id));
 }
 
 /** Gives a file another name. An empty one, or the same one, changes nothing. */

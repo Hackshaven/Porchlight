@@ -50,14 +50,14 @@ export async function moneyRoutes(form: FormData | null, url: URL, path: string,
     if (String(field('form-seen')) !== String(row.revision)) return again([STALE_EDIT, ...problems, ...chooseAgain(http, form!)], 409);
     if (!next) return again([...problems, ...chooseAgain(http, form!)], 422);
     const id = String(row.id);
-    const saved = await saveWithFiles(db, http, form!, kind, id, ctx.staff, now, async () => ((await updateMoney(db, kind, row, next, ctx.staff, now)) ? { id } : { problems: [STALE_EDIT] }));
+    const saved = await saveWithFiles(db, http, form!, kind, id, ctx.staff, now, async (files) => ((await updateMoney(db, kind, row, next, ctx.staff, now, files)) ? { id } : { problems: [STALE_EDIT] }));
     return saved.id ? http.redirect(`${here}?saved=1`) : again(saved.problems, saved.status);
   };
   /** Adds a record from its own form. `show` draws the form again, with what went wrong. */
   const add = async (kind: MoneyKind, fixed: { fund_id?: number }, show: (values: MoneyValues, problems: string[]) => string, href: (id: number) => string): Promise<Response> => {
     const { values, row, problems } = readMoney(kind, field);
     if (!row) return http.page(show(values, [...problems, ...chooseAgain(http, form!)]), 422);
-    const saved = await saveWithFiles(db, http, form!, kind, null, ctx.staff, now, async () => ({ id: String(await addMoney(db, kind, row, ctx.staff, now, fixed)) }));
+    const saved = await saveWithFiles(db, http, form!, kind, null, ctx.staff, now, async (files) => ({ id: String(await addMoney(db, kind, row, ctx.staff, now, fixed, files)) }));
     return saved.id ? http.redirect(`${href(Number(saved.id))}?saved=1`) : http.page(show(values, saved.problems), saved.status);
   };
   const seen: EditOptions = { saved: url.searchParams.has('saved'), wholeHistory: whole };
@@ -96,11 +96,11 @@ export async function moneyRoutes(form: FormData | null, url: URL, path: string,
     const { values, row: next, problems } = readMoney('account', field);
     if (String(field('form-seen')) !== String(row?.revision ?? 0)) return show({ problems: [STALE_EDIT, ...problems, ...chooseAgain(http, form)], values }, 409);
     if (!next) return show({ problems: [...problems, ...chooseAgain(http, form)], values }, 422);
-    const saved = await saveWithFiles(db, http, form, 'account', row && String(row.id), ctx.staff, now, async () => {
+    const saved = await saveWithFiles(db, http, form, 'account', row && String(row.id), ctx.staff, now, async (files) => {
       const stale = { problems: [STALE_EDIT] };
-      if (row) return (await updateMoney(db, 'account', row, next, ctx.staff, now)) ? { id: String(row.id) } : stale;
+      if (row) return (await updateMoney(db, 'account', row, next, ctx.staff, now, files)) ? { id: String(row.id) } : stale;
       try {
-        return { id: String(await addMoney(db, 'account', next, ctx.staff, now, { code })) };
+        return { id: String(await addMoney(db, 'account', next, ctx.staff, now, { code }, files)) };
       } catch (err) {
         // An account has one row. When someone else added it a moment ago, theirs is the one to look at first.
         if (!(await listMoney(db, 'account')).some((k) => same(k.code))) throw err;

@@ -11,7 +11,7 @@ import { toCsv } from './csv.ts';
 import { dayLabel } from './findings.ts';
 import type { MinutesRow } from './minutes.ts';
 import { stamp } from './signin.ts';
-import { documentsText, type BoardFile } from './board-files.ts';
+import { documentsText, type Along, type BoardFile } from './board-files.ts';
 
 // The rules.
 
@@ -193,21 +193,25 @@ export function readShare(list: DisclosureList, day: string, field: (key: string
 /** The kind these changes have in the history. An item's is under "2027/budget", and the year's own under "2027". */
 export const DISCLOSURE = 'disclosure';
 
-async function save(db: Database, table: 'disclosure_items' | 'disclosure_years', keys: Record<string, string | number>, was: { revision: number } | null, columns: Record<string, string>, changes: Array<[Field, string, string]>, actor: string, now: Date): Promise<boolean> {
-  if (!changes.length) return true;
+async function save(db: Database, table: 'disclosure_items' | 'disclosure_years', keys: Record<string, string | number>, was: { revision: number } | null, columns: Record<string, string>, changes: Array<[Field, string, string]>, actor: string, now: Date, files?: Along): Promise<boolean> {
+  if (!changes.length && !files) return true;
   const at = stamp(now);
+  const id = Object.values(keys).join('/');
   const where = Object.keys(keys).map((k) => `${k} = ?`).join(' AND ');
   const same = was ? `EXISTS (SELECT 1 FROM ${table} WHERE ${where} AND revision = ?)` : `NOT EXISTS (SELECT 1 FROM ${table} WHERE ${where})`;
   const found = was ? [...Object.values(keys), was.revision] : Object.values(keys);
   const [names, values] = [Object.keys(columns), Object.values(columns).map((v) => v || null)];
   const done = await db.batch<{ year: number }>([
-    // The history goes first, while the old revision still matches.
+    // The files and the history go first, while the old revision still matches.
+    ...(files ? [files.keep({ sql: `SELECT ? WHERE ${same}`, values: [id, ...found] }), files.told] : []),
     ...changes.map(([field, old, next]) =>
       db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what, field, old, new) SELECT '${DISCLOSURE}', ?, ?, ?, 'changed', ?, ?, ? WHERE ${same}`)
-        .bind(Object.values(keys).join('/'), at, actor, field, old || null, next || null, ...found)),
-    was
-      ? db.prepare(`UPDATE ${table} SET ${names.map((n) => `${n} = ?`).join(', ')}, revision = revision + 1, updated_at = ?, updated_by = ? WHERE ${where} AND revision = ? RETURNING year`).bind(...values, at, actor, ...found)
-      : db.prepare(`INSERT INTO ${table} (${[...Object.keys(keys), ...names].join(', ')}, created_at, created_by, updated_at, updated_by) VALUES (${[...found, ...names].map(() => '?').join(', ')}, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING year`).bind(...found, ...values, at, actor, at, actor),
+        .bind(id, at, actor, field, old || null, next || null, ...found)),
+    !changes.length
+      ? db.prepare(`SELECT 1 AS year WHERE ${same}`).bind(...found)
+      : was
+        ? db.prepare(`UPDATE ${table} SET ${names.map((n) => `${n} = ?`).join(', ')}, revision = revision + 1, updated_at = ?, updated_by = ? WHERE ${where} AND revision = ? RETURNING year`).bind(...values, at, actor, ...found)
+        : db.prepare(`INSERT INTO ${table} (${[...Object.keys(keys), ...names].join(', ')}, created_at, created_by, updated_at, updated_by) VALUES (${[...found, ...names].map(() => '?').join(', ')}, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING year`).bind(...found, ...values, at, actor, at, actor),
   ]);
   return done[done.length - 1].results.length > 0;
 }
@@ -216,9 +220,9 @@ function changed<K extends Field>(old: Record<K, string>, next: Record<K, string
   return (Object.keys(next) as K[]).filter((k) => old[k] !== next[k]).map((k) => [k, shown(k, old[k]), shown(k, next[k])]);
 }
 
-export async function saveItem(db: Database, year: number, item: string, was: ItemRow | null, values: ItemValues, actor: string, now = new Date()): Promise<boolean> {
+export async function saveItem(db: Database, year: number, item: string, was: ItemRow | null, values: ItemValues, actor: string, now = new Date(), files?: Along): Promise<boolean> {
   const changes = changed(itemValues(was), values, (key, v) => (key === 'state' ? ITEM_STATES[v as ItemState] || v : v));
-  return save(db, 'disclosure_items', { year, item }, was, values, changes, actor, now);
+  return save(db, 'disclosure_items', { year, item }, was, values, changes, actor, now, files);
 }
 
 export async function saveShare(db: Database, list: DisclosureList, year: number, was: YearRow | null, values: ShareValues, actor: string, now = new Date()): Promise<boolean> {
