@@ -452,7 +452,7 @@ export function deskHowTos(pack: Pack, user: DeskUser, areas: Area[], facts: Des
       },
       {
         title: 'Connect your own AI', on: facts.agents,
-        steps: ['Open [AI agents](/desk/board/agents#connect).', 'Press **Add to Claude** and sign in there.', 'Come back to that page. It says Connected when it worked.'],
+        steps: ['Open [AI agents](/desk/board/agents#connect).', 'Press **Add to Claude** and sign in there. For ChatGPT, open **Use ChatGPT**.', 'Come back to that page. It says Connected when it worked.'],
         note: 'Your AI can read the board room. It can’t change anything.',
       },
     ],

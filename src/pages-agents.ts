@@ -13,7 +13,7 @@ import { stampText } from './pages-requests.ts';
 import { SOURCE_URL } from './render.ts';
 import { timeZoneOf } from './requests.ts';
 
-const STYLE = '#connect{margin-bottom:32px}.agents-steps>li+li{margin-top:14px}.agents-steps p{margin:0 0 8px}.agents-steps .btn{margin-top:4px}.agents-help li+li{margin-top:10px}.agents-cols li+li{margin-top:6px}.agents-ask li+li{margin-top:6px}.agents-parts{list-style:none;margin:0 0 16px;padding:0}.agents-parts li{border-top:1px solid var(--line);padding:14px 0;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}.agents-parts h3{margin:0}.agents-parts p{margin:4px 0 0}.agents-parts li>div{flex:1 1 300px;max-width:640px}.agents-code{display:block;max-width:640px;margin-top:6px;padding:12px;background:var(--tint);border-radius:6px;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}';
+const STYLE = '#connect{margin-bottom:32px}.agents-steps>li+li{margin-top:14px}.agents-steps p{margin:0 0 8px}.agents-steps .btn{margin-top:4px}.agents-help li+li{margin-top:10px}#connect details h3{margin:20px 0 8px}.agents-cols li+li{margin-top:6px}.agents-ask li+li{margin-top:6px}.agents-parts{list-style:none;margin:0 0 16px;padding:0}.agents-parts li{border-top:1px solid var(--line);padding:14px 0;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}.agents-parts h3{margin:0}.agents-parts p{margin:4px 0 0}.agents-parts li>div{flex:1 1 300px;max-width:640px}.agents-code{display:block;max-width:640px;margin-top:6px;padding:12px;background:var(--tint);border-radius:6px;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}';
 
 /** The part of the page about connecting. Other pages link to it, so the steps are in one place. */
 export const CONNECT = `${AGENTS}#connect`;
@@ -22,6 +22,9 @@ export const CONNECT = `${AGENTS}#connect`;
 // claude.com/docs/connectors/building/directory-vs-custom#share-an-install-link and
 // claude.com/docs/connectors/custom/remote-mcp.
 const CLAUDE_CONNECTORS = 'https://claude.ai/customize/connectors';
+// learn.chatgpt.com/docs/extend/mcp (the app) and developers.openai.com/api/docs/guides/developer-mode
+// (the website), checked Dec 26, 2026. ChatGPT has no link that fills its form in.
+const CHATGPT_PLUGINS = 'https://chatgpt.com/plugins';
 /** Opens Claude's own form with the name and address filled in. Nothing is added until the person presses its button. */
 const addToClaude = (name: string, address: string) => `${CLAUDE_CONNECTORS}?modal=add-custom-connector&connectorName=${encodeURIComponent(name)}&connectorUrl=${encodeURIComponent(address)}`;
 const outside = (href: string, words: string, look = '') => `<a${look ? ` class="${look}"` : ''} href="${e(href)}" target="_blank" rel="noopener">${words}<span class="sr"> (opens in a new tab)</span></a>`;
@@ -80,7 +83,7 @@ function connectSection(pack: Pack, ctx: BoardContext, address: string, visit: A
   const at = visit && new Intl.DateTimeFormat('en-US', { timeZone: zone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(visit.last_at));
   const here = visit && `Your AI was last here ${e(at!)}${visit.client ? `, in an app that calls itself ${e(visit.client)}` : ''}.`;
   const quiet = visit && daysBetween(dayOf(zone, visit.last_at), ctx.today) >= QUIET_DAYS;
-  const again = `In Claude, open ${outside(`${CLAUDE_CONNECTORS}/yours`, 'your connectors')}, choose this one and press <strong>Connect</strong>.`;
+  const again = `In Claude, open ${outside(`${CLAUDE_CONNECTORS}/yours`, 'your connectors')}, choose this one and press <strong>Connect</strong>. In another app, find it in the settings and sign in there.`;
   const state = !email ? ''
     : !visit ? `<p><span class="badge waiting">Not connected yet</span> No AI has signed in here as ${email}.</p>`
     : quiet ? `<p><span class="badge waiting">Not seen lately</span> ${here} The sign-in runs out every so often, on purpose. If your AI can't open the board room, sign in again. ${again}</p>`
@@ -97,6 +100,17 @@ function connectSection(pack: Pack, ctx: BoardContext, address: string, visit: A
 <li><strong>Claude won't let you add one.</strong> The free plan takes one that you add yourself. An account from work may leave it to whoever runs that account, so use your own.</li>
 <li><strong>You can't sign in, or it says you don't have access.</strong> The people who may connect an AI are on a list of their own. Ask whoever looks after accounts here to add your email.</li>
 <li><strong>It worked before and stopped.</strong> The sign-in runs out every so often, on purpose. ${again}</li></ul></details>
+<details><summary>Use ChatGPT</summary>
+<p>This takes ChatGPT Plus or a bigger plan, and a computer to set it up. Both ways ask for this address. One click picks all of it. <code class="agents-code">${e(address)}</code></p>
+<h3>In the ChatGPT app on your computer</h3><ol class="agents-steps">
+<li>Open <strong>Settings</strong>, then <strong>MCP servers</strong>, then <strong>Add server</strong>. In some versions it's under <strong>Plugins</strong>, on the <strong>MCPs</strong> tab.</li>
+<li>Name it "Board room", choose <strong>Streamable HTTP</strong>, and paste the address. Then save, and restart the app if it asks.</li>
+<li>Press <strong>Authenticate</strong> and sign in with the email you use here.</li></ol>
+<h3>On ChatGPT's website</h3>
+<p>Not every plan has this. If you don't see the choice in step 1, use the app on your computer.</p><ol class="agents-steps">
+<li>Open ${outside(CHATGPT_PLUGINS, 'Plugins')}, press the plus button and choose <strong>Add custom MCP server</strong>.</li>
+<li>Name it "Board room", paste the address and choose <strong>OAuth</strong>. Accept the warning, then press <strong>Create as a plugin</strong>.</li>
+<li>Sign in with the email you use here. In a new chat, type @ and pick it.</li></ol></details>
 <details><summary>Use Claude Code or another app</summary><ul class="agents-help">
 <li><strong>Claude Code:</strong> run this, then type <code>/mcp</code> and sign in. <code class="agents-code">claude mcp add --transport http board-room ${e(address)}</code></li>
 <li><strong>Another app:</strong> it has to take remote MCP servers that ask for a sign-in, and this site has to allow it first. Ask whoever looks after the site, and give the app this address. <code class="agents-code">${e(address)}</code></li></ul></details>`;

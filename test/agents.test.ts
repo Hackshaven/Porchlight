@@ -896,6 +896,8 @@ test('staff see what agents read, without the words they searched for', async ()
   const open = (path: string, e: Env = env) => handle(new Request(`https://hoa.example.org${path}`), e, pack, undefined, { who: staff, canAct: true });
   const page = await (await open('/desk/board/agents')).text();
   assert.match(page, /<code class="agents-code">https:\/\/agents\.example\.org\/mcp<\/code>/);
+  // ChatGPT has no link that fills in its form, so its steps come with the address.
+  assert.match(page, /<summary>Use ChatGPT<\/summary>[\s\S]*?agents\.example\.org\/mcp[\s\S]*?href="https:\/\/chatgpt\.com\/plugins"/);
   assert.match(page, /Read a project: G-1<\/td><td>2</);
   assert.match(page, /Read a document page: declaration page 2/);
   assert.match(page, /a skill called <strong>maple-commons-board-guide<\/strong>/);
