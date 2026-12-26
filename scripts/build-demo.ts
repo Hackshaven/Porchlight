@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { demoWeather } from '../demo/weather.ts';
+import type { LibraryManifest } from '../src/types.ts';
 import { addDays } from '../src/weather-facts.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -46,5 +47,7 @@ const today = new Date().toISOString().slice(0, 10);
 const weather = { facts: demoWeather(today).facts, days: demoWeather(addDays(today, 400)).days };
 
 const pack = JSON.parse(readFileSync(join(root, 'src', 'generated', 'pack.json'), 'utf8'));
-writeFileSync(join(root, 'src', 'generated', 'demo.json'), JSON.stringify({ pack, packFiles, migrations, library, weather, version: hash.digest('hex').slice(0, 12) }));
+// What the count of the demo's own visits calls each document, because the counter has no library.
+const documents = (JSON.parse(readFileSync(join(packDir, 'library.json'), 'utf8')) as LibraryManifest).documents.map(({ id, title }) => ({ id, title }));
+writeFileSync(join(root, 'src', 'generated', 'demo.json'), JSON.stringify({ pack, packFiles, migrations, library, documents, weather, version: hash.digest('hex').slice(0, 12) }));
 console.log(`Built the demo: ${migrations.length} migrations, ${packFiles.length} files in the package.`);

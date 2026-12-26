@@ -78,7 +78,7 @@ What the parts are:
 
 1. Choose **Add someone**. Type the address they'll sign in with, and choose a role. A personal address is better than one several people share: the desk writes down who did what by address.
 2. **Request emails** are a choice for each person. They get the ones their role opens, what neighbors report included, up to 10 people in all with the settings' lists. On Cloudflare's free plan, email reaches only [addresses the account has checked](signin.md#setting-up-the-sending-domain).
-3. The next page says whether they can sign in yet, and has a message to send them. The site never writes to them by itself.
+3. The next page says whether they can sign in yet, and has a message to send them. The site never writes to them by itself. Where the site [counts visits](visits.md), the message says that their days are counted by name.
 
 If nobody but members of your Cloudflare account can sign in, turn on emailed codes once: step 2 of [Put the sign-in in front](setup.md#5-put-the-sign-in-in-front-then-open-the-address).
 

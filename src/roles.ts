@@ -69,7 +69,7 @@ const BOARD_PAGES: Record<string, Area> = {
   records: 'board', climate: 'board', inbox: 'board', filed: 'board', agents: 'board', feedback: 'board', import: 'board',
   meetings: 'meetings', meeting: 'meetings', packets: 'meetings', reports: 'reports', money: 'money', contracts: 'contracts', 'contracts.csv': 'contracts',
 };
-const DESK_PAGES: Record<string, Area> = { reviews: 'reviews', people: 'people', answers: 'answers', news: 'news', forms: 'forms', map: 'map', neighbors: 'neighbors', accounts: 'accounts' };
+const DESK_PAGES: Record<string, Area> = { reviews: 'reviews', people: 'people', answers: 'answers', news: 'news', forms: 'forms', map: 'map', neighbors: 'neighbors', accounts: 'accounts', visits: 'board' };
 const REQUEST = /^\/desk\/r\/[A-Z]-\d{4,}$/;
 export const REQUEST_FILE = /^\/desk\/r\/[A-Z]-\d{4,}\/f\/[^/]+$/;
 
@@ -89,6 +89,15 @@ export function deskPart(path: string): string {
   const page = path.split('/')[2] || '';
   if (page === 'r' || page === 'requests') return 'requests';
   return page === 'board' || Object.hasOwn(DESK_PAGES, page) ? page : 'desk';
+}
+
+/** Which page of the desk an address is, such as "desk/board/projects" for one project, or null off the desk. Only ever names from this file, as above. */
+export function deskPlace(path: string): string | null {
+  const [, desk, page = '', sub = ''] = path.split('/');
+  if (desk !== 'desk') return null;
+  if (page === 'r') return 'desk/requests';
+  if (page === 'board') return sub && Object.hasOwn(BOARD_PAGES, sub) ? `desk/board/${sub === 'meeting' ? 'meetings' : sub}` : 'desk/board';
+  return page === 'requests' || page === 'help' || Object.hasOwn(DESK_PAGES, page) ? `desk/${page}` : 'desk';
 }
 
 /** Whether every part of the desk is open to this person, at least to look at. What neighbors report has nothing to do with the rest. */

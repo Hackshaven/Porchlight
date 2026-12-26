@@ -8,6 +8,10 @@ import type { Database, Statement } from '../src/db.ts';
 import type { Pack } from '../src/types.ts';
 import { today } from '../src/clocks.ts';
 import { handle, type Env } from '../src/index.ts';
+import { asked, spanStart, type VisitsView } from '../src/pages-visits.ts';
+import { titlesFrom } from '../src/visit-routes.ts';
+import { countedSince, countVisit, visitDays, type Seen } from '../src/visits.ts';
+import { packAnswers } from '../src/answers.ts';
 import type { AiBinding } from '../src/ask.ts';
 import type { RateLimiter } from '../src/guard.ts';
 import { timeZoneOf } from '../src/requests.ts';
@@ -15,7 +19,7 @@ import { readAccess, type DeskUser } from '../src/roles.ts';
 import { SESSION_COOKIE, SESSION_DAYS, cookie, createSession, readCookie, SIGNIN_COOKIE, stamp, type OutgoingEmail } from '../src/signin.ts';
 import { ACCOUNTS, loadSamples, RESIDENT } from './samples.ts';
 import type { DemoWeather } from './weather.ts';
-import { inboxPage, SIDES, withDemoBar, type OutboxRow } from './pages.ts';
+import { inboxPage, SIDES, VISITS_PATH, visitorsPage, withDemoBar, type OutboxRow } from './pages.ts';
 
 /** What scripts/build-demo.ts writes to src/generated/demo.json. */
 export interface DemoBuild {
@@ -25,6 +29,8 @@ export interface DemoBuild {
   migrations: string[];
   /** SQL that loads the demo's document library. */
   library: string;
+  /** What each document in it is called, for the count of the demo's own visits. */
+  documents: Array<{ id: string; title: string }>;
   /** The made-up weather: what the climate page shows as of the build, and snow days for a year past it. */
   weather?: DemoWeather;
   /** Changes whenever a sandbox made by an older version would no longer fit. */
@@ -89,9 +95,13 @@ export const SHARE_PATH = '/demo/ai-share';
 /** Characters that count as one answer: a question with its passages is about this long, and a packet can be many times that. */
 const ONE_ANSWER = 8000;
 
-/** Whose copy this is: the shared one, a visitor's, or a visitor's first. Set by the Worker, never the visitor. */
+/** Whose copy this is: the shared one, a visitor's, or a visitor's first. The counter isn't a copy: it keeps the demo's real visits. Set by the Worker, never the visitor. */
 export const COPY_HEADER = 'x-demo-copy';
-export type Copy = 'shared' | 'visitor' | 'new';
+export type Copy = 'shared' | 'visitor' | 'new' | 'counter';
+/** The one that counts. No version in the name, so its numbers outlive every release. */
+export const COUNTER = 'visits';
+/** Tables the counter needs. Migrations about anything else are left out of it. */
+const COUNTED_TABLES = /\b(visits_today|visit_salts|visit_days|staff_days)\b/;
 /** On the answer when a visitor's copy has been erased. */
 export const GONE_HEADER = 'x-demo-gone';
 
@@ -182,8 +192,36 @@ export class DemoSandbox {
     this.loaded = false;
   }
 
+  /** Counts a visit to the demo itself, or shows the count. Nothing here is made up, and nothing erases it. */
+  private async counter(request: Request): Promise<Response> {
+    const { pack, migrations } = this.build;
+    this.storage.transactionSync(() => {
+      this.storage.sql.exec('CREATE TABLE IF NOT EXISTS counter_migrations (n INTEGER PRIMARY KEY)');
+      const done = this.storage.sql.exec('SELECT n FROM counter_migrations').toArray().length;
+      migrations.filter((sql) => COUNTED_TABLES.test(sql)).slice(done).forEach((sql, i) => {
+        this.storage.sql.exec(sql);
+        this.storage.sql.exec('INSERT INTO counter_migrations (n) VALUES (?)', done + i + 1);
+      });
+    });
+    const titles = titlesFrom(pack, packAnswers(pack).answers, this.build.documents);
+    if (request.method === 'POST') {
+      const seen = (await request.json()) as Seen;
+      // A visitor can publish an answer in their own copy. What they called it isn't for everyone's page.
+      const [first, one] = seen.page.split('/');
+      const page = one && first !== 'desk' && !titles.has(seen.page) ? first : seen.page;
+      await countVisit(this.db, pack, { ...seen, page }, null);
+      return new Response(null, { status: 204 });
+    }
+    const day = today(timeZoneOf(pack));
+    const { span } = asked(new URL(request.url));
+    const rows = await visitDays(this.db, spanStart(span, day), day);
+    const view: VisitsView = { at: VISITS_PATH, who: 'visitor', span, day, since: await countedSince(this.db), rows, titles, people: null, groups: ['visitor'] };
+    return this.page(visitorsPage(pack, view));
+  }
+
   async fetch(request: Request): Promise<Response> {
     const copy = request.headers.get(COPY_HEADER) as Copy | null;
+    if (copy === 'counter') return this.counter(request);
     if (!this.isLoaded() || this.loading) {
       if (copy === 'visitor' && !this.loading) return new Response(null, { status: 410, headers: { [GONE_HEADER]: '1' } });
       this.loading ??= this.load(copy === 'shared').finally(() => (this.loading = null));
@@ -305,6 +343,7 @@ export class DemoSandbox {
     if (path === '/calendar') return SIDES.calendar;
     if (path === '/emergency') return SIDES.emergency;
     if (path === '/desk/news' || path.startsWith('/desk/news/')) return SIDES.deskNews;
+    if (path === '/desk/visits') return SIDES.visits;
     if (path === '/neighbors' || path.startsWith('/neighbors/')) return SIDES.neighbors;
     if (path === '/desk/neighbors' || path.startsWith('/desk/neighbors/')) return SIDES.deskNeighbors;
     if (path === '/signin') return SIDES.signin;

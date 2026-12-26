@@ -10,6 +10,7 @@ The demo is the real app with the made-up community in `packs/demo`, on a public
 - **No email leaves or comes in.** Sign-in codes, receipts and updates go to the visitor's Emails page (`/demo/inbox`). The board room's inbox starts with two samples from `demo/minutes.ts`, and forwarding is off.
 - **Nobody can leave a file.** The demo has no `FILES` bucket. Forms that take photos and PDFs on a real site show the box switched off, with the note in `FILES_OFF_NOTE` (`demo/sandbox.ts`).
 - **AI has a daily share.** `ASK_DAILY` caps answers for the whole demo, and the shared copy keeps the count. A suggestion for a request, a packet summary and a draft of the minutes use the same share: one answer for each 8,000 characters the AI reads. After that, a question still shows the matching passages, and both can be written by hand.
+- **Visits are counted, twice.** `/desk/visits` has made-up visits from `demo/samples.ts`, plus whatever happened in that copy today. The demo's real visitors are counted in a Durable Object of their own (`COUNTER` in `demo/sandbox.ts`), which no release and no alarm erases, and `/demo/visits` shows them to anyone. Everyone is a visitor there, whichever side they looked at, and nothing a visitor typed can show up on it.
 - **The staff desk is open.** `handle()` takes a made-up staff member that only the demo passes. No setting turns it on, and `scripts/build-demo.ts` always builds from `packs/demo`, so a real community's pack can't end up behind an open desk. `/demo/desk?as=requests` shows this browser the desk of a [requests-only sign-in](requests.md#requests-only-sign-ins). `?as=review` and `?as=look` show what two of the sample [accounts](accounts.md) open, changes the visitor made to their roles included. `/demo/desk` goes back. Each of them has a [tour](help.md) of its own.
 
 ## Run it
@@ -23,7 +24,7 @@ The AI helper runs on Cloudflare, so Wrangler needs you to be signed in (`npx wr
 
 After publishing, `node scripts/check-demo.ts https://your-demo-address` checks the live copy: the main pages, a private copy with a sample owner signed in, and one question to the AI helper.
 
-It fits the Workers Free plan: no D1 database, no email setup and no secrets. Starting a private copy writes a few hundred rows at most, so the free plan's 100,000 a day covers hundreds of visitors who try something. `COPY_LIMIT` slows down anyone starting many, and `SEND_LIMIT` anyone sending a flood of forms.
+It fits the Workers Free plan: no D1 database, no email setup and no secrets. Starting a private copy writes about 3,000 rows, indexes included, so the free plan's 100,000 a day covers about 30 visitors who try something. `COPY_LIMIT` slows down anyone starting many, and `SEND_LIMIT` anyone sending a flood of forms.
 
 ## Changing it
 

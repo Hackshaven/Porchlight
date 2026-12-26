@@ -107,6 +107,11 @@ export interface Community {
     /** Four sets of colors for the barn quilts that stand in for photos. Leave it out for the ones that come with the app. */
     quilts?: QuiltColors[];
   };
+  /**
+   * Counts how many people use the site, what they open and how long they stay, and shows it on the staff
+   * desk. Leave it out and nothing is counted. Needs the records database (docs/visits.md).
+   */
+  visits?: Record<string, never>;
   porch?: {
     /** Small line above the home page heading, e.g. "A lakeside neighborhood". Defaults to place. */
     tagline?: string;

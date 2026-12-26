@@ -47,11 +47,12 @@ export const CHART_STYLE = `
 .chart .hit:hover{fill:var(--ink);fill-opacity:.06}
 `;
 
-/** Round steps from 0 to the largest value or just past it: up to five of them, and at least one, so a chart of zeros has a scale. */
-export function steps(max: number): number[] {
+/** Round steps from 0 to the largest value or just past it: up to five of them, and at least one, so a chart of zeros has a scale. `whole` leaves out steps such as 2.5. */
+export function steps(max: number, whole = false): number[] {
   const rough = Math.max(max, 4) / 4;
   const size = 10 ** Math.floor(Math.log10(rough));
-  const step = [1, 2, 2.5, 5, 10].map((n) => n * size).find((n) => n >= rough)!;
+  // Half a person is no use on a scale.
+  const step = [1, 2, 2.5, 5, 10].map((n) => n * size).find((n) => n >= rough && (!whole || Number.isInteger(n)))!;
   const out = [0];
   while (out.length < 2 || out[out.length - 1] < max) out.push(out[out.length - 1] + step);
   return out;
@@ -67,12 +68,20 @@ function compact(v: number, most: number): string {
   return `${v < 0 ? '-' : ''}$${Math.round((Math.abs(v) / size) * 10) / 10}${letter}`;
 }
 
+/** How a chart that isn't about dollars says its numbers. */
+export interface Counted {
+  /** A value in full, such as "3 people". */
+  say(v: number): string;
+  /** Names every so many columns under the chart. */
+  every?: number;
+}
+
 /** The first tick is the bottom of the chart: 0, or less when a value goes below it. */
-function frame(points: ChartPoint[], top: number, ticks: number[], label: string, inner: string, every?: number): string {
+function frame(points: ChartPoint[], top: number, ticks: number[], label: string, inner: string, every?: number, tick = (t: number) => compact(t, Math.max(top, -ticks[0]))): string {
   const low = ticks[0];
   const x = (i: number) => LEFT + ((WIDTH - LEFT - RIGHT) * (i + 0.5)) / points.length;
   const y = (v: number) => HEIGHT - BOTTOM - ((HEIGHT - TOP - BOTTOM) * (v - low)) / (top - low);
-  const grid = ticks.map((t) => `<line class="grid" x1="${LEFT}" x2="${WIDTH - RIGHT}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}"/><text x="${LEFT - 6}" y="${(y(t) + 4).toFixed(1)}" text-anchor="end">${e(compact(t, Math.max(top, -low)))}</text>`).join('');
+  const grid = ticks.map((t) => `<line class="grid" x1="${LEFT}" x2="${WIDTH - RIGHT}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}"/><text x="${LEFT - 6}" y="${(y(t) + 4).toFixed(1)}" text-anchor="end">${e(tick(t))}</text>`).join('');
   // Every other month's name when they would run into each other.
   const skip = every ?? (points.length > 12 ? 2 : 1);
   const names = points.map((p, i) => ((points.length - 1 - i) % skip ? '' : `<text x="${x(i).toFixed(1)}" y="${HEIGHT - 8}" text-anchor="middle">${e(p.label)}</text>`)).join('');
@@ -158,11 +167,12 @@ export function runwayChart(points: Array<ChartPoint & { value: number }>, label
   return frame(points, top, ticks, said, `${zero}${shapes}${mark}${hits}`, 5);
 }
 
-/** An amount each month, in dollars, with an optional line across each column for its budget. */
-export function columnChart(points: ChartPoint[], label: string, markName = 'budget'): string {
+/** An amount each month, in dollars, with an optional line across each column for its budget. `counted` makes it a chart of something else. */
+export function columnChart(points: ChartPoint[], label: string, markName = 'budget', counted?: Counted): string {
+  const say = counted?.say ?? format;
   const values = points.flatMap((p) => [p.value ?? 0, p.mark ?? 0]);
   if (!points.some((p) => p.value !== null)) return '';
-  const ticks = steps(Math.max(...values));
+  const ticks = steps(Math.max(...values), Boolean(counted));
   const top = ticks[ticks.length - 1];
   const slot = (WIDTH - LEFT - RIGHT) / points.length;
   const wide = Math.min(24, slot * 0.62);
@@ -177,9 +187,9 @@ export function columnChart(points: ChartPoint[], label: string, markName = 'bud
         ? `<path class="bar${p.worked ? ' worked' : ''}" d="M${(mid - wide / 2).toFixed(1)} ${y(0).toFixed(1)}v${(-(tall - r)).toFixed(1)}q0 ${-r} ${r} ${-r}h${(wide - 2 * r).toFixed(1)}q${r} 0 ${r} ${r}v${(tall - r).toFixed(1)}z"/>`
         : '';
       const mark = p.mark ? `<line class="mark" x1="${(mid - slot * 0.42).toFixed(1)}" x2="${(mid + slot * 0.42).toFixed(1)}" y1="${y(p.mark).toFixed(1)}" y2="${y(p.mark).toFixed(1)}"/>` : '';
-      const said = p.value === null ? 'no report' : format(p.value);
-      return `${bar}${mark}<rect class="hit" x="${(mid - slot / 2).toFixed(1)}" y="${TOP}" width="${slot.toFixed(1)}" height="${HEIGHT - TOP - BOTTOM}"><title>${e(p.name)}: ${said}${p.mark ? `, ${markName} ${format(p.mark)}` : ''}</title></rect>`;
+      const said = p.value === null ? (counted ? 'not counted' : 'no report') : say(p.value);
+      return `${bar}${mark}<rect class="hit" x="${(mid - slot / 2).toFixed(1)}" y="${TOP}" width="${slot.toFixed(1)}" height="${HEIGHT - TOP - BOTTOM}"><title>${e(p.name)}: ${said}${p.mark ? `, ${markName} ${say(p.mark)}` : ''}</title></rect>`;
     })
     .join('');
-  return frame(points, top, ticks, label, inner);
+  return frame(points, top, ticks, label, inner, counted?.every, counted && ((t) => WHOLE.format(t)));
 }

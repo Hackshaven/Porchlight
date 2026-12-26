@@ -44,6 +44,9 @@ interface Jwk {
 
 type KeyFetcher = (url: string) => Promise<{ keys: Jwk[] }>;
 
+/** Where Cloudflare passes on who signed in. */
+export const ACCESS_HEADER = 'cf-access-jwt-assertion';
+
 const keyCache = new Map<string, { at: number; keys: Jwk[] }>();
 
 const defaultFetcher: KeyFetcher = async (url) => {
@@ -121,7 +124,7 @@ interface Claims {
 /** Checks the Access token's signature, audience, issuer and dates. Null if any check fails. */
 async function verifiedClaims(request: Request, settings: AccessSettings, fetcher: KeyFetcher, now: number): Promise<Claims | null> {
   if (!settings.teamDomain || !settings.audience) return null;
-  const token = request.headers.get('cf-access-jwt-assertion');
+  const token = request.headers.get(ACCESS_HEADER);
   if (!token) return null;
   const parts = token.split('.');
   if (parts.length !== 3) return null;

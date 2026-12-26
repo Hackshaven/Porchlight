@@ -73,7 +73,18 @@ test('a backup keeps every table, except what fills itself again', async () => {
   const all = (await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>()).results.map((t) => t.name);
   const left = all.filter((t) => !seen.includes(t) && !/^(library_|sqlite_)/.test(t));
   // A new table is copied without anyone thinking of it. Add one here only if losing it doesn't matter.
-  assert.deepEqual(left.sort(), ['sessions', 'signin_attempts', 'weather_days', 'weather_facts']);
+  assert.deepEqual(left.sort(), ['sessions', 'signin_attempts', 'visit_salts', 'visits_today', 'weather_days', 'weather_facts']);
+});
+
+test('a copy has the count of every day that is over, and leaves out the one that is still changing', async () => {
+  const db = testDatabase();
+  db.exec(`INSERT INTO visit_days (day, who, people) VALUES ('2026-03-01', 'visitor', 7), ('2026-03-02', 'visitor', 0);
+    INSERT INTO staff_days (day, email, who, pages) VALUES ('2026-03-01', 'board@example.org', 'board', 3), ('2026-03-02', 'board@example.org', 'board', 1);
+    INSERT INTO visit_salts (day, salt, counted) VALUES ('2026-03-02', 'x', 4)`);
+  assert.deepEqual([(await backup(ask(db))).rows.visit_days, (await backup(ask(db))).rows.staff_days], [1, 1]);
+  // A site where nobody has come yet today, or that has stopped counting, keeps them all.
+  db.exec('DELETE FROM visit_salts');
+  assert.equal((await backup(ask(db))).rows.visit_days, 2);
 });
 
 test('a table longer than one page is read to its end', async () => {

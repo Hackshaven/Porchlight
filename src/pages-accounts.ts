@@ -200,7 +200,7 @@ function tellCard(ctx: AccountsContext, a: AccountRow, role: Role | undefined): 
 2. Sign in with this email address: ${a.email}
 
 What it opens for you: ${role ? accessWords(role.access, areasOn(ctx.pack)) : ''}
-
+${ctx.pack.community.visits ? '\nThe site keeps count of the days staff sign in and how often they save something, and administrators can see it by name.\n' : ''}
 If the sign-in page doesn't let you in, reply to this email.`;
   const mail = `mailto:${encodeURIComponent(a.email).replace(/%40/g, '@')}?subject=${encodeURIComponent(`Your access to the ${site} staff desk`)}&body=${encodeURIComponent(text)}`;
   return `<section class="card" aria-labelledby="h-tell"><h2 id="h-tell" style="font-size:21px">What to tell them</h2><p>The site doesn't write to them. Send this yourself.</p><p class="tell">${e(text)}</p><a class="btn outline" href="${e(mail)}">Open it in your email</a></section>`;

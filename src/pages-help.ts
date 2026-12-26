@@ -73,6 +73,7 @@ export function deskHelpPage(pack: Pack, user: DeskUser, stops: Stop[], facts: D
 ${divider(pack)}
 <section aria-labelledby="h-howto"><h2 id="h-howto">How do I…</h2><p>Pick one to see the steps.</p>${howTos(deskHowTos(pack, user, areas, facts))}</section>
 ${divider(pack)}
+${pack.community.visits ? `<section aria-labelledby="h-visits"><h2 id="h-visits">Your visits are counted</h2><p>The site counts the days you sign in, the pages you open and how often you save something. An administrator can see that by name, and it’s kept for two years. It shows who uses the site. It isn’t a score, and it can’t see what you do by email, by phone or in person.</p></section>` : ''}
 <section aria-labelledby="h-stuck"><h2 id="h-stuck">Still stuck?</h2>
 <p>If you need a page you can’t open, ask the person who gave you access.${board ? ' If something is hard to use, <a href="/desk/board/feedback">tell us what would help</a>.' : ''}</p>
 <p>Residents have <a href="/help">a Help page of their own</a>. You can send them there.</p></section>

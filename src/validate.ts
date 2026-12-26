@@ -116,6 +116,8 @@ export function validatePack(pack: Pack): string[] {
     }
   }
 
+  if (c.visits !== undefined && (typeof c.visits !== 'object' || c.visits === null)) errors.push('community.visits must be an object, such as {}');
+
   const homeTypeIds = new Set((c.homeTypes || []).map((h) => h.id));
 
   for (const link of c.porch?.quickLinks || []) {

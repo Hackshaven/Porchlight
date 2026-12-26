@@ -22,8 +22,11 @@ type Row = Record<string, string | number | null>;
 /** Runs some statements at once and gives back the rows of each. */
 export type Query = (statements: string[]) => Promise<Row[][]>;
 
-/** Tables that fill themselves again: the documents, the weather, and sign-ins that would have run out. */
-const SKIP = /^(sqlite_|_cf_|d1_migrations$|library_|weather_days$|weather_facts$|sessions$|signin_attempts$)/;
+/** Tables that fill themselves again: the documents, the weather, sign-ins that would have run out, and today's visits. */
+const SKIP = /^(sqlite_|_cf_|d1_migrations$|library_|weather_days$|weather_facts$|sessions$|signin_attempts$|visits_today$|visit_salts$)/;
+
+/** Counts that change with every page someone opens. A copy has only the days that are over, or two reads would seldom agree. */
+const COUNTED = /^(visit_days|staff_days)$/;
 
 /** Tables a new database comes with rows in. A copy's own rows take their place, so a role someone deleted stays deleted. */
 const FILLED = ['staff_roles'];
@@ -101,7 +104,7 @@ async function readAll(query: Query, now: Date): Promise<Backup> {
   const names = tables.map((t) => String(t.name)).filter((t) => !SKIP.test(t));
 
   const sizes = await query(names.map((t) => `SELECT MAX(rowid) AS top FROM ${name(t)}`));
-  const page = (t: string, after: number, top: number) => `SELECT rowid AS rowid, * FROM ${name(t)} WHERE rowid > ${after} AND rowid <= ${top} ORDER BY rowid LIMIT ${PAGE}`;
+  const page = (t: string, after: number, top: number) => `SELECT rowid AS rowid, * FROM ${name(t)} WHERE rowid > ${after} AND rowid <= ${top}${COUNTED.test(t) ? " AND day < COALESCE((SELECT MAX(day) FROM visit_salts), '9999')" : ''} ORDER BY rowid LIMIT ${PAGE}`;
   const found = new Map<string, Row[]>(names.map((t) => [t, []]));
   let left = names.map((t, i) => ({ t, after: -1, top: Number(sizes[i][0].top ?? -1) })).filter((x) => x.top >= 0);
   while (left.length) {
