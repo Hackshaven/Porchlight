@@ -306,6 +306,8 @@ test('doing what a stop says keeps the tour', async () => {
   // An owner on the visitor's tour keeps that one on their own page, until they start the other.
   await go('site', stops, 'find');
   assert.doesNotMatch(await still('/me', '1 of 8', true), WELCOME);
+  // A stop that isn't there, or is on another page, doesn't end it.
+  for (const path of ['/faq?tour=home.nothing', '/faq?tour=home.home', '/me?tour=home.nothing', '/faq?tour=desk.home', '/faq?tour=site.nothing']) await still(path, '1 of 8', true);
   await go('home', homeTour(pack), homeTour(pack)[0].id);
   await still('/me', '1 of 6', false);
 });
@@ -313,6 +315,8 @@ test('doing what a stop says keeps the tour', async () => {
 test('a made-up tour cookie does nothing', async () => {
   const s = await site();
   for (const value of ['site.nothing', 'site.end', 'desk.home', 'nonsense', 'site.find<script>']) assert.doesNotMatch(await (await s.get('/faq', undefined, `__Host-tour=${value}`)).text(), /<section class="tour/, value);
+  // Nor does one with a stop that's gone keep someone's own page from offering its tour.
+  assert.match(await (await s.get('/me', undefined, `${await s.resident('jordan.lee@example.org')}; __Host-tour=site.nothing`)).text(), WELCOME);
   // The way out never leads to another site.
   const res = await s.get('//example.com/?tour=off');
   assert.equal(new URL(res.headers.get('location')!).origin, origin);

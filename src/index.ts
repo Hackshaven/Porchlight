@@ -1160,10 +1160,10 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
 function withPublicHelp(request: Request, res: Response, pack: Pack, env: Env): Promise<Response> | Response {
   const { pathname } = new URL(request.url);
   if (/^\/desk(\/|$)/.test(pathname)) return res;
+  const tours = { site: () => siteTour(pack, { ai: Boolean(env.AI) }), home: () => homeTour(pack) };
   // Someone on one of the two tours keeps it on the other's pages. With no tour going, their own page offers its own.
-  const on = onTour(request);
-  if (on === 'home' || (on !== 'site' && /^\/me\/?$/.test(pathname))) return guided(request, res, pack, 'home', () => homeTour(pack), '/me');
-  return guided(request, res, pack, 'site', () => siteTour(pack, { ai: Boolean(env.AI) }), '/');
+  const tour = onTour(request, tours) ?? (/^\/me\/?$/.test(pathname) ? 'home' : 'site');
+  return guided(request, res, pack, tour, tours[tour], tour === 'home' ? '/me' : '/');
 }
 
 async function respond(request: Request, env: Env, pack: Pack, waitUntil?: (work: Promise<unknown>) => void, demoStaff?: DeskUser): Promise<Response> {

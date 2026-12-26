@@ -44,12 +44,21 @@ const idOf = (at: string | null | undefined) => at?.split('.')[1];
 const asked = (request: Request) => new URL(request.url).searchParams.get('tour');
 const kept = (request: Request) => AT.exec(request.headers.get('cookie') || '')?.[1];
 
-/** The tour a visitor is on, if any. */
-export function onTour(request: Request): TourId | undefined {
-  return [tourOf(asked(request)), tourOf(kept(request))].find((t): t is TourId => TOURS.includes(t as TourId));
+const pathOf = (at: string) => at.replace(/\?.*$/, '');
+/** The page an address is for, with slashes tidied. */
+const pageAt = (url: URL) => url.pathname.replace(/\/+$/, '').replace(/^\/+/, '/') || '/';
+
+/**
+ * Which of these tours a visitor is on: the one the address asks for, when that's a stop on this page, or else
+ * the one they were on last. A stop that doesn't exist counts for nothing, so it can't end the tour that's going.
+ */
+export function onTour<T extends TourId>(request: Request, tours: Record<T, () => Stop[]>): T | undefined {
+  const stopIn = (tour: T, at: string | null | undefined) => (tourOf(at) === tour ? tours[tour]().find((s) => s.id === idOf(at)) : undefined);
+  const going = Object.keys(tours) as T[];
+  const page = pageAt(new URL(request.url));
+  return going.find((t) => pathOf(stopIn(t, asked(request))?.at ?? '') === page) ?? going.find((t) => stopIn(t, kept(request)));
 }
 
-const pathOf = (at: string) => at.replace(/\?.*$/, '');
 export const stopHref = (tour: TourId, stop: Stop): string => `${stop.at}${stop.at.includes('?') ? '&' : '?'}tour=${tour}.${stop.id}${stop.ring ? `#${stop.hash ?? HERE}` : ''}`;
 export const tourStart = (tour: TourId, stops: Stop[]): string => stopHref(tour, stops[0]);
 
@@ -188,7 +197,7 @@ export async function guided(request: Request, res: Response, pack: Pack, tour: 
   url.searchParams.delete('tour');
   if (at === OFF) return new Response(null, { status: 303, headers: { location: url.href, 'cache-control': 'no-store', 'set-cookie': cookie(AT_COOKIE, '', 0) } });
   if ((!reading && request.method !== 'POST') || res.headers.has('content-disposition') || !res.headers.get('content-type')?.startsWith('text/html')) return res;
-  const path = url.pathname.replace(/\/+$/, '').replace(/^\/+/, '/') || '/';
+  const path = pageAt(url);
   const list = tourOf(at) === tour || tourOf(kept(request)) === tour || path === landing ? stops() : [];
   const find = (stop: string | null | undefined) => (tourOf(stop) === tour ? list.findIndex((s) => s.id === idOf(stop)) : -1);
   const here = (n: number) => n >= 0 && pathOf(list[n].at) === path;
