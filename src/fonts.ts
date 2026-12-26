@@ -45,7 +45,8 @@ export function fromGoogle(css: string): Array<FontFile & { from: string }> {
   const found = new Map<string, FontFile & { from: string }>();
   for (const [, part, rule] of css.matchAll(/(?:\/\*\s*([\w-]+)\s*\*\/\s*)?@font-face\s*\{([^}]*)\}/g)) {
     const said = (key: string) => new RegExp(`(?:^|[;\\s])${key}:\\s*([^;]+)`).exec(rule)?.[1].trim() ?? '';
-    const from = /url\((https:\/\/fonts\.gstatic\.com\/[^)\s]+\.woff2)\)/.exec(rule)?.[1];
+    // By its format, not its ending: a stylesheet asked for with text= has addresses with no .woff2 in them.
+    const from = /url\((https:\/\/fonts\.gstatic\.com\/[^)\s]+)\)\s*format\(['"]woff2['"]\)/.exec(rule)?.[1];
     if (!from) continue;
     const family = said('font-family').replace(/^['"]|['"]$/g, '');
     const [low, high = low] = said('font-weight').split(' ');
