@@ -260,6 +260,8 @@ export async function getItem(db: Database, kind: ItemKind, id: string): Promise
 
 export const PROJECT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,19}$/;
 const LIMITS = { title: 200, short: 400, long: 4000 };
+/** How many characters a column's box holds. */
+export const boxLimit = (c: BoardColumn): number => (c.key === 'title' ? LIMITS.title : c.long ? LIMITS.long : LIMITS.short);
 
 function clean(value: unknown, max: number): string {
   return String(value ?? '').replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').trim().slice(0, max);
@@ -301,7 +303,7 @@ export function readValues(pack: Pack, kind: ItemKind, source: (key: string) => 
   for (const c of editableColumns(pack, kind)) {
     const v = source(c.key);
     if (v === undefined || v === null) continue;
-    out[c.key] = clean(v, c.key === 'title' ? LIMITS.title : c.long ? LIMITS.long : LIMITS.short);
+    out[c.key] = clean(v, boxLimit(c));
   }
   return out;
 }

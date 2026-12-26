@@ -3,10 +3,19 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { handle, type Env } from '../src/index.ts';
 import { addDecision, addItem, setArchived, updateItem } from '../src/board.ts';
+import { sampleFinancials } from '../demo/reports.ts';
+import { readFinancials } from '../src/financials.ts';
+import { FILLABLE } from '../src/fill-in.ts';
+import type { ManagementData } from '../src/management.ts';
 import { addMinutes, approveMinutes, getMinutes, saveMinutes } from '../src/minutes.ts';
 import { addPacket, savePacket } from '../src/packets.ts';
 import { addItem as addToInbox } from '../src/intake.ts';
-import { AGENT_TOOLS, LEFT_OUT } from '../src/agent-tools.ts';
+import { sortPages, splitPages } from '../src/report-text.ts';
+import { addReport, listReports } from '../src/reports.ts';
+import { clearedOfContacts, LEFT_OUT } from '../src/agent-context.ts';
+import { MONEY_TOOLS } from '../src/agent-money.ts';
+import { AGENT_PARTS, openParts, PART_IDS, setPart, type AgentPart } from '../src/agent-parts.ts';
+import { AGENT_TOOLS } from '../src/agent-tools.ts';
 import { withoutContacts } from '../src/private-text.ts';
 import { buildBoardGuide } from '../src/skill-build.ts';
 import { guideProblems } from '../src/skill.ts';
@@ -20,6 +29,8 @@ const team = 'https://agents-demo.cloudflareaccess.com';
 const staff = 'board@example.org';
 const NOW = '2026-07-28';
 const now = new Date();
+/** The tools everyone's agent has from the start. */
+const FIRST_TOOLS = AGENT_TOOLS.filter((t) => !t.needs);
 const GUIDE = 'skill://maple-commons-board-guide';
 const day = (ahead: number) => new Date(now.getTime() + ahead * 86_400_000).toLocaleDateString('en-CA', { timeZone: pack.community.timeZone });
 
@@ -230,7 +241,7 @@ test('an app on the current protocol finds the tools', async () => {
   const list = ((await (await send(env, modern('tools/list'), { headers: modernHeaders('tools/list') })).json()) as any).result;
   assert.equal(list.cacheScope, 'private');
   assert.ok(list.ttlMs > 0);
-  assert.deepEqual(list.tools.map((t: any) => t.name), AGENT_TOOLS.map((t) => t.name));
+  assert.deepEqual(list.tools.map((t: any) => t.name), FIRST_TOOLS.map((t) => t.name));
   for (const t of list.tools) {
     assert.equal(t.annotations.readOnlyHint, true, t.name);
     assert.equal(t.inputSchema.type, 'object');
@@ -304,7 +315,7 @@ test('a community can say how its board works, and the build checks it', () => {
   assert.doesNotMatch(all, /\n{3}|undefined|\(\)|\S {2}/);
   // Every tool the guide names is one the connection has.
   const tools = AGENT_TOOLS.map((t) => t.name);
-  for (const [, name] of all.matchAll(/`((?:get|list|read|search|board)_[a-z_]+)`/g)) assert.ok(tools.includes(name), name);
+  for (const [, name] of all.matchAll(/`((?:get|list|read|search|board|fill_in)_[a-z_]+)`/g)) assert.ok(tools.includes(name), name);
 
   const { contacts, assistant: _, calendar: __, ...rest } = pack.community;
   const alone = buildBoardGuide({ ...pack, community: { ...rest, contacts: { emergency: contacts.emergency } }, board: { ...pack.board!, reports: undefined } }, shared, []);
@@ -370,7 +381,7 @@ test('an app on an older protocol opens with initialize', async () => {
   assert.equal(await ready.text(), '');
   const headers = { 'mcp-protocol-version': '2025-06-18', 'user-agent': 'old-app/2.1 (test)' };
   const { result } = (await (await send(env, { jsonrpc: '2.0', id: 'a', method: 'tools/list' }, { headers })).json()) as any;
-  assert.equal(result.tools.length, AGENT_TOOLS.length);
+  assert.equal(result.tools.length, FIRST_TOOLS.length);
   assert.equal(result.resultType, undefined);
   const called = (await (await send(env, { jsonrpc: '2.0', id: 'b', method: 'tools/call', params: { name: 'board_overview' } }, { headers })).json()) as any;
   assert.equal(JSON.parse(called.result.content[0].text).community, pack.community.name);
@@ -440,9 +451,31 @@ test("an agent reads the community's answers and documents, with their pages", a
   assert.match((await call(env, 'read_document', { document: hit.document, page: 9999 })).text, /no text on that page/);
 });
 
-test('nothing private comes back from any tool', async () => {
+/** A board room with figures too: a financial and a management report, a sent question, and a recorded sale. */
+async function withReports(): Promise<TestEnv> {
   const env = await filled();
+  const db = env.DB;
+  const month = (back: number) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 1)).toISOString().slice(0, 7);
+  for (const back of [3, 2]) {
+    const { data } = readFinancials(sortPages(splitPages(sampleFinancials(month(back), 3)), 'financial').kept);
+    await addReport(db, { kind: 'financial', data: data! }, 'https://files.example.org/REPORTSOURCE', staff);
+  }
+  const management = { date: `${month(2)}-10`, items: [{ section: 'done', mark: 'A', text: 'REPORTITEM, call 555-0142', page: 1 }, { section: 'other', mark: 'B', text: 'The lien at HELDITEM', page: 1 }], contracts: [{ type: 'Pond', vendor: 'CONTRACTINREPORT', ends: 'N/A', cost: 'Hourly' }], totals: [] } as unknown as ManagementData;
+  await addReport(db, { kind: 'management', data: management }, 'https://files.example.org/REPORTSOURCE', staff);
+  const at = '2026-01-01T00:00:00Z';
+  db.exec(`UPDATE money_accounts SET code = '1000';
+    INSERT INTO board_questions (key, text, status, answer, asked_on, reply, reply_at, reply_by, reply_done, created_at, created_by, updated_at, updated_by)
+      VALUES ('sent', 'SENTTEXT', 'answered', 'CONTRACTSIDEANSWER', '2026-01-02', 'MANAGERREPLY', '${at}', 'manager@example.org', 1, '${at}', '${staff}', '${at}', '${staff}');`);
+  return env;
+}
+const open = async (env: TestEnv, ...parts: AgentPart[]) => {
+  for (const part of PART_IDS) await setPart(env.DB, part, parts.includes(part), staff);
+};
+
+/** One call of every tool there is, and of each kind of record. */
+async function everyCall(env: TestEnv): Promise<Array<[string, Record<string, unknown>]>> {
   const ids = (await env.DB.prepare('SELECT id FROM board_minutes').all<{ id: number }>()).results.map((r) => r.id);
+  const reports = await listReports(env.DB);
   const calls: Array<[string, Record<string, unknown>]> = [
     ...pack.boardGuide!.files.map((f): [string, Record<string, unknown>] => ['board_guide', { part: f.path }]),
     ['board_overview', {}],
@@ -457,15 +490,315 @@ test('nothing private comes back from any tool', async () => {
     ...['INBOXTEXT', 'FILEDTEXT', 'TRANSCRIPTTEXT', 'CONTRACTNOTE', 'ACCOUNTNOTE', 'FUNDNOTE', 'WORKNOTE', 'COVERNOTE', 'DISCLOSURENOTE', 'RECORDSWHAT', 'REQUESTBODY', 'DRAFTMINUTES', 'SECRETADVICE'].map((query): [string, Record<string, unknown>] => ['search_documents', { query }]),
     ['read_answer', { id: 'solar-panels' }],
     ['read_document', { document: 'declaration', page: 2 }],
+    ['get_budget', {}],
+    ['get_reserves', {}],
+    ['get_reserves', { fund: 1 }],
+    ['get_insurance', {}],
+    ['list_accounts', {}],
+    ['list_reports', {}],
+    ...[...reports.financials, ...reports.management].map((r): [string, Record<string, unknown>] => ['get_report', { id: r.id }]),
+    ['list_questions', {}],
+    ['list_findings', {}],
+    ['list_contracts', { ended: true }],
+    ['get_contract', { id: 1 }],
+    ['list_prices', {}],
+    ['fill_in_project', { id: 'L-1', next_step: 'Ask again.' }],
+    ['fill_in_date', { date: day(20), title: 'Walk the grounds' }],
+    ['fill_in_decision', { decided_on: day(-80), text: 'Asked for a bid.', result: 'Passed' }],
   ];
   assert.deepEqual([...new Set(calls.map(([name]) => name))].sort(), AGENT_TOOLS.map((t) => t.name).sort(), 'a new tool needs a line here');
-  const all = (await Promise.all(calls.map(([name, args]) => call(env, name, args)))).map((r) => r.text).join('\n');
-  for (const word of ['INBOX', 'FILED', 'TRANSCRIPT', 'FEEDBACK', 'QUESTIONTEXT', 'CONTRACT', 'ACCOUNTCODE', 'ACCOUNTBANK', 'ACCOUNTNOTE', 'FUNDN', 'WORKN', 'COVERN', 'DISCLOSURE', 'RECORDSW', 'RECORDSNOTE', 'REQUEST', 'DRAFTMINUTES', 'DRAFTSUMMARY', 'ARCHIVED', 'FIRSTWORDS', 'SECRETADVICE', 'pat@', 'bids@', ' 555-0142 ', '555-0142 by phone', staff]) {
-    assert.ok(!all.includes(word), `${word} came back`);
+  return calls;
+}
+const everything = async (env: TestEnv, sent: Sent = {}) => Promise.all((await everyCall(env)).map(async ([name, args]) => ({ name, ...(await call(env, name, args, sent)) })));
+
+/** Words from records no agent gets, whatever is open. */
+const NEVER = ['INBOX', 'FILED', 'TRANSCRIPT', 'FEEDBACK', 'DISCLOSURE', 'RECORDSW', 'RECORDSNOTE', 'REQUEST', 'DRAFTMINUTES', 'DRAFTSUMMARY', 'ARCHIVED', 'FIRSTWORDS', 'SECRETADVICE', 'HELDITEM', 'REPORTSOURCE', 'pat@', 'bids@', ' 555-0142 ', '555-0142 by phone', 'call 555-0142', staff, 'manager@example.org'];
+/** Words from each part, with the parts that all have to be open before they come back. */
+const MARKS: Array<[string, AgentPart[]]> = [
+  ['ACCOUNTBANK', ['money']], ['ACCOUNTNOTE', ['money']], ['FUNDNAME', ['money']], ['FUNDNOTE', ['money']], ['WORKNAME', ['money']], ['WORKNOTE', ['money']], ['COVERNAME', ['money']], ['COVERNOTE', ['money']],
+  ['REPORTITEM', ['reports']], ['SENTTEXT', ['reports']], ['MANAGERREPLY', ['reports']],
+  ['CONTRACTSERVICE', ['contracts']], ['CONTRACTVENDOR', ['contracts']], ['CONTRACTNOTE', ['contracts']],
+  ['CONTRACTINREPORT', ['reports', 'contracts']], ['CONTRACTSIDEANSWER', ['reports', 'contracts']], ['QUESTIONTEXT', ['reports', 'contracts']],
+];
+
+test('nothing private comes back from any tool, and each part of the board room only once it is open', async () => {
+  const env = await withReports();
+  for (const parts of [[], ['money'], ['reports'], ['contracts'], ['forms'], ['reports', 'contracts'], [...PART_IDS]] as AgentPart[][]) {
+    await open(env, ...parts);
+    const got = await everything(env);
+    const all = got.map((r) => r.text).join('\n');
+    const which = parts.join(' and ') || 'nothing';
+    for (const word of NEVER) assert.ok(!all.includes(word), `${word} came back with ${which} open`);
+    for (const [word, needs] of MARKS) assert.equal(all.includes(word), needs.every((p) => parts.includes(p)), `${word} with ${which} open`);
+    // Every closed tool says so, and no open one does.
+    for (const r of got) {
+      const closed = (AGENT_TOOLS.find((t) => t.name === r.name)!.needs || []).some((p) => !parts.includes(p));
+      assert.equal(/isn't open to AI agents/.test(r.text), closed, `${r.name} with ${which} open`);
+    }
+    assert.ok(all.includes(LEFT_OUT));
+    assert.match(all, /\[contact removed\]/);
+    assert.match(all, /CHECKEDMINUTES[\s\S]*APPROVEDMINUTES|APPROVEDMINUTES[\s\S]*CHECKEDMINUTES/, 'the open ones do');
   }
-  assert.ok(all.includes(LEFT_OUT));
-  assert.match(all, /\[contact removed\]/);
-  assert.match(all, /CHECKEDMINUTES[\s\S]*APPROVEDMINUTES|APPROVEDMINUTES[\s\S]*CHECKEDMINUTES/, 'the open ones do');
+});
+
+test('an email or a phone number typed in any box of these records is taken out', async () => {
+  const env = await withReports();
+  await open(env, ...PART_IDS);
+  const db = env.DB;
+  // Every box that takes words, in every table the money, report and contract tools read.
+  const CONTACTS = 'SOMEWORDS pat@example.org or 555-0142';
+  const FIXED = new Set(['id', 'fund_id', 'code', 'state', 'spread', 'paper', 'at_end', 'cost_per', 'archived', 'revision', 'created_at', 'created_by', 'updated_at', 'updated_by', 'key', 'status', 'asked_on', 'reply_at', 'reply_by', 'kind', 'data', 'source', 'as_of', 'period']);
+  for (const table of ['board_contracts', 'money_accounts', 'money_funds', 'money_work', 'money_cover', 'board_questions']) {
+    const columns = (await db.prepare(`PRAGMA table_info(${table})`).all<{ name: string; type: string }>()).results;
+    const typed = columns.filter((c) => c.type === 'TEXT' && !FIXED.has(c.name) && !/_on$|_year$/.test(c.name)).map((c) => c.name);
+    assert.ok(typed.length, table);
+    db.exec(`UPDATE ${table} SET ${typed.map((c) => `${c} = '${CONTACTS} in ${table}.${c}'`).join(', ')}`);
+  }
+  // A newer contract with no signed copy, from someone else: the app's own sentence names them.
+  const by = `'2026-01-01T00:00:00Z', '${staff}', '2026-01-01T00:00:00Z', '${staff}'`;
+  db.exec(`INSERT INTO board_contracts (service, vendor, starts_on, paper, budget_line, created_at, created_by, updated_at, updated_by) SELECT service, 'NEXTVENDOR pat@example.org', '${day(10)}', 'unsigned', 'BUDGETLINE 555-0142', ${by} FROM board_contracts WHERE id = 1`);
+  const { management } = await listReports(db);
+  const data = { ...management[0].data, contracts: [{ type: 'Pond', vendor: 'Pond pat@example.org', ends: 'ENDSCELL, call 555-0142', cost: 'Hourly' }] };
+  db.exec(`UPDATE board_reports SET data = '${JSON.stringify(data).replace(/'/g, "''")}' WHERE id = ${management[0].id}`);
+
+  const got = (await everything(env)).filter((r) => MONEY_TOOLS.some((t) => t.name === r.name));
+  for (const r of got) assert.doesNotMatch(r.text, /pat@|555-0142/, r.name);
+  const all = got.map((r) => r.text).join('\n');
+  for (const word of ['The next one, with NEXTVENDOR', 'ENDSCELL', 'board_contracts.budget_line', 'money_accounts.bank', 'money_funds.held_note', 'money_work.links', 'money_cover.limit_note', 'board_questions.reply']) assert.ok(all.includes(word), `${word} did come back`);
+  // A number in the manager's books isn't a phone number, and a page's address stays whole.
+  assert.deepEqual(clearedOfContacts({ account: '555-0142', page: 'https://hoa.example.org/555-0142', name: '555-0142', list: [{ note: 'pat@example.org' }], none: null, n: 5 }), { account: '555-0142', page: 'https://hoa.example.org/555-0142', name: '[contact removed]', list: [{ note: '[contact removed]' }], none: null, n: 5 });
+});
+
+test('recorded home sales stay out of what an agent hears about the reports', async () => {
+  const env = await withReports();
+  await open(env, ...PART_IDS);
+  const { text } = await call(env, 'list_findings');
+  const { financials } = await listReports(env.DB);
+  await env.DB.prepare("INSERT INTO property_sales (account, paper, day, deed, price_cents, added_at, note) VALUES (?, 'SALEDEED', ?, 'WD', 100000000, '2026-08-05T00:00:00Z', 'SALENOTE')").bind(pack.property!.accounts['14 Maple Court'], `${financials[0].period}-04`).run();
+  const page = await handle(new Request('https://hoa.example.org/desk/board/reports/questions'), env, pack, undefined, { who: staff, canAct: true });
+  assert.match(await page.text(), /Garden fee: /, 'the board sees what the sale raises');
+  assert.equal((await call(env, 'list_findings')).text, text);
+  assert.doesNotMatch((await everything(env)).map((r) => r.text).join('\n'), /SALENOTE|SALEDEED|14 Maple Court/);
+});
+
+test("a part reaches only the agents of people whose own role opens it", async () => {
+  const env = await withReports();
+  await open(env, ...PART_IDS);
+  const names = async (access: Record<string, string>) => {
+    env.DB.exec(`INSERT OR REPLACE INTO staff_roles (id, name, access) VALUES ('test', 'Test', '${JSON.stringify(access)}'); INSERT OR IGNORE INTO staff_accounts (email, role, added_at, added_by) VALUES ('robin@example.org', 'test', '2026-12-01T00:00:00Z', '${staff}')`);
+    const as = await token('agents', { email: 'robin@example.org' });
+    const res = await send(env, modern('tools/list'), { as, headers: modernHeaders('tools/list') });
+    if (res.status !== 200) return res.status;
+    const listed = ((await res.json()) as any).result.tools.map((t: any) => t.name) as string[];
+    // What's offered and what answers are the same.
+    for (const r of await everything(env, { as })) assert.equal(/isn't open to AI agents/.test(r.text), !listed.includes(r.name), r.name);
+    return listed.filter((n) => !FIRST_TOOLS.some((t) => t.name === n));
+  };
+  const needing = (...parts: AgentPart[]) => AGENT_TOOLS.filter((t) => t.needs?.every((p) => parts.includes(p))).map((t) => t.name);
+  assert.deepEqual(await names({ board: 'look' }), []);
+  assert.deepEqual(await names({ board: 'change' }), needing('forms'));
+  assert.deepEqual(await names({ board: 'look', money: 'look' }), needing('money'));
+  assert.deepEqual(await names({ board: 'change', money: 'change', reports: 'look', contracts: 'look' }), needing(...PART_IDS));
+  assert.equal(await names({ reports: 'change', money: 'look' }), 403, 'without the board room there is no agent at all');
+});
+
+test('an administrator opens and closes a part, everyone in the board room sees which, and it is kept', async () => {
+  const env = await filled();
+  const page = 'https://hoa.example.org/desk/board/agents';
+  const as = async (who: string, fields?: Record<string, string>) => handle(new Request(page, { headers: { 'cf-access-jwt-assertion': await token('desk', { email: who }), origin: 'https://hoa.example.org' }, ...(fields && { method: 'POST', body: new URLSearchParams(fields) }) }), env, pack);
+  await env.DB.prepare("INSERT INTO staff_accounts (email, role, added_at, added_by) VALUES ('priya@example.org', 'board', '2026-12-01T00:00:00Z', ?)").bind(staff).run();
+  const tools = async () => ((await (await send(env, modern('tools/list'), { headers: modernHeaders('tools/list') })).json()) as any).result.tools.map((t: any) => t.name) as string[];
+
+  assert.deepEqual(await openParts(env.DB, pack), [], 'every part starts closed');
+  const first = await (await as(staff)).text();
+  for (const part of PART_IDS) assert.match(first, new RegExp(`name="part" value="${part}"><button[^>]* value="on">Turn on`), part);
+  assert.match(first, /What it can't<\/h2>[\s\S]*Vendor contracts/);
+
+  // A director who doesn't look after accounts sees the list and can't change it.
+  const theirs = await (await as('priya@example.org')).text();
+  assert.match(theirs, /An administrator turns them on/);
+  assert.doesNotMatch(theirs, /name="part"/);
+  assert.equal((await as('priya@example.org', { part: 'money', action: 'on' })).status, 403);
+  for (const wrong of [{ part: 'people', action: 'on' }, { part: 'money', action: 'maybe' }, { action: 'on' }] as Array<Record<string, string>>) assert.equal((await as(staff, wrong)).status, 400, JSON.stringify(wrong));
+  assert.deepEqual(await openParts(env.DB, pack), []);
+  assert.ok(!(await tools()).includes('list_contracts'));
+
+  const done = await as(staff, { part: 'contracts', action: 'on' });
+  assert.equal(done.status, 303);
+  await as('casey@example.org', { part: 'contracts', action: 'on' });
+  assert.deepEqual((await openParts(env.DB, pack)).map((o) => [o.part, o.on_by]), [['contracts', staff]], 'a second press changes nothing');
+  assert.ok((await tools()).includes('list_contracts'));
+  const after = await (await handle(new Request(new URL(done.headers.get('location')!, page), { headers: { 'cf-access-jwt-assertion': await token('desk') } }), env, pack)).text();
+  assert.match(after, /role="status"[^>]*>Contracts: agents can use this now\./);
+  assert.match(after, /What it can read<\/h2>[\s\S]*Vendor contracts[\s\S]*What it can't/);
+
+  await as(staff, { part: 'contracts', action: 'off' });
+  assert.ok(!(await tools()).includes('list_contracts'));
+  assert.match((await call(env, 'list_contracts')).text, /isn't open to AI agents for this person: Contracts\. An administrator turns each part on at https:\/\/hoa\.example\.org\/desk\/board\/agents/);
+  const log = (await env.DB.prepare("SELECT actor, action, target FROM audit_log WHERE action LIKE 'access:agents%' ORDER BY id").all<Record<string, unknown>>()).results.map((r) => ({ ...r }));
+  assert.deepEqual(log, [{ actor: staff, action: 'access:agents-on', target: AGENT_PARTS.contracts.name }, { actor: staff, action: 'access:agents-off', target: AGENT_PARTS.contracts.name }]);
+  const accounts = await handle(new Request('https://hoa.example.org/desk/accounts', { headers: { 'cf-access-jwt-assertion': await token('desk') } }), env, pack);
+  assert.match(await accounts.text(), /Opened to AI agents: Contracts/);
+
+  // A site without the manager's reports has no figures to open.
+  await setPart(env.DB, 'money', true, staff);
+  assert.deepEqual(await openParts(env.DB, { ...pack, board: { ...pack.board!, reports: undefined } }), []);
+});
+
+test('the instructions say what is open, and only that', async () => {
+  const env = await filled();
+  const said = async () => ((await (await send(env, modern('server/discover'), { headers: modernHeaders('server/discover') })).json()) as any).result.instructions as string;
+  const none = await said();
+  assert.match(none, /Not here: [^.]*the manager's reports, money, vendor contracts/);
+  assert.doesNotMatch(none, /fill_in/);
+  await open(env, 'money', 'forms');
+  const some = await said();
+  assert.match(some, /^[^\n]*minutes, money, and the community's own rules/);
+  assert.match(some, /Not here: [^.]*the manager's reports, vendor contracts/);
+  assert.match(some, /fill_in tools[^\n]*never say that something was added/);
+});
+
+test('the figures an agent gets are the ones on the pages', async () => {
+  const env = await withReports();
+  await open(env, ...PART_IDS);
+  const { financials } = await listReports(env.DB);
+  const latest = financials[financials.length - 1];
+  const budget = (await call(env, 'get_budget')).data;
+  assert.equal(budget.through, latest.period);
+  const lines = budget.spending.flatMap((g: any) => g.lines);
+  const spent = latest.data.budget.filter((l) => l.part === 'expense');
+  assert.equal(lines.length, spent.length);
+  assert.equal(budget.spending_total.actual, spent.reduce((n, l) => n + (l.year[0] || 0), 0) / 100);
+  assert.equal(budget.spending_total.budget_for_the_year, spent.reduce((n, l) => n + (l.annual || 0), 0) / 100);
+  assert.match((await call(env, 'get_budget', { year: 1999 })).text, /no figures for 1999/);
+
+  const accounts = (await call(env, 'list_accounts')).data;
+  const checking = latest.data.balance.find((l) => l.code === '1000')!;
+  assert.equal(accounts.accounts.find((a: any) => a.account === '1000').balance, checking.cents / 100);
+  assert.equal(accounts.accounts.find((a: any) => a.account === '1000').comes_due, day(9));
+
+  // Nothing says which account is this fund's, so there is no balance rather than a zero.
+  const fund = (await call(env, 'get_reserves', { fund: 1 })).data;
+  assert.match(fund.balance, /^unknown/);
+  assert.deepEqual(fund.years, []);
+  assert.equal(fund.work[0].next_due, 2026);
+  assert.match((await call(env, 'get_reserves', { fund: 9 })).text, /no fund with that id/);
+
+  const contract = (await call(env, 'get_contract', { id: 1 })).data;
+  assert.equal(contract.ends, day(9));
+  assert.match(contract.needs_a_look, /^Ends/);
+  assert.equal((await call(env, 'list_contracts', { service: 'nothing like it' })).data.count, 0);
+  assert.equal((await call(env, 'board_overview')).data.contracts_to_look_at[0].id, 1);
+  assert.equal((await call(env, 'list_questions')).data.questions[0].state, 'settled');
+  assert.match((await call(env, 'get_report', { id: 99 })).text, /list_reports/);
+});
+
+test('a filled-in form is a link: nothing is saved until a person sends it', async () => {
+  const env = await filled();
+  await open(env, 'forms');
+  const db = env.DB;
+  const count = async () => JSON.stringify((await db.prepare('SELECT (SELECT COUNT(*) FROM board_items) AS items, (SELECT COUNT(*) FROM board_changes) AS changes, (SELECT COUNT(*) FROM board_decisions) AS decisions').first())!);
+  const desk = async (link: string, who = staff) => handle(new Request(link, { headers: { 'cf-access-jwt-assertion': await token('desk', { email: who }) } }), env, pack);
+  const before = await count();
+
+  const made = (await call(env, 'fill_in_project', { title: 'Bench <b>& "gate"', lead: 'Riley', status: 'in progress', next_step: 'Get two prices.\nThen ask.' })).data;
+  assert.equal(made.saved, false);
+  assert.match(made.next, /Nothing is saved\..*"Add the project"/);
+  const form = await (await desk(made.link)).text();
+  assert.match(form, /A link filled in (?:&quot;[^&]+&quot;, ){3}and &quot;[^&]+&quot;\. It may have come from an AI/);
+  assert.match(form, /name="title"[^>]* value="Bench &lt;b&gt;&amp; &quot;gate&quot;"/);
+  assert.match(form, /<option value="In progress" selected>/);
+  assert.match(form, />Get two prices\.\nThen ask\.<\/textarea>/);
+
+  const changed = (await call(env, 'fill_in_project', { id: 'G-1', next_step: 'Ask for a third.', due: day(30) })).data;
+  assert.deepEqual(changed.project, { id: 'G-1', title: 'Fountain pump' });
+  const again = await (await desk(changed.link)).text();
+  assert.match(again, />Compare the two bids\.\nAsk for a third\.<\/textarea>/, "what's there now stays");
+  assert.match(again, /<details id="change" open>/);
+
+  const date = (await call(env, 'fill_in_date', { date: day(40), title: 'Board meeting', meeting: true, time: '6 to 8 PM' })).data;
+  const calendar = await (await desk(date.link)).text();
+  assert.match(calendar, /name="time" type="time" value="18:00"/);
+  assert.match(calendar, /name="time-end" type="time" value="20:00"/);
+  assert.match(calendar, /<option value="Meeting" selected>/);
+
+  const decision = (await call(env, 'fill_in_decision', { decided_on: day(-80), text: 'Asked Pat for a bid.', result: 'Passed', project: 'G-1' })).data;
+  assert.deepEqual(decision.already_recorded_that_day, ['Asked for a third bid.']);
+  const log = await (await desk(decision.link)).text();
+  assert.match(log, new RegExp(`name="decided_on" type="date" value="${day(-80)}"`));
+  assert.match(log, /<option value="G-1" selected>/);
+  assert.match(log, /A link filled in &quot;Date&quot;, &quot;What was decided&quot;, &quot;Result&quot;, and &quot;Project&quot;/);
+
+  assert.equal(await count(), before, 'neither the tools nor the links save anything');
+
+  // The person sends the form, and it's saved as theirs.
+  const values = new URLSearchParams({ 'form-action': 'save', title: 'Bench', status: 'In progress' });
+  const sent = await handle(new Request('https://hoa.example.org/desk/board/projects/new', { method: 'POST', body: values, headers: { 'cf-access-jwt-assertion': await token('desk'), origin: 'https://hoa.example.org' } }), env, pack);
+  assert.equal(sent.status, 303);
+  assert.equal((await db.prepare("SELECT actor FROM board_changes WHERE what = 'added' ORDER BY id DESC").first<{ actor: string }>())!.actor, staff);
+});
+
+test('a link fills in only the boxes it may, and only for someone who can save them', async () => {
+  const env = await filled();
+  const get = async (path: string, canAct = true) => (await handle(new Request(`https://hoa.example.org/desk/board/${path}`), env, pack, undefined, { who: staff, canAct })).text();
+  const NOTE = /A link filled in/;
+  assert.doesNotMatch(await get('projects/new?title=Plain&fill-id=Z-9&fill-links=https://elsewhere.example&fill-other=x'), /Plain|Z-9|elsewhere|A link filled in/);
+  assert.doesNotMatch(await get('projects/new?fill-title=Sneaky', false), /Sneaky/);
+  assert.doesNotMatch(await get('decisions?fill-text=Sneaky', false), /Sneaky/);
+  const named = await get('projects/G-1?fill-title=Renamed');
+  assert.doesNotMatch(named, /Renamed/);
+  assert.doesNotMatch(named, NOTE);
+  assert.doesNotMatch(await get('projects/X-1?fill-next=More'), NOTE, 'not on a project off the list');
+  const attack = '"><script>alert(1)</script>';
+  for (const [path, form] of [['projects/new', 'project'], ['projects/G-1', 'project'], ['calendar/new', 'date'], ['decisions', 'decision']] as const) {
+    const html = await get(`${path}?${new URLSearchParams(FILLABLE[form].map((k) => [`fill-${k}`, attack]))}`);
+    assert.match(html, NOTE, path);
+    assert.doesNotMatch(html, /<script>alert/, path);
+  }
+  const twice = await get(`projects/G-1?${new URLSearchParams({ 'fill-next': 'Compare the two bids.' })}`);
+  assert.doesNotMatch(twice, /Compare the two bids\.\nCompare the two bids\./);
+});
+
+test('words that don\'t fit under a full next step are never dropped without a sign', async () => {
+  const env = await filled();
+  await open(env, 'forms');
+  const full = `${'Long ago. '.repeat(399)}The end.`;
+  assert.deepEqual(await updateItem(env.DB, 'project', 'G-1', { next: full }, staff), []);
+  const refused = await call(env, 'fill_in_project', { id: 'G-1', next_step: 'Ask the plumber too.' });
+  assert.ok(refused.isError);
+  assert.match(refused.text, /doesn't fit under what is there now: the box holds 4000 characters and has 3998/);
+  // The link can be older than what's in the box, or made by hand.
+  const get = async (query: Record<string, string>) => (await handle(new Request(`https://hoa.example.org/desk/board/projects/G-1?${new URLSearchParams(query)}`), env, pack, undefined, { who: staff, canAct: true })).text();
+  const page = await get({ 'fill-next': 'Ask the plumber too.', 'fill-owner': 'Riley' });
+  assert.match(page, /A link filled in &quot;[^&]+&quot;\. It may have come/, 'only the box it did fill');
+  assert.match(page, /has no room for what the link adds, so it isn&#39;t in the form\. Shorten the box, then add this yourself: Ask the plumber too\.<\/p>/);
+  assert.match(page, /The end\.<\/textarea>/, "what's there now stays whole");
+  assert.match(await get({ 'fill-next': 'Ask <b>' }), /<p class="callout">&quot;[^&]+&quot; has no room[^<]*Ask &lt;b&gt;<\/p>/, 'also when it was the only box');
+  assert.match((await call(env, 'fill_in_project', { id: 'G-1', next_step: 'The end.' })).data.link, /fill-next/, 'words it already has take no room');
+});
+
+test('a form that can\'t be filled in says why', async () => {
+  const env = await filled();
+  await open(env, 'forms');
+  for (const [name, args, want] of [
+    ['fill_in_project', { lead: 'Riley' }, /name/],
+    ['fill_in_project', { title: 'x', status: 'Nope' }, /must be one of: .*In progress/],
+    ['fill_in_project', { id: 'NOPE', next_step: 'x' }, /list_projects/],
+    ['fill_in_project', { id: 'X-1', next_step: 'x' }, /no project on the list/],
+    ['fill_in_project', { id: 'G-1' }, /Say what to change/],
+    ['fill_in_project', { id: 'G-1', title: 'New name' }, /can't rename/],
+    ['fill_in_date', { date: '2027-02-31', title: 'x' }, /isn't a date/],
+    ['fill_in_date', { date: day(3), title: 'x', time: 'noonish' }, /isn't a time/],
+    ['fill_in_decision', { decided_on: day(3), text: 'x', result: 'Passed' }, /hasn't come yet/],
+    ['fill_in_decision', { decided_on: '2026-02-31', text: 'x', result: 'Passed' }, /real day/],
+    ['fill_in_decision', { decided_on: day(-3), text: 'x', result: 'Passed', project: 'NOPE' }, /no project with that ID/],
+  ] as Array<[string, Record<string, unknown>, RegExp]>) {
+    const got = await call(env, name, args);
+    assert.equal(got.isError, true, `${name} ${JSON.stringify(args)}`);
+    assert.match(got.text, want);
+  }
+  const { SITE_URL: _, ...rest } = env;
+  assert.match((await call(rest as TestEnv, 'fill_in_project', { title: 'x' })).text, /no link to give/);
 });
 
 test('notes about collections or a lawyer stay out, and a search can\'t find what was taken out', async () => {
@@ -505,7 +838,7 @@ test('old decisions and minutes are found however many came after', async () => 
 test('a wrong question gets words the agent can use', async () => {
   const env = await filled();
   for (const [name, args, want] of [
-    ['board_guide', { part: 'pool' }, /no part called that\. It has: start, drafting, look-it-up, meetings, projects\./],
+    ['board_guide', { part: 'pool' }, /no part called that\. It has: start, drafting, look-it-up, meetings, money, projects\./],
     ['get_project', {}, /needs "id"/],
     ['get_project', { id: 'NOPE' }, /list_projects/],
     ['get_project', { id: 5 }, /must be text/],
