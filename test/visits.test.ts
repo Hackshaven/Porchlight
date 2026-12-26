@@ -221,6 +221,9 @@ test('neighbor cards are counted only where the community has them', () => {
   assert.equal(seen(pack, opening('/neighbors/card', {}, { method: 'POST' }), shared())?.deed, 'neighbor');
   for (const path of ['/neighbors', '/neighbors/hands', '/desk/neighbors']) assert.equal(seen(without, opening(path), html()), null, path);
   assert.equal(seen(without, opening('/neighbors/card', {}, { method: 'POST' }), shared()), null);
+  // A trial is for the people trying it, so the board's page doesn't give it away either.
+  const trial = { ...pack, community: { ...pack.community, neighbors: undefined, neighborsTrial: {} } } as Pack;
+  for (const path of ['/neighbors', '/desk/neighbors']) assert.equal(seen(trial, opening(path), html()), null, path);
 });
 
 test('staff are counted apart from residents, by person', async () => {

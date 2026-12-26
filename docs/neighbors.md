@@ -23,6 +23,21 @@ Then add this to the pack's `community.json`, which also needs `signIn`:
 
 To turn it off again, take that out. Every page closes, and the records stay in the database until someone deletes them.
 
+### Trying it first
+
+To try it on your own site before anyone else can see it, use this in place of `neighbors`. It takes the same [settings](#settings).
+
+```json
+"neighborsTrial": {}
+```
+
+- **Only people whose role opens Neighbor cards can see it.** That's administrators, until you [open it to someone else](#giving-a-volunteer-the-page). Everyone else gets "Page not found", the same as before. When someone's role stops opening it, their card and posts stop showing, and nobody can write to them.
+- **The rest of the site doesn't mention it.** It isn't in the menus, on the home page or the desk's front page, or in the help and tours. The [count of visits](visits.md) leaves it out too.
+- **To open it,** sign in at `/signin` with the email that opens the desk, and look for **Neighbors** on Your home. That email has to be linked to a home. The pages link to what was reported.
+- **To try messages and reports,** you need two people, so sign in with a second administrator's email in another browser.
+
+**Before you open it to everyone, each tester deletes their card,** from **Your card**. That takes their posts and messages too. What's left from a trial is there for everybody once you change `neighborsTrial` to `neighbors`.
+
 ## Settings
 
 | Field | What it does |

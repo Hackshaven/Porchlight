@@ -42,7 +42,7 @@ export interface AccountsContext {
 
 /** The parts of the desk this site uses, so nobody is asked about one it doesn't have. */
 function areasOn(pack: Pack): Area[] {
-  const off: Partial<Record<Area, boolean>> = { reviews: !pack.reviews, people: !pack.community.signIn, forms: !pack.forms, map: !pack.map, neighbors: !pack.community.neighbors };
+  const off: Partial<Record<Area, boolean>> = { reviews: !pack.reviews, people: !pack.community.signIn, forms: !pack.forms, map: !pack.map, neighbors: !(pack.community.neighbors || pack.community.neighborsTrial) };
   if (!pack.board) for (const a of BOARD_AREAS) off[a] = true;
   if (!pack.board?.reports) off.reports = off.money = true;
   return AREA_IDS.filter((a) => !off[a]);
