@@ -10,7 +10,7 @@ import { findBoardFile, removeBoardFile, renameBoardFile, type FiledWith } from 
 import { DISCLOSURE } from './disclosures.ts';
 import { listMoney } from './money-records.ts';
 import { errorCode } from './notices.ts';
-import { getRecords } from './records.ts';
+import { getRecords, stillShared } from './records.ts';
 import { sharedOnly } from './roles.ts';
 
 const BOARD = '/desk/board';
@@ -57,7 +57,9 @@ export async function fileRoutes(form: FormData | null, path: string, db: Databa
   if (!at) return null;
   const file = await findBoardFile(db, at, fileId);
   // A request that was sent to only the board stays hidden from a role that leaves those out, and so do its files.
-  const hidden = async () => at.record === 'records' && !(await getRecords(db, Number(at.id), Boolean(ctx.user && sharedOnly(ctx.user))));
+  const limited = at.record === 'records' && Boolean(ctx.user && sharedOnly(ctx.user));
+  const hidden = async () => at.record === 'records' && !(await getRecords(db, Number(at.id), limited));
+  const only = limited ? stillShared(at.id) : undefined;
   if (await hidden()) return http.notFound();
   if (!form) {
     if (!file) return http.notFound();
@@ -66,11 +68,11 @@ export async function fileRoutes(form: FormData | null, path: string, db: Databa
     return (await hidden()) ? http.notFound() : sent;
   }
   const step = String(form.get('form-action') || '');
-  if (step === 'rename') await renameBoardFile(db, at, fileId, String(form.get('name') || ''), ctx.staff, now);
+  if (step === 'rename') await renameBoardFile(db, at, fileId, String(form.get('name') || ''), ctx.staff, now, only);
   else if (step === 'remove') {
     if (!http.files) return http.refused(503, "Files can't be removed right now.");
     try {
-      await removeBoardFile(db, http.files, at, fileId, ctx.staff, now);
+      await removeBoardFile(db, http.files, at, fileId, ctx.staff, now, only);
     } catch (err) {
       http.log({ event: 'files', step: 'remove-failed', about: at.record, reason: errorCode(err) });
       return http.refused(503, "That file couldn't be removed just now, so it's still there. Go back and try again in a minute.");

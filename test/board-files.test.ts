@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
 import { backup } from '../scripts/backup.ts';
-import { boardFiles, documentsText, FILES_BOX, FILES_PER_RECORD } from '../src/board-files.ts';
+import { boardFiles, documentsText, FILES_BOX, FILES_PER_RECORD, removeBoardFile, renameBoardFile } from '../src/board-files.ts';
 import { takesFiles } from '../src/board-file-routes.ts';
 import { recentChanges, STALE_EDIT, type ChangeKind } from '../src/board.ts';
 import { today } from '../src/clocks.ts';
@@ -13,6 +13,7 @@ import { DISCLOSURE, disclosureList, saveItem, workingYear } from '../src/disclo
 import { FILE_LIMITS, type FileStore } from '../src/files.ts';
 import { addMoney, readMoney } from '../src/money-records.ts';
 import { createRequest, timeZoneOf } from '../src/requests.ts';
+import { stillShared } from '../src/records.ts';
 import { EVERYTHING, type DeskUser } from '../src/roles.ts';
 import type { Pack } from '../src/types.ts';
 import { testDatabase } from './helpers/d1.ts';
@@ -245,7 +246,7 @@ test("a stored copy stays when the database saved it and its answer got lost", a
 test('when files cannot be stored, nothing is saved and the page says so', async () => {
   const env = envWithFiles();
   let puts = 0;
-  const failing = { ...env.FILES, put: async (...args: Parameters<FileStore['put']>) => { if (++puts === 2) throw new Error('storage is down'); return env.FILES.put(...args); } };
+  const failing = { ...env.FILES, put: async (...args: Parameters<FileStore['put']>) => { await env.FILES.put(...args); if (++puts === 2) throw new Error('its answer got lost'); } };
   const res = await send({ ...env, FILES: failing } as Env, `${BOARD}/projects/new`, { ...save, title: 'Gate' }, [doc('one.pdf'), doc('two.pdf')]);
   assert.equal(res.status, 503);
   assert.match(await res.text(), /couldn(&#39;|')t be saved just now[\s\S]*value="Gate"/);
@@ -307,6 +308,13 @@ test('a file can be renamed and removed, and the history keeps both', async () =
   const down = { ...env, FILES: { ...env.FILES, delete: async () => { throw new Error('storage is down'); } } } as Env;
   assert.equal((await press(down, at, { 'form-action': 'remove' })).status, 503);
   assert.equal((await names(env, DISCLOSURE, `${year}/${NEXT}`)).length, 1, 'it stays listed, so it can be removed again');
+  assert.doesNotMatch(await html(env, page), /was removed/);
+  const db = env.DB as ReturnType<typeof testDatabase>;
+  db.exec("CREATE TRIGGER down BEFORE INSERT ON audit_log BEGIN SELECT RAISE(ABORT, 'the database is down'); END");
+  assert.equal((await press(env, at, { 'form-action': 'remove' })).status, 503);
+  db.exec('DROP TRIGGER down');
+  assert.equal((await get(env, at)).status, 200, 'it is still there, as the page said');
+  assert.doesNotMatch(await html(env, page), /was removed/);
 
   assert.equal((await press(env, at, { 'form-action': 'remove' })).status, 303);
   assert.equal((await press(env, at, { 'form-action': 'remove' })).status, 303, 'a second press does nothing');
@@ -379,6 +387,17 @@ test('files with a request the board keeps to itself stay hidden with it', async
     return env.FILES.get(...args);
   } } } as Env;
   assert.equal((await get(slow, at, shared)).status, 404);
+  // Or while they rename or remove it, after the page was checked.
+  const [record, fileId] = [{ record: 'records' as const, id: page.split('/').pop()! }, at.split('/f/')[1]];
+  await renameBoardFile(env.DB!, record, fileId, 'Mine', 'x', undefined, stillShared(record.id));
+  await removeBoardFile(env.DB!, env.FILES, record, fileId, 'x', undefined, stillShared(record.id));
+  assert.deepEqual(await names(env, 'records', record.id), ['Invoices']);
+  assert.equal(env.FILES.items.size, 1);
+  assert.equal(await count(env, "board_changes WHERE actor = 'x'"), 0);
+  await env.DB!.prepare('UPDATE requests SET board_only = NULL WHERE id = ?').bind(id).run();
+  await renameBoardFile(env.DB!, record, fileId, 'Copies', 'x', undefined, stillShared(record.id));
+  assert.deepEqual(await names(env, 'records', record.id), ['Copies']);
+  await renameBoardFile(env.DB!, record, fileId, 'Invoices', 'x');
   // The same form again, now with one more file, adds the file to what is there.
   await send(env, `${RECORDS}/requests/new?from=${id}`, { ...save, what: 'Invoices', outcome: 'given', answered_on: day, gave: 'Copies' }, [doc('More.pdf')]);
   assert.deepEqual(await names(env, 'records', page.split('/').pop()!), ['Invoices', 'More']);

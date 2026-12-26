@@ -249,6 +249,9 @@ const NOT_KEPT = ' AND r.board_only IS NULL';
 /** The same for what was written down about one of those requests. */
 const LOG_NOT_KEPT = ' AND NOT EXISTS (SELECT 1 FROM requests r WHERE r.id = records_requests.request_id AND r.board_only IS NOT NULL)';
 
+/** The same, for a file on the log's record `id`: what has to hold while it's renamed or removed. */
+export const stillShared = (id: string) => ({ sql: `EXISTS (SELECT 1 FROM records_requests WHERE id = CAST(? AS INTEGER)${LOG_NOT_KEPT})`, values: [id] });
+
 export async function siteRequest(db: Database, id: string, sharedOnly = false): Promise<SiteRequest | null> {
   return db.prepare(`${SITE}${sharedOnly ? NOT_KEPT : ''} AND r.id = ?`).bind(id).first<SiteRequest>();
 }

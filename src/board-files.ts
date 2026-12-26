@@ -176,8 +176,9 @@ export async function saveWithFiles(db: Database, site: FileSite, form: FormData
       if (held.has(f.sha256) || rows.some((r) => r.sha256 === f.sha256)) continue;
       const row = { id: newId(), name: tidyName(chosen[i].name || '', f.kind), kind: f.kind, type: f.contentType, bytes: f.bytes.length, sha256: f.sha256, stored: '' };
       row.stored = `board/${row.id}`;
-      await store.put(row.stored, f.bytes, { httpMetadata: { contentType: f.contentType } });
+      // Counted before it's stored, so it's tidied up even when the store's answer is what got lost.
       rows.push(row);
+      await store.put(row.stored, f.bytes, { httpMetadata: { contentType: f.contentType } });
     }
   } catch (err) {
     await forget(rows);
@@ -213,42 +214,53 @@ async function listedIds(db: Database, rows: NewRow[]): Promise<Set<string>> {
   return new Set(found.results.map((r) => r.id));
 }
 
+/** What still has to hold when a file is changed, as SQL. For someone who can't see requests sent to only the board, that this isn't on one. */
+export interface Condition {
+  sql: string;
+  values: unknown[];
+}
+const ALWAYS: Condition = { sql: '1', values: [] };
+
 /** Gives a file another name. An empty one, or the same one, changes nothing. */
-export async function renameBoardFile(db: Database, at: FiledWith, fileId: string, name: string, actor: string, now = new Date()): Promise<void> {
+export async function renameBoardFile(db: Database, at: FiledWith, fileId: string, name: string, actor: string, now = new Date(), only = ALWAYS): Promise<void> {
   const file = await findBoardFile(db, at, fileId);
   const next = [...name.replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/\s+/g, ' ').trim()].slice(0, NAME_MAX).join('').trim();
   if (!file || !next || next === file.name) return;
+  const same = `WHERE id = ? AND name = ? AND removed_at IS NULL AND ${only.sql}`;
   await db.batch([
     db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what, field, old, new)
-        SELECT record, record_id, ?, ?, 'changed', '${FILE_CHANGE}', name, ? FROM board_files WHERE id = ? AND name = ? AND removed_at IS NULL`).bind(stamp(now), actor, next, file.id, file.name),
-    db.prepare('UPDATE board_files SET name = ? WHERE id = ? AND name = ? AND removed_at IS NULL').bind(next, file.id, file.name),
+        SELECT record, record_id, ?, ?, 'changed', '${FILE_CHANGE}', name, ? FROM board_files ${same}`).bind(stamp(now), actor, next, file.id, file.name, ...only.values),
+    db.prepare(`UPDATE board_files SET name = ? ${same}`).bind(next, file.id, file.name, ...only.values),
   ]);
 }
 
 /**
  * Takes a file off a record, and deletes the stored copy unless another year still uses it. The page
- * lets go of it first, in one step with that check. If the copy can't be deleted the file comes back.
+ * lets go of it first, in one step with its history and that check. If the copy can't be deleted the
+ * file comes back.
  */
-export async function removeBoardFile(db: Database, store: FileStore, at: FiledWith, fileId: string, actor: string, now = new Date()): Promise<void> {
+export async function removeBoardFile(db: Database, store: FileStore, at: FiledWith, fileId: string, actor: string, now = new Date(), only = ALWAYS): Promise<void> {
   const file = await findBoardFile(db, at, fileId);
   if (!file) return;
   const when = stamp(now);
-  const [gone, others] = await db.batch<{ id: string }>([
-    db.prepare('UPDATE board_files SET removed_at = ?, removed_by = ? WHERE id = ? AND removed_at IS NULL RETURNING id').bind(when, actor, file.id),
+  const there = `WHERE id = ? AND removed_at IS NULL AND ${only.sql}`;
+  const [line, , , others] = await db.batch<{ id: number | string }>([
+    db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what, field, old)
+        SELECT record, record_id, ?, ?, 'changed', '${FILE_CHANGE}', name FROM board_files ${there} RETURNING id`).bind(when, actor, file.id, ...only.values),
+    db.prepare(`INSERT INTO audit_log (at, actor, action, target) SELECT ?, ?, 'file:remove', stored FROM board_files ${there}`).bind(when, actor, file.id, ...only.values),
+    db.prepare(`UPDATE board_files SET removed_at = ?, removed_by = ? ${there}`).bind(when, actor, file.id, ...only.values),
     db.prepare('SELECT id FROM board_files WHERE stored = ? AND removed_at IS NULL LIMIT 1').bind(file.stored),
   ]);
-  // Pressed twice, it has already gone.
-  if (!gone.results.length) return;
-  if (!others.results.length) {
-    try {
-      await store.delete(file.stored);
-    } catch (err) {
-      await db.prepare('UPDATE board_files SET removed_at = NULL, removed_by = NULL WHERE id = ?').bind(file.id).run();
-      throw err;
-    }
+  // Pressed twice, it has already gone. Then, or when another year uses the copy, there is nothing to delete.
+  if (!line.results.length || others.results.length) return;
+  try {
+    await store.delete(file.stored);
+  } catch (err) {
+    await db.batch([
+      db.prepare('UPDATE board_files SET removed_at = NULL, removed_by = NULL WHERE id = ?').bind(file.id),
+      db.prepare('DELETE FROM board_changes WHERE id = ?').bind(line.results[0].id),
+      db.prepare("INSERT INTO audit_log (at, actor, action, target) VALUES (?, ?, 'file:restore', ?)").bind(when, actor, file.stored),
+    ]);
+    throw err;
   }
-  await db.batch([
-    db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what, field, old) VALUES (?, ?, ?, ?, 'changed', '${FILE_CHANGE}', ?)`).bind(at.record, at.id, when, actor, file.name),
-    db.prepare('INSERT INTO audit_log (at, actor, action, target) VALUES (?, ?, ?, ?)').bind(when, actor, 'file:remove', file.stored),
-  ]);
 }
