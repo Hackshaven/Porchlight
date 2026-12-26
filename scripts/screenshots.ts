@@ -47,6 +47,7 @@ const PAGES: Array<{ name: string; title: string; path: string; dark?: boolean; 
   { name: 'library-search', title: 'Documents (search)', path: '/library?q=fence' },
   { name: 'library-page', title: 'A document page', path: '/library/declaration/2' },
   { name: 'calendar', title: "The residents' calendar", path: '/calendar' },
+  { name: 'emergency', title: 'Emergencies', path: '/emergency', dark: true },
   { name: 'ask', title: 'Ask', path: '/ask' },
   { name: 'request', title: 'Send a request', path: '/request', dark: true },
   { name: 'forms', title: 'Forms', path: '/forms' },

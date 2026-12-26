@@ -379,6 +379,7 @@ export function layout(pack: Pack, title: string, path: string, body: string, he
       ['/explorer', 'Who fixes this?', hasFixes(pack)],
       ['/library', 'Documents', pack.library],
       ['/paint', 'Paint colors', pack.paint],
+      ['/emergency', 'Emergencies', pack.safety],
     ]],
     ['Neighborhood', [['/calendar', 'Calendar', c.calendar], ['/map', 'Map', map], ['/neighbors', 'Neighbors', c.neighbors], ...(c.pages || []).map((p): [string, string, boolean] => [`/p/${p.slug}`, p.title, true]), [portalUrl || '', portalName, portalUrl, true]]],
   ];
@@ -423,15 +424,24 @@ ${pack.theme.art?.footer ? picture(pack, pack.theme.art.footer.file, '', 'class=
 </html>`;
 }
 
-function contactSections(pack: Pack): string {
+/** What to do in an emergency, first. `more` goes after it, as HTML. */
+export function emergencySection(pack: Pack, more = ''): string {
+  return `<section class="callout" aria-labelledby="h-emerg"><p class="label">Emergency</p><h2 id="h-emerg" style="font-size:21px;color:var(--ink)">Fire, gas or injury? Call 911 first.</h2><p>${phoneLinks(pack.community.contacts.emergency)}</p>${more}</section>`;
+}
+
+/** How to reach the manager, or '' when the community has none. */
+export function managerSection(pack: Pack): string {
   const m = pack.community.contacts.manager;
-  const manager = m
+  return m
     ? `<section class="contact" aria-labelledby="h-contact"><h2 id="h-contact" style="font-size:21px">Questions?</h2>
 <p><strong>${e(m.name || '')}</strong>${m.org ? `, ${e(m.org)}` : ''}</p>
 <p>${m.email ? `<a href="mailto:${e(m.email)}">${e(m.email)}</a>` : ''}${m.phone ? `<br><a href="tel:${e(m.phone.replace(/[^0-9+]/g, ''))}">${e(m.phone)}</a>` : ''}</p>
 ${m.note ? `<p class="label" style="text-transform:none;letter-spacing:0">${e(m.note)}</p>` : ''}</section>`
     : '';
-  return `<section class="callout" aria-labelledby="h-emerg"><p class="label">Emergency</p><h2 id="h-emerg" style="font-size:21px;color:var(--ink)">Fire, gas or injury? Call 911 first.</h2><p>${phoneLinks(pack.community.contacts.emergency)}</p></section>${manager}`;
+}
+
+function contactSections(pack: Pack): string {
+  return emergencySection(pack, pack.safety ? '<p style="margin:0"><a href="/emergency" style="display:inline-flex;align-items:center;min-height:44px;font-weight:700">Other numbers, and how to get alerts</a></p>' : '') + managerSection(pack);
 }
 
 function timelineInner(pack: Pack): string {
@@ -514,6 +524,7 @@ export function porch(pack: Pack, news = '', newsStyle = '', live?: LiveBanner):
     tiles.push(['/paint', 'Paint colors', 'The approved colors for each building.', art]);
   }
   if (pack.map?.manifest.audience === 'everyone') tiles.push(['/map', 'Neighborhood map', pack.map.manifest.layers.some((l) => l.places && l.audience === 'everyone') ? 'Find a home or a place, get directions, and see what is going on.' : 'A 3D map of the homes, trees, walks and more.', 'map']);
+  if (pack.safety) tiles.push(['/emergency', 'Emergencies', 'Who to call, and how to hear about trouble nearby.', 'bell']);
   for (const p of c.pages || []) tiles.push([`/p/${p.slug}`, p.title, p.intro || 'More about the neighborhood.', 'book']);
   const portal = c.contacts.portal;
   if (portal?.url) tiles.push([portal.url, portal.name || 'Owner portal', portal.note || 'Dues, statements and official notices.', 'key']);

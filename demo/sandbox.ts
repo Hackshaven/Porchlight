@@ -53,12 +53,18 @@ export interface DemoEnv {
 
 /** Around the average for each month, in Fahrenheit. */
 const TYPICAL = [36, 39, 48, 56, 66, 77, 83, 81, 72, 58, 45, 37];
+/** When the made-up county last posted: about two hours ago, on the hour. */
+const postedAt = (now: number) => new Date(Math.floor(now / 3_600_000 - 1) * 3_600_000).toUTCString();
+
 /**
  * The demo's weather, in the forms the National Weather Service sends: it's always a windy day with a few
- * clouds, and a wind advisory is on. The demo never asks them.
+ * clouds, and a wind advisory is on. The made-up county's emergency feed is here too. The demo never asks either.
  */
 export const madeUpWeather = async (url: string) => {
   const now = Date.now();
+  if (new URL(url).hostname === 'example.org') {
+    return new Response(`<rss version="2.0"><channel><title>Example County</title><item><title>Grass fire near Route 9 is out, and the road is open</title><link>https://example.org/emergency/route-9</link><pubDate>${postedAt(now)}</pubDate></item></channel></rss>`, { headers: { 'content-type': 'application/rss+xml' } });
+  }
   if (new URL(url).pathname.startsWith('/stations/')) {
     // Stations report once an hour, a few minutes before it.
     const at = new Date(Math.floor((now + 420_000) / 3_600_000) * 3_600_000 - 420_000);
@@ -297,6 +303,7 @@ export class DemoSandbox {
     if (path === '/faq' || path.startsWith('/faq/')) return SIDES.faq;
     if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return SIDES.deskAnswers;
     if (path === '/calendar') return SIDES.calendar;
+    if (path === '/emergency') return SIDES.emergency;
     if (path === '/desk/news' || path.startsWith('/desk/news/')) return SIDES.deskNews;
     if (path === '/neighbors' || path.startsWith('/neighbors/')) return SIDES.neighbors;
     if (path === '/desk/neighbors' || path.startsWith('/desk/neighbors/')) return SIDES.deskNeighbors;

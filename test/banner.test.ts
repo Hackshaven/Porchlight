@@ -183,7 +183,7 @@ test('the home page shows the weather now, or its usual banner without a reading
   const asked: string[] = [];
   const preview = await get('/?weather=snow&time=night&day=12-24', async (url) => (asked.push(url), Response.json({ features: [] })));
   assert.match(preview, /<strong>Preview:<\/strong> snow at night<\/p><p>This isn’t the weather now\./);
-  assert.ok(asked.every((url) => url.includes('/alerts/')));
+  assert.ok(asked.length && !asked.some((url) => url.includes('/stations/')));
   const extra = pack.art!['art/banner/acorn-snow.svg'].src;
   assert.ok(preview.includes(extra));
   const warned = await get('/?weather=snow&time=night&day=12-24', async () => Response.json({ features: [{ properties: { event: 'Blizzard Warning', status: 'Actual', messageType: 'Alert', severity: 'Extreme', ends: new Date(Date.now() + 3_600_000).toISOString() } }] }));

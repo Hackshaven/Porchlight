@@ -4,7 +4,6 @@
 
 import { opens, type DeskUser } from './roles.ts';
 import type { AnswerHttp } from './answer-routes.ts';
-import type { WeatherAlert } from './alerts.ts';
 import type { Database } from './db.ts';
 import type { Pack } from './types.ts';
 import { getItem, listItems } from './board.ts';
@@ -17,7 +16,7 @@ import {
   addAnnouncement, addDates, allAnnouncements, announcement, announcementProblems, dateEvents, dateProblems, datesFrom, deleteDraft, deskDates, detailProblems, drift, fileFrom, NEWS_MAX, notShared, publicDate, removeDate,
   saveAnnouncement, saveDate, SHOW_DAYS, showing, takeDown, timeWords, type AnnouncementText, type DateText,
 } from './news.ts';
-import { announcementPage, calendarForAll, datePageForAll, HOME_DATES, newsDesk, type HomeNews } from './pages-news.ts';
+import { announcementPage, calendarForAll, datePageForAll, HOME_DATES, newsDesk, type HomeNews, type Outside } from './pages-news.ts';
 
 export const CALENDAR_PATH = /^\/calendar(?:(\.ics)|\/(\d{1,9})\.ics)?$/;
 
@@ -29,10 +28,10 @@ export interface NewsHttp extends AnswerHttp {
 }
 
 /** What the home page shows now. */
-export async function newsNow(db: Database, pack: Pack, alerts: WeatherAlert[], now: Date): Promise<HomeNews> {
+export async function newsNow(db: Database, pack: Pack, outside: Outside, now: Date): Promise<HomeNews> {
   const day = today(timeZoneOf(pack), now);
   const dates = pack.community.calendar ? (await datesFrom(db, day)).slice(0, HOME_DATES) : [];
-  return { alerts, announcements: await showing(db, day), dates, now };
+  return { ...outside, announcements: await showing(db, day), dates, now };
 }
 
 /** /calendar, the file calendar apps follow, and a file for one date. */
@@ -63,7 +62,7 @@ const NOTICES: Record<string, string> = {
 };
 
 /** /desk/news: announcements and the residents' calendar. */
-export async function deskNewsRoutes(request: Request, url: URL, path: string, db: Database, pack: Pack, user: DeskUser, http: NewsHttp, alerts: () => Promise<WeatherAlert[]>, now = new Date()): Promise<Response> {
+export async function deskNewsRoutes(request: Request, url: URL, path: string, db: Database, pack: Pack, user: DeskUser, http: NewsHttp, outside: () => Promise<Outside>, now = new Date()): Promise<Response> {
   const isPost = request.method === 'POST';
   const day = today(timeZoneOf(pack), now);
   const by = { actor: user.who, at: stamp(now) };
@@ -114,7 +113,7 @@ export async function deskNewsRoutes(request: Request, url: URL, path: string, d
     }
     const byId = new Map(board.map((b) => [b.id, b]));
     return http.page(newsDesk(pack, {
-      announcements: await allAnnouncements(db), dates, drift: new Map(withBoard ? dates.map((d) => [d.id, drift(d, byId.get(d.board_date || ''), showDate)]) : []), meetings, pick, problems, alerts: await alerts(), canAct: user.canAct, day, notice,
+      announcements: await allAnnouncements(db), dates, drift: new Map(withBoard ? dates.map((d) => [d.id, drift(d, byId.get(d.board_date || ''), showDate)]) : []), meetings, pick, problems, ...(await outside()), canAct: user.canAct, day, notice,
     }), problems.length ? 422 : 200);
   }
 
