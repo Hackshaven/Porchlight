@@ -19,6 +19,7 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 | `logo.svg` | no | Square mark shown beside the name in the header (served at `/logo.svg`) |
 | `hero.svg` | no | Wide artwork along the bottom of the home page banner (served at `/hero.svg`) |
 | `art/` | no | Pictures named in `theme.json`, `maintenance.json`, `timeline.json`, `community.json` or a custom page (see [Pictures](#pictures)) |
+| `fonts/` | no | Fonts named in `theme.json`, each with its license (see [Fonts](#fonts)) |
 | `board.json` | no | Turns on the board room on the staff desk, with the columns of the board's project tracker and calendar (see [board.md](board.md)) and when the manager's reports are expected, which also turns on the money pages (see [reports.md](reports.md) and [money.md](money.md)). It can also turn on the yearly disclosures and the records request log (see [records.md](records.md)) |
 | `weather.json` | no | The community's location and snow agreements. Puts snow and hail days on the board calendar and adds a climate page, both filled from public records (see [climate.md](climate.md)). It can also show weather alerts on the home page (see [news.md](news.md#weather-alerts)) and the weather now (see [banner.md](banner.md)). Needs `board.json` |
 | `safety.json` | no | The county's emergency posts on the home page, the community's own line under a weather alert, and the page that says who to call (see [safety.md](safety.md)) |
@@ -68,11 +69,41 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 
 ## theme.json
 
-Ten colors as `#rrggbb` (`brand`, `onBrand`, `surface`, `raised`, `ink`, `inkMuted`, `accent`, `line`, `tint`, `warmTint`) and two font stacks (`display`, `body`). `googleFontsCss` may point at a `https://fonts.googleapis.com/` stylesheet. Check that text colors meet WCAG AA contrast on their backgrounds.
+Ten colors as `#rrggbb` (`brand`, `onBrand`, `surface`, `raised`, `ink`, `inkMuted`, `accent`, `line`, `tint`, `warmTint`) and two font stacks (`display`, `body`), which can name [fonts of your own](#fonts). Check that text colors meet WCAG AA contrast on their backgrounds.
 
 Two more colors are optional. `header` is the background of the site header and the page headings; match it to the top edge of your banner art (it defaults to `brand`). `highlight` marks the chosen spot on a building picture; it is never used for text, so it can be a light color such as a gold (it defaults to `accent`).
 
 `divider` set to `"rails"` separates page sections with two thin lines in the `line` color, like a two-rail fence. `"row"` draws a short row of dots with one in the `accent` color, like one red tree in an orchard. Leave it out for plain space.
+
+### Fonts
+
+Without anything more, pages use the fonts a visitor's device has. To use others, keep them in the pack's `fonts/` folder, and the site serves them itself:
+
+```json
+"fonts": {
+  "display": "Sansita, Georgia, serif",
+  "body": "system-ui, sans-serif",
+  "files": [
+    { "family": "Sansita", "weight": "700", "file": "fonts/sansita-700-latin.woff2", "range": "U+0000-00FF" }
+  ]
+}
+```
+
+You don't have to write `files` by hand. Pick a font on [Google Fonts](https://fonts.google.com/), copy the address of its stylesheet from **Get embed code**, and run this in the Porchlight folder. It downloads the files into the pack and lists them:
+
+```sh
+PACK_DIR=../my-settings/pack npm run fonts -- "https://fonts.googleapis.com/css2?family=Sansita:wght@700&display=swap"
+```
+
+Then put the font's license in the same folder. Its page on Google Fonts has it.
+
+- `weight` is one weight, or two for a font that holds every weight between, such as `"400 700"`. `style` is `"italic"` or left out.
+- `range` is the letters in the file, so a browser gets only the files a page needs.
+- Files are WOFF2, 300 KB at most.
+
+`googleFontsCss` still works in place of `files`: it is the address of Google's stylesheet. But then every visitor's browser asks Google for the fonts, which tells Google the visitor's internet address. To move off it, run `npm run fonts` with no address.
+
+### Pictures in the theme
 
 `art` names optional pictures from the pack folder:
 

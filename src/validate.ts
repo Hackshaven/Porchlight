@@ -4,6 +4,7 @@ import { readAnswerFile } from './answers.ts';
 import { artReferences, pagePictures } from './art.ts';
 import { contrast } from './banner.ts';
 import { isDay } from './clocks.ts';
+import { fontProblems } from './fonts.ts';
 import { QUILT_SETS } from './quilts.ts';
 import { KINDS } from './requests.ts';
 import { guideProblems, skillProblems } from './skill.ts';
@@ -134,6 +135,8 @@ export function validatePack(pack: Pack): string[] {
     if (t.fonts?.googleFontsCss && !t.fonts.googleFontsCss.startsWith('https://fonts.googleapis.com/')) {
       errors.push('theme.fonts.googleFontsCss must be a fonts.googleapis.com address');
     }
+    if (t.fonts?.files !== undefined) errors.push(...fontProblems(t.fonts.files));
+    if (t.fonts?.files && t.fonts.googleFontsCss) errors.push('theme.fonts has both files and googleFontsCss; keep files, and the site asks Google for nothing');
     if (t.divider !== undefined && t.divider !== 'rails' && t.divider !== 'row') errors.push('theme.divider must be "rails", "row" or left out');
     const rise = t.art?.homeBanner?.rise;
     if (rise !== undefined && !(typeof rise === 'number' && rise >= 1 && rise <= 40)) errors.push('theme.art.homeBanner.rise must be a number from 1 to 40');

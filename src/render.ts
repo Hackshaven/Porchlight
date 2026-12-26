@@ -398,7 +398,8 @@ export function layout(pack: Pack, title: string, path: string, body: string, he
     .join('');
   const door = `<a class="door" href="/desk">${staffDoor(pack)} sign-in</a>`;
   const help = (cls = '') => `<a${cls && ` class="${cls}"`} href="/help"${path === '/help' ? ' aria-current="page"' : ''}>Help</a>`;
-  const fonts = pack.theme.fonts.googleFontsCss ? `<link rel="stylesheet" href="${e(pack.theme.fonts.googleFontsCss)}">` : '';
+  const fontCss = pack.fonts ? `/fonts/${pack.fonts.css}` : pack.theme.fonts.googleFontsCss;
+  const fonts = fontCss ? `<link rel="stylesheet" href="${e(fontCss)}">` : '';
   const portal = portalUrl ? ` Official notices and payments: <a href="${e(portalUrl)}">${e(c.contacts.portal?.name || portalUrl)}</a>.` : '';
   const portalPill = portalUrl ? `<a class="pill" href="${e(portalUrl)}">${e(portalName)}</a>` : '';
   // A plain link, the same for everyone, so public pages can still be cached.

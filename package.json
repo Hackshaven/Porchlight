@@ -19,6 +19,7 @@
     "types": "node scripts/build-demo.ts && tsc",
     "db:local": "wrangler d1 migrations apply DB --local",
     "library": "node scripts/build-library.ts",
+    "fonts": "node scripts/fonts.ts",
     "weather": "node scripts/weather.ts",
     "sales": "node scripts/sales.ts",
     "flood-map": "node scripts/flood-map.ts",

@@ -85,6 +85,7 @@ npm run dev       # serves the demo at http://localhost:8787 (staff desk at /des
 | `migrations/` | The D1 records schema |
 | `scripts/new-community.ts` | Makes a new community's settings folder from `starter/` |
 | `scripts/build-pack.ts` | Validates a pack folder and bundles it for the Worker |
+| `scripts/fonts.ts` | Brings a pack's fonts over from Google Fonts, so the site serves them itself |
 | `scripts/backup.ts` | Copies the records and files to your own computer |
 | `scripts/sync-library.ts` | Brings the public documents in line with a Google Drive folder |
 | `scripts/demo-map.ts` | Draws the demo community's made-up 3D map |

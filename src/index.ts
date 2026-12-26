@@ -238,8 +238,8 @@ export interface Env {
 const SECURITY_HEADERS: Record<string, string> = {
   'content-security-policy': [
     "default-src 'self'",
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    'font-src https://fonts.gstatic.com',
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self'",
     "img-src 'self' data:",
     "script-src 'none'",
     "frame-ancestors 'none'",
@@ -1158,9 +1158,15 @@ const onThisComputer = (hostname: string) => /^(?:localhost|[\d.]+|\[.+\])$/.tes
 export async function handle(request: Request, env: Env = {}, pack: Pack = builtPack, waitUntil?: (work: Promise<unknown>) => void, demoStaff?: DeskUser): Promise<Response> {
   const looked = packFor(request, pack);
   const res = await withPublicHelp(request, await respond(request, env, looked, waitUntil, demoStaff), looked, env);
+  const page = res.headers.get('content-type')?.startsWith('text/html');
   // A page kept from before someone chose light or dark is no longer the right one, and the Back button
   // shows a kept page without asking, whatever `vary` says.
-  if (pack.theme.dark && res.headers.get('content-type')?.startsWith('text/html')) res.headers.set('cache-control', 'no-store');
+  if (page && pack.theme.dark) res.headers.set('cache-control', 'no-store');
+  // Only a pack that still gets its fonts from Google gives a page a reason to reach it.
+  const policy = res.headers.get('content-security-policy');
+  if (page && policy && !pack.fonts && pack.theme.fonts.googleFontsCss) {
+    res.headers.set('content-security-policy', policy.replace("style-src 'self' 'unsafe-inline'", '$& https://fonts.googleapis.com').replace("font-src 'self'", '$& https://fonts.gstatic.com'));
+  }
   return res;
 }
 

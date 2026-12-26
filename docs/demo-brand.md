@@ -61,7 +61,7 @@ Text and background pairs in `packs/demo/theme.json` meet WCAG AA (4.5 to 1). Ch
 
 The header, page headings, footer and pictures don't change. A drawing with dark lettering and no background needs a second file for the dark, like `art/same-hill-dark.svg`.
 
-**Type.** Headings are Sansita Bold; the logo and the label use Sansita ExtraBold, drawn as shapes so no font has to load. Everything else is Atkinson Hyperlegible Next, made for low-vision readers. Both are open fonts from Google Fonts.
+**Type.** Headings are Sansita Bold; the logo and the label use Sansita ExtraBold, drawn as shapes so no font has to load. Everything else is Atkinson Hyperlegible Next, made for low-vision readers. Both are open fonts from Google Fonts, kept in `packs/demo/fonts/` with their licenses.
 
 **Logo.** A maple leaf that is also a tree on a hill, between two round apple trees, in front of the sun. `logo.svg` is the mark alone, for the header and anything small. `art/logo-with-name.svg` has the name and motto, and needs a navy background.
 
