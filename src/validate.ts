@@ -576,6 +576,7 @@ export function safetyProblems(pack: Pack): string[] {
   for (const c of s.call || []) {
     words('safety.call: each name', c.name, 80);
     words(`safety.call: "${c.name}": when`, c.when, 200);
+    if (c.words !== undefined && (!Array.isArray(c.words) || c.words.length > 20 || !c.words.every((w) => str(w) && w.length <= 40))) errors.push(`safety.call: "${c.name}" needs words as a list of up to 20 short names`);
     if (!str(c.phone) || !/^[\d() .+-]{3,24}$/.test(c.phone) || c.phone.replace(/\D/g, '').length < 3) errors.push(`safety.call: "${c.name}" needs a phone number such as 555-0100`);
   }
   for (const r of s.ready || []) {

@@ -86,7 +86,7 @@ test('search words are cleaned to plain words', async () => {
   assert.equal(calls[0].model, 'model-x');
   let tries = 0;
   const failing: AiBinding = { run: async () => (tries++, Promise.reject(new Error('down'))) };
-  assert.deepEqual(await searchWords(failing, 'm', 'q'), { words: '', neurons: 0 });
+  assert.deepEqual(await searchWords(failing, 'm', 'q'), { words: '', kind: 'question', neurons: 0 });
   assert.equal(tries, 2, 'asked twice, then the question is searched as typed');
   const slowStart: AiBinding = { run: async () => (tries++ === 2 ? Promise.reject(new Error('busy')) : { response: 'dog pets' }) };
   assert.equal((await searchWords(slowStart, 'm', 'q')).words, 'dog pets');
@@ -316,13 +316,107 @@ test('asking shows the answer, links each citation to its passage, and is never 
 test('"not in the documents" offers a request; a failing model still shows passages', async () => {
   const notFound = await ask({ DB: demoLibrary(), AI: fakeAi('fence', 'NOT_IN_DOCUMENTS\nNothing about pools.').ai }, 'Is there a pool near the fence?');
   const nf = await notFound.text();
-  assert.match(nf, /The documents don't seem to answer that/);
+  assert.match(nf, /I didn't find that in the rules/);
   assert.match(nf, /send your question to the board and manager/);
   assert.match(nf, /Passages that came closest/);
   const down = await ask({ DB: demoLibrary(), AI: fakeAi('fence', new Error('down')).ai }, 'How tall can a fence be?');
   const page = await down.text();
   assert.match(page, /Acorn can't answer right now/);
   assert.match(page, /data-answer="press"[\s\S]*Try again<\/button>[\s\S]*Closest matches/);
+});
+
+test('the first call also says what kind of message it is', async () => {
+  const kind = async (reply: string) => {
+    const { words, kind } = await searchWords(fakeAi(reply, 'unused').ai, 'm', 'q');
+    return [kind, words];
+  };
+  assert.deepEqual(await kind('gutters repair owner'), ['question', 'gutters repair owner'], 'a word in small letters is only a word');
+  assert.deepEqual(await kind('REPAIR gutters drainage'), ['repair', 'gutters drainage']);
+  assert.deepEqual(await kind('**DANGER**: gas smell'), ['danger', 'gas smell']);
+  assert.deepEqual(await kind('CONCERN dog barking'), ['concern', 'dog barking']);
+  assert.deepEqual(await kind('ABOUT_THE_HELPER'), ['about', '']);
+  assert.deepEqual(await kind('REPAIR'), ['repair', '']);
+});
+
+test('a question about the helper gets an answer from the helper, with no passages and nothing about the documents', async () => {
+  const { ai, calls } = fakeAi('ABOUT_THE_HELPER', 'No, I am a computer program that uses AI.');
+  const body = await (await ask({ DB: demoLibrary(), AI: ai }, 'Are you a person?')).text();
+  assert.match(body, /<h2 id="h-say">Acorn says<\/h2>/);
+  assert.match(body, /No, I am a computer program that uses AI\./);
+  assert.match(body, /To reach a person, <a href="\/request\?kind=question">/);
+  assert.doesNotMatch(body, /didn't find|Passages that came closest|Check it here|Not what you were looking for/);
+  assert.equal(calls.length, 2);
+  const [system, user] = calls[1].input.messages as Array<{ content: string }>;
+  assert.match(system.content, /You are not a person/);
+  assert.equal(user.content, 'Are you a person?', 'and no passages');
+});
+
+test('a message that only looked like one about the helper is answered like any other', async () => {
+  const replies = ['ABOUT_THE_HELPER', 'NOT_ABOUT_ME', 'A fence can be five feet tall [1].'];
+  const ai: AiBinding = { run: async () => ({ response: replies.shift() }) };
+  const result = await askLibrary({ db: demoLibrary(), ai, assistantName: 'Acorn', communityName: 'Maple Commons' }, 'How tall can a fence be?');
+  assert.deepEqual([result.status, result.cited], ['answered', [1]]);
+});
+
+test('someone who tells of a problem gets the next step, whether or not the documents cover it', async () => {
+  const leak = 'I see water leaking by the community garden.';
+  for (const answer of ['The association looks after the common areas [1].', 'NOT_IN_DOCUMENTS', new Error('down')]) {
+    const { ai, calls } = fakeAi('REPAIR water leak common areas', answer);
+    const body = await (await ask({ DB: demoLibrary(), AI: ai }, leak)).text();
+    assert.match(body, /Nothing has been sent yet\./);
+    assert.match(body, /<a class="btn" href="\/forms\/repair\?words=I%20see%20water%20leaking%20by%20the%20community%20garden\.">Send a repair request<\/a>/);
+    assert.match(body, /Call 911 first\.<\/strong> Then call the management company&#39;s after-hours line, <a href="tel:5550199">/);
+    assert.match(body, /<a href="\/emergency">Other numbers<\/a>/);
+    assert.doesNotMatch(body, /didn't find that|can't answer right now|Passages that came closest/);
+    assert.match((calls[1].input.messages as Array<{ content: string }>)[1].content, /Message: I see water/);
+  }
+});
+
+test('a concern opens the request form, and danger starts with 911', async () => {
+  const concern = await (await ask({ DB: demoLibrary(), AI: fakeAi('CONCERN dog barking noise', 'Dogs must not be a nuisance [1].').ai }, 'The dog next door barks all night')).text();
+  assert.match(concern, /href="\/request\?kind=concern&amp;title=The%20dog[^"]*">Send your concern</);
+  assert.doesNotMatch(concern, /Call 911 first/);
+  assert.match(concern, /Police, when it isn&#39;t urgent[\s\S]*<a href="tel:5550110">555-0110<\/a>/, 'the number the pack lists for noise');
+  const danger = await (await ask({ DB: demoLibrary(), AI: fakeAi('DANGER gas smell', 'Call the gas company at 555-0120 [1].').ai }, 'I smell gas in the garage')).text();
+  const [first, answer] = ['Call 911 first.', "Acorn's answer"].map((t) => danger.indexOf(t));
+  assert.ok(first > 0 && first < answer, '911 comes before anything the helper says');
+  assert.match(danger, /Call the gas company at <a href="tel:5550120">555-0120<\/a>/);
+  assert.match(danger, /Once everyone is safe/);
+});
+
+test('the numbers on the emergency page are found by name, with or without the AI', async () => {
+  const calls = pack.safety!.call;
+  const said = async (text: string) => (await findMatches(demoLibrary(), text, { calls })).sources.filter((s) => s.call).map((s) => s.call);
+  assert.deepEqual(await said('gas'), ['555-0120']);
+  assert.deepEqual(await said('There is a gas leak in my kitchen'), ['555-0120']);
+  assert.deepEqual(await said('Who do I call about a power outage?'), ['555-0130']);
+  assert.deepEqual(await said('How tall can a fence be?'), []);
+  const page = await (await handle(new Request(`${origin}/ask?q=gas`), { DB: demoLibrary(), AI: fakeAi('', '').ai }, pack)).text();
+  assert.match(page, /<p class="kind">Who to call<\/p><h3><a href="\/emergency">Gas company<\/a><\/h3><p><a href="tel:5550120">555-0120<\/a>/);
+  const words = (list: unknown) => validatePack({ ...pack, safety: { call: [{ name: 'Gas company', phone: '555-0120', when: 'A gas smell.', words: list }] } } as Pack);
+  assert.deepEqual(words(['gas leak']), []);
+  assert.ok(words('gas leak').some((p) => p.includes('needs words as a list')));
+});
+
+test('an answer with a phone number that nothing it read has is not shown', async () => {
+  const result = await askLibrary({ db: demoLibrary(), ai: fakeAi('fence', 'Call 555-0142 about your fence [1].').ai, assistantName: 'Acorn', communityName: 'Maple Commons' }, 'Who do I call about a fence?');
+  assert.equal(result.status, 'unavailable');
+});
+
+test("the pack's own notes go with each question", async () => {
+  const { ai, calls } = fakeAi('fence', 'ok [1]');
+  await ask({ DB: demoLibrary(), AI: ai }, 'How tall can a fence be?');
+  assert.ok(pack.helperNotes);
+  assert.ok((calls[1].input.messages as Array<{ content: string }>)[0].content.endsWith(pack.helperNotes));
+});
+
+test('the Ask page can fill in the repair form', async () => {
+  const open = async (words: string) => (await handle(new Request(`${origin}/forms/repair?words=${encodeURIComponent(words)}`), { DB: demoLibrary() }, pack)).text();
+  assert.match(await open('A sprinkler is <broken>'), /name="f-what"[^>]*value="A sprinkler is &lt;broken&gt;"/);
+  const long = 'Water has been running over the walk by the mailboxes since this morning, and it is starting to freeze near the steps.';
+  const body = await open(long);
+  assert.doesNotMatch(body, /name="f-what"[^>]*value="Water/);
+  assert.match(body, /<textarea[^>]*name="f-describe"[^>]*>Water has been running/);
 });
 
 test('questions are checked: from this site, a few words, not too long, and not too many at once', async () => {

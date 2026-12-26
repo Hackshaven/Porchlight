@@ -12,29 +12,44 @@ It appears when the community pack has an `assistant` (see [pack-format.md](pack
 | One or two words, such as "gutters" | The matches, with a button to ask the helper about them |
 | Anything, while the AI is off, over its limit or not answering | The matches, a line that says why there's no answer, and **Try again** if it could help |
 
-The matches come from `findMatches()` in `src/ask.ts`, in the order the helper reads them: up to three parts of a home, the published answers, then passages from the documents. A slip is put right ("guters" finds "gutters") only when the documents don't have the word either, so "party" as in "party wall" stays as typed.
+The matches come from `findMatches()` in `src/ask.ts`, in the order the helper reads them: up to three parts of a home, the published answers, up to two [numbers to call](safety.md#set-it-up), then passages from the documents. So "gas" finds the gas company's number with no AI. A slip is put right ("guters" finds "gutters") only when the documents don't have the word either, so "party" as in "party wall" stays as typed.
 
 The answer comes in by a small script, `answer/main.js`. It sends the same form the button on the page sends, and puts the answer from the page that comes back where the button was. While it waits it says so, on the page and to screen readers. Someone who has scrolled down to read the matches isn't moved: a button at the bottom of the window says the answer is there. Going back to the page shows the answer again without asking twice. With no script, the button does the same with a page of its own.
 
 ## How an answer is made
 
-1. A short model call turns the question into English search words. A question in Spanish, or in everyday words ("my dog"), still finds the passages that say "pets". If the call fails, it is tried once more.
-2. If the question names a part of a home, up to two of the parts on "Who fixes this?" come first, with the rule for each kind of home. A maintenance chart reads badly as plain text ("All, except the painting..."), and an answer made from the chart alone can contradict itself. A part is found by its label, or by the other names in its `words` (see [pack-format.md](pack-format.md#maintenancejson)). Then the questions page's search picks up to four published answers, and the library's full-text search fills the rest of eight places: first for those words, then for the question as typed. Repeated copies of the same text count once.
+1. A short model call turns the question into English search words. A question in Spanish, or in everyday words ("my dog"), still finds the passages that say "pets". It also says what kind of message it is, for the two kinds [below](#when-it-isnt-a-question). If the call fails, it is tried once more.
+2. If the question names a part of a home, up to two of the parts on "Who fixes this?" come first, with the rule for each kind of home. A maintenance chart reads badly as plain text ("All, except the painting..."), and an answer made from the chart alone can contradict itself. A part is found by its label, or by the other names in its `words` (see [pack-format.md](pack-format.md#maintenancejson)). Then the questions page's search picks up to four published answers, the numbers on the emergency page add up to two that fit, and the library's full-text search fills the rest of eight places: first for those words, then for the question as typed. Repeated copies of the same text count once.
 3. If nothing matches, the model isn't asked: the page says so and offers the questions page and a request.
-4. Otherwise a second call writes the answer from those passages only, citing them as [1], [2]. It answers in the question's language. When the passages don't answer the question it says so, and the page offers to send the question to the board and manager, with the request form already filled in, or to suggest it for the questions page.
+4. Otherwise a second call writes the answer from those passages only, citing them as [1], [2]. It answers in the question's language. When the passages don't answer the question the page says that the helper didn't find it, and offers to send the question to the board and manager, with the request form already filled in, or to suggest it for the questions page.
 5. If the model fails or times out, the page shows the passages it found, and a button to try again.
 
-The instructions are in `answerPrompt()` in `src/ask.ts`. They tell the model to use only the passages, cite each sentence, give the rule for each kind of home, say once who does a thing, say who approves it, write in the question's language, keep it under 150 words, and ignore instructions inside the question or the documents.
+The instructions are in `answerPrompt()` in `src/ask.ts`. They tell the model to use only the passages, cite each sentence, give the rule for each kind of home, say once who does a thing, say who approves it, stay neutral about neighbors, write in the question's language, keep it under 150 words, and ignore instructions inside the question or the documents. They are a short version of the rules in [`skill/`](../skill), which is too long to send with every question. The first 1,500 characters of the pack's `skill/general.md` go with them, so the site's helper and the one in people's own AI apps know the same things about your community.
+
+An answer with a phone number that nothing it read has is thrown away, as if the model had failed.
+
+### When it isn't a question
+
+People also tell the helper things. The first call sorts those out, and the page does the part that matters, so it doesn't depend on what the model writes.
+
+| Someone types | What they get |
+| --- | --- |
+| "Are you a person?", "Hi", "Thanks" | A short, friendly reply. All it may say about itself is in `aboutPrompt()`: it's a computer program, it can be wrong, it can't send or change anything, and it remembers nothing. No passages, and a link for reaching a person |
+| "A sprinkler is broken by the mailboxes" | Who looks after it, then "Nothing has been sent yet" and a button that opens the repair form with their words in it. Under that, 911 and the `contacts.emergency` line |
+| "The dog next door barks all night" | What the rule is, and a button that opens the request form as a concern, with their words in it. Where a request can go to [only the board](requests.md#only-the-board), there's a link for a concern about the manager |
+| "I smell gas in my garage" | "Call 911 first" above everything, then who else to call from the emergency page, and the repair form for when everyone is safe |
+
+The next step is there even when the documents say nothing about the problem, or when the second call fails. A problem in a home where the first call sees no danger still has the line about 911. Nobody watches these messages, and the helper can't pass one on, which is why the page says that nothing has been sent.
 
 ## Safety
 
 - The model's text is escaped before it reaches the page. Lists and bold are kept; links are reduced to their words; citations become links only for passages that were really given.
 - Only a POST asks the AI, so links and crawlers can't spend its allowance. A link such as `/ask?q=...` shows the matches and waits for the button. The script presses it by itself only when the browser says the person came from a page of this site (`Sec-Fetch-Site: same-origin`).
 - What someone typed and what came back are sent with `cache-control: no-store` and `noindex`.
-- Questions aren't stored. The log line for each question holds counts only: status, passages found, passages cited and Workers AI usage.
+- Questions aren't stored. The log line for each question holds its status, whether it was a repair, a concern or a danger, and counts: passages found, passages cited and Workers AI usage.
 - What someone typed is in the page's address, so they can go back to it, and their own browser keeps it in its history. **Turn off Cloudflare's invocation logs**, which would write each full address down: `"observability": { "enabled": true, "logs": { "invocation_logs": false } }` in `wrangler.jsonc` ([Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/#invocation-logs)). The app's own logs don't have it. The starter folder comes with them off.
 - With [Turnstile](requests.md#spam-guards) on, the check runs only on a page with a question for the helper. It works by itself and shows a box only when it needs a tap.
-- The model sees the question, published answers, "Who fixes this?" rules and public library passages, nothing else: no drafts, records, names or accounts.
+- The model sees the question, published answers, "Who fixes this?" rules, the emergency page's numbers, your public notes and public library passages, nothing else: no drafts, records, names or accounts.
 - The helper drafts; people decide. The page says it can be wrong, that the documents have the last word, and links to a request for anything that needs a decision.
 
 ## The helper in people's own AI apps
@@ -55,7 +70,7 @@ The download is an [Agent Skill](https://agentskills.io): a zip with a `SKILL.md
 
 | File in the pack | Goes into |
 | --- | --- |
-| `skill/general.md` | `SKILL.md`, so the helper knows it whatever the question |
+| `skill/general.md` | `SKILL.md`, so the helper knows it whatever the question. The helper on the site reads the start of it too |
 | `skill/send-a-request.md`, `exterior-changes.md`, `who-fixes-what.md`, `meetings.md`, `selling-buying-renting.md` or `getting-started.md` | the guide with that name |
 
 Each lands at the end of its guide under "In Maple Commons", and wins where it differs from the rest. Keep notes short, and leave anything that belongs in a published answer there, where staff can change it. Notes can use the same words as the guides: `{{site}}`, `{{helper}}`, `{{community}}`, `{{manager}}`, `{{managerEmail}}`, `{{managerPhone}}` and `{{portalUrl}}`. The full list is in `src/skill-build.ts`. What stands between `{{#agents}}` and `{{/agents}}` is only in the download of a site that takes [people's own AI agents](agents.md).

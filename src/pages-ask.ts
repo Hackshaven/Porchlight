@@ -2,13 +2,15 @@
 // The answer HTML comes from ask.ts, already escaped; everything else is escaped here.
 
 import type { Pack } from './types.ts';
-import { escapeHtml as e } from './markdown.ts';
+import { escapeHtml as e, phoneLinks } from './markdown.ts';
 import { showDate } from './clocks.ts';
 import { icon } from './icons.ts';
-import { askBox, ASK_STYLE, hasFixes, layout, picture } from './render.ts';
+import { formForKind } from './forms.ts';
+import type { Kind } from './requests.ts';
+import { askBox, ASK_STYLE, emergencyFirst, hasFixes, layout, picture } from './render.ts';
 import { CONNECT } from './pages-agents.ts';
 import { pageHref } from './pages-library.ts';
-import { askable, QUESTION_MAX, type AskResult, type Matches, type Source } from './ask.ts';
+import { askable, QUESTION_MAX, type AskResult, type Matches, type Report, type Source } from './ask.ts';
 
 /** Why there is no answer to show: the helper is off, the question can't be used, or it can't be asked just now. */
 export type AskProblem = 'off' | 'short' | 'long' | 'busy' | 'check';
@@ -24,6 +26,8 @@ export interface AskView {
   problem?: AskProblem;
   /** The check that a visitor is a person, for the form that asks the helper. */
   check?: string;
+  /** Whether a request can go to only the board, for a concern about the manager. */
+  boardOnly?: boolean;
   /** Whether people's own AI agents can connect to the board room. */
   agents?: boolean;
 }
@@ -48,9 +52,9 @@ export function assistantName(pack: Pack): string {
 }
 
 /** A link that opens the request form with the question filled in. */
-function requestHref(question: string): string {
+function requestHref(question: string, kind: Kind = 'question'): string {
   const title = question.length > 120 ? `${question.slice(0, 117)}…` : question;
-  return `/request?kind=question&amp;title=${encodeURIComponent(title)}&amp;body=${encodeURIComponent(question)}`;
+  return `/request?kind=${kind}&amp;title=${encodeURIComponent(title)}&amp;body=${encodeURIComponent(question)}`;
 }
 
 /** The address that has the helper answer these words, even one or two. */
@@ -60,6 +64,8 @@ export const askHref = (words: string): string => `/ask?q=${encodeURIComponent(w
 function sourceItem(s: Source, terms: string, numbered: boolean): string {
   const [kind, href, title, more] = s.fixes
     ? ['Who fixes this?', `/explorer?part=${e(s.fixes)}`, s.title, '']
+    : s.call
+    ? ['Who to call', '/emergency', s.title, '']
     : s.answer
       ? ['Questions and answers', `/faq/${e(s.answer.id)}`, s.title, s.answer.checkedOn ? `Checked ${showDate(s.answer.checkedOn)}` : '']
       : ['Documents', pageHref(s.documentId, s.page, terms, s.passageId), s.page === null ? s.title : `${s.title}, page ${s.page}`, [s.section, s.part].filter(Boolean).join(' · ')];
@@ -80,26 +86,43 @@ function askCard(pack: Pack, v: AskView, how: 'now' | 'press', heading: string, 
   return say(pack, heading, sub, form, cls, ` data-answer="${how}" data-helper="${e(assistantName(pack))}"`);
 }
 
+/** What to do about a problem someone told the helper: the helper can't pass it on, so the button does. */
+function nextStep(pack: Pack, question: string, report: Report, boardOnly = false): string {
+  const form = report === 'concern' ? undefined : formForKind(pack, 'maintenance');
+  const href = form ? `/forms/${e(form.id)}?words=${encodeURIComponent(question)}` : requestHref(question, report === 'concern' ? 'concern' : 'maintenance');
+  const more = pack.safety ? ' <a href="/emergency">Other numbers</a>.' : '';
+  return `<p><strong>Nothing has been sent yet.</strong> ${report === 'danger' ? 'Once everyone is safe, this' : 'This'} opens a form for the board and manager, with your words in it.</p>
+<p><a class="btn" href="${href}">${report === 'concern' ? 'Send your concern' : 'Send a repair request'}</a></p>
+${report === 'concern' && boardOnly ? `<p class="meta">Is it about the manager or the management company? <a href="${href}&amp;to=board">Send it to only the board</a>.</p>` : ''}${report === 'repair' ? `<p class="meta"><strong>Fire, gas or injury? Call 911 first.</strong> ${phoneLinks(pack.community.contacts.emergency)}${more}</p>` : ''}`;
+}
+
 /** The helper's answer, and where to check it. */
-function answered(pack: Pack, question: string, result: AskResult): string {
+function answered(pack: Pack, question: string, result: AskResult, boardOnly?: boolean): string {
   const name = e(assistantName(pack));
   const ask = `<a href="${requestHref(question)}">send your question to the board and manager</a>`;
   const suggest = `<a href="/faq/suggest?text=${encodeURIComponent(question)}">suggest it for the questions page</a>`;
-  if (result.status === 'no-sources') {
+  const { report } = result;
+  if (result.status === 'about') {
+    return say(pack, `${name} says`, '', `<div class="full">${result.html}<p class="meta">To reach a person, <a href="/request?kind=question">send a note to the board and manager</a>.</p></div>`, ' answer');
+  }
+  if (result.status === 'no-sources' && !report) {
     return say(pack, 'No match', 'Nothing in the documents matches that question.', `<div class="full"><p>Try other words, look in the <a href="/faq">questions and answers</a>, or ${ask}. If neighbors might wonder too, ${suggest}.</p></div>`, ' answer');
   }
   const used = result.cited.map((n) => result.sources[n - 1]).filter(Boolean);
   const rest = result.sources.filter((s) => !result.cited.includes(s.n));
-  const words = result.status === 'answered'
+  const words = report
+    ? `${result.html || '<p>The board and manager should hear about that.</p>'}
+${nextStep(pack, question, report, boardOnly)}`
+    : result.status === 'answered'
     ? `${result.html}
 ${used.length ? '' : '<p class="meta">This answer doesn’t point to a passage, so check the ones below before you rely on it.</p>'}
 <p class="meta">${name} is an AI helper and can be wrong. The documents have the last word. For a decision about your home, ${ask}.</p>`
-    : `<p><strong>The documents don't seem to answer that.</strong></p>${result.html}
+    : `<p><strong>I didn't find that in the rules or the published answers.</strong></p>${result.html}
 <p>You can ${ask}, or <a href="/library?q=${encodeURIComponent(result.terms)}">search the documents</a> yourself. If neighbors might wonder too, ${suggest}.</p>`;
   const others = `Other passages ${name} read (${rest.length})`;
-  return `${say(pack, `${name}'s answer`, '', `<div class="full">${words}</div>`, ' answer')}
+  return `${report === 'danger' ? `<div class="m">${emergencyFirst(pack)}</div>` : ''}${say(pack, `${name}'s answer`, '', `<div class="full">${words}</div>`, ' answer')}
 ${used.length ? `<section class="m" aria-labelledby="h-used"><h2 id="h-used">Check it here</h2><p>The numbers match the ones in ${name}’s answer.</p>${hits(used, result.terms, true)}</section>` : ''}
-${!rest.length ? '' : used.length ? `<details class="m"><summary>${others}</summary>${hits(rest, result.terms, true)}</details>` : `<section class="m" aria-labelledby="h-rest"><h2 id="h-rest">Passages that came closest</h2>${hits(rest, result.terms)}</section>`}`;
+${!rest.length ? '' : used.length || report ? `<details class="m"><summary>${others}</summary>${hits(rest, result.terms, true)}</details>` : `<section class="m" aria-labelledby="h-rest"><h2 id="h-rest">Passages that came closest</h2>${hits(rest, result.terms)}</section>`}`;
 }
 
 /** What the words found with no AI. `card` goes between the heading and the list. */
@@ -123,7 +146,7 @@ function results(pack: Pack, v: AskView): string {
   const name = e(assistantName(pack));
   const { result, problem, matches } = v;
   const cant = `${name} can't answer right now`;
-  if (result && result.status !== 'unavailable') return answered(pack, v.question, result);
+  if (result && (result.status !== 'unavailable' || result.report)) return answered(pack, v.question, result, v.boardOnly);
   if (result) {
     const lead = result.sources.length ? "Search still works. Here's what the rules and answers say." : 'Please try again in a while.';
     return askCard(pack, v, 'press', cant, lead, 'Try again', ' slim') + found({ ...v, problem: 'busy' }, { sources: result.sources, terms: result.terms, corrected: [] });
@@ -177,7 +200,7 @@ export function askPage(pack: Pack, v: AskView): string {
   const wrong = problem === 'off' || problem === 'short' || problem === 'long' ? `<div class="problems" role="alert" style="margin-top:20px"><p style="margin:0">${PROBLEMS[problem](name)}</p></div>` : '';
   const shown = results(pack, v);
   const body = `${askBox(pack, question)}
-${wrong}${shown ? `<div id="found" tabindex="-1">${shown}</div><p class="sr" role="status" id="said"></p>${lookFurther(question)}${about}` : `${about}${takeAway(pack, name, Boolean(v.agents))}`}
+${wrong}${shown ? `<div id="found" tabindex="-1">${shown}${result?.status === 'about' ? '' : lookFurther(question)}</div><p class="sr" role="status" id="said"></p>${about}` : `${about}${takeAway(pack, name, Boolean(v.agents))}`}
 <p class="label" style="text-transform:none;letter-spacing:0;margin-top:32px">The original documents have the last word. ${e(pack.community.disclaimer)}</p>`;
   const title = result ? `Answer from ${nameText}` : question && shown ? `“${question}” · Ask ${nameText}` : `Ask ${nameText}`;
   return layout(pack, title, '/ask', main(body), { title: `Ask ${nameText}`, ...(shown ? {} : { intro: lead }) }, STYLE);

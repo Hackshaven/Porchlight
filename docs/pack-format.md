@@ -185,7 +185,7 @@ A visitor's choice is kept for a year in a cookie in that browser (`__Host-look`
 
 `who` is one of `association`, `owner`, `shared` or `ask` (ask the manager). Every home type key must exist in `community.homeTypes`.
 
-`words` is optional: up to 20 other names people use for the part. [Ask](ask.md) reads a part's rules when a question has every word of its label (or of either half of a label such as "Siding and paint") or of one of these names.
+`words` is optional: up to 20 other names people use for the part. [Ask](ask.md) reads a part's rules when a question has every word of its label (or of either half of a label such as "Siding and paint") or of one of these names. The AI helper reads the names too, so "community garden" here tells it who looks after that.
 
 ### The house drawing
 

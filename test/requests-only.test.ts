@@ -193,6 +193,11 @@ test('the form offers "only the board" only when that is true', async () => {
   assert.match(await text(desks({ REQUEST_STAFF_EMAILS: undefined }).board, '/request'), /name="to"/, 'the manager has no sign-in at all');
   const whole = desks({ STAFF_EMAILS: `${BOARD}, ${MANAGER.toUpperCase()}`, REQUEST_STAFF_EMAILS: undefined });
   assert.doesNotMatch(await text(whole.board, '/request'), /name="to"/, 'the manager opens the whole desk');
+  // The Ask page points there for a concern, on the same terms.
+  const AI = { run: async () => ({ response: 'CONCERN manager' }) };
+  const told = async (env: Env) => (await post({ ...env, AI }, '/ask', { q: 'The manager never calls me back' })).text();
+  assert.match(await told(board), /href="\/request\?kind=concern&amp;title=[^"]*&amp;to=board">Send it to only the board</);
+  assert.doesNotMatch(await told(whole.board), /Send it to only the board/);
   const asked = { kind: 'concern', to: 'board', title: 'T', body: 'B', urgency: 'routine' };
   const back = await post(whole.board, '/request', asked);
   assert.equal(back.status, 422, 'a choice the form offered earlier is never quietly shared');
