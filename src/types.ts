@@ -27,6 +27,24 @@ export interface PageRef {
   file: string;
   /** One sentence under the page's title and on its home page tile. */
   intro?: string;
+  /** Links the page at the foot of every page, and leaves it out of the menu and off the home page. */
+  footer?: boolean;
+}
+
+/** What the association decides about privacy. The site writes the rest of the page itself (docs/privacy.md). */
+export interface Privacy {
+  /** Who reads requests, to finish "Your request goes to…". Defaults to the board and the manager. */
+  readers?: string;
+  /** Who looks after the site and could open its records, such as "a volunteer on the board". */
+  caretaker?: string;
+  /** How long requests are kept, in a sentence or two. May hold [links](https://example.org). */
+  kept?: string;
+  /** Who to ask, in place of the manager, in a sentence or two. May hold links. */
+  ask?: string;
+  /** The day the board adopted the page, as YYYY-MM-DD. Until then the page says it hasn't. */
+  adopted?: string;
+  /** A Markdown file with the association's own page. A line that says {{this-site}} puts what the site writes there. */
+  file?: string;
 }
 
 export interface QuickLink {
@@ -97,6 +115,11 @@ export interface Community {
     /** A sentence or two at the top of the page, such as how to join a board meeting. May hold [links](https://example.org). */
     intro?: string;
   };
+  /**
+   * The "Your privacy" page: what the site does with what people send, written from what is turned on.
+   * Leave it out and there is no page (docs/privacy.md).
+   */
+  privacy?: Privacy;
   /**
    * Neighbor cards, Lend a hand and messages between neighbors, for people signed in and linked to a home.
    * Leave it out and none of it is there. Needs signIn (docs/neighbors.md).
@@ -807,6 +830,8 @@ export interface Pack {
   /** faq.md: the first questions and answers (docs/answers.md). */
   faq?: string;
   pages: Record<string, string>;
+  /** The association's own words for the "Your privacy" page, when community.privacy names a file. */
+  privacy?: string;
   law?: LawPack;
   /** What this visitor chose, when they did. Never in a built pack: src/look.ts sets it for a request. */
   look?: 'light' | 'dark';

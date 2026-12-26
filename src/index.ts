@@ -15,7 +15,7 @@ import { areaOf, atPath, deskPart, mayOpenDesk, openLinks, opens, seesAll, share
 import { signInList } from './signin-list.ts';
 import { FEED_PATH, feedFor } from './feeds.ts';
 import { deskFormRoutes, FORM_PATH, formRoutes, type FormHttp, type Sending } from './form-routes.ts';
-import { fieldOf, formForKind, generalSpot, SPOT_PROBLEM, waitingFor } from './forms.ts';
+import { fieldOf, formForKind, generalSpot, hasAnswerForms, SPOT_PROBLEM, waitingFor } from './forms.ts';
 import { receiveEmail, type InboundMessage } from './intake-email.ts';
 import { boardCalendarFile, boardRoutes, ICS_TYPE, type BoardHttp } from './board-routes.ts';
 import { isReviewPath, reviewRoutes } from './review-routes.ts';
@@ -48,7 +48,7 @@ import { connectHidden, deskHome, HIDE_CONNECT, hideConnect } from './pages-desk
 import { closedPage, desk, deskLanding, deskRequest, notSetUp, reviewedElsewhere, requestForm, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
 import { getDocument, lastChecked, listDocuments, readPage, searchLibrary } from './library.ts';
 import { documentPage, libraryEmpty, libraryHome, pageView } from './pages-library.ts';
-import { askLibrary, QUESTION_MAX, type AiBinding } from './ask.ts';
+import { askLibrary, DEFAULT_MODEL, QUESTION_MAX, type AiBinding } from './ask.ts';
 import { boardAi } from './drafting.ts';
 import { skillText, skillZip } from './skill.ts';
 import { askPage } from './pages-ask.ts';
@@ -116,6 +116,7 @@ import { visitRoutes } from './visit-routes.ts';
 import { countVisit, seen } from './visits.ts';
 import { deskHelpPage, helpPage } from './pages-help.ts';
 import { peopleList, personPage } from './pages-people.ts';
+import { PRIVACY_PATH, privacyPage, type PrivacyFacts } from './privacy.ts';
 import { manifestFor, mayFetch, mayOpen, sameForAll, type BuiltMap, type MapAudience } from './map.ts';
 import { newsLayer, newsOnMap, type NewsSpot } from './news-map.ts';
 import { addressPlace, hasPhotos, mapNotes, notesForViewer, placeOf, placeRequest, saveNote, unplaceRequest, type MapRequests, type SaveResult } from './map-notes.ts';
@@ -957,6 +958,24 @@ async function asStaff(request: Request, res: Response, pack: Pack, user: DeskUs
   return guided(request, new Response(seesAll(user) ? html : openLinks(html, user), res), pack, 'desk', () => deskTour(pack, user, landing, facts), landing);
 }
 
+/** What "Your privacy" says depends on it too. These are the same questions the forms ask before they promise anything. */
+async function privacyFacts(env: Env, pack: Pack, signIn: boolean, notices: Notices | null): Promise<PrivacyFacts> {
+  const { DB: db, AI: ai } = env;
+  return {
+    requests: Boolean(db),
+    answers: Boolean(db) && (await hasAnswerForms(db!, pack)),
+    boardOnly: Boolean(db) && canKeepToBoard(await everyone(accessSettings(env, pack), db!), pack.community.contacts.manager?.email),
+    emailsStaff: Boolean(notices && (notices.staff.length || notices.board.length || notices.accounts)),
+    emailsSender: Boolean(notices?.requester),
+    files: Boolean(env.FILES),
+    signIn,
+    ask: Boolean(db && ai && pack.library && pack.community.assistant),
+    aiOnRequests: Boolean(db && ai),
+    cloudflareAi: (env.AI_MODEL || DEFAULT_MODEL).startsWith('@cf/'),
+    check: Boolean(turnstileKey(env)),
+  };
+}
+
 /** What Help says depends on what this site has turned on. */
 const deskFacts = (env: Env, pack: Pack): DeskFacts => ({ agents: Boolean(agentAddress(env, pack)), ai: Boolean(env.AI) });
 
@@ -1509,6 +1528,10 @@ async function respond(request: Request, env: Env, pack: Pack, door: Door, waitU
     }
     case '/help':
       return html(helpPage(pack, { ai: Boolean(env.AI) }));
+    case PRIVACY_PATH: {
+      const page = privacyPage(pack, await privacyFacts(env, pack, signinOn, notices));
+      return page ? html(page) : html(notFound(pack), 404);
+    }
     case '/paint': {
       const page = paint(pack);
       return page ? html(page) : html(notFound(pack), 404);

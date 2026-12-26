@@ -113,6 +113,7 @@ If `/desk` says it's for the board and the manager, your email is missing from `
 
 - [ ] The board has agreed to use it, and to who answers requests and how soon.
 - [ ] Someone has read every answer in "Questions" against the documents.
+- [ ] Someone has read [the "Your privacy" page](privacy.md#before-you-publish-it) on the site itself, and it's true. It's linked at the foot of every page.
 - [ ] `HANDOFF.md` in your settings folder is filled in, and two people can get into everything on it.
 - [ ] Everyone who can open the Cloudflare account has two-factor authentication on. Anyone in there can read every record, the private inboxes in the board room included.
 - [ ] The other settings in [security.md](security.md#settings-to-turn-on) are on.

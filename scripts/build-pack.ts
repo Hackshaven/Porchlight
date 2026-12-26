@@ -60,6 +60,7 @@ for (const ref of community.pages || []) {
   const text = readText(packDir, ref.file);
   if (text !== undefined) pages[ref.slug] = text;
 }
+const privacy = community.privacy?.file ? readText(packDir, community.privacy.file) : undefined;
 
 const lawRoot = join(root, 'packs', 'law');
 const lawPacks = readdirSync(lawRoot, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
@@ -121,6 +122,7 @@ const pack: Pack = {
   reviews: readJson('reviews.json'),
   faq: readText(packDir, 'faq.md'),
   pages,
+  privacy,
   law,
   version: (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string }).version,
   library: library && Array.isArray(library.documents) ? { documents: library.documents.length } : undefined,

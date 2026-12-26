@@ -143,7 +143,7 @@ test('only a person opening a page in a browser counts', () => {
 test('a page is counted by its kind, and a private link never shows', () => {
   for (const [path, kind] of [
     ['/', 'home'], ['/faq', 'faq'], ['/faq/solar-panels', 'faq/solar-panels'], ['/library/rules/3', 'library/rules'], ['/p/our-story', 'p/our-story'],
-    ['/r/a-private-link-nobody-should-see', 'r'], ['/me/r/M-0001', 'me'], ['/signin/link/secret', 'signin'], ['/map/list', 'map'], ['/calendar/7', 'calendar'],
+    ['/r/a-private-link-nobody-should-see', 'r'], ['/me/r/M-0001', 'me'], ['/signin/link/secret', 'signin'], ['/map/list', 'map'], ['/calendar/7', 'calendar'], ['/privacy', 'privacy'],
     ['/forms/repair', 'forms/repair'], ['/forms/rsvp/potluck-on-the-green', 'forms'], ['/forms/something-made-up', 'forms'],
     ['/desk', 'desk'], ['/desk/r/M-0001', 'desk/requests'], ['/desk/board/projects/G-1', 'desk/board/projects'], ['/desk/board/meeting/next', 'desk/board/meetings'], ['/desk/anything-typed', 'desk'],
     ['/typed-by-someone', 'other'],

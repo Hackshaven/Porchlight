@@ -33,7 +33,7 @@ npx wrangler d1 execute DB --remote --config ../wrangler.jsonc --command "DELETE
 **Tell people first.**
 
 1. **Directors and the manager**, because their days are counted by name. Help on the staff desk says so to each of them, and so does the message for someone you [add](accounts.md#adding-someone). A line at a meeting is better still.
-2. **Residents**, on whatever page says what the site keeps. Something like: "We count how many people use this site and which pages they open. We don't use cookies for it, we don't know who you are, and we never keep what you search for."
+2. **Residents**. The [privacy page](privacy.md) says it by itself, if the pack has one that the site writes. Otherwise put it on whatever page says what the site keeps. Something like: "We count how many people use this site and which pages they open. We don't use cookies for it, we don't know who you are, and we never keep what you search for."
 
 ## What is counted, and what isn't
 

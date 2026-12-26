@@ -22,7 +22,7 @@ const AWAY = 30 * 60;
 const STAFF_DAYS_KEPT = 731;
 
 /** The pages people open, by the first part of their address. */
-const PAGES = ['faq', 'request', 'forms', 'r', 'me', 'signin', 'neighbors', 'calendar', 'ask', 'library', 'map', 'emergency', 'explorer', 'help', 'paint', 'p', 'demo'];
+const PAGES = ['faq', 'request', 'forms', 'r', 'me', 'signin', 'neighbors', 'calendar', 'ask', 'library', 'map', 'emergency', 'explorer', 'help', 'privacy', 'paint', 'p', 'demo'];
 /** Where the next part of the address is public and worth telling apart: which answer, document, form or page. */
 const EACH = /^\/(faq|library|forms|p)\/([a-z0-9][a-z0-9-]{0,63})(\/.*)?$/;
 

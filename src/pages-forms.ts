@@ -4,7 +4,7 @@
 
 import type { FormDef, FormField, OnlyWhen, Pack } from './types.ts';
 import { escapeHtml as e, inline } from './markdown.ts';
-import { layout } from './render.ts';
+import { layout, privacyLink } from './render.ts';
 import { showDate } from './clocks.ts';
 import { KINDS, URGENCIES, type Kind } from './requests.ts';
 import {
@@ -233,7 +233,7 @@ ${fill.check}
 </form>
 ${paper ? PAPER_NOTE : ''}
 ${fieldOf(def, 'spot') ? spotScript(pack) : ''}`);
-  const intro = [e(def.summary), closes(form) && `<strong>${e(closes(form))}</strong>`].filter(Boolean).join(' ');
+  const intro = [e(def.summary), closes(form) && `<strong>${e(closes(form))}</strong>`].filter(Boolean).join(' ') + privacyLink(pack);
   return layout(pack, form.title, '/forms', body, { title: form.title, intro, up: [['/forms', 'Forms']] }, style);
 }
 

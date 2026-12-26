@@ -14,6 +14,7 @@ import { countedSince, countVisit, visitDays, type Seen } from '../src/visits.ts
 import { packAnswers } from '../src/answers.ts';
 import type { AiBinding } from '../src/ask.ts';
 import type { RateLimiter } from '../src/guard.ts';
+import { PRIVACY_PATH } from '../src/privacy.ts';
 import { timeZoneOf } from '../src/requests.ts';
 import { readAccess, type DeskUser } from '../src/roles.ts';
 import { SESSION_COOKIE, SESSION_DAYS, cookie, createSession, readCookie, SIGNIN_COOKIE, stamp, type OutgoingEmail } from '../src/signin.ts';
@@ -342,6 +343,7 @@ export class DemoSandbox {
     if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return SIDES.deskAnswers;
     if (path === '/calendar') return SIDES.calendar;
     if (path === '/emergency') return SIDES.emergency;
+    if (path === PRIVACY_PATH) return SIDES.privacy;
     if (path === '/desk/news' || path.startsWith('/desk/news/')) return SIDES.deskNews;
     if (path === '/desk/visits') return SIDES.visits;
     if (path === '/neighbors' || path.startsWith('/neighbors/')) return SIDES.neighbors;

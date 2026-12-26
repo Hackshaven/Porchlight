@@ -45,6 +45,7 @@ const PAGES: Array<{ name: string; title: string; path: string; dark?: boolean; 
   { name: 'faq-tag', title: 'Questions with a tag', path: '/faq?tag=approval' },
   { name: 'faq-answer', title: 'One answer', path: '/faq/can-i-put-up-a-fence-and-how-tall-can-it-be', dark: true },
   { name: 'faq-suggest', title: 'Suggest a question', path: '/faq/suggest?answer=solar-panels' },
+  { name: 'privacy', title: 'Your privacy', path: '/privacy', dark: true },
   { name: 'paint', title: 'Paint colors', path: '/paint' },
   { name: 'our-story', title: 'Our story', path: '/p/our-story', dark: true },
   { name: 'map', title: 'Map', path: '/map' },
@@ -350,9 +351,13 @@ async function photograph(browser: Browser, url: string, check = false): Promise
           for (let i = 0; i < times; i++) await page.keyboard.press(key);
         }
       }
+      // Taking the picture can leave the page further down, where the map covers part of the list under it.
+      const top = await page.evaluate(() => window.scrollY);
+      const png = await page.screenshot({ fullPage: true, animations: 'disabled' });
+      await page.evaluate((y) => window.scrollTo(0, y), top);
       const shot: Shot = {
         status: response?.status() ?? 0,
-        png: await page.screenshot({ fullPage: true, animations: 'disabled' }),
+        png,
         tooWide: [],
         barriers: check ? await barriers(page) : [],
       };
