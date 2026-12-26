@@ -251,7 +251,8 @@ test("a stop shows only on its own page, to someone whose tour it's on", async (
 });
 
 test('doing what a stop says keeps the tour', async () => {
-  const { env } = setup({ AI });
+  const answers = { run: async () => ({ response: 'Up to five feet [1].' }) } as unknown as Env['AI'];
+  const { env } = setup({ AI: answers });
   const v = visitor(env);
   const panelOn = (html: string) => /<section class="tour( waits)?"[\s\S]*?<\/section>/.exec(html);
   /** A page someone gets to from a stop: the stop's own page keeps its panel, and any other gets the slim one. */
@@ -277,7 +278,8 @@ test('doing what a stop says keeps the tour', async () => {
   for (const path of new Set(picks)) assert.match(await still(path, '2 of 8', false), / data-tour/, path);
 
   await go('site', stops, 'ask');
-  await still('/ask', '3 of 8', false, { question: 'Can I build a fence?' });
+  assert.match(await still('/ask', '3 of 8', false, { q: 'How tall can a fence be?' }), /Up to five feet/, 'with the answer on the page');
+  assert.match(await still('/ask', '3 of 8', false, { q: '' }), /role="alert"/, 'or with what to fix');
   await go('site', stops, 'change');
   await still('/forms/exterior-change', '4 of 8', true);
   await go('site', stops, 'request');
@@ -301,6 +303,11 @@ test('doing what a stop says keeps the tour', async () => {
   await v.go('/me?tour=home.neighbors');
   await still('/neighbors', '3 of 6', true);
   await still('/me', '3 of 6', false);
+  // An owner on the visitor's tour keeps that one on their own page, until they start the other.
+  await go('site', stops, 'find');
+  assert.doesNotMatch(await still('/me', '1 of 8', true), WELCOME);
+  await go('home', homeTour(pack), homeTour(pack)[0].id);
+  await still('/me', '1 of 6', false);
 });
 
 test('a made-up tour cookie does nothing', async () => {
