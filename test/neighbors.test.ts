@@ -109,9 +109,42 @@ test('a trial is there for whoever checks reports, and nobody else sees a trace 
   for (const path of ['/', '/help', '/faq']) assert.equal((await as(chris, path)).body, (await s.ask(path, chris.as, undefined, off)).body, path);
   for (const path of ['/desk', '/desk/help', '/desk/people']) assert.equal((await s.ask(path, '', undefined, trial, checker)).body, (await s.ask(path, '', undefined, off, checker)).body, path);
   assert.match((await s.ask('/desk/accounts/roles/new', '', undefined, trial, checker)).body, /Neighbor cards/);
-  // Someone who may not check reports any more is out at once.
+  // Nothing kept by a browser or a cache outlives the check of who is asking.
+  const plain = (p: Pack): Pack => ({ ...p, theme: { ...p.theme, dark: undefined } });
+  for (const who of [alex, rosa, null]) assert.equal((await s.ask(QUILT_PATH, who?.as ?? '', undefined, plain(trial))).headers.get('cache-control'), 'no-store');
+  assert.equal((await s.ask('/neighbors', '', undefined, plain(trial))).headers.get('cache-control'), 'no-store');
+  assert.match((await s.ask(QUILT_PATH, '', undefined, plain(pack))).headers.get('cache-control')!, /public/, 'on for everyone, the picture is kept as before');
+});
+
+test('someone who leaves a trial is out at once, and so is what they shared', async () => {
+  const s = site({ STAFF_EMAILS: 'chris@example.org, alex@example.org' });
+  const trial: Pack = { ...off, community: { ...off.community, neighborsTrial: {} } };
+  const [chris, alex] = [await s.person('chris@example.org'), await s.person('alex@example.org')];
+  const as = (who: Person, path: string, fields?: Fields) => s.ask(path, who.as, fields, trial);
+  for (const [who, name] of [[chris, 'Chris'], [alex, 'Alex']] as const) await as(who, '/neighbors/card', { name, ...lines(), action: 'share' });
+  await as(chris, '/neighbors/hands/new', { kind: 'offer', title: 'A tall ladder', span: '14', action: 'post' });
+  const { id } = (await s.db.prepare('SELECT id FROM neighbor_cards WHERE person_id = ?').bind(chris.id).first<{ id: number }>())!;
+  assert.match((await as(alex, '/neighbors')).body, /Chris/);
+  assert.match((await as(alex, '/neighbors/hands')).body, /A tall ladder/);
+  const talk = (await as(alex, `/neighbors/c/${id}`, { action: 'send', text: 'Hello there' })).to.split('?')[0];
+  assert.match(talk, /^\/neighbors\/messages\/\d+$/);
+  assert.deepEqual(s.sent.map((m) => m.to), ['chris@example.org']);
+  await as(chris, talk);
+
   s.env.STAFF_EMAILS = 'alex@example.org';
   assert.equal((await as(chris, '/neighbors')).status, 404);
+  assert.doesNotMatch(main(await as(alex, '/neighbors')), /Chris/);
+  assert.doesNotMatch((await as(alex, '/neighbors/hands')).body, /A tall ladder/);
+  assert.equal((await as(alex, `/neighbors/c/${id}`, { action: 'send', text: 'Still there?' })).status, 404);
+  assert.equal((await as(alex, talk, { action: 'send', text: 'Still there?' })).status, 409);
+  assert.equal((await s.db.prepare('SELECT COUNT(*) AS n FROM neighbor_messages').first<{ n: number }>())!.n, 1);
+  // What comes down later isn't emailed to someone who couldn't open the page about it.
+  s.env.STAFF_EMAILS = 'chris@example.org, alex@example.org';
+  assert.match((await as(alex, `/neighbors/c/${id}/report`, { part: 'card', why: '0' })).to, /did=reported-card/);
+  s.env.STAFF_EMAILS = 'alex@example.org';
+  await s.ask('/desk/neighbors', '', { report: '1', action: 'off' }, trial, checker);
+  assert.equal((await s.db.prepare('SELECT COUNT(*) AS n FROM neighbor_reports WHERE settled_at IS NOT NULL').first<{ n: number }>())!.n, 1);
+  assert.equal(s.sent.length, 1);
 });
 
 test('the pack is checked: it needs sign-in, and its quilt colors must be whole', () => {

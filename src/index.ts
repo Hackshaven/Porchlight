@@ -66,7 +66,7 @@ import { deskNeighborRoutes, isNeighborsPath, neighborRoutes, type NeighborHttp 
 import { neighborMail, type NeighborMail } from './neighbor-mail.ts';
 import { unreadFor } from './neighbors.ts';
 import { homeBox } from './pages-neighbors.ts';
-import { neighborsFor, trialPack } from './neighbor-trial.ts';
+import { neighborsFor, testers, trialPack } from './neighbor-trial.ts';
 import { QUILT_PATH, quiltPicture } from './quilts.ts';
 import {
   CODE_MINUTES,
@@ -330,9 +330,9 @@ function log(data: Record<string, unknown>): void {
   console.log(JSON.stringify(data));
 }
 
-function svg(body: string): Response {
+function svg(body: string, extra: Record<string, string> = {}): Response {
   return new Response(body, {
-    headers: { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'public, max-age=3600', ...SECURITY_HEADERS },
+    headers: { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'public, max-age=3600', ...SECURITY_HEADERS, ...extra },
   });
 }
 
@@ -807,7 +807,7 @@ function neighborHttp(pack: Pack): NeighborHttp {
 /** Emails about neighbor cards. The people who check reports get theirs when the site emails its staff. */
 function mailToNeighbors(env: Env, db: Database, pack: Pack, origin: string): NeighborMail | null {
   const staff = (env.NOTICES || '').split(',').some((s) => s.trim().toLowerCase() === 'staff');
-  return neighborMail(env, pack, origin, async () => (staff ? reportCheckers(accessSettings(env, pack), db) : []));
+  return neighborMail(env, pack, origin, async () => (staff ? reportCheckers(accessSettings(env, pack), db) : []), () => testers(pack, accessSettings(env, pack), db));
 }
 
 /** What the Weather Service and the emergency office say now. Neither holds up the other. */
@@ -1237,13 +1237,16 @@ async function respond(request: Request, env: Env, pack: Pack, waitUntil?: (work
   // Neighbor cards, Lend a hand and messages, for people linked to a home. While a site tries them out, anyone
   // else is told there is no such page.
   if (isNeighborsPath(path)) {
-    const tester = pack.community.neighborsTrial && signinOn ? await currentPerson(env.DB!, request) : null;
-    const cards = pack.community.neighbors ? pack : tester && (await neighborsFor(pack, accessSettings(env, pack), env.DB!, tester.email));
+    const trying = signinOn ? await testers(pack, accessSettings(env, pack), env.DB!) : null;
+    const tester = trying && (await currentPerson(env.DB!, request));
+    const cards = pack.community.neighbors ? pack : tester && trying.includes(tester.email) ? trialPack(pack) : null;
     if (cards) {
-      if (path === QUILT_PATH && !isPost) return svg(quiltPicture(cards));
+      if (path === QUILT_PATH && !isPost) return svg(quiltPicture(cards), trying ? PRIVATE_HEADERS : {});
       if (!signinOn) return privateHtml(signinOff(cards), 503);
-      return neighborRoutes(request, url, path, env.DB!, cards, neighborHttp(cards), { mail: mailToNeighbors(env, env.DB!, cards, url.origin), later, allowed: () => underFormLimit(env, request, 'neighbors') });
+      return neighborRoutes(request, url, path, env.DB!, cards, neighborHttp(cards), { mail: mailToNeighbors(env, env.DB!, cards, url.origin), later, allowed: () => underFormLimit(env, request, 'neighbors'), testers: trying });
     }
+    // A browser that kept this answer would still show it once a tester has signed in.
+    if (pack.community.neighborsTrial && !isPost) return html(notFound(pack), 404, { 'cache-control': 'no-store' });
   }
 
   // Requests from owners and residents.

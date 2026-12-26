@@ -38,6 +38,8 @@ export interface NeighborWork {
   later: (work: Promise<unknown>) => Promise<void>;
   /** Whether this visitor may send another form now. */
   allowed: () => Promise<boolean>;
+  /** The emails of the people trying it out, or null when it's there for everyone. */
+  testers: string[] | null;
 }
 
 export const isNeighborsPath = (path: string): boolean => path === NEIGHBORS || path.startsWith(`${NEIGHBORS}/`);
@@ -97,7 +99,7 @@ export async function neighborRoutes(request: Request, url: URL, path: string, d
   }
 
   const day = today(timeZoneOf(pack), now);
-  const c = await circle(db, pack, me);
+  const c = await circle(db, pack, me, work.testers);
   if (isPost) await work.later(tidy(db, day, now));
 
   if (path === NEIGHBORS) {

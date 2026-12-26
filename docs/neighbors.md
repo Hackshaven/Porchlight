@@ -31,7 +31,7 @@ To try it on your own site before anyone else can see it, use this in place of `
 "neighborsTrial": {}
 ```
 
-- **Only people whose role opens Neighbor cards can see it.** That's administrators, until you [open it to someone else](#giving-a-volunteer-the-page). Everyone else gets "Page not found", the same as before.
+- **Only people whose role opens Neighbor cards can see it.** That's administrators, until you [open it to someone else](#giving-a-volunteer-the-page). Everyone else gets "Page not found", the same as before. When someone's role stops opening it, their card and posts stop showing, and nobody can write to them.
 - **The rest of the site doesn't mention it.** It isn't in the menus, on the home page or the desk's front page, or in the help and tours.
 - **To open it,** sign in at `/signin` with the email that opens the desk, and look for **Neighbors** on Your home. That email has to be linked to a home. The pages link to what was reported.
 - **To try messages and reports,** you need two people, so sign in with a second administrator's email in another browser.

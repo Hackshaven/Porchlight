@@ -125,7 +125,7 @@ export interface Circle {
   hidFromMe: Set<string>;
   /** People who can't share or write for now. */
   stopped: Set<string>;
-  /** People still linked to a home. */
+  /** People still linked to a home, and in the trial while there is one. */
   linked: Set<string>;
   /** Parts of my own card that nobody sees until someone has looked: 'card', or a line and its text. */
   held: Array<{ field: Line | ''; text: string }>;
@@ -133,17 +133,22 @@ export interface Circle {
 
 const LINKED = "m.verified_at IS NOT NULL AND m.role IN ('owner', 'resident')";
 
-/** A neighborhood has a few hundred cards at most, so each page reads them all and picks in code. */
-export async function circle(db: Database, pack: Pack, me: string): Promise<Circle> {
+/**
+ * A neighborhood has a few hundred cards at most, so each page reads them all and picks in code. During a trial
+ * `testers` has the emails of the people in it, and anyone else counts as having no home: their card and posts
+ * don't show, and nobody can write to them.
+ */
+export async function circle(db: Database, pack: Pack, me: string, testers: string[] | null = null): Promise<Circle> {
   const [cards, homes, held, blocks, stops] = await db.batch([
     db.prepare('SELECT * FROM neighbor_cards'),
-    db.prepare(`SELECT m.person_id, h.label, h.home_type FROM memberships m JOIN homes h ON h.id = m.home_id WHERE ${LINKED} ORDER BY h.label`),
+    db.prepare(`SELECT m.person_id, p.email, h.label, h.home_type FROM memberships m JOIN homes h ON h.id = m.home_id JOIN people p ON p.id = m.person_id WHERE ${LINKED} ORDER BY h.label`),
     db.prepare("SELECT kind, ref, field, text FROM neighbor_reports WHERE settled_at IS NULL AND hides = 1 AND kind IN ('card', 'line')"),
     db.prepare('SELECT person_id, other_id FROM neighbor_blocks WHERE person_id = ? OR other_id = ?').bind(me, me),
     db.prepare('SELECT person_id FROM neighbor_stops'),
   ]);
   const living = new Map<string, Lives[]>();
-  for (const h of homes.results as unknown as Array<Lives & { person_id: string }>) living.set(h.person_id, [...(living.get(h.person_id) || []), h]);
+  const all = homes.results as unknown as Array<Lives & { person_id: string; email: string }>;
+  for (const h of testers ? all.filter((x) => testers.includes(x.email)) : all) living.set(h.person_id, [...(living.get(h.person_id) || []), h]);
   const waiting = held.results as unknown as Array<{ kind: 'card' | 'line'; ref: number; field: Line | ''; text: string }>;
   const both = blocks.results as unknown as Array<{ person_id: string; other_id: string }>;
   const c: Circle = {

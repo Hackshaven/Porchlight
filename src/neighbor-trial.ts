@@ -19,11 +19,14 @@ export function trialPack(pack: Pack): Pack | null {
   return trial;
 }
 
+/** The emails of the people trying it out now, or null when there is no trial. */
+export async function testers(pack: Pack, settings: AccessSettings, db: Database): Promise<string[] | null> {
+  if (!pack.community.neighborsTrial) return null;
+  return (await everyone(settings, db)).filter((u) => opens(u, 'neighbors')).map((u) => u.who);
+}
+
 /** The pack to draw neighbor cards with for this person, or null when they aren't there for them. */
-export async function neighborsFor(pack: Pack, settings: AccessSettings, db: Database, email: string | undefined): Promise<Pack | null> {
+export async function neighborsFor(pack: Pack, settings: AccessSettings, db: Database, email: string): Promise<Pack | null> {
   if (pack.community.neighbors) return pack;
-  const trial = trialPack(pack);
-  if (!trial || !email) return null;
-  const user = (await everyone(settings, db)).find((u) => u.who === email);
-  return user && opens(user, 'neighbors') ? trial : null;
+  return (await testers(pack, settings, db))?.includes(email) ? trialPack(pack) : null;
 }
