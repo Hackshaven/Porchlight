@@ -71,6 +71,24 @@ test('the helper downloads as a skill with the published answers in it', async (
   assert.match(elsewhere.get(`${skill.name}/SKILL.md`)!, /https:\/\/hoa\.example\.org\/faq\.md/);
 });
 
+test('board members hear how to connect their AI only where the site takes one', async () => {
+  const on: Env = { DB: testDatabase(), AGENT_HOST: 'agents.example.org', AGENT_ACCESS_AUD: 'agents' };
+  const main = async (env: Env) => (await zipOf(await get('/ask/helper.zip', env))).get(`${skill.name}/SKILL.md`)!;
+  const steps = /1\. On a computer, open https:\/\/demo\.example\/desk\/board\/agents and sign in/;
+  const [withIt, without] = [await main(on), await main({ DB: testDatabase() })];
+  assert.match(withIt, steps);
+  assert.match(withIt, /work only for people the board has let in/);
+  assert.match(await (await get('/ask/helper.txt', on)).text(), steps);
+  // The address itself stays on the page behind the sign-in.
+  assert.doesNotMatch(withIt, /agents\.example\.org/);
+  assert.match(without, /those take the board's sign-in, and that you don't have them\.\n- \*\*Stay neutral/);
+  assert.doesNotMatch(without, /desk\/board|Add to Claude/);
+
+  const ask = async (env: Env) => (await get('/ask', env)).text();
+  assert.match(await ask(on), /For board members<\/summary>[^\n]*href="\/desk\/board\/agents#connect"/);
+  assert.doesNotMatch(await ask({ DB: testDatabase() }), /For board members/);
+});
+
 test('an answer edited on the desk is in the next download, and a draft never is', async () => {
   const db = testDatabase();
   const by = (publish: boolean): SaveOptions => ({ publish, how: 'typed', actor: 'manager@example.org', at: '2027-01-05T18:00:00Z', today: '2027-01-05' });
@@ -139,7 +157,7 @@ test('the guides are filled in from the pack', () => {
   const limits = /up to (\d+) files of (\d+) MB each/.exec(textOf(built, 'references/send-a-request.md'))!;
   assert.deepEqual([Number(limits[1]), Number(limits[2]) * 1_000_000], [FILE_LIMITS.perSend, FILE_LIMITS.eachBytes]);
   for (const f of built.files) {
-    assert.deepEqual([...f.text.matchAll(/\{\{([^}]*)\}\}/g)].filter(([, w]) => !['site', 'version'].includes(w)), [], f.path);
+    assert.deepEqual([...f.text.matchAll(/\{\{([^}]*)\}\}/g)].filter(([, w]) => !['site', 'version', '#agents', '/agents'].includes(w)), [], f.path);
     assert.doesNotMatch(f.text, /\n{3}|undefined|\(\)|\S {2}/, f.path);
   }
 });

@@ -218,7 +218,7 @@ export function deskTour(pack: Pack, user: DeskUser, landing: string, facts: Des
     }],
     [pack.board && facts.agents, board, {
       id: 'connect', at: '/desk/board/agents', title: 'Connect your own AI', ring: [/<section\b[^>]*id="connect"[^>]*>/, /<section\b[^>]*aria-labelledby="h-connect"[^>]*>/], hash: 'connect',
-      text: 'If you use an AI app such as Claude, it can read the board room for you. It can’t change anything. The steps are on this page.',
+      text: 'If you use an AI app such as Claude, it can read the board room for you. It can’t change anything. Follow the steps here until it says Connected.',
     }],
     [true, true, {
       id: 'accounts', at: '/desk/accounts', title: 'Choose who gets in', ring: [/<section\b[^>]*aria-labelledby="h-people"[^>]*>/, /<h1>/],
@@ -456,7 +456,7 @@ export function deskHowTos(pack: Pack, user: DeskUser, areas: Area[], facts: Des
       },
       {
         title: 'Connect your own AI', on: facts.agents,
-        steps: ['Open [AI agents](/desk/board/agents#connect).', 'Follow the steps there for your app.'],
+        steps: ['Open [AI agents](/desk/board/agents#connect).', 'Press **Add to Claude** and sign in there. For ChatGPT, open **Use ChatGPT**.', 'Come back to that page. It says Connected when it worked.'],
         note: 'Your AI can read the board room. It can’t change anything.',
       },
     ],

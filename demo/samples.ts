@@ -666,13 +666,16 @@ function boardSamples(add: Add, at: (ago: number, minutes?: number) => string, d
 
   // What people's own AI agents read, and the parts someone opened to them (docs/agents.md).
   for (const part of ['money', 'forms']) add('INSERT INTO agent_parts (part, on_since, on_by) VALUES (?, ?, ?)', part, at(5), staff);
+  // The visitor hasn't connected one, so the pages show them how. Another director has.
+  const priya = 'priya.shah@example.org';
   for (const [ago, minutes, who, client, tool, about, times] of [
-    [0, 0, staff, 'claude-code', 'board_overview', '', 1],
-    [1, 10, staff, 'Claude', 'get_meeting', 'next', 2],
-    [1, 8, staff, 'Claude', 'get_project', 'G-1', 1],
-    [1, 7, staff, 'Claude', 'fill_in_project', 'G-1', 1],
-    [2, 0, staff, 'Claude', 'get_budget', '', 1],
-    [3, 0, 'casey@example.org', 'Claude', 'read_document', 'declaration page 2', 1],
+    [1, 10, priya, 'Claude', 'get_meeting', 'next', 2],
+    [1, 8, priya, 'Claude', 'get_project', 'G-1', 1],
+    [1, 7, priya, 'Claude', 'fill_in_project', 'G-1', 1],
+    [2, 0, priya, 'Claude', 'get_budget', '', 1],
+    [3, 2, priya, 'Claude', 'read_document', 'declaration page 2', 1],
+    [3, 1, priya, 'Claude', 'board_overview', '', 1],
+    [3, 0, priya, 'Claude', 'connect', '', 1],
   ] as const) {
     add('INSERT INTO agent_reads (day, who, client, tool, about, times, last_at) VALUES (?, ?, ?, ?, ?, ?, ?)', day(ago), who, client, tool, about, times, at(ago, minutes));
   }

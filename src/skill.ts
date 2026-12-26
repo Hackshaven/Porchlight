@@ -68,20 +68,34 @@ export function versionLine(pack: Pack): string {
   return pack.skill && pack.community.assistant ? `Current ${pack.community.assistant.name} version: ${pack.skill.version}` : '';
 }
 
+/** What a site adds to the skill when someone downloads it. */
+export interface SkillSite {
+  /** Its address, such as https://hoa.example.org. */
+  site: string;
+  /** Whether people's own AI agents can connect to the board room (docs/agents.md). */
+  agents: boolean;
+  /** The text of /faq.md. */
+  answers: string;
+  day: string;
+}
+
 /** The skill's files with this site's address, its version and the published answers in place. */
-function filled(skill: Skill, site: string, answers: string, day: string): SkillFile[] {
-  const own = skill.files.map((f) => ({ path: f.path, text: f.text.replaceAll('{{version}}', skill.version).replaceAll('{{site}}', site) }));
+function filled(skill: Skill, { site, agents, answers, day }: SkillSite): SkillFile[] {
+  const own = skill.files.map((f) => ({
+    path: f.path,
+    text: f.text.replace(/\{\{#agents\}\}\n?([\s\S]*?)\{\{\/agents\}\}\n?/g, agents ? '$1' : '').replaceAll('{{version}}', skill.version).replaceAll('{{site}}', site),
+  }));
   return [...own, { path: SKILL_ANSWERS, text: `*A copy of ${site}/faq.md from ${showDate(day)}.*\n\n${answers}` }];
 }
 
-/** The download for an AI app that takes skills. `answers` is the text of /faq.md. */
-export function skillZip(skill: Skill, site: string, answers: string, day: string): Uint8Array<ArrayBuffer> {
-  return zipText(filled(skill, site, answers, day).map((f) => ({ path: `${skill.name}/${f.path}`, text: f.text })), day);
+/** The download for an AI app that takes skills. */
+export function skillZip(skill: Skill, at: SkillSite): Uint8Array<ArrayBuffer> {
+  return zipText(filled(skill, at).map((f) => ({ path: `${skill.name}/${f.path}`, text: f.text })), at.day);
 }
 
 /** The same in one text file, for an AI app that doesn't. */
-export function skillText(skill: Skill, helper: string, site: string, answers: string, day: string): string {
-  const [main, ...rest] = filled(skill, site, answers, day);
+export function skillText(skill: Skill, helper: string, at: SkillSite): string {
+  const [main, ...rest] = filled(skill, at);
   return [
     `> **${helper} in one file**, for AI apps that can't install a skill. Add this file to a new project or chat, or paste all of it. Where it says to open a file in \`references/\`, go to the part further down with that name.`,
     main.text.replace(FRONT, '').trim(),
