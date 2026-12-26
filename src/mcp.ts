@@ -11,8 +11,8 @@ export const LEGACY = ['2025-11-25', '2025-06-18', '2025-03-26'];
 
 const META = 'io.modelcontextprotocol/';
 const SKILLS = `${META}skills`;
-/** Lists of tools change only when the app does. */
-const LIST_TTL_MS = 3_600_000;
+/** Lists of tools change when the app does, and when someone opens or closes a part to agents. */
+const LIST_TTL_MS = 300_000;
 
 export interface ToolInput {
   type: 'string' | 'integer' | 'boolean';
@@ -48,6 +48,8 @@ export interface McpServer<Context> {
   version: string;
   instructions: string;
   tools: Tool<Context>[];
+  /** Why a tool that exists isn't offered to this person now. An app may have it on a list from before. */
+  closed?(tool: string): string | undefined;
   skills?: ServedSkill[];
 }
 
@@ -177,7 +179,10 @@ export async function answerMcp<C>(server: McpServer<C>, headers: Headers, text:
   if (method === 'tools/list') return ok({ tools: server.tools.map(describe), ...kept });
   if (method === 'tools/call') {
     const tool = server.tools.find((t) => t.name === args.name);
-    if (!tool) return fail(200, to, -32602, `There is no tool called "${String(args.name).slice(0, 60)}".`);
+    if (!tool) {
+      const why = server.closed?.(String(args.name));
+      return why ? ok({ content: [{ type: 'text', text: why }], isError: true }) : fail(200, to, -32602, `There is no tool called "${String(args.name).slice(0, 60)}".`);
+    }
     try {
       const given = readArguments(tool, args.arguments);
       const found = await tool.run(given, await open(tool.name, clientName(params, headers.get('user-agent')), params));

@@ -1,59 +1,26 @@
 // What a person's own AI agent can read in the board room (docs/agents.md). Every tool here only
-// reads, and each names the few records it reads: nothing here opens an inbox, a filed email, a
-// transcript, a recording, a draft, a request, a resident's details, a vendor
-// contract or the manager's reports. A new kind of record stays closed to agents until someone adds
-// it here. The guide to board work is the one thing here that isn't a record.
+// reads, and each names the few records it reads: nothing opens an inbox, a filed email, a transcript,
+// a recording, a draft, a request or a resident's details. Money, the manager's reports and contracts
+// are in agent-money.ts, and links to filled-in forms in agent-forms.ts. Those need a part that an
+// administrator has turned on. A new kind of record stays closed to agents until someone adds it.
+// The guide to board work is the one thing here that isn't a record.
 
-import type { Database } from './db.ts';
-import type { Pack } from './types.ts';
+import { clip, dayIn, link, shown, type AgentContext, type AgentTool, type Out } from './agent-context.ts';
+import { FORM_TOOLS } from './agent-forms.ts';
+import { MONEY_TOOLS, needsTheBoard } from './agent-money.ts';
 import { ANSWER_ID, plainBody, publishedAnswers, searchAnswers } from './answers.ts';
 import { calendarEntries, changesFor, columnLabel, columnsFor, FILE_CHANGE, getItem, isMeeting, listDecisions, listItems, meetingHref, meetingOn, statusGroup, valueOf, type BoardItem, type DecisionRow, type ItemKind } from './board.ts';
 import { dayOf, daysBetween, dueDate, today } from './clocks.ts';
 import { getDocument, pageText, searchLibrary } from './library.ts';
-import { ToolProblem, type Tool } from './mcp.ts';
+import { ToolProblem } from './mcp.ts';
 import { countDrafts, getMinutes, listMinutes, meetingFor, type MinutesRow } from './minutes.ts';
 import { packetsFor } from './packets.ts';
-import { soundsPrivate, withoutContacts } from './private-text.ts';
+import { withoutContacts } from './private-text.ts';
 import { timeZoneOf } from './requests.ts';
 import type { BoardGuide, SkillFile } from './skill.ts';
 
-export interface AgentContext {
-  db: Database;
-  pack: Pack;
-  now: Date;
-  /** The site's own address, for links a person can open. Links are left out without it. */
-  site: string | null;
-}
-
-/** What stands where the board's words sound like a closed session's. */
-export const LEFT_OUT = '[left out: this may be about a legal or collections matter. A director can read it in the board room.]';
-
-/**
- * More words that keep a box from agents. Leaving out too much costs little, since a director can still
- * read it. "Collection" alone is as often about trash or leaves.
- */
-const PRIVATE_TOO = /\b(?:attorneys|lawsuits|litigat\w*|legal (?:actions?|claims?|counsels?|disputes?|matters?|opinions?)|(?:executive|closed) sessions|payment plans|collections|collection (?:accounts?|actions?|agency|agencies|cases?|letters?|matters?|notices?|process)|lawyers?|legal advice|sued|suing|hardship|garnish\w*|arrears)\b/i;
-
-/** The board's own words, as an agent may read them. */
-function shown<T extends string | null>(text: T): T | string {
-  return text && (soundsPrivate(text) || PRIVATE_TOO.test(text) ? LEFT_OUT : withoutContacts(text));
-}
-
-const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-function dayIn(args: Args, key: string): string | null {
-  const v = args[key];
-  if (v === undefined) return null;
-  if (!DAY.test(String(v))) throw new ToolProblem(`"${key}" must be a date such as 2027-02-01.`);
-  return String(v);
-}
-
-type Args = Record<string, string | number | boolean>;
-type Out = Record<string, unknown>;
-
-const link = (c: AgentContext, path: string): Out => (c.site ? { page: `${c.site}${path}` } : {});
 const projectPath = (id: string) => `/desk/board/projects/${encodeURIComponent(id)}`;
 const minutesPath = (id: number) => `/desk/board/minutes/${id}`;
-const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 
 /** An item's filled-in columns, by the names the community gives them. */
 function columnsOf(c: AgentContext, kind: ItemKind, item: BoardItem): Out {
@@ -118,7 +85,7 @@ const MOST_DECISIONS = 100;
 const MOST_TEXT = 60_000;
 
 /** Every tool, in the order agents see them. */
-export const AGENT_TOOLS: Tool<AgentContext>[] = [
+export const AGENT_TOOLS: AgentTool[] = [
   {
     name: GUIDE_TOOL,
     title: 'Read the guide to board work',
@@ -155,6 +122,7 @@ export const AGENT_TOOLS: Tool<AgentContext>[] = [
         coming_dates: dates.filter((d) => d.on_date && d.on_date >= day && d.on_date <= horizon).map((d) => dateLine(c, d)),
         minutes_waiting_for_approval: (await listMinutes(c.db, undefined, ['checked'])).map((m) => m.id),
         draft_minutes_being_checked: await countDrafts(c.db),
+        ...(await needsTheBoard(c, day)),
       };
     },
   },
@@ -338,4 +306,6 @@ export const AGENT_TOOLS: Tool<AgentContext>[] = [
       return { document: doc.id, title: doc.title, page_number: page, pages: doc.pages, note: doc.note, text: clip(text, MOST_TEXT), ...link(c, `/library/${encodeURIComponent(doc.id)}${page === null ? '' : `/${page}`}`) };
     },
   },
+  ...MONEY_TOOLS,
+  ...FORM_TOOLS,
 ];

@@ -353,11 +353,11 @@ ${filed}
   return shell(pack, ctx, '/desk/board/projects', `${item.id} ${item.title}`, inner);
 }
 
-export function newItemPage(pack: Pack, ctx: BoardContext, kind: ItemKind, lists: Record<string, string[]>, problems: string[] = [], values: Record<string, string> = {}): string {
+export function newItemPage(pack: Pack, ctx: BoardContext, kind: ItemKind, lists: Record<string, string[]>, problems: string[] = [], values: Record<string, string> = {}, filled = ''): string {
   const project = kind === 'project';
   const action = project ? '/desk/board/projects/new' : '/desk/board/calendar/new';
   const inner = `<p class="label"><a href="${project ? '/desk/board/projects' : '/desk/board/calendar'}">${project ? 'Projects' : 'Calendar'}</a></p>
-<h1>${project ? 'Add a project' : 'Add a date'}</h1>${problemsBox(problems)}${itemForm(pack, ctx, kind, null, values, action, lists, project ? 'Add the project' : 'Add the date')}`;
+<h1>${project ? 'Add a project' : 'Add a date'}</h1>${problemsBox(problems)}${filled ? `<p class="callout">${e(filled)}</p>` : ''}${itemForm(pack, ctx, kind, null, values, action, lists, project ? 'Add the project' : 'Add the date')}`;
   return shell(pack, ctx, project ? '/desk/board/projects' : '/desk/board/calendar', project ? 'Add a project' : 'Add a date', inner);
 }
 
@@ -597,6 +597,9 @@ ${edit}<div class="actions">${archive}</div>
   return shell(pack, ctx, '/desk/board/calendar', item.title, inner);
 }
 
+/** The names on the decision form, for saying which of its boxes a link filled in. */
+export const DECISION_BOXES: Record<string, string> = { decided_on: 'Date', text: 'What was decided', result: 'Result', vote: 'Vote', project_id: 'Project', source: "Where it's recorded" };
+
 function decisionForm(ctx: BoardContext, projects: BoardItem[], values: Record<string, string>, problems: string[], back: string): string {
   const v = (k: string) => e(values[k] || '');
   const options = ['<option value="">None</option>', ...projects.map((p) => `<option value="${e(p.id)}"${values.project_id === p.id ? ' selected' : ''}>${e(p.id)}: ${e(clip(p.title, 60))}${p.archived ? ' (archived)' : ''}</option>`)].join('');
@@ -658,8 +661,8 @@ ${past.length ? `<details><summary>Earlier meetings (${past.length})</summary>${
   return shell(pack, ctx, meetingsHome(ctx)[0], 'Meetings', inner);
 }
 
-export function decisionsPage(pack: Pack, ctx: BoardContext, decisions: DecisionRow[], projects: BoardItem[], problems: string[] = [], values: Record<string, string> = {}, notice = '', back = '/desk/board/decisions'): string {
-  const record = ctx.canAct ? `<details${problems.length || values.project_id || values.text ? ' open' : ''}><summary>Record a decision</summary>${decisionForm(ctx, projects, values, problems, back)}</details>` : '';
+export function decisionsPage(pack: Pack, ctx: BoardContext, decisions: DecisionRow[], projects: BoardItem[], problems: string[] = [], values: Record<string, string> = {}, notice = '', back = '/desk/board/decisions', filled = ''): string {
+  const record = ctx.canAct ? `<details${problems.length || values.project_id || values.text || filled ? ' open' : ''}><summary>Record a decision</summary>${filled ? `<p class="callout">${e(filled)}</p>` : ''}${decisionForm(ctx, projects, values, problems, back)}</details>` : '';
   const rows = decisions.length
     ? `<div class="table-wrap"><table><thead><tr><th scope="col">Date</th><th scope="col">Decision</th><th scope="col">Result</th><th scope="col">Project</th><th scope="col">Source</th><th scope="col"><span class="sr">Remove</span></th></tr></thead><tbody>${decisions
         .map((d) => `<tr><td>${e(shortDate(d.decided_on))}</td><td>${e(d.text)}<br><small>Recorded by ${e(d.created_by)}</small></td><td>${e(d.result)}${d.vote ? `<br><small>${e(d.vote)}</small>` : ''}</td><td>${d.project_id ? `<a href="${projectHref(d.project_id)}">${e(d.project_id)}</a>` : ''}</td><td>${e(d.source || '')}</td><td>${ctx.canAct ? `<form method="post" action="/desk/board/decisions"><input type="hidden" name="action" value="remove"><input type="hidden" name="id" value="${d.id}"><button class="btn outline" type="submit" style="min-height:44px;font-size:14px;padding:0 12px">Remove<span class="sr"> the decision of ${e(shortDate(d.decided_on))}</span></button></form>` : ''}</td></tr>`)

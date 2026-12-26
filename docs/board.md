@@ -17,7 +17,7 @@ Only staff signed in through Cloudflare Access can open it, like the rest of the
 - **Reports** (`/desk/board/reports`): the manager's monthly reports together: what stands out, the money month by month, and questions to ask. A meeting's page can also hold a one-page summary of its packet. [reports.md](reports.md) covers both. Reports are on when `board.json` has `reports`.
 - **Money** (`/desk/board/money`): the budget against what was spent, how long each reserve fund lasts, what the insurance covers and where the money is kept. [money.md](money.md) covers it. It's on with the reports.
 - **Records** (`/desk/board/records`): what every owner has to get each year and where each thing stands, and a log of owners' requests to see records. [records.md](records.md) covers it. It's on when `board.json` has `records`.
-- **AI agents** (`/desk/board/agents`): what people's own AI agents can read here, how to connect one, and what they have read ([agents.md](agents.md)). It's on when the deployment has an address for agents.
+- **AI agents** (`/desk/board/agents`): what people's own AI agents can read here, the switches for more, how to connect one, and what they have read ([agents.md](agents.md)). It's on when the deployment has an address for agents.
 - **Feedback** (`/desk/board/feedback`): notes sent from the box at the top of each board page, with the page each came from. Staff mark them done.
 
 A project shows up on a meeting's page when its due text holds the meeting's date, such as "Mar 4, 2027 meeting". The board room reads dates written as `2027-03-04`, `Mar 4, 2027` or `3/4/2027`; anything else stays as text and puts the project on no date.
