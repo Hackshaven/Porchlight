@@ -114,6 +114,7 @@ const pack: Pack = {
   timeline: readJson('timeline.json'),
   board,
   weather: readJson('weather.json'),
+  safety: readJson('safety.json'),
   property: readJson('property.json'),
   forms,
   reviews: readJson('reviews.json'),

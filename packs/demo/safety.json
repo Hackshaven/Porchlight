@@ -1,0 +1,26 @@
+{
+  "official": {
+    "name": "Example County Emergency Management",
+    "covers": "all of Example County",
+    "feed": "https://example.org/emergency/feed/",
+    "page": "https://example.org/emergency",
+    "hours": 24
+  },
+  "alertLines": {
+    "Wind Advisory": "Please bring in umbrellas, cushions and trash bins until the wind stops.",
+    "High Wind Warning": "Please bring in umbrellas, cushions and trash bins, and park away from the big cottonwoods.",
+    "Red Flag Warning": "No grills, fire pits or smoking on the common areas until this ends.",
+    "Winter Storm Warning": "Move cars off Orchard Lane so the plow can get through."
+  },
+  "call": [
+    { "name": "Water or building emergency", "phone": "555-0199", "when": "A burst pipe, a sewer backup or a building that isn't safe. The after-hours line answers at any time." },
+    { "name": "Police, when it isn't urgent", "phone": "555-0110", "when": "A crime that's over, a noise complaint or a car that hasn't moved in weeks." },
+    { "name": "Gas company", "phone": "555-0120", "when": "A gas smell, after everyone is out of the building and you have called 911." },
+    { "name": "Electric company", "phone": "555-0130", "when": "The power is out, or a line is down. Stay well away from it." }
+  ],
+  "ready": [
+    { "title": "Get the county's alerts", "text": "Evacuations and other warnings for your own address, by text, phone or email. It's free, and each person signs up for themselves.", "link": "Sign up for alerts", "href": "https://example.org/alerts" },
+    { "title": "Tell 911 about your home", "text": "Medical needs, pets and who lives with you, so the crew knows before it arrives.", "link": "Make a profile", "href": "https://example.org/911-profile" },
+    { "title": "Going away?", "text": "Ask the police to keep an eye on an empty home, and a neighbor to bring in packages.", "link": "Tell the police you'll be away", "href": "https://example.org/away" }
+  ]
+}

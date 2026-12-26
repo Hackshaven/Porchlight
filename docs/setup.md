@@ -141,6 +141,7 @@ Each of these is a few lines in `wrangler.jsonc`, where the starter has them rea
 | A calendar residents can follow in their own calendar app | `calendar` in `community.json` | [news.md](news.md) |
 | Neighbor cards, small favors and messages between neighbors | The same as for signing in, `neighbors` in `community.json`, and someone to look at reports | [neighbors.md](neighbors.md) |
 | Weather alerts on the home page | `weather.json` with `"alerts": true` | [news.md](news.md#weather-alerts) |
+| The county's emergency posts, and a page that says who to call | `safety.json` | [safety.md](safety.md) |
 | The weather now on the home page, and a banner that matches it | A nearby station in `weather.json`. For the banner, your art in layers | [banner.md](banner.md) |
 | An AI helper that answers from your documents | `library.json`, `assistant` in `community.json`, and Workers AI | [ask.md](ask.md) |
 | The same helper in people's own AI apps | `assistant.skill` in `community.json`, and notes in `skill/` if you need them | [ask.md](ask.md#the-helper-in-peoples-own-ai-apps) |

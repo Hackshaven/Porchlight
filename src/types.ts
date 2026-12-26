@@ -611,6 +611,31 @@ export interface WeatherPack {
   };
 }
 
+/** safety.json: the county's emergency posts, the community's own line under an alert, and the emergency page (docs/safety.md). */
+export interface SafetyPack {
+  /** The office that posts about emergencies here. Its newest posts go on the home page by themselves. */
+  official?: {
+    /** What people know it by, such as "Example County Emergency Management". */
+    name: string;
+    /** The area it covers, to finish "This is for", such as "all of Example County". */
+    covers: string;
+    /** Its RSS feed. */
+    feed: string;
+    /** Its page for people. */
+    page: string;
+    /** How long a post shows, up to 72 hours. Left out, 24. */
+    hours?: number;
+  };
+  /** A line for neighbors under an alert, by the National Weather Service's name for it, such as "Red Flag Warning". */
+  alertLines?: Record<string, string>;
+  /** Replaces the line under the emergency page's heading. */
+  intro?: string;
+  /** Who to call besides 911. */
+  call?: Array<{ name: string; phone: string; when: string }>;
+  /** What to do before anything happens: `link` is the words of the link. */
+  ready?: Array<{ title: string; text: string; link: string; href: string }>;
+}
+
 /** What an owner pays the association when a home sells, as a share of the price. */
 export interface SaleFee {
   name: string;
@@ -763,6 +788,8 @@ export interface Pack {
   board?: BoardPack;
   /** Weather in the board room, when the pack has a weather.json. */
   weather?: WeatherPack;
+  /** Emergency posts and the emergency page, when the pack has a safety.json. */
+  safety?: SafetyPack;
   /** Links to the county's record of each home, and recorded sales, when the pack has a property.json. */
   property?: PropertyPack;
   theme: Theme;

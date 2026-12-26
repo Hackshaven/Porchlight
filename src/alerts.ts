@@ -1,6 +1,7 @@
 // What the site asks the National Weather Service: its watches, warnings and advisories, for the home
 // page, and the readings of a weather station (weather-now.ts). United States only, and only when the
-// pack's weather.json asks for them (docs/news.md). A page never waits long: without an answer it shows none.
+// pack's weather.json asks for them (docs/news.md). The county's emergency posts are asked for the same
+// way (safety.ts). A page never waits long: without an answer it shows none.
 
 import type { Pack } from './types.ts';
 
@@ -12,6 +13,18 @@ export interface WeatherAlert {
   /** Extreme or severe: nothing playful shows on the home page's banner while it's on. */
   serious?: boolean;
 }
+
+/**
+ * What the Weather Service also passes on that isn't weather. Its other kinds of alerts are.
+ * All of its kinds: https://api.weather.gov/alerts/types
+ */
+const NOT_WEATHER = new Set([
+  '911 Telephone Outage', 'Administrative Message', 'Blue Alert', 'Child Abduction Emergency', 'Civil Danger Warning', 'Civil Emergency Message', 'Earthquake Warning', 'Evacuation Immediate', 'Fire Warning',
+  'Hazardous Materials Warning', 'Law Enforcement Warning', 'Local Area Emergency', 'Nuclear Power Plant Warning', 'Radiological Hazard Warning', 'Shelter In Place Warning', 'Volcano Warning',
+]);
+
+/** What the home page calls an alert. */
+export const alertLabel = (event: string): string => (NOT_WEATHER.has(event) ? 'Public safety alert' : 'Weather alert');
 
 /** Fetches a page. The site uses its own fetch; the demo and tests answer with made-up alerts. */
 export type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
@@ -60,7 +73,7 @@ const kept = new Map<string, { data: unknown; at: number; tried: number }>();
 
 export interface Asking {
   now: Date;
-  /** Answers in place of the Weather Service, for the demo and tests. It's asked each time. */
+  /** Answers in place of the other site, for the demo and tests. It's asked each time. */
   fetcher?: Fetcher;
   log: (data: Record<string, unknown>) => void;
   /** What the log calls it. */
@@ -69,9 +82,8 @@ export interface Asking {
   later?: (work: Promise<unknown>) => void;
 }
 
-/** The Weather Service's answer to a question, or null when there is none newer than half an hour. */
-export async function askWeatherService(path: string, { now, fetcher, log, event, later }: Asking): Promise<unknown> {
-  const url = `https://api.weather.gov${path}`;
+/** What another site says at `url`, as `read` makes it, or null when there is no answer newer than half an hour. */
+export async function askOutside(url: string, accept: string, read: (answer: Response) => Promise<unknown>, { now, fetcher, log, event, later }: Asking): Promise<unknown> {
   const time = now.getTime();
   if (fetcher) kept.delete(url);
   const before = kept.get(url);
@@ -82,12 +94,12 @@ export async function askWeatherService(path: string, { now, fetcher, log, event
       try {
         const answer = await (fetcher ?? fetch)(url, {
           // The Weather Service wants every program to say what it is.
-          headers: { 'user-agent': 'Porchlight (open-source neighborhood association website)', accept: 'application/geo+json' },
+          headers: { 'user-agent': 'Porchlight (open-source neighborhood association website)', accept },
           signal: AbortSignal.timeout(WAIT),
           cf: { cacheTtl: KEEP / 1000, cacheEverything: true },
         } as RequestInit);
         if (!answer.ok) throw new Error(`answered ${answer.status}`);
-        kept.set(url, { data: await answer.json(), at: time, tried: time });
+        kept.set(url, { data: await read(answer), at: time, tried: time });
       } catch (err) {
         log({ event, step: 'failed', reason: err instanceof Error ? err.message.slice(0, 80) : 'unknown' });
       }
@@ -98,6 +110,9 @@ export async function askWeatherService(path: string, { now, fetcher, log, event
   const last = kept.get(url);
   return last && time - last.at < TOO_OLD ? last.data : null;
 }
+
+/** The Weather Service's answer to a question, or null when there is none newer than half an hour. */
+export const askWeatherService = (path: string, asking: Asking): Promise<unknown> => askOutside(`https://api.weather.gov${path}`, 'application/geo+json', (answer) => answer.json(), asking);
 
 /** The alerts for the community now. None when the pack doesn't ask for them, or nothing current is known. */
 export async function weatherAlerts(pack: Pack, now: Date, fetcher: Fetcher | undefined, log: Asking['log']): Promise<WeatherAlert[]> {

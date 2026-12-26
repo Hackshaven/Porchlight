@@ -4,9 +4,10 @@
 import type { Pack } from './types.ts';
 import type { BoardItem } from './board.ts';
 import type { WeatherAlert } from './alerts.ts';
-import { forecastHref } from './alerts.ts';
+import { alertLabel, forecastHref } from './alerts.ts';
+import { OFFICIAL_HOURS, type OfficialPost } from './safety.ts';
 import { clockWords } from './board.ts';
-import { showDate, today } from './clocks.ts';
+import { dueDate, showDate, today } from './clocks.ts';
 import { escapeHtml as e, inline, linkAddresses, messageHtml } from './markdown.ts';
 import { dateEvents, drift, NEWS_MAX, SHOW_DAYS, standing, timeWords, type Announcement, type AnnouncementText, type DateText, type PublicDate } from './news.ts';
 import { choices, keysOf, mapHref, NEWS_PINS, newsMap, type NewsPin, type OnMap } from './news-map.ts';
@@ -21,9 +22,14 @@ const longDay = (date: string) => part(date, { weekday: 'long', month: 'long', d
 const shortDay = (date: string) => part(date, { weekday: 'short', month: 'short', day: 'numeric' });
 const monthOf = (date: string) => part(date, { month: 'long', year: 'numeric' });
 
-/** What the home page shows above its tasks. */
-export interface HomeNews {
+/** What other offices say now: the Weather Service's alerts and the emergency office's posts. */
+export interface Outside {
   alerts: WeatherAlert[];
+  official: OfficialPost[];
+}
+
+/** What the home page shows above its tasks. */
+export interface HomeNews extends Outside {
   announcements: Announcement[];
   /** The next few dates on the residents' calendar. */
   dates: PublicDate[];
@@ -45,17 +51,19 @@ export const NEWS_STYLE = `
 .newslist .more{margin:0}.newslist .more a{display:inline-flex;align-items:center;min-height:44px;font-weight:700}
 .newslist .soon ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:0 32px}
 .newslist .soon li{padding:8px 0;border-bottom:1px solid var(--line)}
+.newslist .others{list-style:none;margin:0 0 4px;padding:0}.newslist .others li{padding:4px 0;border-top:1px solid var(--line)}.newslist .others a{display:inline-flex;align-items:center;min-height:44px}
 .newslist .soon strong,.newslist .soon time{display:block}
 .newslist .soon time{color:var(--muted);font-size:15px}
 `;
 
 /** "6 PM today", "6:30 AM tomorrow" or "6 PM Friday, December 25". */
-function endWords(pack: Pack, iso: string, now: Date): string {
+function whenWords(pack: Pack, iso: string, now: Date): string {
   const zone = timeZoneOf(pack);
   const at = new Date(iso);
   const [h, m] = new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', hour: 'numeric', minute: 'numeric' }).formatToParts(at).filter((p) => p.type !== 'literal').map((p) => Number(p.value));
   const day = today(zone, at);
-  const word = day === today(zone, now) ? 'today' : day === today(zone, new Date(now.getTime() + 86_400_000)) ? 'tomorrow' : longDay(day);
+  const near = ([['today', 0], ['tomorrow', 1], ['yesterday', -1]] as const).find(([, days]) => day === dueDate(today(zone, now), days, 'calendar'));
+  const word = near ? near[0] : longDay(day);
   return `${clockWords(h * 60 + m)} ${word}`;
 }
 
@@ -70,10 +78,31 @@ function announcementCard(pack: Pack, a: Announcement): string {
   return `<article class="card" id="news-${a.id}"><p class="label">Announcement · ${e(shortDay(a.show_from))}</p><h3>${e(a.title)}</h3><div class="said">${messageHtml(a.body)}</div>${link && `<p class="more">${link}</p>`}</article>`;
 }
 
+function alertCard(pack: Pack, a: WeatherAlert, first: boolean, now: Date): string {
+  const lines = pack.safety?.alertLines;
+  const ours = lines && Object.hasOwn(lines, a.event) ? lines[a.event] : '';
+  return `<section class="card alert"${first ? ' id="alerts"' : ''}><p class="label">${alertLabel(a.event)}</p><h3>${e(a.event)}</h3>${a.ends ? `<p>Until ${e(whenWords(pack, a.ends, now))}.</p>` : ''}${ours ? `<p><strong>In ${e(pack.community.shortName)}:</strong> ${inline(ours)}</p>` : ''}<p class="more"><a href="${e(forecastHref(pack.weather!.at))}">Read it at the National Weather Service</a></p></section>`;
+}
+
+/** The emergency office's posts in one card: the newest, then the ones before it. */
+function officialCard(pack: Pack, posts: OfficialPost[], now: Date): string {
+  const office = pack.safety!.official!;
+  const [newest, ...others] = posts;
+  return `<section class="card alert"><p class="label">${e(office.name)}</p><h3>${e(newest.title)}</h3><p>Posted ${e(whenWords(pack, newest.at, now))}. This is for ${e(office.covers)}, so it may not be about ${e(pack.community.shortName)}.</p><p class="more"><a href="${e(newest.href)}">Read the whole post<span class="sr">: ${e(newest.title)}</span></a></p>
+${others.length ? `<ul class="others">${others.map((p) => `<li><a href="${e(p.href)}">${e(p.title)}</a><br><span class="meta">${e(whenWords(pack, p.at, now))}</span></li>`).join('')}</ul>` : ''}</section>`;
+}
+
+/** What other offices say now, as cards: dangerous weather, then the emergency office, then the other alerts. */
+export function outsideCards(pack: Pack, { alerts, official }: Outside, now: Date): string[] {
+  const cards = alerts.map((a, i) => alertCard(pack, a, !i, now));
+  if (official.length) cards.splice(alerts.filter((a) => a.serious).length, 0, officialCard(pack, official, now));
+  return cards;
+}
+
 /** The home page's news, or '' when there is none. */
 export function homeNews(pack: Pack, n: HomeNews): string {
   const cards = [
-    ...n.alerts.map((a, i) => `<section class="card alert"${i ? '' : ' id="alerts"'}><p class="label">Weather alert</p><h3>${e(a.event)}</h3>${a.ends ? `<p>Until ${e(endWords(pack, a.ends, n.now))}.</p>` : ''}<p class="more"><a href="${e(forecastHref(pack.weather!.at))}">Read it at the National Weather Service</a></p></section>`),
+    ...outsideCards(pack, n, n.now),
     ...n.announcements.map((a) => announcementCard(pack, a)),
     n.dates.length
       ? `<section class="card soon" aria-labelledby="h-soon"><h3 id="h-soon">Coming up</h3><ul>${n.dates.map((d) => `<li><strong>${e(d.title)}</strong><time datetime="${e(d.on_date)}">${e([shortDay(d.on_date), d.time].filter(Boolean).join(', '))}</time></li>`).join('')}</ul><p class="more"><a href="/calendar">Open the calendar</a></p></section>`
@@ -160,7 +189,7 @@ export interface MeetingPick extends Omit<DateText, 'on_date'> {
   ids: string[];
 }
 
-export interface NewsDesk {
+export interface NewsDesk extends Outside {
   announcements: Announcement[];
   dates: PublicDate[];
   /** How the board's calendar disagrees with a date, by the date's number. */
@@ -169,10 +198,15 @@ export interface NewsDesk {
   meetings: BoardItem[];
   pick: MeetingPick;
   problems: string[];
-  alerts: WeatherAlert[];
   canAct: boolean;
   day: string;
   notice: string;
+}
+
+/** The announcement form, filled in from an official post, for someone to finish and publish. */
+function aboutPost(name: string, p: OfficialPost, day: string): string {
+  const q = new URLSearchParams({ title: p.title.slice(0, NEWS_MAX.title), body: `${name}: ${p.title}\n\n${p.href}`, show_from: day, show_until: dueDate(day, 1, 'calendar') });
+  return `${NEWS}/new?${q}`;
 }
 
 const STANDING = { draft: 'Draft', later: 'Not showing yet', showing: 'On the home page', over: 'Finished' } as const;
@@ -206,13 +240,18 @@ ${dates ? `<ul class="items">${dates}</ul>` : '<p>No dates ahead.</p>'}${meeting
   const weather = pack.weather?.alerts
     ? `<p class="meta">Weather alerts from the National Weather Service go on the home page by themselves. ${n.alerts.length ? `Showing now: ${e(n.alerts.map((a) => a.event).join(', '))}.` : 'There are none right now.'}</p>`
     : '';
+  const office = pack.safety?.official;
+  const official = office
+    ? `<p class="meta">Posts from ${e(office.name)} go on the home page by themselves for ${office.hours ?? OFFICIAL_HOURS} hours. ${n.official.length ? 'Showing now:' : 'There are none right now.'}</p>
+${n.official.length ? `<ul class="items">${n.official.map((p) => `<li><div><a href="${e(p.href)}">${e(p.title)}</a></div>${n.canAct ? `<a href="${e(aboutPost(office.name, p, n.day))}">Write an announcement<span class="sr"> about: ${e(p.title)}</span></a>` : ''}</li>`).join('')}</ul>` : ''}`
+    : '';
   const body = main(`<div class="newsdesk">${deskHead('News and dates')}
 ${n.notice ? `<p role="status" class="callout">${e(n.notice)}</p>` : ''}${problemsBox(n.problems)}
 <section aria-labelledby="h-ann" style="margin-top:24px"><div class="titlebar"><h2 id="h-ann">Announcements</h2>${n.canAct ? `<p><a class="btn" href="${NEWS}/new">Write an announcement</a></p>` : ''}</div>
 <p>They show at the top of <a href="/">the home page</a>, on the days you choose. Everyone can read them.</p>
 ${now.length ? `<ul class="items">${now.map(item).join('')}</ul>` : '<p>Nothing is showing or waiting.</p>'}
 ${over.length ? `<details><summary>Finished (${over.length})</summary><ul class="items">${over.map(item).join('')}</ul></details>` : ''}
-${weather}</section>
+${weather}${official}</section>
 ${calendar}</div>`);
   return layout(pack, 'News and dates', NEWS, body, undefined, DESK_STYLE);
 }
