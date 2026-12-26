@@ -16,6 +16,7 @@ import { buildMap } from '../src/map-build.ts';
 import { buildBoardGuide, buildSkill } from '../src/skill-build.ts';
 import { svgProblems, validateLibrary, validatePack } from '../src/validate.ts';
 import { markdownIn } from './helper.ts';
+import { FONT_MAX_BYTES, fontCss, fontProblems, isWoff2 } from '../src/fonts.ts';
 import { ART_HEADERS, ART_MAX_BYTES, artPathProblem, artReferences, extension, flatReferences, imageSize } from '../src/art.ts';
 
 /** Cloudflare sends these files itself, without the app and its headers. */
@@ -183,6 +184,31 @@ for (const { file, where } of [...artReferences(pack), ...flatReferences(mapSour
 }
 if (Object.keys(art).length) pack.art = art;
 
+// The pack's own fonts, and the stylesheet that names them.
+const fontErrors: string[] = [];
+const fontFiles = pack.theme.fonts?.files;
+if (fontFiles && !fontProblems(fontFiles).length) {
+  const dir = join(publicDir, 'fonts');
+  mkdirSync(dir);
+  const names = new Map<string, string>();
+  for (const file of new Set(fontFiles.map((f) => f.file))) {
+    const path = join(packDir, file);
+    const bytes = existsSync(path) ? readFileSync(path) : undefined;
+    if (!bytes) fontErrors.push(`theme.fonts.files: ${file} is missing`);
+    else if (!isWoff2(bytes)) fontErrors.push(`theme.fonts.files: ${file} isn't a WOFF2 font`);
+    else if (bytes.length > FONT_MAX_BYTES) fontErrors.push(`theme.fonts.files: ${file} is over ${FONT_MAX_BYTES / 1000} KB; use one with fewer letters in it`);
+    else {
+      const name = `${basename(file, '.woff2').toLowerCase()}-${createHash('sha256').update(bytes).digest('hex').slice(0, 10)}.woff2`;
+      writeFileSync(join(dir, name), bytes);
+      names.set(file, name);
+    }
+  }
+  const css = fontCss(fontFiles, (file) => names.get(file) ?? '');
+  pack.fonts = { css: `fonts-${createHash('sha256').update(css).digest('hex').slice(0, 10)}.css` };
+  writeFileSync(join(dir, pack.fonts.css), css);
+  appendFileSync(join(publicDir, '_headers'), scriptHeaders('fonts'));
+}
+
 // The 3D map (map/map.json), after the pictures: its files go beside them, under /map/.
 const mapErrors: string[] = [];
 if (mapSource) {
@@ -247,7 +273,7 @@ function bundleViewer(spot: boolean): { js: string; css: string; spot?: string }
   return { js: bundle('main.js', 'js'), css: bundle('viewer.css', 'css'), ...(spot ? { spot: bundle('spot.js', 'js', 'spot') } : {}) };
 }
 
-const errors = [...lawErrors, ...artErrors, ...mapErrors, ...validatePack(pack), ...skillErrors, ...formErrors, ...recordsErrors, ...libraryErrors];
+const errors = [...lawErrors, ...artErrors, ...fontErrors, ...mapErrors, ...validatePack(pack), ...skillErrors, ...formErrors, ...recordsErrors, ...libraryErrors];
 if (errors.length) {
   console.error(`The pack in ${packDir} has ${errors.length} problem(s):`);
   for (const e of errors) console.error(`  - ${e}`);

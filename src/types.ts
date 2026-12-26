@@ -196,6 +196,9 @@ export interface Theme {
   fonts: {
     display: string;
     body: string;
+    /** Fonts in the pack, which the site serves itself (`npm run fonts` puts them there). */
+    files?: FontFile[];
+    /** Google's stylesheet instead. Then every visitor's browser asks Google for the fonts. */
     googleFontsCss?: string;
   };
   /**
@@ -816,6 +819,8 @@ export interface Pack {
    * The build copies each one to the site's static files under /art/ with a content hash in its name.
    */
   art?: Record<string, ArtFile>;
+  /** The stylesheet that names the pack's own fonts, when it has some. */
+  fonts?: { css: string };
   /** The script that reads report PDFs in the browser, when the board room takes reports. */
   reader?: { js: string; worker: string };
   /** The script that turns the staff desk's boxes for formatted text into an editor (docs/editor.md). */
@@ -828,6 +833,18 @@ export interface Pack {
   skill?: Skill;
   /** How an AI agent helps with board work, when there is a board room. Only an agent someone signed in can read it (agents.ts). */
   boardGuide?: BoardGuide;
+}
+
+/** One of the pack's own fonts (docs/pack-format.md, "Fonts"). */
+export interface FontFile {
+  family: string;
+  /** Such as "fonts/lato-400-latin.woff2". */
+  file: string;
+  /** Such as "400", or "400 700" for a font that holds every weight between. */
+  weight: string;
+  style?: 'italic';
+  /** The letters it holds, as CSS's unicode-range, so a browser gets only the files a page needs. */
+  range?: string;
 }
 
 export interface ArtFile {

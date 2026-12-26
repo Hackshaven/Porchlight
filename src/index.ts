@@ -235,11 +235,14 @@ export interface Env {
   WEATHER_SERVICE?: Fetcher;
 }
 
+// A pack that has its own fonts gives a page no reason to reach Google.
+const google = builtPack.theme.fonts.googleFontsCss;
+
 const SECURITY_HEADERS: Record<string, string> = {
   'content-security-policy': [
     "default-src 'self'",
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    'font-src https://fonts.gstatic.com',
+    `style-src 'self' 'unsafe-inline'${google ? ' https://fonts.googleapis.com' : ''}`,
+    `font-src 'self'${google ? ' https://fonts.gstatic.com' : ''}`,
     "img-src 'self' data:",
     "script-src 'none'",
     "frame-ancestors 'none'",
