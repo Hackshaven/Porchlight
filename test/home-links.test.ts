@@ -89,6 +89,21 @@ test('one whose answer leaves the site drops off, and comes back with it', async
   assert.ok((await s.shown()).includes('Snow'));
 });
 
+test("an address from the pack can have more on its end, and still counts as the answer, part or page it opens", async () => {
+  const s = await site();
+  const started = structuredClone(pack);
+  started.community.porch!.quickLinks = [{ label: 'Snow', href: `/faq/${SNOW}#answer` }, { label: 'Gutters', href: '/explorer?type=townhome&part=gutters#answer' }, { label: 'Our story', href: '/p/our-story?from=home#top' }];
+  const states = async () => (await linkStates(s.db, started, await homeLinks(s.db, started), 1)).map((l) => l.state);
+  assert.deepEqual(await states(), ['shown', 'shown', 'shown']);
+  const get = async (path: string) => (await handle(new Request(origin + path), s.env, started, undefined, staff)).text();
+  assert.match(await get(`/desk/answers/${SNOW}`), /The button says “Snow”/);
+  const list = await get(HERE);
+  assert.match(list, />Gutters[^<]* \(Who fixes this\?\)<\/a>/);
+  assert.match(list, />Our story<\/a>/);
+  assert.ok(await actOn(s.db, SNOW, 'hide', (await deskAnswer(s.db, SNOW))!.rev, { ...by, today: '2027-01-05' }));
+  assert.deepEqual(await states(), ['gone', 'shown', 'shown']);
+});
+
 test('one whose page leaves the site drops off, and leaves its place to the next', async () => {
   const { db } = await site();
   const pages = linkChoices(pack, []).filter((c) => c.group === 'Pages').map((c) => c.href);

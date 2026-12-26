@@ -3,7 +3,7 @@
 import type { Pack } from './types.ts';
 import { showDate, today } from './clocks.ts';
 import { escapeHtml as e } from './markdown.ts';
-import { LABEL_MAX, LINKS_MAX, LINKS_SHOWN, MONTHS, type HomeLink, type LinkChoice, type LinkState, type LinkText } from './home-links.ts';
+import { LABEL_MAX, LINKS_MAX, LINKS_SHOWN, MONTHS, opens, type HomeLink, type LinkChoice, type LinkState, type LinkText } from './home-links.ts';
 import { deskHead } from './pages-forms.ts';
 import { problemsBox } from './pages-requests.ts';
 import { layout } from './render.ts';
@@ -39,11 +39,11 @@ export const labelField = (label: string, id: string): string =>
 
 /** What an address opens, in words. One from the pack may be a search, or a part of one kind of home, which aren't among the choices. */
 function nameOf(href: string, choices: LinkChoice[]): string {
-  const [path, query] = href.split('?');
-  const asked = new URLSearchParams(query);
-  const choice = choices.find((c) => c.href === href) ?? choices.find((c) => path === '/explorer' && c.href === `/explorer?part=${asked.get('part')}`);
-  if (choice) return choice.group === 'Pages' ? choice.name : `${choice.name} (${choice.group})`;
-  return asked.get('q') && (path === '/faq' || path === '/library') ? `A search for “${asked.get('q')}”` : href;
+  const { path, asks, part } = opens(href);
+  if (asks.get('q') && (path === '/faq' || path === '/library')) return `A search for “${asks.get('q')}”`;
+  const choice = choices.find((c) => c.href === (part ? `/explorer?part=${part}` : path));
+  if (!choice) return href;
+  return choice.group === 'Pages' ? choice.name : `${choice.name} (${choice.group})`;
 }
 
 /** The fields for one link. An address that isn't among the choices, such as one from the pack, stays until someone picks another. */
@@ -98,7 +98,7 @@ export function suggestedNow(links: Array<{ link: HomeLink; state: LinkState }>,
 
 /** Beside a published answer: whether the home page suggests it, or a short form to do so. */
 export function suggestCard(answer: { id: string; question: string }, links: HomeLink[]): string {
-  const link = links.find((l) => l.href === `/faq/${answer.id}`);
+  const link = links.find((l) => opens(l.href).answer === answer.id);
   const inner = link
     ? `<p>The button says “${e(link.label)}”.<br>When it shows: ${e(season(link))}.</p><p style="margin:0"><a href="${LINKS_PATH}#link-${link.id}">Change it or take it off</a></p>`
     : links.length >= LINKS_MAX

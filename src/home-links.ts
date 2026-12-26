@@ -45,8 +45,12 @@ export function inSeason({ from_month: from, to_month: to }: Pick<LinkText, 'fro
   return from <= to ? month >= from && month <= to : month >= from || month <= to;
 }
 
-const answerOf = (href: string): string | undefined => /^\/faq\/([a-z0-9-]+)$/.exec(href)?.[1];
-const partOf = (href: string): string | undefined => (href.startsWith('/explorer?') ? (new URLSearchParams(href.slice(href.indexOf('?'))).get('part') ?? undefined) : undefined);
+/** What a link opens: the page, what its address asks for, and the answer or the part of a home it names. A pack's own can end in #answer. */
+export function opens(href: string): { path: string; asks: URLSearchParams; answer?: string; part?: string } {
+  const [, path, query] = /^([^?#]*)(?:\?([^#]*))?/.exec(href)!;
+  const asks = new URLSearchParams(query);
+  return { path, asks, answer: /^\/faq\/([a-z0-9-]+)$/.exec(path)?.[1], part: (path === '/explorer' && asks.get('part')) || undefined };
+}
 
 /** The site's own pages a suggested question can open. What a pack doesn't have isn't here. */
 function sitePages(pack: Pack): Array<[href: string, name: string]> {
@@ -72,11 +76,11 @@ export type LinkState = 'shown' | 'season' | 'gone' | 'full';
 
 /** Each link with where it stands in this month. One whose answer or page is off the site drops off by itself, and comes back with it. */
 export async function linkStates(db: Database, pack: Pack, links: HomeLink[], month: number): Promise<Array<{ link: HomeLink; state: LinkState }>> {
-  const live = links.some((l) => answerOf(l.href)) ? await publishedIds(db, pack) : new Set<string>();
+  const live = links.some((l) => opens(l.href).answer) ? await publishedIds(db, pack) : new Set<string>();
   const pages = new Set(sitePages(pack).map(([href]) => href));
   let shown = 0;
   return links.map((link) => {
-    const [answer, part, [path]] = [answerOf(link.href), partOf(link.href), link.href.split(/[?#]/)];
+    const { path, answer, part } = opens(link.href);
     if ((answer && !live.has(answer)) || (part && !pack.maintenance?.parts.some((p) => p.id === part)) || (SITE_PAGE.test(path) && !pages.has(path))) return { link, state: 'gone' };
     if (!inSeason(link, month)) return { link, state: 'season' };
     if (shown >= LINKS_SHOWN) return { link, state: 'full' };
