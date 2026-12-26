@@ -87,7 +87,7 @@ export function aboutThisSite(pack: Pack, facts: PrivacyFacts): string {
       `- **Who else could.** ${mine.caretaker ? `${upper(plain(mine.caretaker))} looks after the site, and` : 'Whoever looks after the site'} can open its records to fix a problem.`,
       said('- **Your name, email and phone.** The people your request goes to see them.', facts.emailsSender && 'We use your email to send you your link and any news about your request.'),
       said('- **Your private link.** You get a link to follow your request. Anyone who has it can open the request, so keep it to yourself.', facts.emailsSender && 'For the first ten minutes, it can also show your email.'),
-      facts.answers && '- **Your answer to a poll or an RSVP.** It goes to the same people. Neighbors don’t see who sent it.',
+      facts.answers && '- **Your answer to a poll or an RSVP.** The board sees it, and so does anyone it picks to look after forms. Neighbors don’t see who sent it.',
       facts.files && '- **Your photos.** Phones add hidden details, such as the camera and the place. We take them out before we save a photo. If a photo says where you took it, the people who see your request can see the spot.',
       facts.files && '- **Your PDFs.** We save a PDF the way you send it. Look it over first for things you don’t want to share.',
     )],

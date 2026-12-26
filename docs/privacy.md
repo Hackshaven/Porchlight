@@ -41,6 +41,7 @@ That's enough for a page that says what the site does, that the board hasn't ado
 The page speaks for your association, so it has to be true.
 
 - [ ] **Read all of it on your own site**, not only the parts you filled in. If people other than the board and the manager open requests, such as a committee, say so in `readers`.
+- [ ] **Name everyone who reads requests.** The usual words are the board and the manager. If you gave someone else a role that opens requests or architectural reviews, such as a committee, put them in `readers`.
 - [ ] **Promise only what somebody will do.** Porchlight keeps every request until a person deletes it from the database. If `kept` says seven years, put the job on the board's calendar.
 - [ ] **Think about what happens outside the site.** Backups, an email account the board shares, a newsletter list and cameras at the pool aren't Porchlight's, so it says nothing about them. Add them in a [page of your own](#your-own-words).
 - [ ] **Have your association's attorney read it.** The page describes the software. It isn't legal advice, and Porchlight doesn't know your state's rules about privacy or records.
