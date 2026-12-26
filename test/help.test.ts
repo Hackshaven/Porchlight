@@ -114,7 +114,7 @@ async function labelsFor(s: Awaited<ReturnType<typeof site>>, start: string[], u
 const named = (texts: string[]): string[] => [...new Set(texts.flatMap((t) => [...t.matchAll(/\*\*([^*]+)\*\*/g)].map((m) => plain(m[1]))))];
 
 /** Buttons that show only once an earlier step is done, or in someone's own inbox. The made-up records don't have that step waiting for everyone. */
-const LATER = ['Send the decision to the owner', 'Record the approval', 'Save the report', 'File it'];
+const LATER = ['Send the decision to the owner', "I've checked it", 'Record the approval', 'Save the report', 'File it'];
 
 test('every button a tour or how-to names is on a page that person can open', async () => {
   const s = await site();

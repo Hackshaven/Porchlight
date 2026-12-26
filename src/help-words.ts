@@ -434,15 +434,16 @@ export function deskHowTos(pack: Pack, user: DeskUser, areas: Area[], facts: Des
         title: 'Draft the minutes', level: change,
         steps: [
           ...(facts.ai
-            ? ['Add the meeting’s transcript to [your inbox](/desk/board/inbox), then file it with the meeting.', 'Open [Minutes](/desk/board/minutes) and press **Draft the minutes**.', 'Check each line the page asks about.']
+            ? ['Add the meeting’s transcript to [your inbox](/desk/board/inbox), then file it with the meeting.', 'Open [Minutes](/desk/board/minutes) and press **Draft the minutes**.', 'Pick the transcript, then choose what the AI may read.', 'Settle each line the page asks about.']
             : ['Open [Minutes](/desk/board/minutes) and press **Draft the minutes**.', 'Press **Write the minutes yourself**.', 'Say what was decided and who does what, then press **Save the draft**.']),
+          'Read the whole draft, then press **I’ve checked it**.',
           'Once the board says yes to them, press **Record the approval**.',
         ],
         note: 'They stay a draft until the board approves them.',
       },
       {
         title: 'File an email or a recording', level: change,
-        steps: ['Open [your inbox](/desk/board/inbox). Only you can see it.', 'Paste the text, then press **Add to my inbox**.', 'Pick the project or meeting it’s about, then press **File it**.'],
+        steps: ['Open [your inbox](/desk/board/inbox). Only you can see it.', 'Paste the text, then press **Add to my inbox**.', 'Open it from the list.', 'Pick the project or meeting it’s about, then press **File it**.'],
         note: 'The site takes out owners’ names it knows. Read it through first, since it can miss some.',
       },
       {
