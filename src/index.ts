@@ -66,6 +66,7 @@ import { deskNeighborRoutes, isNeighborsPath, neighborRoutes, type NeighborHttp 
 import { neighborMail, type NeighborMail } from './neighbor-mail.ts';
 import { unreadFor } from './neighbors.ts';
 import { homeBox } from './pages-neighbors.ts';
+import { neighborsFor, testers, trialPack } from './neighbor-trial.ts';
 import { QUILT_PATH, quiltPicture } from './quilts.ts';
 import {
   CODE_MINUTES,
@@ -330,9 +331,9 @@ function log(data: Record<string, unknown>): void {
   console.log(JSON.stringify(data));
 }
 
-function svg(body: string): Response {
+function svg(body: string, extra: Record<string, string> = {}): Response {
   return new Response(body, {
-    headers: { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'public, max-age=3600', ...SECURITY_HEADERS },
+    headers: { 'content-type': 'image/svg+xml; charset=utf-8', 'cache-control': 'public, max-age=3600', ...SECURITY_HEADERS, ...extra },
   });
 }
 
@@ -682,7 +683,8 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
     const homes = await homesFor(db, person.id);
     // Someone on the board or the manager may start here. The desk still checks its own sign-in.
     const staff = Boolean(listedUser(accessSettings(env, pack), person.email) || (await accountFor(db, person.email)));
-    const neighbors = pack.community.neighbors && homes.length ? homeBox(await unreadFor(db, person.id)) : '';
+    const cards = homes.length ? await neighborsFor(pack, accessSettings(env, pack), db, person.email) : null;
+    const neighbors = cards ? homeBox(cards, await unreadFor(db, person.id)) : '';
     return privateHtml(homePage(pack, person, homes, await requestsFor(db, person.id), notice, waitingForms(await waitingFor(db, pack, person.id, homes, now)), staff, await sessionCount(db, person.id, now), neighbors));
   }
 
@@ -806,7 +808,7 @@ function neighborHttp(pack: Pack): NeighborHttp {
 /** Emails about neighbor cards. The people who check reports get theirs when the site emails its staff. */
 function mailToNeighbors(env: Env, db: Database, pack: Pack, origin: string): NeighborMail | null {
   const staff = (env.NOTICES || '').split(',').some((s) => s.trim().toLowerCase() === 'staff');
-  return neighborMail(env, pack, origin, async () => (staff ? reportCheckers(accessSettings(env, pack), db) : []));
+  return neighborMail(env, pack, origin, async () => (staff ? reportCheckers(accessSettings(env, pack), db) : []), () => testers(pack, accessSettings(env, pack), db));
 }
 
 /** What the Weather Service and the emergency office say now. Neither holds up the other. */
@@ -1012,7 +1014,8 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
   }
   if (pack.forms && (path === '/desk/forms' || path.startsWith('/desk/forms/'))) return deskFormRoutes(request, url, path, env.DB, pack, user, formHttp(pack, env));
   if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return deskAnswerRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), { ai: env.AI, model: env.AI_MODEL, log });
-  if (pack.community.neighbors && path === '/desk/neighbors') return deskNeighborRoutes(request, url, path, env.DB, pack, user, neighborHttp(pack), { mail: mailToNeighbors(env, env.DB, pack, url.origin), later });
+  const cards = path === '/desk/neighbors' && (pack.community.neighbors ? pack : trialPack(pack));
+  if (cards) return deskNeighborRoutes(request, url, path, env.DB, cards, user, neighborHttp(cards), { mail: mailToNeighbors(env, env.DB, cards, url.origin), later, testers: () => testers(pack, accessSettings(env, pack), env.DB!) });
   if (path === '/desk/news' || path.startsWith('/desk/news/')) return deskNewsRoutes(request, url, path, env.DB, pack, user, newsHttp(pack, env), () => outsideNow(env, pack, new Date()));
   if (pack.reviews && isReviewPath(path)) return reviewRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), { ai: env.AI, model: env.AI_MODEL, notices, later, log });
   if (isAccountsPath(path)) return staffAccountRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), accessSettings(env, pack), signInList(env, log));
@@ -1250,11 +1253,20 @@ async function respond(request: Request, env: Env, pack: Pack, waitUntil?: (work
     return accountRoutes(request, url, path, env.DB!, env, pack, notices, later);
   }
 
-  // Neighbor cards, Lend a hand and messages, for people linked to a home.
-  if (pack.community.neighbors && isNeighborsPath(path)) {
-    if (path === QUILT_PATH && !isPost) return svg(quiltPicture(pack));
-    if (!signinOn) return privateHtml(signinOff(pack), 503);
-    return neighborRoutes(request, url, path, env.DB!, pack, neighborHttp(pack), { mail: mailToNeighbors(env, env.DB!, pack, url.origin), later, allowed: () => underFormLimit(env, request, 'neighbors') });
+  // Neighbor cards, Lend a hand and messages, for people linked to a home. While a site tries them out, anyone
+  // else is told there is no such page.
+  if (isNeighborsPath(path)) {
+    const whoTries = async () => (signinOn ? testers(pack, accessSettings(env, pack), env.DB!) : null);
+    const trying = await whoTries();
+    const tester = trying && (await currentPerson(env.DB!, request));
+    const cards = pack.community.neighbors ? pack : tester && trying.includes(tester.email) ? trialPack(pack) : null;
+    if (cards) {
+      if (path === QUILT_PATH && !isPost) return svg(quiltPicture(cards), trying ? PRIVATE_HEADERS : {});
+      if (!signinOn) return privateHtml(signinOff(cards), 503);
+      return neighborRoutes(request, url, path, env.DB!, cards, neighborHttp(cards), { mail: mailToNeighbors(env, env.DB!, cards, url.origin), later, allowed: () => underFormLimit(env, request, 'neighbors'), testers: whoTries });
+    }
+    // A browser that kept this answer would still show it once a tester has signed in.
+    if (pack.community.neighborsTrial && !isPost) return html(notFound(pack), 404, { 'cache-control': 'no-store' });
   }
 
   // Requests from owners and residents.
