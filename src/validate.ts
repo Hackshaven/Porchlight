@@ -6,7 +6,7 @@ import { contrast } from './banner.ts';
 import { isDay } from './clocks.ts';
 import { QUILT_SETS } from './quilts.ts';
 import { KINDS } from './requests.ts';
-import { skillProblems } from './skill.ts';
+import { guideProblems, skillProblems } from './skill.ts';
 import { DAY_OF_YEAR } from './weather-now.ts';
 
 const WHO: Who[] = ['association', 'owner', 'shared', 'ask'];
@@ -245,6 +245,7 @@ export function validatePack(pack: Pack): string[] {
   }
 
   if (pack.board) errors.push(...boardProblems(pack.board));
+  if (pack.boardGuide) errors.push(...guideProblems(pack.boardGuide));
   if (pack.board?.records !== undefined) errors.push(...recordsProblems(pack));
   if (pack.weather) {
     errors.push(...weatherProblems(pack.weather));

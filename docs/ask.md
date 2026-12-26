@@ -52,7 +52,7 @@ To read what your helper will say, run `PACK_DIR=../my-settings/pack npm run hel
 
 `name` beside `version` is optional. It's the skill's name in an AI app, and defaults to the community's `id` with `-helper` at the end. Keep it the same from then on.
 
-If the site is behind a sign-in, an AI app can read `/faq.md` only if you open that one address, and only people who can sign in can download the helper. Everything in the skill is meant for residents to read, so keep anything private out of your notes.
+If the site is behind a sign-in, an AI app can read `/faq.md` only if you open that one address, and only people who can sign in can download the helper. Everything in the skill is meant for residents to read, so keep anything private out of your notes. For board work there is a [guide of its own](agents.md#the-guide-to-board-work), which only an agent signed in to the board room can read.
 
 The steps for each app are in `src/pages-ask.ts`, with the help pages they came from. These apps move their menus often, so look them over now and then.
 

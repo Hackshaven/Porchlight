@@ -12,6 +12,7 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 | `faq.md` | no | The first questions and answers, each with its topic, tags, search words and sources. Staff edit them on the desk after that (see [answers.md](answers.md)) |
 | `pages/*.md` | no | Custom pages listed in `community.json` |
 | `skill/` | no | Notes only this community needs, for the AI helper in people's own AI apps ([ask.md](ask.md#the-helper-in-peoples-own-ai-apps)) |
+| `skill-board/` | no | Notes on how your board works, for the guide an AI agent gets when it's signed in to the board room ([agents.md](agents.md#the-guide-to-board-work)) |
 | `library.json` | no | Public documents for the Documents page and its cited search (text goes to the records database, see below) |
 | `forms.json` | no | Forms people fill in online, such as an exterior change request, an RSVP or a poll (see [forms.md](forms.md)) |
 | `reviews.json` | no | Turns on the review screen for architectural requests: what an application needs, the rules to check for each kind of change, and what every decision letter says (see [reviews.md](reviews.md)) |
