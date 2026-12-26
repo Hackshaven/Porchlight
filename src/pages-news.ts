@@ -13,7 +13,7 @@ import { dateEvents, drift, NEWS_MAX, SHOW_DAYS, standing, timeWords, type Annou
 import { choices, keysOf, mapHref, NEWS_PINS, newsMap, type NewsPin, type OnMap } from './news-map.ts';
 import { deskHead } from './pages-forms.ts';
 import { problemsBox } from './pages-requests.ts';
-import { layout } from './render.ts';
+import { copyable, layout } from './render.ts';
 import { timeZoneOf } from './requests.ts';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
@@ -121,7 +121,7 @@ const CALENDAR_STYLE = `
 .agenda .add{display:flex;flex-wrap:wrap;gap:0 20px}.agenda .add a{display:inline-flex;align-items:center;min-height:44px}
 .jump{display:none}.jump a{display:inline-flex;align-items:center;min-height:44px;font-weight:700}
 @media (max-width:820px){.jump{display:block}}
-.follow input{margin:4px 0 12px;font-size:15px}
+.follow .copyable{margin:4px 0 12px}.follow input{font-size:15px}
 .follow ul{padding-left:20px}.follow li+li{margin-top:8px}
 `;
 
@@ -157,7 +157,7 @@ ${d.note ? `<p>${inline(linkAddresses(d.note))}</p>` : ''}
   const follow = `<section class="card follow" aria-labelledby="h-follow"><h2 id="h-follow" style="font-size:21px">Keep it in your own calendar</h2>
 <p>Follow this calendar and new dates and changes show up by themselves.</p>
 <p><a class="btn" href="${e(webcal)}">Follow in Apple Calendar</a></p>
-<label for="follow-address"><strong>The calendar's address</strong></label><input id="follow-address" type="text" readonly value="${e(address)}">
+<label for="follow-address"><strong>The calendar's address</strong></label>${copyable(`<input id="follow-address" type="text" readonly value="${e(address)}">`, 'follow-address', "the calendar's address")}
 <ul><li><strong>Google Calendar:</strong> on a computer, <a href="${e(`https://calendar.google.com/calendar/render?cid=${encodeURIComponent(webcal)}`)}">add it to Google Calendar</a>. If that doesn't work, choose the plus sign next to "Other calendars", then "From URL", and paste the address. It shows on your phone afterward.</li>
 <li><strong>Outlook:</strong> choose "Add calendar", then "Subscribe from web", and paste the address.</li></ul>
 <p class="meta">Google and Outlook can take a day to show a change.</p></section>`;

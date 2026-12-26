@@ -3,6 +3,7 @@
 
 import type { DisclosureItem, HoldReason, Pack } from './types.ts';
 import { escapeHtml as e } from './markdown.ts';
+import { copyable } from './render.ts';
 import { daysBetween } from './clocks.ts';
 import { dayLabel, listWords, money } from './findings.ts';
 import { clip, historyList, linkList, problemsBox, shell, type BoardContext } from './pages-board.ts';
@@ -163,7 +164,7 @@ ${years(o.years, v.year, (y) => yearHref(Number(y)), (y) => yearLabel(list, Numb
 ${needed.length ? `<section class="card" aria-labelledby="h-needed"><h2 id="h-needed">Still needed</h2><ul>${needed.map((x) => `<li><a href="#${itemAnchor(x.item.id)}">${e(x.label)}</a>${x.row!.note ? `: ${e(clip(x.row!.note.split('\n')[0], 140))}` : ''}</li>`).join('')}</ul></section>` : ''}
 ${groups.map((g, i) => `<section aria-labelledby="h-g${i}"><h2 id="h-g${i}">${e(g)}</h2><ul class="give">${v.items.filter((x) => x.item.group === g).map((x) => itemRow(pack, ctx, x, v.year, o.docs, o.files.filter((f) => f.record_id === `${v.year}/${x.item.id}`), o.saved === x.item.id)).join('')}</ul></section>`).join('\n')}
 <section class="card" id="given" aria-labelledby="h-given"><h2 id="h-given">Giving them to owners</h2>${o.saved === 'given' ? '<p role="status"><strong>Saved.</strong></p>' : ''}${untold}${how}${form}
-<details><summary>Words for a notice to owners</summary><p>Fill in the rest, check it and send it yourself. The app sends nothing. It lists what's marked ready.</p><label class="sr" for="notice">Notice to owners</label><textarea id="notice" readonly style="min-height:320px">${e(noticeText(pack, v))}</textarea></details></section>
+<details><summary>Words for a notice to owners</summary><p>Fill in the rest, check it and send it yourself. The app sends nothing. It lists what's marked ready.</p><label class="sr" for="notice">Notice to owners</label>${copyable(`<textarea id="notice" readonly style="min-height:320px">${e(noticeText(pack, v))}</textarea>`, 'notice', 'the notice')}</details></section>
 ${o.changes.length ? `<section aria-labelledby="h-hist"><h2 id="h-hist">What changed about giving them</h2>${historyList(pack, o.changes, o.wholeHistory ? null : `${yearHref(v.year)}?history=all#h-hist`, disclosureLabel)}</section>` : ''}
 <p class="meta">Each thing's page has its own history.</p>`;
   return recordsShell(pack, ctx, 'owners', `${v.label} disclosures`, inner);

@@ -5,7 +5,7 @@ import type { BoardColumn, Pack } from './types.ts';
 import type { FeedRow } from './feeds.ts';
 import { opens, type Area, type DeskUser, type Level } from './roles.ts';
 import { escapeHtml as e } from './markdown.ts';
-import { layout } from './render.ts';
+import { copyable, layout } from './render.ts';
 import { dayOf, daysBetween, showDate } from './clocks.ts';
 import type { PacketState } from './packets.ts';
 import { stampText } from './pages-requests.ts';
@@ -482,7 +482,7 @@ export function feedsPage(pack: Pack, ctx: BoardContext, feeds: FeedRow[], made?
   const shown = made
     ? `<section class="card callout" aria-labelledby="h-made"><h2 id="h-made">The link for ${e(made.label)}</h2>
 <p>This is the only time the link is shown. Send it to ${e(made.label)} privately, or open it on their phone. If it's lost, turn it off and make a new one.</p>
-<div><label for="feed-url">Link${made.onlyMeetings ? ' (board meetings only)' : ''}</label><input id="feed-url" type="text" readonly value="${e(made.url)}"></div>
+<div><label for="feed-url">Link${made.onlyMeetings ? ' (board meetings only)' : ''}</label>${copyable(`<input id="feed-url" type="text" readonly value="${e(made.url)}">`, 'feed-url', 'the link')}</div>
 <div class="actions" style="margin-top:12px"><a class="btn" href="${e(made.url.replace(/^https?:/, 'webcal:'))}">Open in Apple Calendar</a></div>
 <ul>
 <li><strong>iPhone or Mac:</strong> tap "Open in Apple Calendar" on that device, then Subscribe. Or in Calendar, choose File, New Calendar Subscription, and paste the link.</li>

@@ -8,7 +8,7 @@ Staff write both at **Staff desk, News and dates** (`/desk/news`). It takes a [r
 
 - **The home page** starts with weather alerts, announcements and the next three dates. With nothing to show, the block isn't there.
 - **`/calendar`** lists every date ahead by month. Each has a link that adds it to Google Calendar and a file for Apple Calendar or Outlook.
-- **`/calendar.ics`** is the calendar's address for calendar apps. Someone who follows it gets new dates and changes by themselves. The calendar page has a button for Apple Calendar, a link for Google Calendar, and the steps for Outlook. Google and Outlook ask for changes about once a day, and no setting here makes them ask sooner.
+- **`/calendar.ics`** is the calendar's address for calendar apps. Someone who follows it gets new dates and changes by themselves. The calendar page has a button for Apple Calendar, a link for Google Calendar, the steps for Outlook, and a **Copy** button beside the address. Google and Outlook ask for changes about once a day, and no setting here makes them ask sooner.
 
 Anyone who can open the site can read all of it. Leave out names, addresses and anything only owners should know.
 
