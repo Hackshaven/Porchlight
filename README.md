@@ -76,6 +76,7 @@ npm run dev       # serves the demo at http://localhost:8787 (staff desk at /des
 | `viewer/` | The 3D map's browser script, built on three.js |
 | `reader/` | The script that reads PDF reports in the browser, built on pdf.js |
 | `editor/` | The editor with buttons for staff boxes that take formatted text, built on ProseMirror ([docs/editor.md](docs/editor.md)) |
+| `answer/` | The script that shows the AI helper's answer above what a search found ([docs/ask.md](docs/ask.md#what-the-box-does)) |
 | `copy/` | The script for the Copy button beside a field, such as the calendar's address |
 | `skill/` | How the AI helper works in people's own AI apps, filled in from each community's pack ([docs/ask.md](docs/ask.md#the-helper-in-peoples-own-ai-apps)) |
 | `skill-board/` | How an AI agent helps with board work once someone signs it in to the board room, filled in the same way ([docs/agents.md](docs/agents.md#the-guide-to-board-work)) |

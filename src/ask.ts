@@ -11,7 +11,7 @@
 
 import type { Database } from './db.ts';
 import type { HomeType, Maintenance, Part, PartRule } from './types.ts';
-import { plainBody, searchAnswers, stemsOf, type Answer, type AnswerHit } from './answers.ts';
+import { plainBody, plainLetters, searchAnswers, stemsOf, type Answer, type AnswerHit, type AnswerResults } from './answers.ts';
 import { showDate } from './clocks.ts';
 import { escapeHtml } from './markdown.ts';
 import { searchLibrary, similar, wordSet, type LibraryHit } from './library.ts';
@@ -29,6 +29,8 @@ const MAX_SOURCES = 8;
 const MAX_ANSWERS = 4;
 /** The most parts of a home from "Who fixes this?". */
 const MAX_PARTS = 2;
+/** One or two words are a search. More are a question, and so is anything with a question mark. */
+const SEARCH_WORDS = 2;
 /** An answer longer than this is cut at a line, to keep the prompt short. */
 const ANSWER_LENGTH = 2400;
 const NOT_FOUND = 'NOT_IN_DOCUMENTS';
@@ -133,10 +135,10 @@ export async function searchWords(ai: AiBinding, model: string, question: string
 }
 
 /** The published answers closest to the question, as sources. */
-function answerSources(answers: Answer[], question: string, words: string, homeTypes: HomeType[]): Array<Omit<Source, 'n'>> {
+function answerSources(answers: Answer[], question: string, words: string, homeTypes: HomeType[], right: string[] = []): Array<Omit<Source, 'n'>> {
   const found = new Map<string, AnswerHit>();
   for (const [text, most] of [[words, MAX_ANSWERS - 1], [question, MAX_ANSWERS]] as const) {
-    const { hits } = searchAnswers(answers, text, most);
+    const { hits } = searchAnswers(answers, text, most, right);
     for (const h of hits) if (found.size < most && h.score >= hits[0].score * 0.4 && !found.has(h.answer.id)) found.set(h.answer.id, h);
   }
   return [...found.values()].map(({ answer, snippet }, i) => {
@@ -162,23 +164,27 @@ const LOOKS_AFTER: Record<PartRule['who'], string> = {
  * The parts of a home the question names. The maintenance chart is a wide table that reads badly as plain
  * text ("All, except the painting…"), and a model that has only the chart can contradict itself. These
  * rules say the same in whole sentences, for each kind of home. A part counts when every word of one of
- * its names is there: "Front door", or either half of "Siding and exterior paint".
+ * its names is there: "Front door", or either half of "Siding and exterior paint". In a search of a word
+ * or two (`few`), it also counts when one of its names has them all, so "door" finds every door.
  */
-function partSources(maintenance: Maintenance | undefined, question: string, words: string, homeTypes: HomeType[]): Array<Omit<Source, 'n'>> {
+function partSources(maintenance: Maintenance | undefined, question: string, words: string, homeTypes: HomeType[], few = false): Array<Omit<Source, 'n'>> {
   const asked = stemsOf(`${words} ${question}`);
+  const has = (name: string[]) => asked.length > 0 && asked.every((w) => name.some((n) => n === w || (w.length > 2 && n.startsWith(w))));
   return (maintenance?.parts || [])
     .flatMap((part) => {
-      const names = [...part.label.split(/,|&|\band\b|\bor\b/), ...(part.words || [])].map(stemsOf).filter((name) => name.length && name.every((w) => asked.includes(w)));
-      return names.length ? [{ part, words: Math.max(...names.map((n) => n.length)), at: Math.min(...names.map((n) => asked.indexOf(n[0]))) }] : [];
+      const all = [...part.label.split(/,|&|\band\b|\bor\b/), ...(part.words || [])].map(stemsOf).filter((name) => name.length);
+      const names = all.filter((name) => name.every((w) => asked.includes(w)));
+      if (names.length) return [{ part, words: Math.max(...names.map((n) => n.length)), at: Math.min(...names.map((n) => asked.indexOf(n[0]))) }];
+      return few && all.some(has) ? [{ part, words: 0, at: 0 }] : [];
     })
     // The longest name first, then the one said first: "front door" before "exterior paint" when asked who paints the front door.
     .sort((a, b) => b.words - a.words || a.at - b.at)
-    .slice(0, MAX_PARTS)
+    .slice(0, few ? MAX_PARTS + 1 : MAX_PARTS)
     .map(({ part }, i) => {
       const rules = homeTypes.filter((t) => part.byHomeType[t.id]).map((t) => ({ type: t.label, rule: part.byHomeType[t.id] }));
       return {
         passageId: -100 - i, documentId: '', title: part.label, page: null, section: null, part: null, alsoPages: [],
-        snippet: rules.map(({ type, rule }) => `<strong>${escapeHtml(type)}:</strong> ${escapeHtml(plainBody(rule.what))}`).join(' '),
+        snippet: rules.map(({ type, rule }) => `<strong>${escapeHtml(type)}:</strong> ${escapeHtml(plainBody(rule.what))}`).join('<br>'),
         text: rules.map(({ type, rule }) => `${type}: ${LOOKS_AFTER[rule.who]}. ${plainBody([rule.what, `Does a change need approval? ${rule.approval}`, rule.material || ''].join(' '))}${rule.source ? ` (${rule.source})` : ''}`).join('\n'),
         fixes: part.id,
       };
@@ -192,12 +198,20 @@ export interface Known {
   maintenance?: Maintenance;
 }
 
+/** How a search typed by a person differs from the helper's own. */
+interface Typed {
+  /** A word or two, so more parts of a home count. */
+  few?: boolean;
+  /** Words that are spelled right, though no published answer has them. */
+  right?: string[];
+}
+
 /**
  * The parts of a home the question names, the closest published answers, then the closest passages:
  * for the search words, then for the question as typed. Repeated copies count once.
  */
-export async function gatherSources(db: Database, question: string, words: string, { answers = [], homeTypes = [], maintenance }: Known = {}): Promise<Source[]> {
-  const found: Array<Omit<Source, 'n'> & { set: Set<string> }> = [...partSources(maintenance, question, words, homeTypes), ...answerSources(answers, question, words, homeTypes)].map((s) => ({ ...s, set: new Set() }));
+export async function gatherSources(db: Database, question: string, words: string, { answers = [], homeTypes = [], maintenance }: Known = {}, { few = false, right = [] }: Typed = {}): Promise<Source[]> {
+  const found: Array<Omit<Source, 'n'> & { set: Set<string> }> = [...partSources(maintenance, question, words, homeTypes, few), ...answerSources(answers, question, words, homeTypes, right)].map((s) => ({ ...s, set: new Set() }));
   const add = (hits: LibraryHit[]) => {
     for (const h of hits) {
       if (found.length >= MAX_SOURCES) return;
@@ -209,6 +223,33 @@ export async function gatherSources(db: Database, question: string, words: strin
   if (words) add((await searchLibrary(db, words, { limit: 6 })).hits);
   add((await searchLibrary(db, question, { limit: MAX_SOURCES })).hits);
   return found.map(({ set: _, ...h }, i) => ({ ...h, n: i + 1 }));
+}
+
+/** Whether someone typed a question for the helper, not a word or two to look up. */
+export function isQuestion(text: string): boolean {
+  if (/[?？¿؟]/.test(text)) return true;
+  let words = 0;
+  // Not every language puts spaces between its words.
+  for (const { isWordLike } of new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text)) if (isWordLike) words += 1;
+  return words > SEARCH_WORDS;
+}
+
+/** What a search finds with no AI: the same places the helper reads, for the words as typed. */
+export interface Matches {
+  sources: Source[];
+  /** The words searched for, once a slip of the finger was put right. */
+  terms: string;
+  corrected: AnswerResults['corrected'];
+}
+
+export async function findMatches(db: Database, text: string, known: Known = {}): Promise<Matches> {
+  // The answers put a misspelled word right by themselves. The documents may know it, though: "easement" isn't a slip for "basement".
+  const slips = searchAnswers(known.answers ?? [], text, 1).corrected;
+  const inDocuments = await Promise.all(slips.map(async ({ from }) => (await searchLibrary(db, from, { limit: 1 })).hits.length > 0));
+  const corrected = slips.filter((_, i) => !inDocuments[i]);
+  const right = slips.filter((_, i) => inDocuments[i]).map((s) => s.from);
+  const terms = text.replace(/[\p{L}\p{N}\p{M}'’]+/gu, (word) => corrected.find((c) => c.from === plainLetters(word))?.to ?? word);
+  return { sources: await gatherSources(db, terms, '', known, { few: !isQuestion(text), right }), terms, corrected };
 }
 
 /** How a source is named to the model: the part of a home, the published answer's question, or document, page, section and part. */

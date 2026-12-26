@@ -6,7 +6,8 @@
   "name": "porchlight-local",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
-  "observability": { "enabled": true },
+  // What someone asks or searches for is in the address, and invocation logs would keep each one (docs/ask.md#safety).
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
   // Pictures from the community pack (theme.art, building views, timeline pictures), copied
   // here by `npm run pack` with a content hash in each name and served at /art/ without
   // running the Worker. The rules for them are in the generated _headers file.

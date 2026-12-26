@@ -49,7 +49,7 @@ function searchForm(q: string, doc?: LibraryDocument): string {
   return `<form class="ask" action="/library" method="get" role="search"><label class="sr" for="lq">${e(label)}</label>${doc ? `<input type="hidden" name="doc" value="${e(doc.id)}">` : ''}<input id="lq" name="q" type="search" maxlength="200" value="${e(q)}" placeholder="${doc ? `Search ${e(doc.title)}` : 'For example: fence height, quorum, late fee'}"><button class="btn" type="submit">Search</button></form>`;
 }
 
-function pageHref(docId: string, page: number | null, q: string, passageId?: number): string {
+export function pageHref(docId: string, page: number | null, q: string, passageId?: number): string {
   const query = q ? `?q=${encodeURIComponent(q)}` : '';
   return page === null ? `/library/${e(docId)}${query}${passageId ? `#p${passageId}` : ''}` : `/library/${e(docId)}/${page}${query}`;
 }

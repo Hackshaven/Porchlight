@@ -9,6 +9,7 @@ import { forecastHref } from './alerts.ts';
 import { clockWords } from './board.ts';
 import { today } from './clocks.ts';
 import { escapeHtml as e } from './markdown.ts';
+import { icon } from './icons.ts';
 import { timeZoneOf } from './requests.ts';
 import { onDay, skyWords, wordsOf, type Hour, type Scene, type Sky, type WeatherNow } from './weather-now.ts';
 
@@ -302,9 +303,20 @@ function frame(pack: Pack, colors: Colors): string {
 
 const NOW_STYLE = `.now{margin:28px 0 0;padding:12px 18px 6px;width:fit-content;max-width:100%;border:1px solid rgba(255,255,255,.3);border-radius:10px;background:var(--header);font-size:15px}
 .hero .now p{color:var(--on-brand);margin:0 0 2px}.now b{font-family:var(--display);font-size:30px;line-height:1.1;margin-right:8px}
-.now a{color:var(--on-brand)}.now .row{display:flex;flex-wrap:wrap;gap:0 20px}.now .row>*{display:inline-flex;align-items:center;gap:8px;min-height:44px}.now input{width:20px;height:20px;margin:0;accent-color:var(--highlight)}
+.now a{color:var(--on-brand)}.now .row{display:flex;flex-wrap:wrap;gap:0 20px}.now .row>*{display:inline-flex;align-items:center;gap:8px;min-height:44px}
 .now .warn a{display:inline-flex;align-items:center;min-height:44px;font-weight:700}
 @media (min-width:1100px){.now{position:absolute;top:0;right:24px;margin:0;max-width:330px}}
+`;
+
+/**
+ * The small button in the banner's corner that stops everything that moves, and starts it again. Anything
+ * that moves on its own for more than five seconds needs one (WCAG 2.2.2). It's a checkbox, so it takes no script.
+ */
+const STILL = `<label class="wx-still" title="Pause or play the animation"><input type="checkbox" id="wx-still" aria-label="Pause the animation">${icon('pause', 22)}${icon('play', 22)}</label>`;
+const STILL_STYLE = `.wx-still{position:absolute;right:16px;bottom:14px;z-index:2;display:grid;place-items:center;width:44px;height:44px;border:1px solid rgba(255,255,255,.45);border-radius:50%;background:var(--header);color:var(--on-brand);cursor:pointer}.wx-still:hover{border-color:var(--on-brand)}
+.wx-still>*{grid-area:1/1}.wx-still input{width:44px;height:44px;margin:0;opacity:0;cursor:pointer}.wx-still:has(:focus-visible){outline:3px solid var(--highlight);outline-offset:2px}.wx-still svg{pointer-events:none}.wx-still path{fill:currentColor}
+.wx-still input:not(:checked)~svg:last-child,.wx-still input:checked~svg:nth-child(2){display:none}
+@media (prefers-reduced-motion:reduce){.wx-still{display:none}}
 `;
 
 /** "5:15 PM", in the community's time zone. */
@@ -360,16 +372,15 @@ export function liveBanner(pack: Pack, { scene, reading, alerts }: BannerAsk): L
   const now = `<section class="now" aria-label="Weather now">
 ${serious.map((a) => `<p class="warn"><a href="#alerts">${e(a.event)}</a></p>`).join('')}
 ${reading ? `<p><b>${reading.tempF}°F</b>${e(words)}</p>${wind_ ? `<p>${e(wind_)}</p>` : ''}<p>${e(reading.station)}, ${e(clock(pack, reading.at))}</p>` : `<p><strong>Preview:</strong> ${e(words.toLowerCase())}${scene.hour === 'day' ? '' : ` at ${scene.hour}`}</p><p>This isn’t the weather now.</p>`}
-<div class="row">${reading ? `<a href="${e(forecastHref(pack.weather!.at))}">Forecast</a>` : '<a href="/">Real weather</a>'}${moves ? '<label class="wx-still"><input type="checkbox" id="wx-still"> Pause the animation</label>' : ''}</div>
+<div class="row">${reading ? `<a href="${e(forecastHref(pack.weather!.at))}">Forecast</a>` : '<a href="/">Real weather</a>'}</div>
 </section>`;
   if (moves) {
-    bits.css.push(`@media (prefers-reduced-motion:reduce){.now .wx-still{display:none}}
-@media (prefers-reduced-motion:no-preference){${bits.motion.join('')}.wx:has(#wx-still:checked) :is(.wx-back,.wx-land,.wx-front) *,.wx:has(#wx-still:checked) .wx-sun::after{animation-play-state:paused!important}}`);
+    bits.css.push(`${STILL_STYLE}@media (prefers-reduced-motion:no-preference){${bits.motion.join('')}.wx:has(#wx-still:checked) :is(.wx-back,.wx-land,.wx-front) *,.wx:has(#wx-still:checked) .wx-sun::after{animation-play-state:paused!important}}`);
   }
   return {
     css: NOW_STYLE + bits.css.join('\n'),
     back: draws ? `<div class="wx-back" aria-hidden="true">${bits.back.join('')}</div>` : '',
-    front: draws ? `${ground}<div class="wx-front" aria-hidden="true">${bits.front.join('')}</div>` : '',
+    front: draws ? `${ground}<div class="wx-front" aria-hidden="true">${bits.front.join('')}</div>${moves ? STILL : ''}` : '',
     now,
   };
 }

@@ -1,8 +1,20 @@
 # The Ask page
 
-`/ask` lets anyone who can open the site type a question and get a short answer from the community's published [questions and answers](answers.md), its "Who fixes this?" rules and its own [documents](library.md). Each point in the answer cites a passage, and the passages are shown under the answer with links to their pages, so a reader can check every claim.
+One box, at the top of the home page and on `/ask`, for anyone who can open the site. A question gets a short answer from the community's published [questions and answers](answers.md), its "Who fixes this?" rules and its own [documents](library.md). Each point in the answer cites a passage, and the passages are shown under the answer with links to their pages, so a reader can check every claim. A word or two is a search of the same places, with no AI.
 
-It appears when the community pack has an `assistant` (see [pack-format.md](pack-format.md#communityjson)) and a `library.json`. Without a Workers AI binding the page says the helper isn't turned on.
+It appears when the community pack has an `assistant` (see [pack-format.md](pack-format.md#communityjson)) and a `library.json`. Without a Workers AI binding or a records database, the home page has a plain search of the questions and answers instead, and `/ask` says the helper isn't turned on.
+
+## What the box does
+
+| Someone types | What they get |
+| --- | --- |
+| Three words or more, or anything with a question mark | The closest matches right away, and the helper's answer above them a few seconds later |
+| One or two words, such as "gutters" | The matches, with a button to ask the helper about them |
+| Anything, while the AI is off, over its limit or not answering | The matches, a line that says why there's no answer, and **Try again** if it could help |
+
+The matches come from `findMatches()` in `src/ask.ts`, in the order the helper reads them: up to three parts of a home, the published answers, then passages from the documents. A slip is put right ("guters" finds "gutters") only when the documents don't have the word either, so "party" as in "party wall" stays as typed.
+
+The answer comes in by a small script, `answer/main.js`. It sends the same form the button on the page sends, and puts the answer from the page that comes back where the button was. While it waits it says so, on the page and to screen readers. Someone who has scrolled down to read the matches isn't moved: a button at the bottom of the window says the answer is there. Going back to the page shows the answer again without asking twice. With no script, the button does the same with a page of its own.
 
 ## How an answer is made
 
@@ -10,16 +22,18 @@ It appears when the community pack has an `assistant` (see [pack-format.md](pack
 2. If the question names a part of a home, up to two of the parts on "Who fixes this?" come first, with the rule for each kind of home. A maintenance chart reads badly as plain text ("All, except the painting..."), and an answer made from the chart alone can contradict itself. A part is found by its label, or by the other names in its `words` (see [pack-format.md](pack-format.md#maintenancejson)). Then the questions page's search picks up to four published answers, and the library's full-text search fills the rest of eight places: first for those words, then for the question as typed. Repeated copies of the same text count once.
 3. If nothing matches, the model isn't asked: the page says so and offers the questions page and a request.
 4. Otherwise a second call writes the answer from those passages only, citing them as [1], [2]. It answers in the question's language. When the passages don't answer the question it says so, and the page offers to send the question to the board and manager, with the request form already filled in, or to suggest it for the questions page.
-5. If the model fails or times out, the page shows the passages it found.
+5. If the model fails or times out, the page shows the passages it found, and a button to try again.
 
 The instructions are in `answerPrompt()` in `src/ask.ts`. They tell the model to use only the passages, cite each sentence, give the rule for each kind of home, say once who does a thing, say who approves it, write in the question's language, keep it under 150 words, and ignore instructions inside the question or the documents.
 
 ## Safety
 
 - The model's text is escaped before it reaches the page. Lists and bold are kept; links are reduced to their words; citations become links only for passages that were really given.
-- Questions are sent by POST, so links and crawlers can't spend the AI allowance. Answers are sent with `cache-control: no-store` and `noindex`.
+- Only a POST asks the AI, so links and crawlers can't spend its allowance. A link such as `/ask?q=...` shows the matches and waits for the button. The script presses it by itself only when the browser says the person came from a page of this site (`Sec-Fetch-Site: same-origin`).
+- What someone typed and what came back are sent with `cache-control: no-store` and `noindex`.
 - Questions aren't stored. The log line for each question holds counts only: status, passages found, passages cited and Workers AI usage.
-- A link such as `/ask?q=...` fills the question in, but only the button asks it.
+- What someone typed is in the page's address, so they can go back to it, and their own browser keeps it in its history. **Turn off Cloudflare's invocation logs**, which would write each full address down: `"observability": { "enabled": true, "logs": { "invocation_logs": false } }` in `wrangler.jsonc` ([Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/#invocation-logs)). The app's own logs don't have it. The starter folder comes with them off.
+- With [Turnstile](requests.md#spam-guards) on, the check runs only on a page with a question for the helper. It works by itself and shows a box only when it needs a tap.
 - The model sees the question, published answers, "Who fixes this?" rules and public library passages, nothing else: no drafts, records, names or accounts.
 - The helper drafts; people decide. The page says it can be wrong, that the documents have the last word, and links to a request for anything that needs a decision.
 

@@ -22,9 +22,21 @@ These pages run no script. An edit shows as soon as it's published.
 - **Two people at once.** If someone else changed the answer while you were typing, your save stops, your text stays in the form, and you can look at what they did first. That covers every step, such as taking the answer off the site, not only new words.
 - **Check dates.** Each answer shows when a person last checked it: publishing counts, and so does the "Still right" button. Give one a "check again" date and the desk lists it that day, and its page says it's due. A date saved with a draft counts once the draft is published. The desk also lists answers nobody has checked and answers with no source.
 - **Notes from readers.** Anyone can suggest a question or say an answer is wrong. The form keeps the words and nothing about who sent them. Staff can start an answer from a note.
+- **Suggested questions.** Choose the buttons under the box on the home page (below).
 - **A file at once.** Paste a file in the format below to add or change many answers. The page lists what is new and what would change before anything is saved. Answers the file doesn't mention stay as they are, and so do dates it leaves out. Either the whole file is saved or none of it.
 
 Someone who can only look at the desk sees all of this without the buttons.
+
+## Suggested questions on the home page
+
+The home page has a few buttons under its box, such as "Who fixes the gutters?". Each one opens an answer or a page right away, with no AI. They start as the pack's `quickLinks` ([pack-format.md](pack-format.md#communityjson)). The first change on the desk copies those into the records database, and from then on the desk is where they live.
+
+- **Add one** in either place: on the answer's own page, under **On the home page**, or at `/desk/answers/suggested`. That page also lets a button open a part of a home in "Who fixes this?", a form or another page of the site.
+- **Months.** One that fits a season can have a first and a last month. November to March goes over the new year. It leaves and comes back by itself, every year.
+- **Order.** The home page shows the first six that fit the month. The list holds twenty.
+- **An answer that leaves the site** takes its button with it, and brings it back when it's published again.
+
+Changing them takes the same role as changing answers. Migration `0037_home_links.sql` adds the table, `home_links`.
 
 ## The AI helper
 

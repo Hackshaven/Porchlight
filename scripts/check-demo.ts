@@ -68,7 +68,7 @@ async function round(): Promise<void> {
 
   const question = 'Can I build a fence?';
   const ask = await visit('/ask', { q: question });
-  const answer = /<section class="card answer"[^>]*>([\s\S]*?)<\/section>/.exec(ask.text)?.[1] || '';
+  const answer = /<section class="card say answer"[^>]*>([\s\S]*?)<\/section>/.exec(ask.text)?.[1] || '';
   // The page also has a panel for no match, no answer and a busy AI. Only a real answer cites a passage.
   check('the AI helper', ask.status === 200 && /<h2[^>]*>[^<]*'s answer<\/h2>/.test(answer) && !answer.includes("don't seem to answer") && /\[\d+\]/.test(answer.replace(/<[^>]+>/g, '')), `answered ${ask.status}${answer ? ' without a cited answer' : ''}`);
   console.log(`\n${question}\n${answer.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}`);

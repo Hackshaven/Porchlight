@@ -827,6 +827,8 @@ export interface Pack {
   editor?: { js: string };
   /** The script that makes the Copy button beside a field work (copyable in render.ts). */
   copy?: { js: string };
+  /** The script that shows the helper's answer on the Ask page, in place of a page of its own (pages-ask.ts). */
+  answer?: { js: string };
   /** The 3D map, when the pack has a map/map.json (docs/map.md). */
   map?: BuiltMap;
   /** The AI helper's files for people's own AI apps, when community.assistant.skill is set (skill.ts). */

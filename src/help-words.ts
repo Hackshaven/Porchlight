@@ -58,17 +58,18 @@ export function siteTour(pack: Pack, facts: SiteFacts = {}): Stop[] {
   const name = helper(pack, facts);
   const pictures = Boolean(pack.maintenance?.views?.length);
   return list<Stop>(
-    {
-      id: 'find', at: '/', title: 'Start with a question', ...tag('form class="ask"'),
-      text: 'Type a word or two here, such as “fence” or “trash”. The answers are short, and most name the rule they come from.',
-    },
+    name
+      ? {
+        id: 'find', at: '/', title: `Ask ${name}, or search`, ...tag('form class="one"'),
+        text: `Type a question in your own words, in any language. ${name} is an AI helper, and each answer shows the page it came from. To search, type a word or two, such as “fence”.`,
+      }
+      : {
+        id: 'find', at: '/', title: 'Start with a question', ...tag('form class="ask"'),
+        text: 'Type a word or two here, such as “fence” or “trash”. The answers are short, and most name the rule they come from.',
+      },
     hasFixes(pack) && {
       id: 'fixes', at: '/explorer', title: 'See who fixes what', ring: [/<figure class="model"[^>]*>/, /<svg class="house"[^>]*>/],
       text: `${pictures ? 'Tap a number on the picture' : 'Pick a part of the home'}. You’ll see who looks after that part, and if you need a yes before you change it.`,
-    },
-    name && {
-      id: 'ask', at: '/ask', title: `Ask ${name}`, ...tag('form class="stack" method="post" action="/ask"'),
-      text: `${name} is an AI helper. Ask in your own words, in any language. Each answer shows the page it came from, so you can check it.`,
     },
     change && {
       id: 'change', at: '/forms', title: 'Ask before you change your home', ring: [new RegExp(`<li class="card">(?=<h3><a href="/forms/${change.id}")`)],
@@ -266,6 +267,11 @@ export function siteHowTos(pack: Pack, facts: SiteFacts = {}): HowToGroup[] {
   return nonEmpty([
     {
       id: 'answers', name: 'Find an answer', items: list<HowTo>(
+        name && {
+          title: `Ask ${name}`,
+          steps: ['Go to the [home page](/).', 'Type your question in the box at the top. You can use any language.', 'Press **Ask**. The closest rules show up right away, and the answer comes in above them.', 'Open a page it names to check the answer.'],
+          note: `${name} is an AI helper, so it can be wrong. It can’t say yes to a change. Only the board can.`,
+        },
         {
           title: 'Look up a rule',
           steps: ['Open [Questions and answers](/faq).', 'Type a word or two, such as “parking” or “dogs”. A small typo is fine.', 'Open the answer. It names the rule or document it comes from.'],
@@ -274,11 +280,6 @@ export function siteHowTos(pack: Pack, facts: SiteFacts = {}): HowToGroup[] {
         hasFixes(pack) && {
           title: 'Find out who fixes something',
           steps: ['Open [Who fixes this?](/explorer).', 'Pick the part, such as the roof or a gutter.', 'Read who looks after it: you, the association or both.', 'To report it, press **Report a problem with this**.'],
-        },
-        name && {
-          title: `Ask ${name}`,
-          steps: [`Open [Ask ${name}](/ask).`, 'Type your question. You can use any language.', `Press **Ask ${name}**.`, 'Open the page it names to check the answer.'],
-          note: `${name} is an AI helper, so it can be wrong. It can’t say yes to a change. Only the board can.`,
         },
         pack.library && {
           title: 'Read the full documents',
@@ -543,6 +544,11 @@ export function deskHowTos(pack: Pack, user: DeskUser, areas: Area[], facts: Des
       {
         title: 'Check that an answer is still right', level: change,
         steps: ['Open [Questions](/desk/answers) and pick one that’s due for a check.', 'Read it next to the rule.', 'Press **Still right**, or fix it.'],
+      },
+      {
+        title: 'Choose the questions on the home page', level: change,
+        steps: ['Open [Suggested questions](/desk/answers/suggested).', 'Under **Add one**, write what the button says and pick what it opens.', 'If it fits a season, such as snow, pick the months. It comes back every year.', 'Press **Add to the list**, then **Move up** to put it first.'],
+        note: 'An answer’s own page can do this too. Look for **Show on the home page**.',
       },
       {
         title: 'See what readers told us',

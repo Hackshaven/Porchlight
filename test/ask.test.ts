@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
 import { librarySql, loadDocument } from '../src/library-text.ts';
-import { askLibrary, buildMessages, gatherSources, renderAnswer, replyText, searchWords, type AiBinding } from '../src/ask.ts';
+import { publishedAnswers, searchAnswers } from '../src/answers.ts';
+import { askLibrary, buildMessages, findMatches, gatherSources, isQuestion, renderAnswer, replyText, searchWords, type AiBinding } from '../src/ask.ts';
 import { validatePack } from '../src/validate.ts';
 import type { LibraryManifest, Pack } from '../src/types.ts';
 import { testDatabase } from './helpers/d1.ts';
@@ -179,15 +180,106 @@ test('the Ask page is there only when the pack names a helper and has a library'
   const noAi = await handle(new Request(`${origin}/ask`), { DB: demoLibrary() }, pack);
   assert.equal(noAi.status, 503);
   assert.match(await noAi.text(), /isn't turned on/);
-  const { ai } = fakeAi('', '');
+  const { ai, calls } = fakeAi('', '');
   const page = await handle(new Request(`${origin}/ask`), { DB: demoLibrary(), AI: ai }, pack);
   assert.equal(page.status, 200);
   const body = await page.text();
   assert.match(body, /<h1>Ask Acorn<\/h1>/);
-  assert.match(body, /<form class="stack" method="post" action="\/ask"/);
-  assert.match(body, /<label for="aq">Your question/);
-  const home = await (await handle(new Request(`${origin}/`), {}, pack)).text();
-  assert.match(home, /<a href="\/ask">Ask Acorn<\/a>/);
+  assert.match(body, /<form class="one" method="get" action="\/ask" role="search"><label class="sr" for="q">Ask Acorn, or search<\/label><input id="q" name="q"/);
+  assert.equal(calls.length, 0);
+});
+
+/** A page someone opens with words in the address. `from` is what the browser says about where they came from. */
+const look = async (path: string, env: Env = {}, from?: string) => {
+  const { ai, calls } = fakeAi('fence height', 'Up to five feet [1].');
+  const res = await handle(new Request(`${origin}${path}`, from ? { headers: { 'sec-fetch-site': from } } : {}), { DB: demoLibrary(), AI: ai, ...env }, pack);
+  const body = await res.text();
+  return { res, body, calls: calls.length, how: /data-answer="(\w+)"/.exec(body)?.[1], hits: [...body.matchAll(/<li class="card" id="source-\d+"><p class="kind">([^<]+)<\/p><h3><a href="([^"]+)">/g)].map((m) => [m[1], m[2]]) };
+};
+const QUESTION = '/ask?q=How%20tall%20can%20a%20fence%20be%3F';
+
+test('a question shows its closest matches at once, and only a question asked on this site starts the helper', async () => {
+  const here = await look(QUESTION, {}, 'same-origin');
+  assert.equal(here.res.status, 200);
+  assert.equal(here.how, 'now');
+  assert.deepEqual(here.hits[0], ['Questions and answers', '/faq/can-i-put-up-a-fence-and-how-tall-can-it-be']);
+  assert.ok(here.hits.some(([kind]) => kind === 'Documents'));
+  assert.match(here.body, /<form class="full" method="post" action="\/ask"><input type="hidden" name="q" value="How tall can a fence be\?">/);
+  assert.match(here.body, /<input id="q" name="q"[^>]* value="How tall can a fence be\?"/);
+  assert.equal(here.res.headers.get('cache-control'), 'no-store');
+  assert.match(here.res.headers.get('x-robots-tag') || '', /noindex/);
+  assert.match(here.res.headers.get('content-security-policy')!, /script-src 'self';/);
+  assert.ok(here.body.includes(`<script type="module" src="/answer/${pack.answer!.js}"></script>`));
+  // A link from somewhere else, a bookmark or a crawler can't spend the AI. The button is there for a person.
+  for (const from of [undefined, 'none', 'cross-site', 'same-site']) assert.equal((await look(QUESTION, {}, from)).how, 'press', String(from));
+  for (const from of ['same-origin', undefined]) assert.equal((await look(QUESTION, {}, from)).calls, 0, 'opening the page never asks the AI');
+});
+
+test('a word or two is a search, with a button to ask instead', async () => {
+  const { body, how, hits, calls, res } = await look('/ask?q=gutters', {}, 'same-origin');
+  assert.deepEqual([how, calls], [undefined, 0]);
+  assert.match(body, /<h2 id="h-found">Matches for “gutters”<\/h2>/);
+  assert.deepEqual(hits[0], ['Who fixes this?', '/explorer?part=gutters']);
+  assert.match(body, /<a class="btn" href="\/ask\?q=gutters&amp;ask=1" rel="nofollow">Ask Acorn about gutters<\/a>/);
+  assert.doesNotMatch(body, /<script/);
+  assert.match(res.headers.get('content-security-policy')!, /script-src 'none'/);
+  assert.equal((await look('/ask?q=gutters&ask=1', {}, 'same-origin')).how, 'now');
+  assert.equal((await look('/ask?q=gutters&ask=1')).how, 'press');
+
+  const typo = await look('/ask?q=guters');
+  assert.match(typo.body, /<h2 id="h-found">Matches for “gutters”<\/h2><p>Nothing has “guters”, so this is for <strong>gutters<\/strong>\.<\/p>/);
+  const none = await look('/ask?q=%3Cb%3Ezzqx');
+  assert.match(none.body, /Nothing matches “&lt;b&gt;zzqx”/);
+  assert.match(none.body, /href="\/request\?kind=question&amp;title=/);
+  assert.doesNotMatch(none.body, /<b>zzqx/);
+  assert.equal((await look('/ask?q=%3F%3F', {}, 'same-origin')).how, undefined, 'nothing to ask');
+});
+
+test('with no AI the search still works, and says the helper is off', async () => {
+  const { res, body, how, hits } = await look(QUESTION, { AI: undefined }, 'same-origin');
+  assert.deepEqual([res.status, how], [200, undefined]);
+  assert.match(body, /Acorn isn't turned on for this site yet/);
+  assert.ok(hits.length > 1);
+  assert.doesNotMatch(body, /<script|ask=1/);
+  assert.equal((await ask({ DB: demoLibrary() }, 'How tall can a fence be?')).status, 503);
+});
+
+test('the home page has one box: for questions with a helper, for the questions page without one', async () => {
+  const home = async (env: Env) => (await handle(new Request(`${origin}/`), env, pack)).text();
+  const on = await home({ DB: demoLibrary(), AI: fakeAi('', '').ai });
+  assert.match(on, /<h1>Ask Acorn<\/h1>/);
+  assert.match(on, /<form class="one" method="get" action="\/ask"/);
+  assert.match(on, /Acorn is an AI helper and can be wrong\. Please leave out names and addresses\./);
+  assert.doesNotMatch(on, /<form class="ask"|<a class="feature" href="\/ask"/);
+  for (const env of [{ DB: demoLibrary() }, { AI: fakeAi('', '').ai }, {}] as Env[]) {
+    const off = await home(env);
+    assert.match(off, /<h1>What do you need today\?<\/h1>/);
+    assert.match(off, /<form class="ask" action="\/faq" method="get" role="search">/);
+    assert.doesNotMatch(off, /<form class="one"/);
+  }
+});
+
+test('what counts as a question', () => {
+  for (const q of ['fence?', 'can I paint', 'how do I pay dues', '¿basura?', 'フェンスの高さ制限は', 'when is trash day']) assert.ok(isQuestion(q), q);
+  for (const w of ['fence', 'front door', "owner's page", '', '  paint  colors ', '80026']) assert.ok(!isQuestion(w), w);
+});
+
+test('a search reads the parts of a home, the answers and the documents, and fixes only real slips', async () => {
+  const db = demoLibrary();
+  const known = { answers: await publishedAnswers(db, pack), homeTypes: pack.community.homeTypes, maintenance: pack.maintenance };
+  const parts = pack.maintenance!.parts;
+  const doors = { ...known, maintenance: { ...pack.maintenance!, parts: [...parts, { ...parts[0], id: 'garage-door', label: 'Garage door' }] } };
+  const door = await findMatches(db, 'door', doors);
+  assert.deepEqual(door.sources.filter((s) => s.fixes).map((s) => s.fixes), ['front-door', 'garage-door'], 'a word finds every part with it in its name');
+  assert.deepEqual((await findMatches(db, 'how do I paint my door', doors)).sources.filter((s) => s.fixes).map((s) => s.fixes), ['siding'], 'a question, only the ones it names in full');
+  assert.deepEqual(door.sources.map((s) => s.n), door.sources.map((_, i) => i + 1));
+  const slip = await findMatches(db, 'Guters', known);
+  assert.deepEqual([slip.terms, slip.corrected.map((c) => c.to)], ['gutters', ['gutters']]);
+  // A word only the documents have isn't a slip for one the answers have: a party wall isn't "parts".
+  assert.equal(searchAnswers(known.answers, 'party', 1).corrected[0].to, 'parts');
+  const party = await findMatches(db, 'party', known);
+  assert.deepEqual([party.terms, party.corrected], ['party', []]);
+  assert.ok(party.sources.length && party.sources.every((s) => s.documentId), 'what the documents say, and no answer about another word');
 });
 
 test('asking shows the answer, links each citation to its passage, and is never cached', async () => {
@@ -202,7 +294,9 @@ test('asking shows the answer, links each citation to its passage, and is never 
   assert.match(body, /<li class="card" id="source-1">/);
   assert.match(body, /&lt;b&gt;bold\?&lt;\/b&gt;/);
   assert.match(body, /href="\/request\?kind=question&amp;title=How%20tall/);
-  assert.match(body, /<textarea id="aq" name="q"[^>]*>How tall can a fence be\?<\/textarea>/);
+  assert.match(body, /<input id="q" name="q"[^>]* value="How tall can a fence be\?"/);
+  assert.match(body, /<div id="found" tabindex="-1"><section class="card say answer"/, 'where answer/ takes it from');
+  assert.doesNotMatch(body, /data-answer|<script/);
 });
 
 test('"not in the documents" offers a request; a failing model still shows passages', async () => {
@@ -212,7 +306,9 @@ test('"not in the documents" offers a request; a failing model still shows passa
   assert.match(nf, /send your question to the board and manager/);
   assert.match(nf, /Passages that came closest/);
   const down = await ask({ DB: demoLibrary(), AI: fakeAi('fence', new Error('down')).ai }, 'How tall can a fence be?');
-  assert.match(await down.text(), /can't write an answer right now/);
+  const page = await down.text();
+  assert.match(page, /Acorn can't answer right now/);
+  assert.match(page, /data-answer="press"[\s\S]*Try again<\/button>[\s\S]*Closest matches/);
 });
 
 test('questions are checked: from this site, a few words, not too long, and not too many at once', async () => {

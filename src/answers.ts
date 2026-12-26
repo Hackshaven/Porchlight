@@ -34,7 +34,7 @@ export interface Answer extends AnswerText {
 export const ANSWER_MAX = { question: 200, topic: 60, body: 8000, tags: 8, tag: 30, words: 40, word: 40, sources: 10, source: 400, note: 1000, file: 400_000, answers: 500 } as const;
 
 /** Addresses under /faq/ and /desk/answers/ that pages use, so no answer can have them. */
-const TAKEN = new Set(['new', 'import', 'export', 'suggest', 'notes', 'all']);
+const TAKEN = new Set(['new', 'import', 'export', 'suggest', 'suggested', 'notes', 'all']);
 export const ANSWER_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -292,6 +292,13 @@ export async function publishedAnswers(db: Database | undefined, pack: Pack): Pr
   return results.map((r) => ({ id: r.id, ...toText(r), checkedOn: r.checked_on, checkOn: r.check_on }));
 }
 
+/** The ids of the published answers, without reading them all. */
+export async function publishedIds(db: Database, pack: Pack): Promise<Set<string>> {
+  const { results } = await db.prepare('SELECT id FROM answers WHERE live_version IS NOT NULL').all<{ id: string }>();
+  if (!results.length && !(await answersMoved(db))) return new Set(packAnswers(pack).answers.map((a) => a.id));
+  return new Set(results.map((r) => r.id));
+}
+
 // ---- Search ----------------------------------------------------------------------------------
 
 // Words that say nothing about what a question is about, on top of the library's.
@@ -311,7 +318,7 @@ export function stem(word: string): string {
   return w.length > 3 && w.endsWith('e') ? w.slice(0, -1) : w;
 }
 
-const plainLetters = (text: string) => text.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/['’]/g, '');
+export const plainLetters = (text: string) => text.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/['’]/g, '');
 const wordsOf = (text: string) => plainLetters(text).match(/[\p{L}\p{N}]+/gu) || [];
 
 /** The words that say what a text is about, without their endings. */
@@ -361,8 +368,8 @@ function oneSlip(a: string, b: string): boolean {
   return x - i === 1 && y - i === 1 && a[i] === b[y] && a[x] === b[i];
 }
 
-/** Finds answers by their question, search words, tags, topic and text. Forgives endings, a word still being typed and one slip. */
-export function searchAnswers(answers: Answer[], text: string, limit = 20): AnswerResults {
+/** Finds answers by their question, search words, tags, topic and text. Forgives endings, a word still being typed and one slip, except in the words of `right`. */
+export function searchAnswers(answers: Answer[], text: string, limit = 20, right: string[] = []): AnswerResults {
   const typed = new Map<string, string>();
   for (const w of wordsOf(text.slice(0, 300))) if (!STOP.has(w) && !MORE_STOP.has(w) && (w.length > 1 || /\d/.test(w))) typed.set(stem(w), w);
   let terms = [...typed.keys()].slice(0, 12);
@@ -393,7 +400,7 @@ export function searchAnswers(answers: Answer[], text: string, limit = 20): Answ
   const known = [...seen].map(([word, s]) => ({ word, stem: s }));
   terms = [...new Set(terms.map((t) => {
     const word = typed.get(t)!;
-    if (t.length < 4 || known.some((k) => k.stem.startsWith(t) || k.word.startsWith(word))) return t;
+    if (t.length < 4 || right.includes(word) || known.some((k) => k.stem.startsWith(t) || k.word.startsWith(word))) return t;
     const near = known.filter((k) => oneSlip(word, k.word) || oneSlip(t, k.stem));
     const best = near.find((k) => k.word[0] === word[0]) ?? near[0];
     if (!best) return t;
