@@ -137,6 +137,11 @@ export interface Community {
    * opens Neighbor cards on the staff desk, and with no word of it on any other page.
    */
   neighborsTrial?: Neighbors;
+  /**
+   * Counts how many people use the site, what they open and how long they stay, and shows it on the staff
+   * desk. Leave it out and nothing is counted. Needs the records database (docs/visits.md).
+   */
+  visits?: Record<string, never>;
   porch?: {
     /** Small line above the home page heading, e.g. "A lakeside neighborhood". Defaults to place. */
     tagline?: string;

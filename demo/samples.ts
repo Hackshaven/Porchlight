@@ -8,6 +8,7 @@ import type { FormDef, Pack } from '../src/types.ts';
 import { dueDate, showDate } from '../src/clocks.ts';
 import { hashToken, timeZoneOf, type EventRow, type Kind, type Status, type Urgency } from '../src/requests.ts';
 import { DEFAULT_MODEL } from '../src/ask.ts';
+import type { Deed } from '../src/visits.ts';
 import { stamp } from '../src/signin.ts';
 import { generalSpot, readAnswers, requestFrom, whoFor, type Typed } from '../src/forms.ts';
 import type { PinKind } from '../src/map-notes.ts';
@@ -303,6 +304,7 @@ export async function loadSamples(db: Database, pack: Pack, staff: string, manag
   newsSamples(add, at, day, staff, Boolean(pack.board));
   if (pack.community.neighbors) neighborSamples(add, at, day, staff);
   if (pack.weather && weather) weatherSamples(add, at, day, staff, weather);
+  if (pack.community.visits) visitSamples(add, day, staff, manager);
   await db.batch(run);
   if (pack.faq) await answerSamples(db, at, day, pack, staff);
 }
@@ -688,6 +690,73 @@ function boardSamples(add: Add, at: (ago: number, minutes?: number) => string, d
   ] as const) {
     add('INSERT INTO agent_reads (day, who, client, tool, about, times, last_at) VALUES (?, ?, ?, ?, ?, ?, ?)', day(ago), who, client, tool, about, times, at(ago, minutes));
   }
+}
+
+/** How many days of made-up visits there are, up to yesterday. Today's are whatever people do in the demo. */
+const VISIT_DAYS = 56;
+/** What visitors open, as shares of a hundred, and how often in a hundred visits they do something. */
+const SAMPLE_OPENED: Array<[string, number]> = [
+  ['home', 27], ['faq', 11], ['faq/can-i-put-up-a-fence-and-how-tall-can-it-be', 4], ['faq/who-shovels-the-snow', 2], ['calendar', 7], ['library', 6], ['library/rules', 5], ['forms', 5], ['forms/exterior-change', 3], ['forms/repair', 4], ['request', 6], ['explorer', 5], ['map', 4], ['me', 4], ['paint', 3], ['ask', 3], ['signin', 2], ['r', 2], ['p/our-story', 2], ['emergency', 1], ['neighbors', 1],
+];
+const SAMPLE_DID: Array<[Deed, number]> = [['search', 14], ['ask', 7], ['request', 4], ['form', 3], ['signin', 3], ['message', 2], ['date', 2], ['neighbor', 1]];
+/** Who came in on the staff side: how likely on a weekday and at a weekend, and how many pages they open. */
+const SAMPLE_STAFF: Array<{ email?: string; who: 'board' | 'manager'; weekday: number; weekend: number; pages: number; opened: string[] }> = [
+  { who: 'board', weekday: 0.5, weekend: 0.3, pages: 9, opened: ['desk', 'desk/requests', 'desk/board/projects', 'desk/board/money', 'desk/news', 'desk/board/minutes', 'home'] },
+  { email: 'priya.shah@example.org', who: 'board', weekday: 0.3, weekend: 0.4, pages: 7, opened: ['desk', 'desk/board/projects', 'desk/board/meetings', 'desk/board/calendar', 'faq'] },
+  { email: 'ellis.grant@example.org', who: 'board', weekday: 0.12, weekend: 0.1, pages: 5, opened: ['desk', 'desk/reviews', 'library/rules'] },
+  { email: 'pat.olsen@example.org', who: 'board', weekday: 0.2, weekend: 0.1, pages: 4, opened: ['desk', 'desk/board/projects'] },
+  { who: 'manager', weekday: 0.55, weekend: 0, pages: 8, opened: ['desk', 'desk/requests', 'faq'] },
+  { email: 'jamie.cole@example.org', who: 'manager', weekday: 0.7, weekend: 0.05, pages: 10, opened: ['desk', 'desk/requests', 'desk/board/reports', 'desk/answers', 'home'] },
+];
+
+function visitSamples(add: Add, day: (ago: number) => string, staff: string, manager: string): void {
+  // Made up, but the same every time, so a picture of the page changes only when the page does.
+  const chance = (ago: number, n: number) => {
+    const x = Math.sin(ago * 12.9898 + n * 78.233) * 43758.5453;
+    return x - Math.floor(x);
+  };
+  const days: unknown[][] = [];
+  const came: unknown[][] = [];
+  const close = (ago: number, who: string, people: number, visits: number, onePage: number, counts: Record<string, number>) => {
+    const lengths = [0, 0, 0, 0];
+    for (let n = 0; n < visits - onePage; n++) lengths[[0.3, 0.68, 0.88, 1].findIndex((most) => chance(ago, 100 + n + who.length) < most)] += 1;
+    const [under1, under5, under15, longer] = lengths;
+    days.push([day(ago), who, people, visits, under1 * 35 + under5 * 150 + under15 * 480 + longer * 1100, onePage, under1, under5, under15, longer, JSON.stringify(counts)]);
+  };
+  for (let ago = VISIT_DAYS; ago > 0; ago--) {
+    const weekend = [0, 6].includes(new Date(`${day(ago)}T00:00:00Z`).getUTCDay());
+    // An announcement goes out now and then, and more people look.
+    const people = Math.round((weekend ? 5 : 8) + 6 * chance(ago, 1) + (ago % 17 === 4 ? 15 : 0));
+    const visits = people + Math.round(people * 0.3 * chance(ago, 2));
+    const counts: Record<string, number> = {};
+    const some = (key: string, n: number) => {
+      if (Math.floor(n) > 0) counts[key] = Math.floor(n);
+    };
+    SAMPLE_OPENED.forEach(([page, share], i) => some(`page:${page}`, (visits * 3 * share) / 100 + chance(ago, 10 + i)));
+    SAMPLE_DID.forEach(([deed, share], i) => some(`did:${deed}`, (visits * share) / 100 + chance(ago, 40 + i)));
+    close(ago, 'visitor', people, visits, Math.round(visits * (0.3 + 0.15 * chance(ago, 3))), counts);
+
+    for (const who of ['board', 'manager'] as const) {
+      const opened: Record<string, number> = {};
+      let here = 0;
+      SAMPLE_STAFF.forEach((p, i) => {
+        const account = ACCOUNTS.find((a) => a.email === p.email);
+        const could = !account || (ago <= account.added && ago >= Math.max(account.seen ?? 1, account.ended ?? 1));
+        if (p.who !== who || !could || (chance(ago, 60 + i) >= (weekend ? p.weekend : p.weekday) && ago !== account?.seen)) return;
+        here += 1;
+        const pages = Math.max(1, Math.round(p.pages * (0.5 + chance(ago, 70 + i))));
+        const saves = Math.floor(pages * 0.45 * chance(ago, 80 + i));
+        for (let n = 0; n < pages; n++) opened[`page:${p.opened[n % p.opened.length]}`] = (opened[`page:${p.opened[n % p.opened.length]}`] ?? 0) + 1;
+        if (saves) opened['did:change'] = (opened['did:change'] ?? 0) + saves;
+        came.push([day(ago), p.email ?? (who === 'board' ? staff : manager), who, pages, saves]);
+      });
+      if (here) close(ago, who, here, here + (chance(ago, 90) > 0.7 ? 1 : 0), 0, opened);
+    }
+  }
+  const from = (names: string[], rows: unknown[][], table: string) =>
+    add(`INSERT INTO ${table} (${names.join(', ')}) SELECT ${names.map((_, i) => `json_extract(value, '$[${i}]')`).join(', ')} FROM json_each(?)`, JSON.stringify(rows));
+  from(['day', 'who', 'people', 'visits', 'seconds', 'one_page', 'under_1', 'under_5', 'under_15', 'longer', 'counts'], days, 'visit_days');
+  from(['day', 'email', 'who', 'pages', 'changes'], came, 'staff_days');
 }
 
 /** The made-up weather up to yesterday, and what was billed for two of the snow days. */

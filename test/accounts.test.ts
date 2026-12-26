@@ -155,7 +155,7 @@ test('every page of the desk has the staff menu, with only what the role opens',
     'Requests', 'Reviews', 'People',
     'Projects', 'Calendar', 'Decisions', 'Minutes', 'Records', 'Your inbox',
     'Budget and reserves', 'Reports', 'Contracts',
-    'News', 'Questions', 'Forms',
+    'News', 'Questions', 'Forms', 'Visits',
     'Map', 'Cards to check', 'Climate',
     'Accounts', 'AI agents', 'Feedback',
   ];

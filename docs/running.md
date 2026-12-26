@@ -90,7 +90,7 @@ With photos and PDFs on, add `--files ../backups/files --bucket <the bucket's na
 
 **The copy names people and says what they asked for.** Keep it somewhere private that the board controls, encrypted if you can, and delete old ones when your records policy says to. The starter's `.gitignore` keeps `backups/` out of git.
 
-It leaves out what comes back by itself: the documents, which a deploy loads from the settings repository, the weather, and who is signed in.
+It leaves out what comes back by itself: the documents, which a deploy loads from the settings repository, the weather, and who is signed in. If the site [counts visits](visits.md), the copy has every day that is over, and not today's.
 
 ### Undoing a mistake from the last few days
 

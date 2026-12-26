@@ -10,7 +10,7 @@ import { playRecording } from './recordings.ts';
 import { customPage, explorer, hasForms, notFound, paint, porch, withStaffMenu } from './render.ts';
 import { isAccountsPath, staffAccountRoutes } from './account-routes.ts';
 import { accountFor, accountsToTell, everyone, inboxOwners, keptFromManager, reportCheckers, roleOf } from './accounts.ts';
-import { canKeepToBoard, deskUser, listedUser, type AccessSettings } from './access.ts';
+import { ACCESS_HEADER, canKeepToBoard, deskUser, listedUser, type AccessSettings } from './access.ts';
 import { areaOf, atPath, deskPart, mayOpenDesk, openLinks, opens, seesAll, sharedOnly, type DeskUser } from './roles.ts';
 import { signInList } from './signin-list.ts';
 import { FEED_PATH, feedFor } from './feeds.ts';
@@ -113,6 +113,9 @@ import { agentAddress, agentDoor, isAgentHost } from './agents.ts';
 import { LOOK_PATH, lookCookie, lookSwitch, packFor, pageBefore } from './look.ts';
 import { guided, onTour, seenCookie, WELCOME_PATH } from './help.ts';
 import { deskTour, homeTour, siteTour, type DeskFacts } from './help-words.ts';
+import { VISITS } from './pages-visits.ts';
+import { visitRoutes } from './visit-routes.ts';
+import { countVisit, seen } from './visits.ts';
 import { deskHelpPage, helpPage } from './pages-help.ts';
 import { peopleList, personPage } from './pages-people.ts';
 import { PRIVACY_PATH, privacyPage, type PrivacyFacts } from './privacy.ts';
@@ -1028,6 +1031,7 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
   if (cards) return deskNeighborRoutes(request, url, path, env.DB, cards, user, neighborHttp(cards), { mail: mailToNeighbors(env, env.DB, cards, url.origin), later, testers: () => testers(pack, accessSettings(env, pack), env.DB!) });
   if (path === '/desk/news' || path.startsWith('/desk/news/')) return deskNewsRoutes(request, url, path, env.DB, pack, user, newsHttp(pack, env), () => outsideNow(env, pack, new Date()));
   if (pack.reviews && isReviewPath(path)) return reviewRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), { ai: env.AI, model: env.AI_MODEL, notices, later, log });
+  if (pack.community.visits && path === VISITS && !isPost) return visitRoutes(url, env.DB, pack, user, () => everyone(accessSettings(env, pack), env.DB!), (body) => privateHtml(body));
   if (isAccountsPath(path)) return staffAccountRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), accessSettings(env, pack), signInList(env, log));
   if (path === '/desk' && !isPost) {
     // The list of requests was here once, and people have links to its closed ones.
@@ -1189,7 +1193,16 @@ const onThisComputer = (hostname: string) => /^(?:localhost|[\d.]+|\[.+\])$/.tes
  */
 export async function handle(request: Request, env: Env = {}, pack: Pack = builtPack, waitUntil?: (work: Promise<unknown>) => void, demoStaff?: DeskUser): Promise<Response> {
   const looked = packFor(request, pack);
-  const res = await withPublicHelp(request, await respond(request, env, looked, waitUntil, demoStaff), looked, env);
+  const door: Door = {};
+  const res = await withPublicHelp(request, await respond(request, env, looked, door, waitUntil, demoStaff), looked, env);
+  const visit = pack.community.visits && env.DB ? seen(pack, request, res) : null;
+  if (visit) {
+    // A page never waits for this, and never fails because of it.
+    const count = async () => countVisit(env.DB!, pack, visit, door.staff ?? (await staffElsewhere(request, env, pack)));
+    const counted = count().catch((err) => log({ event: 'visits', step: 'failed', reason: err instanceof Error ? err.name : 'unknown' }));
+    if (waitUntil) waitUntil(counted);
+    else await counted;
+  }
   const page = res.headers.get('content-type')?.startsWith('text/html');
   // A page kept from before someone chose light or dark is no longer the right one, and the Back button
   // shows a kept page without asking, whatever `vary` says.
@@ -1202,6 +1215,25 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
   return res;
 }
 
+/** Who came in by the staff door, for counting visits. */
+interface Door {
+  staff?: DeskUser;
+}
+
+/**
+ * Someone signed in to the desk who is on another page of the site, or null. Cloudflare passes on who they
+ * are only where it checks, and their browser sends the same signed note everywhere. This decides who a
+ * visit is counted under and nothing else: the desk goes by what Cloudflare itself passes on.
+ */
+async function staffElsewhere(request: Request, env: Env, pack: Pack): Promise<DeskUser | null> {
+  const note = request.headers.get(ACCESS_HEADER) || /(?:^|;)\s*CF_Authorization=([\w.-]+)/.exec(request.headers.get('cookie') || '')?.[1];
+  if (!note) return null;
+  const settings = accessSettings(env, pack);
+  // Looked up without noting that they were on the desk, because they weren't.
+  const roleOf = async (email: string) => (await everyone(settings, env.DB!)).find((u) => u.who === email)?.access ?? null;
+  return deskUser(new Request(request.url, { headers: { [ACCESS_HEADER]: note } }), { ...settings, roleOf });
+}
+
 /** The tours outside the staff desk: one for anyone, and one for someone on their own page. */
 function withPublicHelp(request: Request, res: Response, pack: Pack, env: Env): Promise<Response> | Response {
   const { pathname } = new URL(request.url);
@@ -1212,7 +1244,7 @@ function withPublicHelp(request: Request, res: Response, pack: Pack, env: Env): 
   return guided(request, res, pack, tour, tours[tour], tour === 'home' ? '/me' : '/');
 }
 
-async function respond(request: Request, env: Env, pack: Pack, waitUntil?: (work: Promise<unknown>) => void, demoStaff?: DeskUser): Promise<Response> {
+async function respond(request: Request, env: Env, pack: Pack, door: Door, waitUntil?: (work: Promise<unknown>) => void, demoStaff?: DeskUser): Promise<Response> {
   const asked = new URL(request.url);
   // The agents' own hostname never moves with the site, even if it's on the list of old ones.
   const move = isAgentHost(env, asked.hostname) ? null : moved(env, asked);
@@ -1409,6 +1441,7 @@ async function respond(request: Request, env: Env, pack: Pack, waitUntil?: (work
       log({ event: 'desk', step: 'refused', reason: 'not-staff', part: deskPart(path) });
       return privateHtml(staffOnly(pack), 403);
     }
+    door.staff = user;
     return asStaff(request, await deskRoutes(request, url, path, env, pack, user, notices, later), pack, user, path, env);
   }
 

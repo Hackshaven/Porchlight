@@ -54,6 +54,9 @@ test('the page says only what this site has turned on', () => {
   assert.match(aboutThisSite(built, ALL), /if you like light or dark/);
   assert.doesNotMatch(aboutThisSite(packWith({}, (p) => { delete p.theme.dark; }), ALL), /light or dark/);
   assert.doesNotMatch(aboutThisSite(packWith({}, (p) => { delete p.community.neighbors; }), ALL), /neighbor card/);
+  assert.match(all, /## How we count visits/);
+  assert.doesNotMatch(without('requests'), /count visits/, 'there is nowhere to count them');
+  assert.doesNotMatch(aboutThisSite(packWith({}, (p) => { delete p.community.visits; }), ALL), /count/);
   assert.doesNotMatch(all, /Google/);
   const google = packWith({}, (p) => { delete p.fonts; p.theme.fonts.googleFontsCss = 'https://fonts.googleapis.com/css2?family=Lato'; });
   assert.match(aboutThisSite(google, ALL), /So can Google/);
@@ -62,7 +65,7 @@ test('the page says only what this site has turned on', () => {
 test('every way the page can read is plain', () => {
   const lines = new Set<string>();
   // Each mix of what a site can have on, with a manager and with none.
-  for (const pack of [built, packWith({}), packWith({}, (p) => { p.community.contacts = { emergency: '911' }; delete p.reviews; delete p.community.neighbors; })]) {
+  for (const pack of [built, packWith({}), packWith({}, (p) => { p.community.contacts = { emergency: '911' }; delete p.reviews; delete p.community.neighbors; delete p.community.visits; })]) {
     for (let mix = 0; mix < 2 ** EVERY.length; mix++) {
       const text = aboutThisSite(pack, Object.fromEntries(EVERY.map((k, i) => [k, Boolean(mix & (2 ** i))])));
       assert.doesNotMatch(text, /undefined|false|null|\n\n\n| {2}|^- *$|## [^\n]*\n\n(##|$)/m, text);
