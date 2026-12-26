@@ -25,6 +25,7 @@ What each version of Porchlight changes, newest first, and whether there is anyt
 - **The log says when the desk turns someone away**, with the part of the desk and the reason, and never who it was ([docs/security.md](docs/security.md#what-the-log-says)).
 - **A security guide**: [docs/security.md](docs/security.md) has the settings to turn on, the limits on signing in, how soon to fix a weak package, and what to do if records may have gotten out.
 - **For people who work on the code**: [CONTRIBUTING.md](CONTRIBUTING.md), and a type check on every change (`npm run types`). The check for a community's private details reads merges, file names and binary files too. The steps GitHub runs are pinned to exact versions, in the starter folder as well.
+- **Backups work on Windows**: `npm run backup` stopped with an error there, and Git could change the line endings of the scripts so they didn't start. A new settings folder keeps them right. For one you already have, copy [starter/.gitattributes](starter/.gitattributes) into it.
 - The arrow on lines that fold open is drawn right again on the reports, packet, minutes and review pages, where an older plus sign sat on top of it.
 
 Migration 0028 changes the roles and adds no table. Migration 0029 adds two columns to `announcements` and to `public_dates`. Migration 0030 adds two columns to `requests`. Migration 0031 adds four columns to `board_questions` and one to `board_question_files`.

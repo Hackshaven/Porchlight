@@ -10,7 +10,7 @@ This guide takes a community from nothing to a working site: first on your own c
 
 ## 1. See it on your own computer
 
-You need [git](https://git-scm.com/downloads) and [Node](https://nodejs.org/) 22.18 or newer.
+You need [git](https://git-scm.com/downloads) and [Node](https://nodejs.org/) 22.18 or newer. On Windows, type the commands in **Git Bash**, which comes with git, and not in PowerShell.
 
 ```sh
 git clone https://github.com/hackshaven/porchlight.git

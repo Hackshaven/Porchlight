@@ -154,8 +154,10 @@ async function main(args: string[]): Promise<void> {
   if (existsSync(out)) throw new Error(`${out} is already there. Name a new file, so an older copy isn't lost.`);
 
   const run = promisify(execFile);
+  // Its own file, run by this Node: Windows can't start the one in node_modules/.bin from here.
+  const program = join(root, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
   const wrangler = async (...rest: string[]) =>
-    (await run(join(root, 'node_modules', '.bin', 'wrangler'), [...rest, where, '--config', config], { maxBuffer: 512 * 1024 * 1024 }).catch((err: Error & { stdout?: string; stderr?: string }) => {
+    (await run(process.execPath, [program, ...rest, where, '--config', config], { maxBuffer: 512 * 1024 * 1024 }).catch((err: Error & { stdout?: string; stderr?: string }) => {
       throw new Error(`wrangler couldn't do it:\n${[err.stderr, err.stdout].filter(Boolean).join('\n').slice(0, 2_000) || err.message}`);
     })).stdout;
   const query: Query = async (statements) => {
