@@ -6,7 +6,7 @@
 //     --have    what the database holds now, as `wrangler d1 execute --json` prints it for the
 //               query in HAVE below (--have-query prints it). With it, corrections are written too,
 //               and deeds the county took back are marked.
-//     --try     only read the county's table and say how much is there. It writes nothing.
+//     --try     only read the county's table and say how much is there. It writes nothing, even with --out.
 //
 // It asks for the account number, the day, the price, the kind of deed and the deed's number, and
 // for nobody's name. What it prints has counts only, since a log may be read by more people than the page.
@@ -112,11 +112,11 @@ export function changes(deeds: Deed[], have: Kept[], at: string): { sql: string;
     } else if (old.gone_at || !same(old, d)) {
       changed++;
       // Someone looked at it as it was, so it's worth another look.
-      sql.push(`UPDATE property_sales SET day = ${quote(d.day)}, deed = ${quote(d.deed)}, price_cents = ${quote(d.price_cents)}, gone_at = NULL${same(old, d) ? '' : ', checked_on = NULL, checked_by = NULL'} WHERE account = ${quote(d.account)} AND paper = ${quote(d.paper)};`);
+      sql.push(`UPDATE property_sales SET day = ${quote(d.day)}, deed = ${quote(d.deed)}, price_cents = ${quote(d.price_cents)}, gone_at = NULL${same(old, d) ? '' : ', checked_on = NULL, checked_by = NULL'}, revision = revision + 1 WHERE account = ${quote(d.account)} AND paper = ${quote(d.paper)};`);
     }
   }
   const gone = [...kept.values()].filter((k) => !k.gone_at);
-  for (const g of gone) sql.push(`UPDATE property_sales SET gone_at = ${quote(at)} WHERE account = ${quote(g.account)} AND paper = ${quote(g.paper)};`);
+  for (const g of gone) sql.push(`UPDATE property_sales SET gone_at = ${quote(at)}, revision = revision + 1 WHERE account = ${quote(g.account)} AND paper = ${quote(g.paper)};`);
   sql.push(`INSERT INTO property_reads (id, at) VALUES ('sales', ${quote(at)}) ON CONFLICT (id) DO UPDATE SET at = excluded.at;`);
   return { sql: `${sql.join('\n')}\n`, added, changed, gone: gone.length };
 }
@@ -136,7 +136,8 @@ async function main(args: string[]): Promise<void> {
   const problems = propertyProblems(property);
   if (problems.length) throw new Error(problems.join('\n'));
   const out = value('--out');
-  if (!out && !args.includes('--try')) throw new Error('Say where to write the changes, with --out sales.sql, or use --try.');
+  const trying = args.includes('--try');
+  if (!out && !trying) throw new Error('Say where to write the changes, with --out sales.sql, or use --try.');
 
   const accounts = Object.values(property.accounts);
   const rows: Row[] = [];
@@ -148,7 +149,7 @@ async function main(args: string[]): Promise<void> {
   const deeds = deedsIn(rows, property.sales);
   console.log(`Read ${rows.length} deeds for ${accounts.length - missing} of ${accounts.length} homes. ${deeds.length} are from ${property.sales.from} or later, ${deeds.filter((d) => d.price_cents).length} of them with a price.`);
   if (missing) console.log(`${missing} account number(s) aren't in the table at all. Check them.`);
-  if (!out) return;
+  if (trying || !out) return;
   const have = value('--have');
   const plan = changes(deeds, have ? readHave(have) : [], `${new Date().toISOString().slice(0, 19)}Z`);
   writeFileSync(out, plan.sql);

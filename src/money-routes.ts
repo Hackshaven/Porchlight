@@ -132,10 +132,13 @@ export async function moneyRoutes(form: FormData | null, url: URL, path: string,
     if (!sale) return http.notFound();
     if (!form) return http.page(salePage(pack, ctx, sale));
     const step = String(field('form-action') || '');
-    if (step === 'check') await checkSale(db, sale.id, { noFee: field('no-fee') === 'yes', note: String(field('note') || '') }, ctx.today, ctx.staff);
-    else if (step === 'undo') await uncheckSale(db, sale.id);
-    else return http.refused(400, 'That form could not be read.');
-    return http.redirect(`${SALES}?saved=1`);
+    if (step !== 'check' && step !== 'undo') return http.refused(400, 'That form could not be read.');
+    const typed = step === 'check' ? { noFee: field('no-fee') === 'yes', note: String(field('note') || '') } : undefined;
+    const seen = Number(field('form-seen'));
+    if (typed ? await checkSale(db, sale.id, seen, typed, ctx.today, ctx.staff) : await uncheckSale(db, sale.id, seen)) return http.redirect(`${SALES}?saved=1`);
+    // Someone else changed it, or the county did.
+    const fresh = (await listSales(db, pack)).find((s) => s.id === sale.id);
+    return fresh ? http.page(salePage(pack, ctx, fresh, [STALE_EDIT], typed), 409) : http.notFound();
   }
 
   // Reserves.

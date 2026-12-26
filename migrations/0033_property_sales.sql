@@ -14,6 +14,7 @@ CREATE TABLE property_sales (
   checked_by TEXT,
   no_fee INTEGER NOT NULL DEFAULT 0,  -- 1 when no fee was due on it
   note TEXT NOT NULL DEFAULT '',
+  revision INTEGER NOT NULL DEFAULT 1, -- goes up with every change, the county's included, so an old form can't write over a newer one
   UNIQUE (account, paper)
 );
 

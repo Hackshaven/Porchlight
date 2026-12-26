@@ -545,7 +545,7 @@ export function safetyProblems(pack: Pack): string[] {
 const ACCOUNT = /^[A-Za-z0-9][A-Za-z0-9-]{0,29}$/;
 const COLUMN = /^[A-Za-z_][A-Za-z0-9_.]{0,63}$/;
 /** Columns about people. The app never asks the county who owns or sold a home. */
-const ABOUT_PEOPLE = /owner|grant|buyer|seller|mail|phone/i;
+const ABOUT_PEOPLE = /name|owner|grant|buyer|seller|taxpayer|mail|phone/i;
 
 /** Checks property.json. `homes` are the addresses on the map, when the pack has one. */
 export function propertyProblems(property: PropertyPack, homes?: string[]): string[] {
@@ -562,7 +562,7 @@ export function propertyProblems(property: PropertyPack, homes?: string[]): stri
   if (!accounts.length) errors.push('property.accounts must list the county\'s account number for each home, by its address');
   const seen = new Map<string, string>();
   for (const [home, account] of accounts) {
-    if (!ACCOUNT.test(String(account))) errors.push(`property.accounts: "${home}" needs an account number of letters, digits and dashes`);
+    if (typeof account !== 'string' || !ACCOUNT.test(account)) errors.push(`property.accounts: "${home}" needs an account number of letters, digits and dashes, in quotes`);
     else if (seen.has(account)) errors.push(`property.accounts: "${home}" and "${seen.get(account)}" have the same account number`);
     seen.set(account, home);
     if (homes && !homes.includes(home)) errors.push(`property.accounts: "${home}" isn't an address on the map`);

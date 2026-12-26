@@ -29,13 +29,14 @@ export interface Sale {
   note: string;
   checked_on: string | null;
   checked_by: string | null;
+  revision: number;
 }
 
 /** The recorded deeds of the pack's homes, the newest first. */
 export async function listSales(db: Database, pack: Pack): Promise<Sale[]> {
   if (!pack.property?.sales) return [];
   const homes = new Map(Object.entries(pack.property.accounts).map(([home, account]) => [account, home]));
-  const rows = await db.prepare('SELECT id, account, day, paper, deed, price_cents, no_fee, note, checked_on, checked_by FROM property_sales WHERE gone_at IS NULL ORDER BY day DESC, id DESC').all<Omit<Sale, 'home'>>();
+  const rows = await db.prepare('SELECT id, account, day, paper, deed, price_cents, no_fee, note, checked_on, checked_by, revision FROM property_sales WHERE gone_at IS NULL ORDER BY day DESC, id DESC').all<Omit<Sale, 'home'>>();
   return rows.results.flatMap((r) => (homes.has(r.account) ? [{ ...r, home: homes.get(r.account)! }] : []));
 }
 
@@ -43,13 +44,20 @@ export const salesRead = async (db: Database): Promise<string | null> => (await 
 
 export const NOTE_MAX = 300;
 
-/** Marks a deed as looked at, with what staff found out. */
-export async function checkSale(db: Database, id: number, { noFee, note }: { noFee: boolean; note: string }, day: string, actor: string): Promise<void> {
-  await db.prepare('UPDATE property_sales SET checked_on = ?, checked_by = ?, no_fee = ?, note = ? WHERE id = ?').bind(day, actor, noFee ? 1 : 0, note.trim().slice(0, NOTE_MAX), id).run();
+export interface SaleCheck {
+  noFee: boolean;
+  note: string;
 }
 
-export async function uncheckSale(db: Database, id: number): Promise<void> {
-  await db.prepare('UPDATE property_sales SET checked_on = NULL, checked_by = NULL WHERE id = ?').bind(id).run();
+/** Marks a deed as looked at, with what staff found out. False when it changed since `revision`, and then nothing is saved. */
+export async function checkSale(db: Database, id: number, revision: number, { noFee, note }: SaleCheck, day: string, actor: string): Promise<boolean> {
+  const saved = await db.prepare('UPDATE property_sales SET checked_on = ?, checked_by = ?, no_fee = ?, note = ?, revision = revision + 1 WHERE id = ? AND revision = ? RETURNING id').bind(day, actor, noFee ? 1 : 0, note.trim().slice(0, NOTE_MAX), id, revision).first();
+  return Boolean(saved);
+}
+
+/** Puts it back on the list to look at. False when it changed since `revision`. */
+export async function uncheckSale(db: Database, id: number, revision: number): Promise<boolean> {
+  return Boolean(await db.prepare('UPDATE property_sales SET checked_on = NULL, checked_by = NULL, revision = revision + 1 WHERE id = ? AND revision = ? RETURNING id').bind(id, revision).first());
 }
 
 /** A deed older than this isn't news. It stays on the page, and nobody is asked to look at it. */
@@ -85,7 +93,7 @@ export interface FeeYear {
   year: string;
   /** The year's last report. */
   report: FinancialReport;
-  /** Sales of the year whose fee should be in it by now, and what they come to. */
+  /** Sales whose fee should be in it by now, and what they come to. One from the end of the year before can be here. */
   sales: Sale[];
   due: number;
   /** What the fee's lines hold for the year. They may hold other money too. */
@@ -96,18 +104,32 @@ export interface FeeYear {
 
 const coded = (code: string) => (l: { code: string; name: string }) => (l.code || l.name).toLowerCase() === code.toLowerCase();
 
-/** Each year's fees beside the lines they land on, the latest year first. */
+/**
+ * Each year's fees beside the lines they land on, the latest year first. A fee from the last weeks of a
+ * year can land in either year. It counts in the new one, unless the old one's lines had enough for it.
+ */
 export function feeYears(sales: Sale[], fee: SaleFee, reports: FinancialReport[], from: string): FeeYear[] {
   const last = new Map(reports.map((r) => [r.period.slice(0, 4), r]));
-  return [...last]
-    .filter(([year]) => year >= from.slice(0, 4))
-    .map(([year, report]) => {
-      const settled = dueDate(report.as_of, -SETTLE_DAYS, 'calendar');
-      const own = sales.filter((s) => s.day.startsWith(year) && s.day <= report.as_of && feeOn(s, fee));
-      const sure = own.filter((s) => s.day <= settled);
-      return { year, report, sales: sure, due: feesOn(sure, fee), booked: report.data.budget.filter((l) => fee.lines.some((c) => coded(c)(l))).reduce((sum, l) => sum + l.year[0], 0), later: feesOn(own, fee) - feesOn(sure, fee) };
-    })
-    .sort((a, b) => b.year.localeCompare(a.year));
+  const out: FeeYear[] = [];
+  let carried: { to: string; sales: Sale[] } = { to: '', sales: [] };
+  for (const [year, report] of [...last].filter(([y]) => y >= from.slice(0, 4)).sort(([a], [b]) => a.localeCompare(b))) {
+    const settled = dueDate(report.as_of, -SETTLE_DAYS, 'calendar');
+    const own = sales.filter((s) => s.day.startsWith(year) && s.day <= report.as_of && feeOn(s, fee));
+    const all = carried.to === year ? [...own, ...carried.sales] : own;
+    const sure = all.filter((s) => s.day <= settled);
+    const late = all.filter((s) => s.day > settled);
+    const due = feesOn(sure, fee);
+    const booked = report.data.budget.filter((l) => fee.lines.some((c) => coded(c)(l))).reduce((sum, l) => sum + l.year[0], 0);
+    out.unshift({ year, report, sales: sure, due, booked, later: feesOn(late, fee) });
+    // Only a December report has the whole year in it. After any other one, the fee may have come in a month nobody read.
+    carried = { to: String(Number(year) + 1), sales: [] };
+    let spare = booked - due;
+    for (const s of report.period.endsWith('-12') ? late.reverse() : []) {
+      if (feeOn(s, fee) <= spare) spare -= feeOn(s, fee);
+      else carried.sales.unshift(s);
+    }
+  }
+  return out;
 }
 
 export interface FundCheck {
@@ -118,6 +140,8 @@ export interface FundCheck {
   after: number;
   sales: Sale[];
   due: number;
+  /** The fees on every sale so far, whichever report the comparison starts from. */
+  ever: number;
 }
 
 /** What the fee's own account did since the first report of last year, and the fees it should have had. */
@@ -130,8 +154,9 @@ export function fundCheck(sales: Sale[], fee: SaleFee, reports: FinancialReport[
   const now = balance(last);
   if (!first || !now || first === last) return null;
   const settled = dueDate(last.as_of, -SETTLE_DAYS, 'calendar');
-  const between = sales.filter((s) => s.day > first.as_of && s.day <= settled && feeOn(s, fee));
-  return { name: now.name, first, last, before: balance(first)!.cents, after: now.cents, sales: between, due: feesOn(between, fee) };
+  const sure = sales.filter((s) => s.day <= settled && feeOn(s, fee));
+  const between = sure.filter((s) => s.day > first.as_of);
+  return { name: now.name, first, last, before: balance(first)!.cents, after: now.cents, sales: between, due: feesOn(between, fee), ever: feesOn(sure, fee) };
 }
 
 /** The sales in words, newest first in the list and by month in the sentence. */
@@ -146,15 +171,15 @@ export function saleFindings(pack: Pack, sales: Sale[], reports: FinancialReport
   const fee = settings?.fee;
   if (!fee) return [];
   const out: Finding[] = [];
-  const [latest] = feeYears(sales, fee, reports, settings.from);
-  if (latest && latest.booked < latest.due) {
-    const short = money(latest.due - latest.booked);
+  // Every year, not only the latest: a new year's first report doesn't settle what the last one was missing.
+  for (const y of feeYears(sales, fee, reports, settings.from)) {
+    if (y.booked >= y.due) continue;
     out.push({
-      key: `sale-fees:${latest.year}:${latest.due}`,
+      key: `sale-fees:${y.year}:${y.due}`,
       level: 'ask',
-      title: `${fee.name}: ${short} from this year's sales isn't in the report`,
-      text: `By the county's record, ${homesSold(latest.sales)} should have brought ${money(latest.due)}. ${listWords(fee.lines.map((l) => `Line ${l}`))} ${fee.lines.length === 1 ? 'has' : 'have'} ${money(latest.booked)} through ${dayLabel(latest.report.as_of)}. Some sales owe no fee, so check that first.`,
-      question: `${fee.name}: ${homesSold(latest.sales)} should have brought ${money(latest.due)}, and the ${monthLabel(latest.report.period)} report shows ${money(latest.booked)}. Was the fee collected at each closing, and where was it recorded?`,
+      title: `${fee.name}: ${money(y.due - y.booked)} from sales isn't in the ${y.year} reports`,
+      text: `By the county's record, ${homesSold(y.sales)} should have brought ${money(y.due)}. ${listWords(fee.lines.map((l) => `Line ${l}`))} ${fee.lines.length === 1 ? 'has' : 'have'} ${money(y.booked)} for ${y.year}, through ${dayLabel(y.report.as_of)}. Some sales owe no fee, so check that first.`,
+      question: `${fee.name}: ${homesSold(y.sales)} should have brought ${money(y.due)}, and the ${monthLabel(y.report.period)} report shows ${money(y.booked)} for the year. Was the fee collected at each closing, and where was it recorded?`,
     });
   }
   const fund = fundCheck(sales, fee, reports, settings.from);
@@ -162,7 +187,8 @@ export function saleFindings(pack: Pack, sales: Sale[], reports: FinancialReport
     const by = fund.after - fund.before;
     const moved = by ? `${by > 0 ? 'grew' : 'fell'} by ${money(Math.abs(by))}` : "didn't change";
     out.push({
-      key: `sale-fund:${fee.fund}:${fund.sales[0].day}`,
+      // A corrected price is a new question. Another month's report, or a later first one, is the same one.
+      key: `sale-fund:${fee.fund}:${fund.sales[0].day}:${fund.ever}`,
       level: 'ask',
       title: `${fund.name} doesn't show ${money(fund.due)} in fees from sales`,
       text: `The account ${moved} from ${dayLabel(fund.first.as_of)} to ${dayLabel(fund.last.as_of)}, and ${homesSold(fund.sales)} should have brought ${money(fund.due)}. Money spent from it in that time would explain some of it.`,

@@ -37,7 +37,7 @@ Neither copies a home's value, and neither shows anything on the residents' map.
 - `accounts`: the county's account number for each home. With a [map](map.md), each address must be written as it is there, and the build names one that isn't.
 - `sales`: turns on the page of recorded sales. It shows with the [money pages](money.md), so `board.json` needs `reports`. Leave it out for links alone.
   - `source`: the county's public table of deeds. Many counties publish theirs with ArcGIS, and this is the address of the one layer or table, ending in its number. Open it in a browser to see its columns.
-  - `fields`: what the table calls the account number, the day, the price, the deed's own number (`paper`) and, if it has one, the kind of deed. These are the only columns asked for. The build refuses one that looks like it holds a person's name.
+  - `fields`: what the table calls the account number, the day, the price, the deed's own number (`paper`) and, if it has one, the kind of deed. These are the only columns asked for. The build refuses a column with "name", "owner", "grantee" or the like in it, since it may hold a person's name.
   - `from`: deeds from before this day are left out. The start of last year is a good first one.
   - `deeds`: what the county's codes for kinds of deed mean. A code that isn't here shows as it is.
   - `fee`: what an owner pays the association at a sale, if there is something. `percent` is a share of the price, `lines` are the budget lines it lands on in the manager's report, `fund` is the bank account it belongs in when the rules keep it apart, and `source` is where the rules say so.
@@ -50,12 +50,12 @@ Before you use a county's table, read what the county says about using its data.
 
 **To look at** has each deed from the last six months that nobody has looked at. A new deed is a reason to ask a few things: is there a new owner, does the last one still sign in here, did the fee come in, and has anyone said welcome? Many deeds have no price. Those are often a move into a trust or within a family, and the same people may still live there. Whoever looks writes down what they found, without names, and presses **I looked at it**. Until then the desk's front page has a card about it.
 
-**Did the fees come in?** sets the fees on each year's sales beside the lines they land on in that year's latest [report](reports.md). A sale counts once it's 45 days older than the report, because the books take a while. When a `fund` is named, the page also says what that account held at the start of last year, or in the first report since, and what it holds now. Two things become a suggested question for the manager, and neither names a home:
+**Did the fees come in?** sets the fees on each year's sales beside the lines they land on in that year's latest [report](reports.md). A sale counts once it's 45 days older than the report, because the books take a while. One from the last weeks of a year counts in the next year, unless that year's lines already had enough for it. When a `fund` is named, the page also says what that account held at the start of last year, or in the first report since, and what it holds now. Two things become a suggested question for the manager, and neither names a home:
 
-- the lines hold less than the fees that were due, or
+- a year's lines hold less than the fees that were due, or
 - the account grew by less than the fees it should have had.
 
-Both have ordinary explanations. Some sales owe no fee: tick **No fee was due on this one**, and it stops counting. The account may have been spent from. And the lines may hold other money, so a year with nothing missing isn't proof that every fee came in. This part is the board's own check on the books, so it shows only to someone whose role opens contracts, as the suggested questions do.
+Both have ordinary explanations. Some sales owe no fee: tick **No fee was due on this one**, and it stops counting. The account may have been spent from. And the lines may hold other money, so a year with nothing missing isn't proof that every fee came in. This part is the board's own check on the books, so it shows only to someone whose role opens contracts, as the suggested questions do. A question about it is suggested only to someone who can open money too.
 
 **All of them** lists every deed since `from`.
 
@@ -78,7 +78,7 @@ npx wrangler d1 execute DB --remote --yes --file sales.sql
 
 `PACK_DIR` says which pack to read. `node scripts/sales.ts --try` reads the table and says how much is there without writing anything, which is a good first step. Some counties turn away requests from data centers, so try it from GitHub Actions too before you count on it.
 
-- When the county corrects a deed, the page follows, and asks for another look. A deed the county takes back leaves the page.
+- When the county corrects a deed, the page follows, and asks for another look. Someone who had the old one open can't save over it: they see the new one first. A deed the county takes back leaves the page.
 - When the table can't be read, or has nothing about any of the homes, the run fails and nothing changes.
 - The log has counts and no addresses or prices.
 - If nothing has been read for more than 45 days, the page says so.

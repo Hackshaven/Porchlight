@@ -107,8 +107,11 @@ async function reportPage(db: Database, pack: Pack, ctx: BoardContext, reports: 
 
 const CHOOSE_AGAIN = 'Choose the files again too. Browsers let go of them when a form comes back with a problem.';
 
+/** The recorded sales, for the check on their fees. Someone who can't open the money pages gets no question from them either. */
+const salesFor = async (db: Database, pack: Pack, ctx: BoardContext) => (has(ctx, 'money') ? listSales(db, pack) : []);
+
 async function questionsHome(db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, notice = '', problem?: AnswerProblem, status = 200): Promise<Response> {
-  const found = allFindings(reportFindings(pack, await listReports(db), ctx.today, await listSales(db, pack)));
+  const found = allFindings(reportFindings(pack, await listReports(db), ctx.today, await salesFor(db, pack, ctx)));
   const questions = await listQuestions(db);
   const files = await questionFiles(db, questions.map((q) => q.id));
   return http.page(questionsPage(pack, ctx, await suggestedQuestions(db, found), questions, { files, uploads: Boolean(http.files), notice, problem }), status);
@@ -179,7 +182,7 @@ async function questionsRoute(form: FormData | null, url: URL, db: Database, pac
   switch (field(form, 'form-action')) {
     case 'decide': {
       // Only questions the checks raise now can be decided, so a made-up key is ignored.
-      const now0 = await suggestedQuestions(db, allFindings(reportFindings(pack, await listReports(db), ctx.today, await listSales(db, pack))));
+      const now0 = await suggestedQuestions(db, allFindings(reportFindings(pack, await listReports(db), ctx.today, await salesFor(db, pack, ctx))));
       const chosen = now0.flatMap((f) => {
         const i = [...Array(100).keys()].find((n) => field(form, `key-${n}`) === f.key);
         return i === undefined ? [] : [{ key: f.key, text: field(form, `text-${i}`).trim() || f.question!, keep: form.has(`keep-${i}`) }];
@@ -311,7 +314,7 @@ export async function reportRoutes(form: FormData | null, url: URL, path: string
   if (form) return http.refused(405, 'Nothing to send here.');
   const reports = await listReports(db);
   if (path === `${REPORTS}/money`) return http.page(moneyPage(pack, ctx, reports));
-  const found = reportFindings(pack, reports, ctx.today, await listSales(db, pack));
+  const found = reportFindings(pack, reports, ctx.today, await salesFor(db, pack, ctx));
   const counts = !has(ctx, 'contracts') ? { suggested: 0, kept: 0 } : { suggested: (await suggestedQuestions(db, allFindings(found))).length, kept: (await listQuestions(db)).filter((q) => q.status === 'kept').length };
   return http.page(reportsHome(pack, ctx, reports, found, counts, url.searchParams.has('removed') ? 'Taken off the list.' : ''));
 }
