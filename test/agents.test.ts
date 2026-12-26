@@ -12,7 +12,8 @@ import { addPacket, savePacket } from '../src/packets.ts';
 import { addItem as addToInbox } from '../src/intake.ts';
 import { sortPages, splitPages } from '../src/report-text.ts';
 import { addReport, listReports } from '../src/reports.ts';
-import { LEFT_OUT } from '../src/agent-context.ts';
+import { clearedOfContacts, LEFT_OUT } from '../src/agent-context.ts';
+import { MONEY_TOOLS } from '../src/agent-money.ts';
 import { AGENT_PARTS, openParts, PART_IDS, setPart, type AgentPart } from '../src/agent-parts.ts';
 import { AGENT_TOOLS } from '../src/agent-tools.ts';
 import { withoutContacts } from '../src/private-text.ts';
@@ -540,6 +541,34 @@ test('nothing private comes back from any tool, and each part of the board room 
   }
 });
 
+test('an email or a phone number typed in any box of these records is taken out', async () => {
+  const env = await withReports();
+  await open(env, ...PART_IDS);
+  const db = env.DB;
+  // Every box that takes words, in every table the money, report and contract tools read.
+  const CONTACTS = 'SOMEWORDS pat@example.org or 555-0142';
+  const FIXED = new Set(['id', 'fund_id', 'code', 'state', 'spread', 'paper', 'at_end', 'cost_per', 'archived', 'revision', 'created_at', 'created_by', 'updated_at', 'updated_by', 'key', 'status', 'asked_on', 'reply_at', 'reply_by', 'kind', 'data', 'source', 'as_of', 'period']);
+  for (const table of ['board_contracts', 'money_accounts', 'money_funds', 'money_work', 'money_cover', 'board_questions']) {
+    const columns = (await db.prepare(`PRAGMA table_info(${table})`).all<{ name: string; type: string }>()).results;
+    const typed = columns.filter((c) => c.type === 'TEXT' && !FIXED.has(c.name) && !/_on$|_year$/.test(c.name)).map((c) => c.name);
+    assert.ok(typed.length, table);
+    db.exec(`UPDATE ${table} SET ${typed.map((c) => `${c} = '${CONTACTS} in ${table}.${c}'`).join(', ')}`);
+  }
+  // A newer contract with no signed copy, from someone else: the app's own sentence names them.
+  const by = `'2026-01-01T00:00:00Z', '${staff}', '2026-01-01T00:00:00Z', '${staff}'`;
+  db.exec(`INSERT INTO board_contracts (service, vendor, starts_on, paper, budget_line, created_at, created_by, updated_at, updated_by) SELECT service, 'NEXTVENDOR pat@example.org', '${day(10)}', 'unsigned', 'BUDGETLINE 555-0142', ${by} FROM board_contracts WHERE id = 1`);
+  const { management } = await listReports(db);
+  const data = { ...management[0].data, contracts: [{ type: 'Pond', vendor: 'Pond pat@example.org', ends: 'ENDSCELL, call 555-0142', cost: 'Hourly' }] };
+  db.exec(`UPDATE board_reports SET data = '${JSON.stringify(data).replace(/'/g, "''")}' WHERE id = ${management[0].id}`);
+
+  const got = (await everything(env)).filter((r) => MONEY_TOOLS.some((t) => t.name === r.name));
+  for (const r of got) assert.doesNotMatch(r.text, /pat@|555-0142/, r.name);
+  const all = got.map((r) => r.text).join('\n');
+  for (const word of ['The next one, with NEXTVENDOR', 'ENDSCELL', 'board_contracts.budget_line', 'money_accounts.bank', 'money_funds.held_note', 'money_work.links', 'money_cover.limit_note', 'board_questions.reply']) assert.ok(all.includes(word), `${word} did come back`);
+  // A number in the manager's books isn't a phone number, and a page's address stays whole.
+  assert.deepEqual(clearedOfContacts({ account: '555-0142', page: 'https://hoa.example.org/555-0142', name: '555-0142', list: [{ note: 'pat@example.org' }], none: null, n: 5 }), { account: '555-0142', page: 'https://hoa.example.org/555-0142', name: '[contact removed]', list: [{ note: '[contact removed]' }], none: null, n: 5 });
+});
+
 test('recorded home sales stay out of what an agent hears about the reports', async () => {
   const env = await withReports();
   await open(env, ...PART_IDS);
@@ -728,6 +757,24 @@ test('a link fills in only the boxes it may, and only for someone who can save t
   }
   const twice = await get(`projects/G-1?${new URLSearchParams({ 'fill-next': 'Compare the two bids.' })}`);
   assert.doesNotMatch(twice, /Compare the two bids\.\nCompare the two bids\./);
+});
+
+test('words that don\'t fit under a full next step are never dropped without a sign', async () => {
+  const env = await filled();
+  await open(env, 'forms');
+  const full = `${'Long ago. '.repeat(399)}The end.`;
+  assert.deepEqual(await updateItem(env.DB, 'project', 'G-1', { next: full }, staff), []);
+  const refused = await call(env, 'fill_in_project', { id: 'G-1', next_step: 'Ask the plumber too.' });
+  assert.ok(refused.isError);
+  assert.match(refused.text, /doesn't fit under what is there now: the box holds 4000 characters and has 3998/);
+  // The link can be older than what's in the box, or made by hand.
+  const get = async (query: Record<string, string>) => (await handle(new Request(`https://hoa.example.org/desk/board/projects/G-1?${new URLSearchParams(query)}`), env, pack, undefined, { who: staff, canAct: true })).text();
+  const page = await get({ 'fill-next': 'Ask the plumber too.', 'fill-owner': 'Riley' });
+  assert.match(page, /A link filled in &quot;[^&]+&quot;\. It may have come/, 'only the box it did fill');
+  assert.match(page, /has no room for what the link adds, so it isn&#39;t in the form\. Shorten the box, then add this yourself: Ask the plumber too\.<\/p>/);
+  assert.match(page, /The end\.<\/textarea>/, "what's there now stays whole");
+  assert.match(await get({ 'fill-next': 'Ask <b>' }), /<p class="callout">&quot;[^&]+&quot; has no room[^<]*Ask &lt;b&gt;<\/p>/, 'also when it was the only box');
+  assert.match((await call(env, 'fill_in_project', { id: 'G-1', next_step: 'The end.' })).data.link, /fill-next/, 'words it already has take no room');
 });
 
 test('a form that can\'t be filled in says why', async () => {

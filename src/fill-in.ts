@@ -30,6 +30,15 @@ export function filledBy(query: URLSearchParams, form: FormName): Record<string,
   return found.length ? Object.fromEntries(found) : null;
 }
 
+/** The next step with a link's words under what's there now, or null when the box can't hold both. Words it already has aren't added again. */
+export function nextWith(current: string, added: string, limit: number): string | null {
+  const next = current.includes(added) ? current : [current, added].filter(Boolean).join('\n');
+  return next.length > limit ? null : next;
+}
+
+/** What the page says when the link's words don't fit, with the words, so nothing is lost without a sign. */
+export const fullNote = (box: string, added: string): string => `"${box}" has no room for what the link adds, so it isn't in the form. Shorten the box, then add this yourself: ${added}`;
+
 /** What the page says above a form that a link filled in: which boxes, by the names on the form. */
 export const filledNote = (boxes: string[], button: string): string =>
   `A link filled in ${boxes.map((b) => `"${b}"`).join(', ').replace(/, (?=[^,]*$)/, boxes.length > 2 ? ', and ' : ' and ')}. It may have come from an AI, so read every box and change what you like. Nothing is saved until you press "${button}".`;

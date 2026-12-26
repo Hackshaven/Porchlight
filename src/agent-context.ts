@@ -39,6 +39,20 @@ export function shown<T extends string | null>(text: T): T | string {
   return text && (soundsPrivate(text) || PRIVATE_TOO.test(text) ? LEFT_OUT : withoutContacts(text));
 }
 
+/** What keeps its digits: a number in the books, and the app's own pages. */
+const KEEPS_DIGITS = new Set(['account', 'page']);
+
+/**
+ * Takes contacts out of a whole answer, so a box that nobody thought of can't carry one. People type an
+ * email or a phone number in any of them, and some of the app's own sentences name a vendor.
+ */
+export function clearedOfContacts(value: unknown): unknown {
+  if (typeof value === 'string') return withoutContacts(value);
+  if (Array.isArray(value)) return value.map(clearedOfContacts);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, KEEPS_DIGITS.has(k) ? v : clearedOfContacts(v)]));
+}
+
 const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 export function dayIn(args: Args, key: string): string | null {
   const v = args[key];

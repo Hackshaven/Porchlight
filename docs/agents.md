@@ -21,7 +21,7 @@ The agent connects to an address of its own, such as `https://agents.example.org
 
 **Notes need care.** People type what they like into a project's next step or a calendar date's notes. Two rules run over a project, a calendar date and a decision before an agent sees them:
 
-- Emails and phone numbers become `[contact removed]`, and so does any other ten-digit number.
+- Emails and phone numbers become `[contact removed]`, and so does any other ten-digit number. For money, the manager's reports and contracts, this goes over the whole answer, whichever box the words came from.
 - A box that mentions an attorney or lawyer, a lawsuit, a lien, collections, a hardship or a closed session is left out whole. The agent is told that a director can read it in the board room.
 
 Rules like these miss things. An owner's name isn't caught, and neither is a sensitive matter in plain words. Keep both out of the notes, or archive the project.
@@ -60,7 +60,7 @@ With this part open, an agent can put words into one of the app's own forms and 
 
 - **The agent saves nothing.** Its tools only write an address. Opening the link saves nothing either. The history shows the person who pressed the button.
 - **The page says so.** Above the form it names each box the link filled in, and says that the words may have come from an AI.
-- **A next step goes under the one that's there.** The other boxes take the place of what's there, on the form, until someone saves it.
+- **A next step goes under the one that's there.** The other boxes take the place of what's there, on the form, until someone saves it. When the box has no room for both, the tool says so. A link that finds the box full leaves it alone, and the page shows the words it couldn't add.
 - **Some boxes can't be filled this way:** a project's ID, its links, and the name of a project that's already on the list.
 - A decision needs a day that has passed, since the form is for what the board has already decided.
 

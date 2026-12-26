@@ -3,9 +3,9 @@
 // the person opens it, reads it and presses the button, or doesn't.
 
 import { dayIn, link, shown, type AgentContext, type AgentTool, type Args, type Out } from './agent-context.ts';
-import { checkValues, columnLabel, editableColumns, getItem, listDecisions, listItems, readDate, type ItemKind } from './board.ts';
+import { boxLimit, checkValues, columnLabel, editableColumns, getItem, listDecisions, listItems, readDate, type ItemKind } from './board.ts';
 import { today } from './clocks.ts';
-import { fillLink } from './fill-in.ts';
+import { fillLink, nextWith } from './fill-in.ts';
 import { ToolProblem } from './mcp.ts';
 import { timeZoneOf } from './requests.ts';
 
@@ -26,6 +26,7 @@ async function boxes(c: AgentContext, kind: ItemKind, args: Args, names: Record<
     if (!text) continue;
     const column = columns.find((x) => x.key === key);
     if (!column) throw new ToolProblem(`This community's form has no box for "${arg}". Leave it out, or put it in another box.`);
+    if (text.length > boxLimit(column)) throw new ToolProblem(`"${arg}" is too long: this community's box for it holds ${boxLimit(column)} characters.`);
     // The form's menu has the community's own statuses and any a project already has. A person can still type another.
     const own = key === 'status' ? column.choices?.map((x) => (typeof x === 'string' ? x : x.value)) : undefined;
     const choices = own?.length ? [...new Set([...own, ...(await listItems(c.db, kind)).flatMap((i) => i.status || [])])] : undefined;
@@ -70,6 +71,9 @@ export const FORM_TOOLS: AgentTool[] = [
       if (!item || item.archived) throw new ToolProblem('There is no project on the list with that ID. list_projects has them all. Leave the ID out for a new one.');
       if (values.title) throw new ToolProblem('A link can\'t rename a project. Leave the title out.');
       if (!Object.keys(values).length) throw new ToolProblem('Say what to change: the lead, the status, the due date or the next step.');
+      const now = item.fields.next || '';
+      const box = editableColumns(c.pack, 'project').find((x) => x.key === 'next');
+      if (box && values.next && nextWith(now, values.next, boxLimit(box)) === null) throw new ToolProblem(`"next_step" doesn't fit under what is there now: the box holds ${boxLimit(box)} characters and has ${now.length}. Make it shorter, or ask the person to shorten the box first.`);
       return handOver(c, `Change ${item.id}`, `${PROJECTS}/${encodeURIComponent(item.id)}`, values, 'Save changes', { project: { id: item.id, title: shown(item.title) }, boxes: Object.keys(values).map((k) => columnLabel(c.pack, 'project', k)) }, 'change');
     },
   },
