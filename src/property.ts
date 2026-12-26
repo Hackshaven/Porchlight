@@ -173,7 +173,8 @@ export function saleFindings(pack: Pack, sales: Sale[], reports: FinancialReport
   const out: Finding[] = [];
   // Every year, not only the latest: a new year's first report doesn't settle what the last one was missing.
   for (const y of feeYears(sales, fee, reports, settings.from)) {
-    if (y.booked >= y.due) continue;
+    // Without a sale there's no fee to ask about, whatever the line shows. A refund can leave it below zero.
+    if (!y.sales.length || y.booked >= y.due) continue;
     out.push({
       key: `sale-fees:${y.year}:${y.due}`,
       level: 'ask',
