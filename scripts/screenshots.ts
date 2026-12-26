@@ -22,7 +22,14 @@ import { chromium, type Browser, type Page } from 'playwright-core';
  * `status` is the answer to expect, if not 200. `dark` takes a second picture in the dark.
  */
 const PAGES: Array<{ name: string; title: string; path: string; dark?: boolean; signedIn?: boolean; as?: 'requests' | 'manager' | 'review' | 'look'; status?: number }> = [
-  // A set hour and a set sky, so two runs at different times of day are the same.
+  // A set hour and a set sky, so two runs at different times of day are the same. The first page is as
+  // someone new sees it. After a step of a tour, its welcome is gone, here and on the pages below.
+  { name: 'welcome', title: 'Home on a first visit', path: '/?weather=partly', dark: true },
+  { name: 'tour-start', title: 'The first step of the tour', path: '/?tour=site.find&weather=partly', dark: true },
+  { name: 'tour-fixes', title: 'A step of the tour on a picture', path: '/explorer?tour=site.fixes' },
+  { name: 'tour-change', title: 'A step of the tour on a card', path: '/forms?tour=site.change' },
+  { name: 'tour-end', title: 'The last step of the tour', path: '/?tour=site.end&weather=partly' },
+  { name: 'help', title: 'Help', path: '/help', dark: true },
   { name: 'home', title: 'Home', path: '/?weather=partly', dark: true },
   { name: 'home-snow', title: 'Home on a snowy night in December', path: '/?weather=snow&time=night&day=12-24' },
   { name: 'home-storm', title: 'Home in a thunderstorm', path: '/?weather=storm' },
@@ -61,6 +68,11 @@ const PAGES: Array<{ name: string; title: string; path: string; dark?: boolean; 
   { name: 'tracking', title: "A request, the resident's side", path: '/r/sample-link-for-request-A-0001' },
   { name: 'tracking-board', title: 'A request only the board sees, the resident\'s side', path: '/r/sample-link-for-request-C-0002' },
   { name: 'signin', title: 'Sign in', path: '/signin' },
+  { name: 'desk-welcome', title: "The staff desk's front page on a first visit", path: '/desk' },
+  { name: 'desk-tour', title: 'The first step of the staff tour', path: '/desk?tour=desk.home', dark: true },
+  { name: 'desk-tour-menu', title: 'A step of the staff tour on the menu', path: '/desk?tour=desk.menu' },
+  { name: 'desk-tour-requests', title: 'A step of the staff tour on a table', path: '/desk/requests?tour=desk.requests' },
+  { name: 'desk-help', title: 'Help on the staff desk', path: '/desk/help', dark: true },
   { name: 'desk', title: "The staff desk's front page, for the board", path: '/desk', dark: true },
   { name: 'desk-requests', title: 'Requests on the desk', path: '/desk/requests' },
   { name: 'desk-requests-spam', title: 'Requests marked as spam', path: '/desk/requests?show=spam' },
@@ -149,6 +161,8 @@ const PAGES: Array<{ name: string; title: string; path: string; dark?: boolean; 
   { name: 'requests-only-request', title: 'A request, with requests only', path: '/desk/r/M-0002', as: 'requests' },
   { name: 'requests-only-closed', title: 'A staff page closed to requests only', path: '/desk/board/projects', as: 'requests', status: 403 },
   { name: 'manager-home', title: "The staff desk's front page, for the management company", path: '/desk', as: 'manager' },
+  { name: 'manager-tour', title: 'A step of the staff tour, for the management company', path: '/desk/board/reports/asked?tour=desk.asked', as: 'manager' },
+  { name: 'manager-help', title: 'Help, for the management company', path: '/desk/help', as: 'manager' },
   { name: 'manager-meetings', title: 'Meetings, for the management company', path: '/desk/board/meetings', as: 'manager' },
   { name: 'manager-meeting', title: 'A meeting, for the management company', path: '/desk/board/meeting/next', as: 'manager' },
   { name: 'manager-reports', title: 'Reports, for the management company', path: '/desk/board/reports', as: 'manager' },
@@ -158,6 +172,8 @@ const PAGES: Array<{ name: string; title: string; path: string; dark?: boolean; 
   { name: 'look-only', title: "The staff desk's front page, for someone who can only look", path: '/desk', as: 'look' },
   { name: 'not-found', title: 'Page not found', path: '/no-such-page', status: 404 },
   { name: 'about', title: 'About the demo', path: '/demo' },
+  { name: 'me-welcome', title: 'Your home on a first visit', path: '/me', signedIn: true },
+  { name: 'me-tour', title: "A step of a resident's tour", path: '/me?tour=home.details', signedIn: true },
   { name: 'me', title: 'Your home', path: '/me', signedIn: true },
   { name: 'form-poll', title: 'A straw poll, signed in', path: '/forms/poll/new-mailbox-kiosks', signedIn: true },
   { name: 'neighbors', title: 'Neighbor cards', path: '/neighbors', dark: true, signedIn: true },

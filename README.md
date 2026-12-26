@@ -20,6 +20,7 @@ The code is the same for every community. Everything that makes a site about one
 - [Alerts and emergencies](docs/safety.md): the county's emergency posts, a line of your own under a weather alert, and a page that says who to call.
 - [The weather on the home page](docs/banner.md): the reading from the nearest station, and a banner that follows the sky, the hour and the season.
 - [Sign-in by emailed code](docs/signin.md), with a page about their own home.
+- [A tour and a Help page](docs/help.md) for a first visit, in plain words: one for anyone, one for someone's own page, and one for the staff desk that follows each person's role.
 - [Neighbor cards and Lend a hand](docs/neighbors.md), for people who want them: say hello, borrow a ladder and write to each other without giving out an address. Off until a community turns it on.
 
 **For the board and the manager**

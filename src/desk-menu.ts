@@ -79,7 +79,8 @@ export function staffMenu(pack: Pack, user: DeskUser, path: string, under = path
         .map(([href, label, , count, waiting]) => ({ href, label, here: href === path ? ('page' as const) : holds(href, under) ? ('true' as const) : undefined, count, waiting })),
     }))
     .filter((g) => g.pages.length);
+  const help = { href: '/desk/help', label: 'Help', here: path === '/desk/help' ? ('page' as const) : undefined };
   // Someone with one page goes straight to it, so they have no front page to go back to.
   const one = open.length === 1 && open[0].pages.length === 1;
-  return one ? open : [{ name: '', pages: [{ href: '/desk', label: 'Home', here: path === '/desk' ? 'page' : undefined }] }, ...open];
+  return one ? [...open, { name: '', pages: [help] }] : [{ name: '', pages: [{ href: '/desk', label: 'Home', here: path === '/desk' ? 'page' : undefined }, help] }, ...open];
 }

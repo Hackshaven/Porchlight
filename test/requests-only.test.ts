@@ -44,7 +44,7 @@ test('every staff page outside the requests desk is closed to a requests-only si
   const id = await send(board);
   // The Screenshots script lists the desk's pages, so a page added there is checked here too.
   const listed = [...readFileSync(new URL('../scripts/screenshots.ts', import.meta.url), 'utf8').matchAll(/path: '(\/desk[^']*)'/g)].map((m) => m[1]);
-  const closed = listed.filter((p) => !['/desk', '/desk/requests'].includes(p.replace(/\?.*$/, '')) && !p.startsWith('/desk/r/'));
+  const closed = listed.filter((p) => !['/desk', '/desk/requests', '/desk/help'].includes(p.replace(/\?.*$/, '')) && !p.startsWith('/desk/r/'));
   assert.ok(closed.length > 20, 'the list was found');
   closed.push('/desk/board/projects.csv', '/desk/board/calendar.ics', '/desk/board/calendar/links', '/desk/board/import?kind=project', '/desk/map/map.json', '/desk/map/added.json', '/desk/forms/rsvp.csv', '/desk/people/p_abcdefgh', '/desk/not-a-page');
   for (const path of closed) {
@@ -58,6 +58,8 @@ test('every staff page outside the requests desk is closed to a requests-only si
   assert.equal((await get({ ...manager, ACCESS_TEAM_DOMAIN: 'https://team.example' }, '/desk/sign-out')).headers.get('location'), '/cdn-cgi/access/logout');
   for (const path of ['/desk/requests', '/desk/requests?show=closed', `/desk/r/${id}`]) assert.equal((await get(manager, path)).status, 200, path);
   assert.equal((await get(manager, '/desk')).headers.get('location'), '/desk/requests', 'straight to the one page they have');
+  assert.doesNotMatch(await text(manager, '/desk/help'), /\/desk\/(board|map|forms|people|reviews|news|answers)/, 'their Help is about requests');
+  assert.equal((await post(manager, '/desk/help', { action: 'x' })).status, 403, 'and takes nothing');
 });
 
 test('the requests desk works for a requests-only sign-in and links to nothing it cannot open', async () => {
@@ -72,7 +74,7 @@ test('the requests desk works for a requests-only sign-in and links to nothing i
   for (const path of ['/desk/requests', here]) {
     const links = [...(await text(manager, path)).matchAll(/(?:href|action)="(\/desk[^"]*)"/g)].map((m) => m[1]);
     assert.ok(links.length > 0);
-    for (const link of links) assert.match(link, /^\/desk(\/requests(\?|$)|\/r\/|\/sign-out$)/, `${path} links to ${link}`);
+    for (const link of links) assert.match(link, /^\/desk(\/requests(\?|$)|\/r\/|\/help(#requests)?$|\/sign-out$)/, `${path} links to ${link}`);
   }
 
   assert.equal((await post(manager, here, { action: 'reply', text: 'Thanks, one question.' })).status, 303);

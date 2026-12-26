@@ -67,6 +67,7 @@ nav.side .foot{margin-top:4px;padding-top:10px;border-top:1px solid var(--line)}
 @media print{.desk .frame{display:block}nav.side{display:none}}
 header.site a.pill{order:2}
 header.site a.pill,.hero a.pill{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--tint);border-radius:999px;font-weight:400;font-size:15px}
+@media (max-width:960px){header.site .wrap{column-gap:12px}header.site a.pill{padding:0 12px}.brandname{font-size:18px}}
 ${narrow('max-width:820px', '')}${narrow('max-width:999.98px', '.desk ')}
 .hero{position:relative;overflow:hidden;background:var(--header);color:var(--on-brand);padding:48px 0 150px}
 .hero.plain{padding-bottom:64px}
@@ -133,6 +134,7 @@ footer.site a{color:var(--on-brand)}
 footer.site .wrap{display:flex;flex-wrap:wrap;gap:8px 32px;justify-content:space-between}
 footer.site p{margin:0 0 8px;max-width:760px}
 footer.site .door{display:inline-flex;align-items:center;min-height:44px;font-weight:700}
+footer.site .doors{display:flex;flex-wrap:wrap;gap:0 24px}
 mark{background:var(--warm);color:inherit}
 form.stack{display:grid;gap:18px;max-width:720px}
 form.stack label{display:block;font-weight:700;margin-bottom:6px}
@@ -344,20 +346,21 @@ function menuGroups(groups: MenuGroup[], id: string): string {
 
 /** A menu behind one button, for a narrow window. It opens over the page. */
 const foldedMenu = (groups: MenuGroup[], foot: string): string =>
-  `<details><summary>${icon('menu', 22)}${icon('close', 22)}Menu</summary><div class="sheet"><div class="groups">${menuGroups(groups, 'm')}</div>${foot}</div></details>`;
+  `<details><summary class="menu-button">${icon('menu', 22)}${icon('close', 22)}Menu</summary><div class="sheet"><div class="groups">${menuGroups(groups, 'm')}</div>${foot}</div></details>`;
 
 const TOP = /<nav class="main"[\s\S]*?<\/header>/;
 
 /**
  * Gives a page of the staff desk the staff menu in place of the residents' one. The two share names such
  * as "Forms" that lead to different pages, so only one shows at a time. A wide window has it down the
- * side, and a narrow one behind the same button as the residents' menu.
+ * side, and a narrow one behind the same button as the residents' menu. `help` is the part of the staff
+ * help that is about this page.
  */
-export function withStaffMenu(html: string, groups: MenuGroup[], who: string, look = ''): string {
-  const foot = `<div class="foot"><p>Signed in as <span>${e(who)}</span></p><a href="/desk/sign-out">Sign out</a><a class="away" href="/">Main site</a>${look}</div>`;
+export function withStaffMenu(html: string, groups: MenuGroup[], who: string, look = '', help = '/desk/help'): string {
+  const foot = `<div class="foot"><p>Signed in as <span>${e(who)}</span></p><a href="/desk/sign-out">Sign out</a><a class="away" href="${e(help)}">Help with this page</a><a class="away" href="/">Main site</a>${look}</div>`;
   return html
     .replace('<body>', '<body class="desk">')
-    .replace(TOP, () => `<nav class="main" aria-label="Staff desk">${foldedMenu(groups, foot)}</nav><a class="pill" href="/">Main site</a></div></header>`)
+    .replace(TOP, () => `<nav class="main" aria-label="Staff desk">${foldedMenu(groups, foot)}</nav><a class="pill page-help" href="${e(help)}">Help with this page</a><a class="pill" href="/">Main site</a></div></header>`)
     .replace('<div class="frame">', () => `<div class="frame"><nav class="side" aria-label="Staff desk">${menuGroups(groups, 's')}${foot}</nav>`);
 }
 
@@ -391,6 +394,7 @@ export function layout(pack: Pack, title: string, path: string, body: string, he
     .map(([href, label]) => `<a href="${e(href)}"${href === path ? ' aria-current="page"' : ''}>${e(label)}</a>`)
     .join('');
   const door = `<a class="door" href="/desk">${staffDoor(pack)} sign-in</a>`;
+  const help = (cls = '') => `<a${cls && ` class="${cls}"`} href="/help"${path === '/help' ? ' aria-current="page"' : ''}>Help</a>`;
   const fonts = pack.theme.fonts.googleFontsCss ? `<link rel="stylesheet" href="${e(pack.theme.fonts.googleFontsCss)}">` : '';
   const portal = portalUrl ? ` Official notices and payments: <a href="${e(portalUrl)}">${e(c.contacts.portal?.name || portalUrl)}</a>.` : '';
   const portalPill = portalUrl ? `<a class="pill" href="${e(portalUrl)}">${e(portalName)}</a>` : '';
@@ -417,9 +421,9 @@ ${icons}${fonts}
 </head>
 <body>
 <a class="skip" href="#content">Skip to content</a>
-<header class="site"><div class="wrap"><a class="brandname" href="/">${logo}<span>${e(c.name)}</span></a><nav class="main" aria-label="Main"><div class="row">${row}</div>${foldedMenu(groups, `<div class="foot">${door}${look}</div>`)}</nav>${portalPill}${homePill}${look}</div></header>
+<header class="site"><div class="wrap"><a class="brandname" href="/">${logo}<span>${e(c.name)}</span></a><nav class="main" aria-label="Main"><div class="row">${row}</div>${foldedMenu(groups, `<div class="foot">${help()}${door}${look}</div>`)}</nav>${portalPill}${homePill}${help('pill')}${look}</div></header>
 <div class="frame"><div class="page">${head ? pageHead(pack, head) : ''}${scrollableTables(body)}</div></div>
-${pack.theme.art?.footer ? picture(pack, pack.theme.art.footer.file, '', 'class="footer-sky" loading="lazy"') : ''}<footer class="site"><div class="wrap"><p>${e(c.disclaimer)}${portal}</p>${contact}<p>Runs on <a href="${SOURCE_URL}">Porchlight</a>${path.startsWith('/desk') && pack.version ? ` ${e(pack.version)}` : ''}, open-source software for neighborhood associations.</p>${path.startsWith('/desk') ? '' : `<p>${door}</p>`}</div></footer>
+${pack.theme.art?.footer ? picture(pack, pack.theme.art.footer.file, '', 'class="footer-sky" loading="lazy"') : ''}<footer class="site"><div class="wrap"><p>${e(c.disclaimer)}${portal}</p>${contact}<p>Runs on <a href="${SOURCE_URL}">Porchlight</a>${path.startsWith('/desk') && pack.version ? ` ${e(pack.version)}` : ''}, open-source software for neighborhood associations.</p>${path.startsWith('/desk') ? '' : `<p class="doors"><a class="door" href="/help">Help</a>${door}</p>`}</div></footer>
 </body>
 </html>`;
 }

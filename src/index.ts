@@ -11,7 +11,7 @@ import { customPage, explorer, hasForms, notFound, paint, porch, withStaffMenu }
 import { isAccountsPath, staffAccountRoutes } from './account-routes.ts';
 import { accountFor, accountsToTell, everyone, inboxOwners, keptFromManager, reportCheckers, roleOf } from './accounts.ts';
 import { canKeepToBoard, deskUser, listedUser, type AccessSettings } from './access.ts';
-import { atPath, deskPart, mayOpenDesk, openLinks, opens, seesAll, sharedOnly, type DeskUser } from './roles.ts';
+import { areaOf, atPath, deskPart, mayOpenDesk, openLinks, opens, seesAll, sharedOnly, type DeskUser } from './roles.ts';
 import { signInList } from './signin-list.ts';
 import { FEED_PATH, feedFor } from './feeds.ts';
 import { deskFormRoutes, FORM_PATH, formRoutes, type FormHttp, type Sending } from './form-routes.ts';
@@ -45,7 +45,7 @@ import { clearSuggestion, forReplyBox, mayRead, saveSuggestion, suggest, suggest
 import { menuFacts, staffMenu } from './desk-menu.ts';
 import { deskHomeFor } from './desk-home.ts';
 import { deskHome } from './pages-desk-home.ts';
-import { closedPage, desk, deskParts, deskRequest, notSetUp, reviewedElsewhere, requestForm, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
+import { closedPage, desk, deskLanding, deskRequest, notSetUp, reviewedElsewhere, requestForm, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
 import { getDocument, lastChecked, listDocuments, readPage, searchLibrary } from './library.ts';
 import { documentPage, libraryEmpty, libraryHome, pageView } from './pages-library.ts';
 import { askLibrary, QUESTION_MAX, type AiBinding } from './ask.ts';
@@ -109,6 +109,9 @@ import { waitingForms } from './pages-forms.ts';
 import { eventHost, moved } from './address.ts';
 import { agentAddress, agentDoor, isAgentHost } from './agents.ts';
 import { LOOK_PATH, lookCookie, lookSwitch, packFor, pageBefore } from './look.ts';
+import { guided, seenCookie, WELCOME_PATH } from './help.ts';
+import { deskTour, homeTour, siteTour } from './help-words.ts';
+import { deskHelpPage, helpPage } from './pages-help.ts';
 import { peopleList, personPage } from './pages-people.ts';
 import { manifestFor, mayFetch, mayOpen, sameForAll, type BuiltMap, type MapAudience } from './map.ts';
 import { newsLayer, newsOnMap, type NewsSpot } from './news-map.ts';
@@ -829,8 +832,9 @@ async function home(env: Env, pack: Pack, url: URL, waitUntil?: (work: Promise<u
   } catch (err) {
     log({ event: 'news', step: 'failed', reason: errorCode(err) });
   }
-  // Asked for again each time, so an announcement shows as soon as it's published.
-  return html(porch(pack, homeNews(pack, news), NEWS_STYLE, live), 200, { 'cache-control': 'public, no-cache' });
+  // Asked for again each time, so an announcement shows as soon as it's published. Each browser keeps its own,
+  // because the welcome shows only to someone new.
+  return html(porch(pack, homeNews(pack, news), NEWS_STYLE, live), 200, { 'cache-control': 'private, no-cache' });
 }
 
 /** Who is asking for the public map: a signed-in person with a home here is a resident. */
@@ -936,12 +940,15 @@ async function mapAdded(request: Request, db: Database | undefined, map: BuiltMa
  * (src/roles.ts), and from here on `user.canAct` says what they may do in the area at hand.
  */
 /** A desk page as this person gets it: with the staff menu, and without links to what they can't open. Files and downloads go as they are. */
-async function asStaff(res: Response, pack: Pack, user: DeskUser, path: string, env: Env): Promise<Response> {
+async function asStaff(request: Request, res: Response, pack: Pack, user: DeskUser, path: string, env: Env): Promise<Response> {
   if (res.headers.has('content-disposition') || !res.headers.get('content-type')?.startsWith('text/html')) return res;
   const page = await res.text();
   const under = /<main id="content" data-under="([^"]*)"/.exec(page)?.[1];
-  const html = withStaffMenu(page, staffMenu(pack, user, path, under, await menuFacts(env.DB, pack, user, Boolean(agentAddress(env, pack)))), user.who, lookSwitch(pack, page));
-  return new Response(seesAll(user) ? html : openLinks(html, user), res);
+  const agents = Boolean(agentAddress(env, pack));
+  const area = (under && areaOf(under)) || areaOf(path);
+  const html = withStaffMenu(page, staffMenu(pack, user, path, under, await menuFacts(env.DB, pack, user, agents)), user.who, lookSwitch(pack, page), `/desk/help${area ? `#${area}` : ''}`);
+  const landing = deskLanding(pack, user);
+  return guided(request, new Response(seesAll(user) ? html : openLinks(html, user), res), pack, 'desk', () => deskTour(pack, user, landing, { agents }), landing);
 }
 
 /** The staff desk. Everything here is closed until a role opens it. */
@@ -953,6 +960,10 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
   if (!mayOpenDesk(signedIn, path)) {
     log({ event: 'desk', step: 'refused', reason: 'role', part: deskPart(path) });
     return privateHtml(closedPage(pack, signedIn), 403);
+  }
+  if (path === '/desk/help' && !isPost) {
+    const facts = { agents: Boolean(agentAddress(env, pack)) };
+    return privateHtml(deskHelpPage(pack, signedIn, deskTour(pack, signedIn, deskLanding(pack, signedIn), facts), facts));
   }
   const user = atPath(signedIn, path);
   if (isPost && !user.canAct) log({ event: 'desk', step: 'refused', reason: 'read-only', part: deskPart(path) });
@@ -979,9 +990,9 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
   if (path === '/desk' && !isPost) {
     // The list of requests was here once, and people have links to its closed ones.
     if (url.searchParams.get('show') === 'closed') return redirect('/desk/requests?show=closed');
-    const parts = deskParts(pack, user);
     // Someone with one part of the desk goes straight to it. The board room's front page is this one.
-    if (parts.length === 1 && parts[0][0] !== path) return redirect(parts[0][0]);
+    const landing = deskLanding(pack, user);
+    if (landing !== path) return redirect(landing);
     const day = today(timeZoneOf(pack));
     // What they can do on this page is what their role lets them do, not what they can do at this address.
     const ctx = { staff, user: signedIn, canAct: signedIn.canAct, path, thanks: url.searchParams.has('thanks'), today: day };
@@ -1134,11 +1145,20 @@ const onThisComputer = (hostname: string) => /^(?:localhost|[\d.]+|\[.+\])$/.tes
  * sign-in. Only the demo in demo/ passes it, over made-up records; no setting turns it on.
  */
 export async function handle(request: Request, env: Env = {}, pack: Pack = builtPack, waitUntil?: (work: Promise<unknown>) => void, demoStaff?: DeskUser): Promise<Response> {
-  const res = await respond(request, env, packFor(request, pack), waitUntil, demoStaff);
+  const looked = packFor(request, pack);
+  const res = await withPublicHelp(request, await respond(request, env, looked, waitUntil, demoStaff), looked);
   // A page kept from before someone chose light or dark is no longer the right one, and the Back button
   // shows a kept page without asking, whatever `vary` says.
   if (pack.theme.dark && res.headers.get('content-type')?.startsWith('text/html')) res.headers.set('cache-control', 'no-store');
   return res;
+}
+
+/** The tours outside the staff desk: one for anyone, and one for someone on their own page. */
+function withPublicHelp(request: Request, res: Response, pack: Pack): Promise<Response> | Response {
+  const { pathname } = new URL(request.url);
+  if (/^\/desk(\/|$)/.test(pathname)) return res;
+  if (/^\/me\/?$/.test(pathname)) return guided(request, res, pack, 'home', () => homeTour(pack), '/me');
+  return guided(request, res, pack, 'site', () => siteTour(pack), '/');
 }
 
 async function respond(request: Request, env: Env, pack: Pack, waitUntil?: (work: Promise<unknown>) => void, demoStaff?: DeskUser): Promise<Response> {
@@ -1171,6 +1191,11 @@ async function respond(request: Request, env: Env, pack: Pack, waitUntil?: (work
   if (path === LOOK_PATH && pack.theme.dark) {
     const chosen = isPost ? lookCookie((await readForm(request))?.get('look')) : null;
     return redirect(pageBefore(request, url), chosen ? [chosen] : []);
+  }
+  // "Not now" on a welcome. It comes back to the page it was on.
+  if (path === WELCOME_PATH) {
+    const turnedDown = isPost ? seenCookie(request, (await readForm(request))?.get('tour')) : null;
+    return redirect(pageBefore(request, url), turnedDown ? [turnedDown] : []);
   }
   const db = env.DB;
   const notices = db ? noticesFrom(env, pack, url.origin, (req) => accountsToTell(accessSettings(env, pack), db, req)) : null;
@@ -1324,7 +1349,7 @@ async function respond(request: Request, env: Env, pack: Pack, waitUntil?: (work
       log({ event: 'desk', step: 'refused', reason: 'not-staff', part: deskPart(path) });
       return privateHtml(staffOnly(pack), 403);
     }
-    return asStaff(await deskRoutes(request, url, path, env, pack, user, notices, later), pack, user, path, env);
+    return asStaff(request, await deskRoutes(request, url, path, env, pack, user, notices, later), pack, user, path, env);
   }
 
   // The knowledge base: questions and answers from the records database, or the pack until staff bring them in.
@@ -1428,6 +1453,8 @@ async function respond(request: Request, env: Env, pack: Pack, waitUntil?: (work
       const page = explorer(pack, url);
       return page ? html(page) : html(notFound(pack), 404);
     }
+    case '/help':
+      return html(helpPage(pack));
     case '/paint': {
       const page = paint(pack);
       return page ? html(page) : html(notFound(pack), 404);

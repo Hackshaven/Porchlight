@@ -10,6 +10,10 @@ Residents have [their own sign-in](signin.md) and aren't part of this.
 - **Your home** has an **Open the staff desk** button for someone whose email opens the desk. The desk still asks for its own sign-in.
 - **The staff menu** is one list with every page of the desk, the board room's pages included, in groups: owners, the board room, money, the website, the neighborhood and settings. Each person sees only the pages their role opens. A wide window has it down the side of every staff page. A phone has it behind **Menu** at the top, the same button residents use. Under the list are who is signed in, **Sign out** and **Main site**, which goes back.
 
+### The first visit
+
+The first time someone opens the desk, a band at the top offers a short tour of what their role opens. **Help**, beside Home in the menu, has the steps for each of those parts, and **Help with this page** at the top of a page goes to the right one ([help.md](help.md)).
+
 ### The front page
 
 After signing in, everyone lands on `/desk`, which is **Home** in the menu. It has the same shape for each person, and only the parts their role opens:

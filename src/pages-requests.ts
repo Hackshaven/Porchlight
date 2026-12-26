@@ -58,7 +58,7 @@ export function notSetUp(pack: Pack): string {
  * `hint` may hold Markdown links, so it must come from code or the pack. `off` says why the box is switched off, if it is.
  */
 export function fileField(label = 'Photos or PDFs', hint = 'Optional.', off = ''): string {
-  return `<div><label for="files">${e(label)} <span class="hint">${inline(hint)} <span class="noprint">Up to ${FILE_LIMITS.perSend} files, ${FILE_LIMITS.eachBytes / 1_000_000} MB each: photos (JPEG, PNG or WebP) or PDFs. Before a photo is saved, the hidden details phones add to it, such as the camera and where it was taken, are removed. If a photo has a location, the board and manager can see it, to help find the spot.</span></span></label><input class="noprint" id="files" name="files" type="file" multiple accept="${FILE_ACCEPT}"${off ? ' disabled aria-describedby="files-off"' : ''}>${off ? `<p class="noprint" id="files-off" style="margin:6px 0 0"><strong>${e(off)}</strong></p>` : ''}</div>`;
+  return `<div><label for="files">${e(label)} <span class="hint">${inline(hint)} <span class="noprint">Up to ${FILE_LIMITS.perSend} files, ${FILE_LIMITS.eachBytes / 1_000_000} MB each: photos (JPEG, PNG or WebP) or PDFs. Phones add hidden details to a photo, such as the camera and the place. We take them out before we save it. If the photo says where it was taken, the board and manager can see that, to help find the spot.</span></span></label><input class="noprint" id="files" name="files" type="file" multiple accept="${FILE_ACCEPT}"${off ? ' disabled aria-describedby="files-off"' : ''}>${off ? `<p class="noprint" id="files-off" style="margin:6px 0 0"><strong>${e(off)}</strong></p>` : ''}</div>`;
 }
 
 export function requestForm(pack: Pack, values: Record<string, string>, problems: string[] = [], signedInAs = '', emailsSender = false, check = '', uploads = false, offerBoardOnly = false, aiHelps = false, filesOff = ''): string {
@@ -304,6 +304,12 @@ export function deskParts(pack: Pack, user: DeskUser): Array<[href: string, name
     ['/desk/accounts', 'Accounts and roles', 'accounts', true],
   ];
   return parts.filter(([, , area, on]) => on && opens(user, area)).map(([href, name, area]) => [href, name, area]);
+}
+
+/** Where someone starts on the desk: its front page, or the one part their role opens. The board room's front page is the desk's own. */
+export function deskLanding(pack: Pack, user: DeskUser): string {
+  const parts = deskParts(pack, user);
+  return parts.length === 1 ? parts[0][0] : '/desk';
 }
 
 /** For someone at a page their role doesn't open. It says what does open. */

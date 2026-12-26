@@ -29,7 +29,7 @@ function fillInstead(pack: Pack, doc: LibraryDocument): string {
   return `<div class="callout"><p style="margin-top:0"><strong>You can fill this in online.</strong> The text below is a copy of the paper form, kept for searching.</p><p style="margin:0"><a class="btn" href="/forms/${e(form.id)}">Open the form</a></p></div>`;
 }
 
-const CHECK_ORIGINAL = 'These are copies for searching. The original documents control.';
+const CHECK_ORIGINAL = 'These copies are for searching. If they differ from the original documents, go by the originals.';
 
 function ocrNote(doc: LibraryDocument): string {
   return doc.textFrom === 'ocr'
