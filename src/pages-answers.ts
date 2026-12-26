@@ -10,7 +10,7 @@ import { deskHead } from './pages-forms.ts';
 import { problemsBox } from './pages-requests.ts';
 import { timeZoneOf } from './requests.ts';
 import { citation } from './pages-library.ts';
-import { assistantName } from './pages-ask.ts';
+import { askHref, assistantName } from './pages-ask.ts';
 import type { LibraryHit } from './library.ts';
 import type { AnswerDraft } from './ask.ts';
 import {
@@ -89,7 +89,7 @@ function nextSteps(pack: Pack, heading: string, text = ''): string {
   const helper = pack.library && pack.community.assistant;
   const suggest = `/faq/suggest${text ? `?text=${encodeURIComponent(text)}` : ''}`;
   return `<section class="next noprint" aria-labelledby="h-next"><h2 id="h-next" style="font-size:22px">${e(heading)}</h2><ul class="chips">
-${helper ? `<li><a class="chip" href="/ask${text ? `?q=${encodeURIComponent(text)}` : ''}">Ask ${e(assistantName(pack))}</a></li>` : ''}
+${helper ? `<li><a class="chip" href="${text ? askHref(text) : '/ask'}">Ask ${e(assistantName(pack))}</a></li>` : ''}
 ${pack.library ? `<li><a class="chip" href="/library${text ? `?q=${encodeURIComponent(text)}` : ''}">Search the documents</a></li>` : ''}
 <li><a class="chip" href="${suggest}">Suggest a question</a></li>
 <li><a class="chip" href="/request?kind=question">Ask the board and manager</a></li></ul></section>`;
@@ -269,14 +269,14 @@ function noteItem(pack: Pack, n: NoteRow, answers: DeskAnswer[], canAct: boolean
 }
 
 /** /desk/answers: what needs someone, then every answer. `moved` is false while the site still reads the pack's file. */
-export function deskAnswersPage(pack: Pack, all: DeskAnswer[], shown: DeskAnswer[], v: DeskView, o: { moved: boolean; inPack: number; notes: NoteRow[]; canAct: boolean; today: string; notice: string }): string {
+export function deskAnswersPage(pack: Pack, all: DeskAnswer[], shown: DeskAnswer[], v: DeskView, o: { moved: boolean; inPack: number; notes: NoteRow[]; canAct: boolean; today: string; notice: string; suggested: string }): string {
   const head = `<div class="titlebar"><div>${deskHead('Questions and answers')}</div><p><a href="/faq">See the page residents see</a></p></div>${o.notice ? `<p class="card" role="status">${e(o.notice)}</p>` : ''}`;
   const notes = o.notes.length ? `<section aria-labelledby="notes" style="margin-top:32px"><h2 id="notes">From readers</h2><ul class="events">${o.notes.map((n) => noteItem(pack, n, all, o.canAct)).join('')}</ul></section>` : '';
   if (!o.moved) {
     const start = `<section class="callout" style="margin-top:20px;max-width:780px"><h2 style="font-size:22px;color:var(--ink)">${o.inPack ? 'Start editing here' : 'Start here'}</h2>
 <p>${o.inPack ? `The site shows ${count(o.inPack, 'answer')} from the file in the settings repository. Bring ${o.inPack === 1 ? 'it' : 'them'} in to edit ${o.inPack === 1 ? 'it' : 'them'} on this desk. Nothing changes for readers when you do. From then on, this desk is where the answers live, and the file is only a starting copy.` : 'There are no questions yet.'}</p>
 ${o.canAct ? `<div class="press">${o.inPack ? `<form method="post" action="/desk/answers"><input type="hidden" name="action" value="bring-in"><button class="btn" type="submit">Bring in ${o.inPack === 1 ? 'the answer' : `the ${o.inPack} answers`}</button></form>` : '<a class="btn" href="/desk/answers/new">Write the first one</a> <a class="btn outline" href="/desk/answers/import">Bring in a file</a>'}</div>` : ''}</section>`;
-    return deskPage(pack, 'Questions and answers', `${head}${start}${notes}`);
+    return deskPage(pack, 'Questions and answers', `${head}${start}${o.suggested}${notes}`);
   }
   const number = (show: Show) => all.filter((a) => inShow(a, show, o.today)).length;
   const todo = ([['/desk/answers?show=drafts#h-all', number('drafts'), 'to publish', 'draft'], ['/desk/answers?show=due#h-all', number('due'), 'due for a check', 'answer'], ['/desk/answers?show=unchecked#h-all', number('unchecked'), 'never checked', 'answer'], ['/desk/answers?show=nosource#h-all', number('nosource'), 'with no source', 'answer'], ['#notes', o.notes.length, 'from readers', 'note']] as const)
@@ -298,6 +298,7 @@ ${o.canAct ? `<div class="press">${o.inPack ? `<form method="post" action="/desk
   return deskPage(pack, 'Questions and answers', `${head}
 ${o.canAct ? `<div class="press"><a class="btn" href="/desk/answers/new">Write a new answer</a><a class="btn outline" href="/desk/answers/import">Bring in a file</a><a class="btn outline" href="/faq.md">Published answers as one file</a></div>` : ''}
 <ul class="todo" aria-label="What needs someone">${todo}</ul>
+${o.suggested}
 <section aria-labelledby="h-all"><h2 id="h-all">${v.show === 'all' ? 'All answers' : e(SHOWS[v.show])}</h2>${sift}<p role="status">${count(shown.length, 'answer')}${filtered ? ` of ${all.length}. <a href="/desk/answers">Show everything</a>` : ''}</p>${table}</section>${notes}`);
 }
 
@@ -349,6 +350,8 @@ export interface EditorParts {
   past?: VersionRow | null;
   /** The text on the site, when a draft is waiting. */
   liveText?: VersionRow | null;
+  /** The card about the home page's suggested questions, as HTML. */
+  suggest?: string;
   today: string;
 }
 
@@ -409,6 +412,7 @@ ${p.canAct ? `<div class="press"><button class="btn" type="submit" name="action"
     parts.push(`<section class="card" aria-labelledby="h-state"><h2 id="h-state" style="font-size:20px">Where it is</h2><p>${stateBadge(a)}</p>
 <dl class="facts" style="margin-bottom:14px"><dt>Last checked</dt><dd>${a.checkedOn ? `${e(showDate(a.checkedOn))}${a.checkedBy ? `, ${e(a.checkedBy)}` : ''}` : 'Never'}</dd><dt>Check again</dt><dd>${a.checkOn ? `${e(showDate(a.checkOn))}${a.checkOn <= p.today ? ' <span class="due late">(due)</span>' : ''}` : 'No date set'}</dd></dl>
 ${a.live ? `<p><a href="${answerHref(a.id)}">See it on the site</a></p>` : ''}${acts}</section>`);
+    if (p.suggest) parts.push(p.suggest);
     parts.push(history(pack, a, p.log || [], p.past?.version));
   }
 

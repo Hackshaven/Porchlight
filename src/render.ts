@@ -1,6 +1,7 @@
-import type { ArtFile, Banner, BuildingView, HomeBanner, HomeType, Pack, Part, PartRule, Who } from './types.ts';
+import type { ArtFile, Banner, BuildingView, HomeBanner, HomeType, Pack, Part, PartRule, QuickLink, Who } from './types.ts';
 import type { LiveBanner } from './banner.ts';
 import { PAGE_BLOCK } from './art.ts';
+import { QUESTION_MAX } from './ask.ts';
 import { escapeHtml as e, inline, phoneLinks, renderMarkdown, slugify } from './markdown.ts';
 import { houseDrawing } from './house.ts';
 import { icon, type IconName } from './icons.ts';
@@ -296,6 +297,21 @@ ${head.intro ? `<p class="intro">${head.intro}</p>` : ''}
 </div>${strip}</section>`;
 }
 
+/** What `askBox` and the helper's picture beside its name look like. */
+export const ASK_STYLE = `.guide{display:flex;align-items:center;gap:16px;margin:14px 0 12px}.guide h1{margin:0;font-size:clamp(38px,5vw,48px)}.guide .avatar{width:84px;height:84px}
+.guide .avatar,.say .avatar{flex:none;border-radius:50%;background:var(--tint);object-fit:cover}
+.one{display:flex;max-width:760px;margin:20px 0 0;padding:6px;background:var(--raised);border:2px solid var(--brand);border-radius:12px}.hero .one{border-color:var(--on-brand)}
+.one:focus-within{outline:3px solid var(--highlight);outline-offset:2px}
+.one input{flex:1;min-width:0;min-height:48px;padding:0 6px 0 14px;border:0;outline:0;background:none;color:var(--ink);font:18px var(--body)}
+.one .btn{min-width:76px;border-radius:8px;font-size:17px}
+.hero .fine{font-size:15px;margin:14px 0 0}
+`;
+
+/** The one box: a question goes to the helper, and a word or two is a search. The results are on /ask. */
+export function askBox(pack: Pack, value = ''): string {
+  return `<form class="one" method="get" action="/ask" role="search"><label class="sr" for="q">Ask ${e(pack.community.assistant?.name || 'the helper')}, or search</label><input id="q" name="q" type="search" maxlength="${QUESTION_MAX}" value="${e(value)}" placeholder="Ask a question or search"><button class="btn" type="submit">Ask</button></form>`;
+}
+
 /** Whether the pack has forms for people to fill in, not only for staff. */
 export function hasForms(pack: Pack): boolean {
   return (pack.forms || []).some((f) => f.who !== 'staff');
@@ -495,12 +511,16 @@ function pageFigure(pack: Pack, file: string, alt: string, caption: string | und
 
 /**
  * The home page. `news` is what goes above its tasks, as HTML, with the styles it needs. `live` draws the
- * banner for the weather; without it the banner is the pack's picture as it is.
+ * banner for the weather; without it the banner is the pack's picture as it is. With a `helper` to ask, the
+ * box at the top is for questions too; without one it searches the published answers. `links` are the
+ * suggested questions under it, when they aren't the pack's own.
  */
-export function porch(pack: Pack, news = '', newsStyle = '', live?: LiveBanner): string {
+export function porch(pack: Pack, news = '', newsStyle = '', live?: LiveBanner, { helper = false, links }: { helper?: boolean; links?: QuickLink[] } = {}): string {
   const c = pack.community;
   const views = pack.maintenance?.views || [];
-  const hasAsk = Boolean(pack.library && c.assistant);
+  const onTop = Boolean(helper && pack.library && c.assistant);
+  // The box at the top is the way to ask, so the cards don't need one more.
+  const hasAsk = Boolean(pack.library && c.assistant) && !onTop;
   // Three picture cards for the main tasks, then smaller tiles for the rest.
   const feature = (href: string, title: string, text: string, go: string, media: string, cls = '') =>
     `<li><a class="feature${cls}" href="${e(href)}">${media}<div class="body"><strong>${e(title)}</strong><span>${e(text)}</span><span class="go">${e(go)}</span></div></a></li>`;
@@ -542,7 +562,7 @@ export function porch(pack: Pack, news = '', newsStyle = '', live?: LiveBanner):
   const tileHtml = tiles
     .map(([href, t, d, i]) => `<li><a class="tile" href="${e(href)}">${i.startsWith('<') ? i : icon(i as IconName)}<strong>${e(t)}</strong><span>${e(d)}</span></a></li>`)
     .join('');
-  const quick = (c.porch?.quickLinks || [])
+  const quick = (links ?? c.porch?.quickLinks ?? [])
     .map((q) => `<li><a class="pill" href="${e(q.href)}">${e(q.label)}</a></li>`)
     .join('');
   const ta = pack.theme.art;
@@ -550,12 +570,18 @@ export function porch(pack: Pack, news = '', newsStyle = '', live?: LiveBanner):
   const art = banner || (pack.assets?.hero ? '<img class="hero-art" src="/hero.svg" alt="">' : '');
   const lockup = ta?.logoLarge ? picture(pack, ta.logoLarge.file, ta.logoLarge.alt ?? c.name, 'class="lockup"') : '';
   const story = storyBlock(pack);
+  const helperName = e(c.assistant?.name || '');
+  const top = onTop
+    ? `<div class="guide">${avatar}<h1>Ask ${helperName}</h1></div>
+<p>Ask in your own words, or type a word to search. Answers come from the neighborhood's own documents. No sign-in needed.</p>
+${askBox(pack)}`
+    : `<h1>What do you need today?</h1>
+<p>Answers come from the neighborhood's own documents. No sign-in needed.</p>
+<form class="ask" action="/faq" method="get" role="search"><label class="sr" for="q">Search the questions</label><input id="q" name="q" type="search" placeholder="Search rules, repairs, meetings or dues"><button class="btn light" type="submit">Search</button></form>`;
   const body = `<section class="hero${banner ? ' brand' : art ? '' : ' plain'}${live?.front ? ' wx' : ''}">${live?.back ?? ''}<div class="wrap">
 ${lockup}<p class="label" style="color:var(--tint)">${e(c.porch?.tagline || c.place)}</p>
-<h1>What do you need today?</h1>
-<p>Answers come from the neighborhood's own documents. No sign-in needed.</p>
-<form class="ask" action="/faq" method="get" role="search"><label class="sr" for="q">Search the questions</label><input id="q" name="q" type="search" placeholder="Search rules, repairs, meetings or dues"><button class="btn light" type="submit">Search</button></form>
-${quick ? `<ul class="quick" aria-label="Common questions">${quick}</ul>` : ''}
+${top}
+${quick ? `<ul class="quick" aria-label="Common questions">${quick}</ul>` : ''}${onTop ? `<p class="fine">${helperName} is an AI helper and can be wrong. Please leave out names and addresses.</p>` : ''}
 ${live?.now ?? ''}</div>${live?.front || art}</section>
 <main id="content"><div class="wrap">
 ${news}<h2>Start with a task</h2>
@@ -564,7 +590,7 @@ ${tileHtml ? `<ul class="tiles small">${tileHtml}</ul>` : ''}
 ${story ? `${divider(pack)}${story}` : ''}
 <div class="below">${contactSections(pack)}</div>
 </div></main>`;
-  return layout(pack, 'Home', '/', body, undefined, (news ? newsStyle : '') + (live?.css ?? ''));
+  return layout(pack, 'Home', '/', body, undefined, (onTop ? ASK_STYLE : '') + (news ? newsStyle : '') + (live?.css ?? ''));
 }
 
 function ruleDetail(pack: Pack, part: Part, rule: PartRule, typeLabel: string, note = ''): string {

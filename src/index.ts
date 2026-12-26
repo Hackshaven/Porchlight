@@ -4,7 +4,7 @@
 // use the records database (D1) and Cloudflare Access.
 
 import packJson from './generated/pack.json' with { type: 'json' };
-import type { Pack } from './types.ts';
+import type { Pack, QuickLink } from './types.ts';
 import type { Database } from './db.ts';
 import { playRecording } from './recordings.ts';
 import { customPage, explorer, hasForms, notFound, paint, porch, withStaffMenu } from './render.ts';
@@ -48,14 +48,15 @@ import { connectHidden, deskHome, HIDE_CONNECT, hideConnect } from './pages-desk
 import { closedPage, desk, deskLanding, deskRequest, notSetUp, reviewedElsewhere, requestForm, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
 import { getDocument, lastChecked, listDocuments, readPage, searchLibrary } from './library.ts';
 import { documentPage, libraryEmpty, libraryHome, pageView } from './pages-library.ts';
-import { askLibrary, DEFAULT_MODEL, QUESTION_MAX, type AiBinding } from './ask.ts';
+import { askable, askLibrary, DEFAULT_MODEL, findMatches, isQuestion, QUESTION_MAX, type AiBinding } from './ask.ts';
 import { boardAi } from './drafting.ts';
 import { skillText, skillZip } from './skill.ts';
-import { askPage } from './pages-ask.ts';
+import { askPage, type AskView } from './pages-ask.ts';
 import { publishedAnswers } from './answers.ts';
 import { today } from './clocks.ts';
 import { answerRoutes, answersAsFile, deskAnswerRoutes, FAQ_PATH, type AnswerHttp } from './answer-routes.ts';
 import { weatherAlerts, type Fetcher } from './alerts.ts';
+import { linksNow } from './home-links.ts';
 import { CALENDAR_PATH, calendarRoutes, deskNewsRoutes, newsNow, type NewsHttp } from './news-routes.ts';
 import { dayHere, liveBanner, type LiveBanner } from './banner.ts';
 import { previewScene, sceneAt, weatherNow } from './weather-now.ts';
@@ -279,10 +280,11 @@ function html(body: string, status = 200, extra: Record<string, string> = {}): R
 interface PageNeeds {
   check?: boolean;
   spot?: boolean;
+  own?: boolean;
 }
-function scriptHeaders({ check, spot }: PageNeeds): Record<string, string> {
-  if (!check && !spot) return {};
-  const from = [spot ? "'self'" : '', check ? TURNSTILE_ORIGIN : ''].filter(Boolean).join(' ');
+function scriptHeaders({ check, spot, own }: PageNeeds): Record<string, string> {
+  if (!check && !spot && !own) return {};
+  const from = [spot || own ? "'self'" : '', check ? TURNSTILE_ORIGIN : ''].filter(Boolean).join(' ');
   return {
     'content-security-policy': SECURITY_HEADERS['content-security-policy'].replace("script-src 'none'", `script-src ${from}${check ? `; frame-src ${TURNSTILE_ORIGIN}` : ''}`),
     ...(spot ? { 'permissions-policy': SECURITY_HEADERS['permissions-policy'].replace('geolocation=()', 'geolocation=(self)') } : {}),
@@ -306,9 +308,10 @@ const READER_HEADERS: Record<string, string> = {
 };
 
 // A box for formatted text says so with data-editor, and the site's own script (editor/) turns it into
-// an editor. A Copy button has data-copy, and copy/ makes it work. Text is always escaped, so nothing
-// someone typed can look like either.
-const OWN_SCRIPTS = ['editor', 'copy'] as const;
+// an editor. A Copy button has data-copy, and copy/ makes it work. A question for the helper has
+// data-answer, and answer/ shows the answer in its place. Text is always escaped, so nothing someone
+// typed can look like any of them.
+const OWN_SCRIPTS = ['editor', 'copy', 'answer'] as const;
 
 /** A page with the site's own scripts that it has something for, and leave to run them. */
 function scriptedHtml(pack: Pack, body: string, status: number, headers: Record<string, string>, extra: Record<string, string> = {}): Response {
@@ -322,6 +325,10 @@ const staffHtml = (pack: Pack, body: string, status = 200, extra: Record<string,
 function privateHtml(body: string, status = 200, needs: PageNeeds = {}): Response {
   return html(body, status, { ...PRIVATE_HEADERS, ...scriptHeaders(needs) });
 }
+
+/** The Ask page. With a question on it, it may run the site's own script and the check that someone is a person. */
+const askHtml = (pack: Pack, body: string, status: number): Response =>
+  scriptedHtml(pack, body, status, PRIVATE_HEADERS, body.includes('class="cf-turnstile"') ? scriptHeaders({ check: true, own: true }) : {});
 
 function redirect(location: string, cookies: string[] = []): Response {
   const headers = new Headers({ location, ...SECURITY_HEADERS, ...PRIVATE_HEADERS });
@@ -821,7 +828,7 @@ async function outsideNow(env: Env, pack: Pack, now: Date): Promise<Outside> {
 }
 
 /**
- * The home page, with what is new and the weather. It still opens when the news can't be read, and without
+ * The home page, with what is new and the weather. It still opens when the database can't be read, and without
  * a reading its banner is the pack's picture as it is.
  */
 async function home(env: Env, pack: Pack, url: URL, waitUntil?: (work: Promise<unknown>) => void): Promise<Response> {
@@ -836,14 +843,17 @@ async function home(env: Env, pack: Pack, url: URL, waitUntil?: (work: Promise<u
   // A warning that's on now counts in a preview too.
   const live: LiveBanner | undefined = scene ? liveBanner(pack, { scene, reading, alerts: outside.alerts }) : undefined;
   let news: HomeNews = { ...outside, announcements: [], dates: [], now };
-  try {
-    if (env.DB) news = await newsNow(env.DB, pack, outside, now);
-  } catch (err) {
-    log({ event: 'news', step: 'failed', reason: errorCode(err) });
+  let links: QuickLink[] | undefined;
+  if (env.DB) {
+    const [told, suggested] = await Promise.allSettled([newsNow(env.DB, pack, outside, now), linksNow(env.DB, pack, Number(day.slice(5, 7)))]);
+    if (told.status === 'fulfilled') news = told.value;
+    else log({ event: 'news', step: 'failed', reason: errorCode(told.reason) });
+    if (suggested.status === 'fulfilled') links = suggested.value;
+    else log({ event: 'suggested', step: 'failed', reason: errorCode(suggested.reason) });
   }
   // Asked for again each time, so an announcement shows as soon as it's published. Each browser keeps its own,
   // because the welcome shows only to someone new.
-  return html(porch(pack, homeNews(pack, news), NEWS_STYLE, live), 200, { 'cache-control': 'private, no-cache' });
+  return html(porch(pack, homeNews(pack, news), NEWS_STYLE, live, { helper: Boolean(env.DB && env.AI), links }), 200, { 'cache-control': 'private, no-cache' });
 }
 
 /** Who is asking for the public map: a signed-in person with a home here is a resident. */
@@ -1470,30 +1480,41 @@ async function respond(request: Request, env: Env, pack: Pack, door: Door, waitU
     });
   }
 
-  // Ask: the AI helper answers from the published answers and the document library. Questions are sent by POST, so
-  // links and crawlers can't spend the AI allowance, and they're never stored or cached.
+  // Ask: one box. Words are searched with no AI, and a question also goes to the AI helper, which answers from
+  // the published answers and the document library. Only a POST asks it, so links and crawlers can't spend the
+  // AI allowance. Nothing asked here is stored or cached.
   if (path === '/ask') {
     const assistant = pack.community.assistant;
     if (!assistant || !pack.library) return html(notFound(pack), 404);
     const agents = Boolean(agentAddress(env, pack));
-    if (!env.DB || !env.AI) return privateHtml(askPage(pack, '', null, 'off', '', agents), 503);
+    const form = isPost ? await readForm(request) : null;
+    if (isPost && !form) return refused(400, 'That form could not be read.');
+    const question = String((form ? form.get('q') : url.searchParams.get('q')) || '').replace(/\s+/g, ' ').trim();
+    const typed = question.slice(0, QUESTION_MAX);
+    if (!env.DB || (!env.AI && !typed)) return privateHtml(askPage(pack, { question: typed, problem: 'off', agents }), 503);
+    if (!isPost && !typed) return html(askPage(pack, { question: '', agents }));
+    const known = { answers: await publishedAnswers(env.DB, pack), homeTypes: pack.community.homeTypes, maintenance: pack.maintenance };
     const siteKey = turnstileKey(env);
-    const check = siteKey ? turnstileField(siteKey) : '';
-    // A link can fill the question in, but only the button asks it.
-    if (!isPost) return html(askPage(pack, (url.searchParams.get('q') || '').trim().slice(0, QUESTION_MAX), null, undefined, check, agents), 200, scriptHeaders({ check: Boolean(check) }));
-    const answer = (q: string, result: Parameters<typeof askPage>[2], problem?: Parameters<typeof askPage>[3], status = 200) =>
-      privateHtml(askPage(pack, q, result, problem, check, agents), status, { check: Boolean(check) });
-    const form = await readForm(request);
-    if (!form) return refused(400, 'That form could not be read.');
-    const question = String(form.get('q') || '').replace(/\s+/g, ' ').trim();
-    if (question.length > QUESTION_MAX) return answer(question.slice(0, QUESTION_MAX), null, 'long', 422);
-    if (question.length < 3 || !/\p{L}/u.test(question)) return answer(question, null, 'short', 422);
-    if (!(await underLimit(env.ASK_LIMIT, visitorKey(request)))) return answer(question, null, 'busy', 429);
-    if (!(await passesTurnstile(env, request, form))) return answer(question, null, 'check', 422);
-    const result = await askLibrary({ db: env.DB, ai: env.AI, model: env.AI_MODEL, assistantName: assistant.name, communityName: pack.community.name, homeTypes: pack.community.homeTypes, answers: await publishedAnswers(env.DB, pack), maintenance: pack.maintenance }, question);
+    const check = siteKey ? turnstileField(siteKey, true) : '';
+    const page = async (v: AskView, status = 200) => {
+      const matches = v.result || v.problem === 'short' || v.problem === 'long' ? undefined : await findMatches(env.DB!, v.question, known);
+      return askHtml(pack, askPage(pack, { ...v, matches, check, agents }), status);
+    };
+    if (!env.AI) return page({ question: typed, problem: 'off' }, isPost ? 503 : 200);
+    if (!isPost) {
+      const ask = isQuestion(typed) || url.searchParams.has('ask');
+      if (!ask || !askable(typed)) return page({ question: typed });
+      // Someone who came from a page of this site pressed Ask there. From anywhere else, they press it here.
+      return page({ question: typed, asking: request.headers.get('sec-fetch-site') === 'same-origin' ? 'now' : 'press' });
+    }
+    if (question.length > QUESTION_MAX) return page({ question: typed, problem: 'long' }, 422);
+    if (!askable(question)) return page({ question, problem: 'short' }, 422);
+    if (!(await underLimit(env.ASK_LIMIT, visitorKey(request)))) return page({ question, problem: 'busy' }, 429);
+    if (!(await passesTurnstile(env, request, form!))) return page({ question, problem: 'check' }, 422);
+    const result = await askLibrary({ db: env.DB, ai: env.AI, model: env.AI_MODEL, assistantName: assistant.name, communityName: pack.community.name, ...known }, question);
     // Counts only, for watching the free allowance. Never the question.
     console.log(JSON.stringify({ event: 'ask', status: result.status, sources: result.sources.length, cited: result.cited.length, neurons: Math.round(result.neurons * 10) / 10 }));
-    return answer(question, result);
+    return page({ question, result });
   }
 
   if (isPost) return new Response('Method not allowed', { status: 405, headers: { allow: 'GET, HEAD', ...SECURITY_HEADERS } });

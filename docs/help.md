@@ -6,7 +6,7 @@ A short tour for each kind of person, and a Help page with the steps for what pe
 
 | Tour | Who it's for | Where it starts | What it shows |
 | --- | --- | --- | --- |
-| Around the site | Anyone, with no sign-in | The home page | Finding an answer, who fixes what, asking the AI helper, asking before a change to a home, sending a request, the 3D map when anyone can open it, and the calendar |
+| Around the site | Anyone, with no sign-in | The home page | Asking the AI helper or searching, who fixes what, asking before a change to a home, sending a request, the 3D map when anyone can open it, and the calendar |
 | Your home | Someone who has signed in | `/me` | Their home, or how to link one, then their requests, neighbor cards, details, dues and signing out |
 | The staff desk | Anyone with access to the desk | The page they land on | Only the parts their role opens. A director sees the board's work, a manager sees the board's questions first, and someone with one part gets that part |
 

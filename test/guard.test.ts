@@ -151,12 +151,19 @@ test('sign-in and Ask ask for the check too', async () => {
   assert.match(await signin.text(), /didn&#39;t finish/);
   assert.equal(mailer.sent.length, 0);
 
-  const askForm = await get(env, '/ask');
-  assert.match(await askForm.text(), /cf-turnstile/);
+  // Only a question needs it. The empty page and a search don't.
+  for (const path of ['/ask', '/ask?q=gutters']) {
+    const plain = await get(env, path);
+    assert.doesNotMatch(await plain.text(), /cf-turnstile/, path);
+    assert.doesNotMatch(plain.headers.get('content-security-policy')!, /cloudflare/, path);
+  }
+  const askForm = await get(env, '/ask?q=How+tall+can+a+fence+be%3F');
+  assert.match(await askForm.text(), /<form class="full" method="post" action="\/ask">[^\n]*class="cf-turnstile"[^>]* data-appearance="interaction-only"/);
+  assert.match(askForm.headers.get('content-security-policy')!, /script-src 'self' https:\/\/challenges\.cloudflare\.com;/);
   assert.match(askForm.headers.get('content-security-policy')!, /frame-src https:\/\/challenges\.cloudflare\.com/);
   const asked = await post(env, '/ask', { q: 'How tall can a fence be?' });
   assert.equal(asked.status, 422);
-  assert.match(await asked.text(), /didn&#39;t finish/);
+  assert.match(await asked.text(), /The check that you're a person didn't finish/);
 });
 
 test('passesTurnstile rejects oversized tokens without calling Cloudflare', async () => {

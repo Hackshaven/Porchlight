@@ -155,6 +155,8 @@ test('what someone did is counted, and never what it was about', () => {
   assert.equal(did('/faq?q=my+neighbor+is+loud', html(), false), 'search');
   assert.equal(did('/faq?q=+', html(), false), '');
   assert.equal(did('/ask', html()), 'ask');
+  for (const path of ['/ask?q=fence', '/ask?q=snow+shovel']) assert.equal(did(path, html(), false), 'search', path);
+  for (const path of ['/ask', '/ask?q=', '/ask?q=How+tall+can+a+fence+be', '/ask?q=fence&ask=1']) assert.equal(did(path, html(), false), '', `${path}: nothing until the helper is asked`);
   assert.equal(did('/request', movedTo('/r/abcdefghijklmnopqrstuvwx?new=1')), 'request');
   assert.equal(did('/r/abcdefghijklmnopqrstuvwx', movedTo('/r/abcdefghijklmnopqrstuvwx?added=1#latest')), 'message');
   assert.equal(did('/signin/code', movedTo('/me')), 'signin');
@@ -194,6 +196,23 @@ test('each thing someone does counts once, going by how the site really answers'
   // Nor saved: a note with no words in it.
   assert.match((await v.go('/desk/board/feedback', { text: ' ', page: '/desk/board/calendar' })).location, /did=empty$/);
   assert.deepEqual(await done(), Object.fromEntries((['search', 'request', 'message', 'note', 'signin', 'neighbor', 'date', 'change'] as const).map((d) => [DEEDS[d], 1])));
+});
+
+test('a question on the Ask page is one page and one question, whether its script or its form asks', async () => {
+  const { db } = site();
+  const at = noon('2026-03-02');
+  const count = async (request: Request, res = html()) => { const what = seen(pack, request, res); if (what) await countVisit(db, pack, what, null, at); return what; };
+  const counts = async () => (await visitDays(db, '2026-03-01', '2026-03-02'))[0]?.counts;
+  const script = { 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty', 'sec-fetch-site': 'same-origin' };
+  await count(opening('/ask?q=How+tall+can+a+fence+be%3F'));
+  assert.deepEqual(await count(opening('/ask', script, { method: 'POST', body: 'q=How+tall+can+a+fence+be' })), { page: '', deed: 'ask', browser: `203.0.113.5 ${PHONE}` });
+  assert.deepEqual(await counts(), { 'page:ask': 1, 'did:ask': 1 });
+  // Turned away, from another site, or only read by a script: not a question.
+  assert.equal(await count(opening('/ask', script, { method: 'POST' }), new Response('<p>Wait a moment</p>', { status: 429, headers: { 'content-type': 'text/html' } })), null);
+  assert.equal(await count(opening('/ask', { ...script, 'sec-fetch-site': 'cross-site' }, { method: 'POST' })), null);
+  assert.equal(await count(opening('/ask?q=fence', script)), null);
+  assert.equal(await count(opening('/ask', { ...script, 'user-agent': 'curl/8.5' }, { method: 'POST' })), null);
+  assert.deepEqual(await counts(), { 'page:ask': 1, 'did:ask': 1 });
 });
 
 test('what someone saves on the staff map counts, although no page opens', async () => {

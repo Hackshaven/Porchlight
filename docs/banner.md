@@ -87,7 +87,7 @@ They go together, such as `/?weather=snow&time=night&day=12-24`. The page then s
 ## What it takes care of
 
 - **Danger comes first.** While a severe or extreme alert is on (`"alerts": true`, [news.md](news.md#weather-alerts)), the extra pictures and the fireworks stay away, and the alert is the first thing in the weather box.
-- **Motion.** Nothing moves for people who asked their device for less motion. Everyone else has a **Pause the animation** box. Lightning flashes once every nine seconds, far below the three flashes a second that can cause seizures.
+- **Motion.** Nothing moves for people who asked their device for less motion. Everyone else has a small pause button in the banner's corner, which turns into a play button. Anything that moves by itself for more than five seconds needs one ([WCAG 2.2.2](https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide.html)). A keyboard reaches it, and a screen reader says what it does. It's a checkbox, so it takes no script. Lightning flashes once every nine seconds, far below the three flashes a second that can cause seizures.
 - **Reading.** The sky behind the text is darkened toward your `header` color until `tint` and `onBrand` reach 4.5 to 1 on it. In high contrast mode there is no sky.
 - **Screen readers** hear the words and skip the drawing.
 - **Privacy and weight.** There is no script. The browser asks only this site for pictures, and only for the ones in today's scene. The station's reading is fetched by the site, so visitors never contact the Weather Service.

@@ -16,6 +16,8 @@ import {
   actOn, addAnswer, addNote, ANSWER_ID, ANSWER_MAX, answerProblems, answersMoved, changedFields, cleanBody, deskAnswer, deskAnswers, findNote, isDate, LAST_CHECKED, listFrom, logOf, nextCheck, noteDone, openNotes,
   packAnswers, planImport, publishedAnswers, readAnswerFile, saveVersions, searchAnswers, tagCounts, versionOf, writeAnswerFile, type Answer, type AnswerText, type NoteRow, type Save,
 } from './answers.ts';
+import { addLink, homeLinks, LABEL_MAX, linkChoices, linkProblems, LINKS_MAX, linkStates, moveLink, removeLink, saveLink, type LinkText } from './home-links.ts';
+import { homeLinksPage, LINKS_PATH, suggestCard, suggestedNow, type LinksDesk } from './pages-home-links.ts';
 import { answerPage, deskAnswersPage, editorPage, faqAll, faqHome, importAnswersPage, inShow, SHOWS, suggestPage, suggestThanks, typedFor, type EditorParts, type Show, type Typed } from './pages-answers.ts';
 
 export const FAQ_PATH = /^\/faq(?:\.md|\/([a-z0-9][a-z0-9-]{0,63}))?$/;
@@ -120,9 +122,60 @@ const NOTICES: Record<string, string> = {
   moved: 'The answers are here now. Edit any of them below.',
   saved: 'Saved.',
   done: 'The note is marked done.',
+  suggested: 'It’s one of the suggested questions on the home page.',
 };
 const STALE = 'Someone changed this answer after you opened it. Your text is still in the form. Look at what they did in the history, then save again.';
 const STALE_STEP = 'Someone changed this answer after you opened it, so nothing was done. This is how it is now.';
+
+const LINK_NOTICES: Record<string, string> = {
+  added: 'Added at the end of the list.',
+  saved: 'Saved.',
+  moved: 'Moved.',
+  removed: 'It’s off the list.',
+};
+
+/** /desk/answers/suggested: the suggested questions on the home page. */
+async function suggestedRoutes(form: FormData | null, url: URL, db: Database, pack: Pack, user: DeskUser, http: AnswerHttp, by: { actor: string; at: string; today: string }): Promise<Response> {
+  let links = await homeLinks(db, pack);
+  const choices = linkChoices(pack, await publishedAnswers(db, pack));
+  const page = async (problems: string[] = [], typed?: LinksDesk['typed'], notice = '') =>
+    http.page(homeLinksPage(pack, { links: await linkStates(db, pack, links, Number(by.today.slice(5, 7))), choices, canAct: user.canAct, problems, notice, typed }), problems.length ? 422 : 200);
+  if (!form) {
+    const did = word(url, 'did');
+    return page([], links.find((l) => l.id === Number(word(url, 'change'))), Object.hasOwn(LINK_NOTICES, did) ? LINK_NOTICES[did] : '');
+  }
+  const action = String(form.get('action') || '');
+  const back = (did: string, id?: number) => http.redirect(`${LINKS_PATH}?did=${did}${id ? `#link-${id}` : ''}`);
+  const old = links.find((l) => l.id === Number(form.get('id')));
+  if (action !== 'add' && !old) return page(['That one isn’t on the list any more. This is how the list is now.']);
+  if (action === 'remove') return removeLink(db, pack, old!.id, by).then(() => back('removed'));
+  if (action === 'up' || action === 'down') return moveLink(db, pack, old!.id, action === 'up' ? -1 : 1, by).then(() => back('moved', old!.id));
+  if (action !== 'add' && action !== 'save') return http.refused(400, 'Unknown action.');
+
+  const month = (k: string) => {
+    const n = Number(form.get(k));
+    return Number.isInteger(n) && n >= 1 && n <= 12 ? n : null;
+  };
+  // An answer's own page says which answer it is. The list's page sends the address that was picked.
+  const answer = String(form.get('answer') || '');
+  const typed: LinkText = {
+    label: String(form.get('label') || '').slice(0, LABEL_MAX * 4).replace(/\s+/g, ' ').trim(),
+    href: answer ? `/faq/${answer}` : String(form.get('href') || ''), from_month: month('from_month'), to_month: month('to_month'),
+  };
+  const adding = action === 'add';
+  const problems = linkProblems(typed, [...choices.map((c) => c.href), ...(old && !adding ? [old.href] : [])]);
+  const same = adding || typed.href !== old!.href ? links.find((l) => l.href === typed.href) : undefined;
+  if (same) problems.push(`“${same.label}” already opens that. Change it instead.`);
+  if (adding && links.length >= LINKS_MAX) problems.push('The list is full. Take one off first.');
+  const again = { ...typed, id: adding ? null : old!.id };
+  if (problems.length) return page(problems, again);
+  if (!(await (adding ? addLink(db, pack, typed, by) : saveLink(db, pack, old!.id, typed, by)))) {
+    links = await homeLinks(db, pack);
+    return page(['Someone else changed the list just now, so this wasn’t saved. Look at how it is, then try again.'], again);
+  }
+  if (!adding) return back('saved', old!.id);
+  return answer ? http.redirect(`/desk/answers/${answer}?did=suggested`) : back('added');
+}
 
 export interface AnswerAi {
   ai?: AiBinding;
@@ -145,6 +198,8 @@ export async function deskAnswerRoutes(request: Request, url: URL, path: string,
   const notice = !isPost && Object.hasOwn(NOTICES, did) ? NOTICES[did] : '';
   const file = packAnswers(pack);
 
+  if (path === LINKS_PATH) return suggestedRoutes(form, url, db, pack, user, http, by);
+
   if (path === '/desk/answers') {
     if (action === 'note-done') {
       await noteDone(db, Number(form!.get('note')), staff, at);
@@ -165,7 +220,7 @@ export async function deskAnswerRoutes(request: Request, url: URL, path: string,
       const ids = searchAnswers(shown, q, shown.length).hits.map((h) => h.answer.id);
       shown = ids.map((i) => shown.find((a) => a.id === i)!);
     }
-    return http.page(deskAnswersPage(pack, all, shown, { q, topic, show }, { moved, inPack: file.answers.length, notes: await openNotes(db), canAct: user.canAct, today: day, notice }));
+    return http.page(deskAnswersPage(pack, all, shown, { q, topic, show }, { moved, inPack: file.answers.length, notes: await openNotes(db), canAct: user.canAct, today: day, notice, suggested: suggestedNow(await linkStates(db, pack, await homeLinks(db, pack), Number(day.slice(5, 7))), user.canAct) }));
   }
 
   // The first answer saved here would hide every one in the pack's file, so those come in first.
@@ -215,6 +270,7 @@ export async function deskAnswerRoutes(request: Request, url: URL, path: string,
     return http.page(editorPage(pack, {
       typed, problems, notice, helper, note, tags, past,
       topics: [...new Set(others.map((a) => a.topic))], canAct: user.canAct, aiOn: Boolean(ai && pack.library), today: day,
+      suggest: answer?.live && user.canAct ? suggestCard(answer, await homeLinks(db, pack)) : '',
       answer: answer ?? undefined, log: answer ? await logOf(db, answer.id) : [],
       liveText: answer?.live && answer.draft ? await versionOf(db, answer.id, answer.live) : null, ...extra,
     }), status);

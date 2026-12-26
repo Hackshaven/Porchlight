@@ -57,9 +57,9 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 }
 ```
 
-`porch` is optional. `tagline` is the small line above the home page heading (it defaults to `place`). `quickLinks` appear as chips under the search box; each `href` is a path on the site or an `https://` address.
+`porch` is optional. `tagline` is the small line above the home page heading (it defaults to `place`). `quickLinks` are the suggested questions a new site starts with, as buttons under the box on the home page. Each `href` is a path on the site or an `https://` address. Staff can change them on the desk, and from their first change on, the site uses the desk's list and not this one ([answers.md](answers.md#suggested-questions-on-the-home-page)).
 
-`assistant` is optional. It turns on the Ask page (`/ask`), where an AI helper with this `name` answers questions from the document library and cites each passage. It needs a `library.json` and a Workers AI binding; see [ask.md](ask.md). `intro` replaces the first line of that page. `"skill": { "version": "2027-01-15" }` also offers the helper as a download for people's own AI apps, filled in from the pack and from any notes in its `skill/` folder. Change the version when a change is worth a new copy. See [ask.md](ask.md#the-helper-in-peoples-own-ai-apps).
+`assistant` is optional. It turns the box at the top of the home page into one for questions, and adds the Ask page (`/ask`), where an AI helper with this `name` answers them from the document library and cites each passage. It needs a `library.json` and a Workers AI binding; see [ask.md](ask.md). `intro` replaces the first line of that page. `"skill": { "version": "2027-01-15" }` also offers the helper as a download for people's own AI apps, filled in from the pack and from any notes in its `skill/` folder. Change the version when a change is worth a new copy. See [ask.md](ask.md#the-helper-in-peoples-own-ai-apps).
 
 `signIn` is optional. It turns on resident sign-in by emailed code and the "Your home" page (`/me`), and adds a **Your home** link to the header. `{}` is enough; `intro` replaces the first paragraph of the sign-in page (400 characters at most). It needs the records database and an email binding; see [signin.md](signin.md).
 
@@ -274,7 +274,7 @@ A line holding only `{{timeline}}` inserts the timeline block. It is the only bl
 Pictures live in the pack folder, usually under `art/`, and can be PNG, JPEG, WebP or SVG, up to 1.5 MB each. Besides `theme.art` and maintenance `views`:
 
 - `theme.art.icon`: the picture for a browser tab, a bookmark and a phone's home screen. It must be a square PNG at least 180 pixels wide, with a background of its own, because phones cut its corners round. Without it, browsers that can use `logo.svg` in the tab still do.
-- `community.assistant.avatar`: a picture of the AI helper, shown on its home page card and beside each step of the [tours](help.md).
+- `community.assistant.avatar`: a picture of the AI helper, shown beside the box on the home page, on its answers and beside each step of the [tours](help.md).
 - `timeline.picture` (`file`, `alt`, `caption`): shown beside the timeline on the home page.
 - `timeline.panorama`: a wide picture under the timeline, such as a labeled view. It scrolls sideways on phones.
 

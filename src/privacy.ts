@@ -104,7 +104,7 @@ export function aboutThisSite(pack: Pack, facts: PrivacyFacts): string {
       '- **How long.** You can delete your card at any time. The site deletes a conversation that has had no new message for a year. It does that the next time any neighbor saves or sends something on these pages.',
     )],
     [helper || facts.aiOnRequests, 'What AI gets to read', paragraphs(lines(
-      helper && `- **${plain(helper)}.** It gets the questions you ask it. We don’t save them. Please still leave out names and addresses.`,
+      helper && `- **${plain(helper)}.** It gets the questions you ask it. If you search for a word or two, no AI reads that. We don’t save either one, but your browser may keep it in its history. Please leave out names and addresses.`,
       facts.aiOnRequests && `- **Your requests.** The people who read a request can ask an AI to sort it and draft a reply.${pack.reviews ? ' For a change to your home, it can also say what’s missing.' : ''} The site first takes out the names and contact details it finds. It can miss one.`,
       facts.aiOnRequests && (facts.files || facts.boardOnly) && `- **Never.** The AI doesn’t get ${[facts.files && 'your photos or files', facts.boardOnly && 'a request that only the board can see'].filter(Boolean).join(', or ')}.`,
     ), said(

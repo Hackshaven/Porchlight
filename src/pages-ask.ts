@@ -1,19 +1,47 @@
-// The Ask page: a question box, then the helper's answer with the passages it used.
+// The Ask page: one box, what a search finds, and the helper's answer above it when someone asked a question.
 // The answer HTML comes from ask.ts, already escaped; everything else is escaped here.
 
-import { TURNSTILE_PROBLEM } from './guard.ts';
 import type { Pack } from './types.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { showDate } from './clocks.ts';
-import { hasFixes, layout } from './render.ts';
+import { icon } from './icons.ts';
+import { askBox, ASK_STYLE, hasFixes, layout, picture } from './render.ts';
 import { CONNECT } from './pages-agents.ts';
-import { citation } from './pages-library.ts';
-import { QUESTION_MAX, type AskResult, type Source } from './ask.ts';
+import { pageHref } from './pages-library.ts';
+import { askable, QUESTION_MAX, type AskResult, type Matches, type Source } from './ask.ts';
 
-/** Why there is no answer to show: the helper is off, the question can't be used, or too many came in at once. */
+/** Why there is no answer to show: the helper is off, the question can't be used, or it can't be asked just now. */
 export type AskProblem = 'off' | 'short' | 'long' | 'busy' | 'check';
 
+/** What the page is about to show. */
+export interface AskView {
+  question: string;
+  /** What the words found with no AI, until there is an answer. */
+  matches?: Matches;
+  /** The question is for the helper: it starts by itself (`now`), or when someone presses the button. */
+  asking?: 'now' | 'press';
+  result?: AskResult;
+  problem?: AskProblem;
+  /** The check that a visitor is a person, for the form that asks the helper. */
+  check?: string;
+  /** Whether people's own AI agents can connect to the board room. */
+  agents?: boolean;
+}
+
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
+
+const STYLE = `${ASK_STYLE}main .one{max-width:780px;margin-top:0}
+.say{position:relative;display:grid;grid-template-columns:52px minmax(0,1fr);gap:4px 14px;align-items:center;max-width:780px;margin:20px 0 0;scroll-margin-top:16px}.say .avatar{width:52px;height:52px;display:grid;place-items:center;color:var(--brand)}
+.say h2{margin:0;font-size:21px}.say>.full{grid-column:1/-1}.say .sub{margin:2px 0 0;color:var(--muted);font-size:16px}.say form .btn{margin-top:10px}
+.m>.say{margin-top:14px}.say .sub .btn{margin:6px 0 2px}.say.slim{background:var(--warm);border-color:transparent}.say.slim .sub{color:var(--ink)}
+.dots{display:inline-flex;gap:5px;margin-left:8px;vertical-align:middle}.dots i{width:8px;height:8px;border-radius:50%;background:var(--brand)}.dots i:nth-child(2){opacity:.6}.dots i:nth-child(3){opacity:.3}
+@media (prefers-reduced-motion:no-preference){.dots i{animation:dot 1.2s 3}.dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}@keyframes dot{0%,60%,100%{opacity:.25}30%{opacity:1}}}
+.m{max-width:780px;margin:28px 0 0}.m>h2{font-size:23px;margin:0 0 2px}.m>p{margin:0;color:var(--muted);font-size:16px}
+.m .hits{margin-top:12px}.m .hits .card{padding:16px 18px}.m h3{font-size:19px;margin:0 0 6px;overflow-wrap:anywhere}.m li p{margin:0 0 6px}.m li p:last-child{margin:0}
+.kind{font-size:12px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:var(--muted)}
+.more{margin-top:28px}.more h2{font-size:22px}
+.ready{white-space:nowrap;position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:6;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+#found:focus{outline:0}`;
 
 export function assistantName(pack: Pack): string {
   return pack.community.assistant?.name || 'the helper';
@@ -25,65 +53,95 @@ function requestHref(question: string): string {
   return `/request?kind=question&amp;title=${encodeURIComponent(title)}&amp;body=${encodeURIComponent(question)}`;
 }
 
-function sourceItem(s: Source, terms: string): string {
-  const where = s.fixes
-    ? `<a href="/explorer?part=${e(s.fixes)}">${e(s.title)}</a> · Who fixes this?`
+/** The address that has the helper answer these words, even one or two. */
+export const askHref = (words: string): string => `/ask?q=${encodeURIComponent(words)}&amp;ask=1`;
+
+/** One place to read: a part of a home, a published answer or a passage. The number is the one the answer cites it by. */
+function sourceItem(s: Source, terms: string, numbered: boolean): string {
+  const [kind, href, title, more] = s.fixes
+    ? ['Who fixes this?', `/explorer?part=${e(s.fixes)}`, s.title, '']
     : s.answer
-    ? `<a href="/faq/${e(s.answer.id)}">${e(s.title)}</a> · Questions and answers${s.answer.checkedOn ? ` · checked ${e(showDate(s.answer.checkedOn))}` : ''}`
-    : citation(s, terms);
-  return `<li class="card" id="source-${s.n}"><p class="meta"><span class="badge">${s.n}</span> ${where}</p><blockquote><p>${s.snippet}</p></blockquote></li>`;
+      ? ['Questions and answers', `/faq/${e(s.answer.id)}`, s.title, s.answer.checkedOn ? `Checked ${showDate(s.answer.checkedOn)}` : '']
+      : ['Documents', pageHref(s.documentId, s.page, terms, s.passageId), s.page === null ? s.title : `${s.title}, page ${s.page}`, [s.section, s.part].filter(Boolean).join(' · ')];
+  return `<li class="card" id="source-${s.n}"><p class="kind">${kind}</p><h3>${numbered ? `<span class="badge">${s.n}</span> ` : ''}<a href="${href}">${e(title)}</a></h3><p>${s.snippet}</p>${more ? `<p class="meta">${e(more)}</p>` : ''}</li>`;
 }
 
-function sourcesBlock(name: string, result: AskResult): string {
-  if (!result.sources.length) return '';
-  const used = result.cited.map((n) => result.sources[n - 1]).filter(Boolean);
-  const rest = result.sources.filter((s) => !result.cited.includes(s.n));
-  const usedHtml = used.length
-    ? `<section aria-labelledby="h-used"><h2 id="h-used" style="font-size:24px">${result.status === 'answered' ? 'Where this comes from' : 'Passages the answer mentions'}</h2><ol class="hits">${used.map((s) => sourceItem(s, result.terms)).join('')}</ol></section>`
-    : '';
-  const restTitle = used.length ? `Other passages ${e(name)} read (${rest.length})` : `Passages that came closest (${rest.length})`;
-  const restHtml = rest.length
-    ? used.length
-      ? `<details style="margin-top:20px"><summary>${restTitle}</summary><ol class="hits">${rest.map((s) => sourceItem(s, result.terms)).join('')}</ol></details>`
-      : `<section aria-labelledby="h-rest"><h2 id="h-rest" style="font-size:24px">${restTitle}</h2><ol class="hits">${rest.map((s) => sourceItem(s, result.terms)).join('')}</ol></section>`
-    : '';
-  return `<div style="margin-top:28px">${usedHtml}${restHtml}</div>`;
+const hits = (sources: Source[], terms: string, numbered = false) => `<ol class="hits">${sources.map((s) => sourceItem(s, terms, numbered)).join('')}</ol>`;
+
+/** The helper's card: its picture, a heading and a line, then whatever else it has to show. */
+function say(pack: Pack, heading: string, sub: string, rest = '', cls = '', attrs = ''): string {
+  const face = picture(pack, pack.community.assistant?.avatar, '', 'class="avatar"') || `<span class="avatar">${icon('chat')}</span>`;
+  return `<section class="card say${cls}" aria-labelledby="h-say"${attrs}>${face}<div><h2 id="h-say">${heading}</h2>${sub ? `<p class="sub">${sub}</p>` : ''}</div>${rest}</section>`;
 }
 
-function resultBlock(pack: Pack, question: string, result: AskResult): string {
+/** The card with the button that asks. answer/ presses it by itself when `how` is "now", and shows the answer here. */
+function askCard(pack: Pack, v: AskView, how: 'now' | 'press', heading: string, sub: string, button: string, cls = ''): string {
+  const form = `<form class="full" method="post" action="/ask"><input type="hidden" name="q" value="${e(v.question)}">${v.check ?? ''}<button class="btn" type="submit">${button}</button></form>`;
+  return say(pack, heading, sub, form, cls, ` data-answer="${how}" data-helper="${e(assistantName(pack))}"`);
+}
+
+/** The helper's answer, and where to check it. */
+function answered(pack: Pack, question: string, result: AskResult): string {
   const name = e(assistantName(pack));
   const ask = `<a href="${requestHref(question)}">send your question to the board and manager</a>`;
-  const search = `<a href="/library?q=${encodeURIComponent(result.terms)}">search the documents</a>`;
   const suggest = `<a href="/faq/suggest?text=${encodeURIComponent(question)}">suggest it for the questions page</a>`;
-  let lead: string;
-  switch (result.status) {
-    case 'answered':
-      lead = `<section class="card answer" aria-labelledby="h-answer"><h2 id="h-answer" class="label">${name}'s answer</h2>${result.html}
-${result.cited.length ? '' : `<p class="meta">This answer doesn't point to a passage, so check the passages below before relying on it.</p>`}
-<p class="meta">${name} is an AI helper and can be wrong. The documents have the last word. For a decision about your home, ${ask}.</p></section>`;
-      break;
-    case 'not-found':
-      lead = `<section class="card answer" aria-labelledby="h-answer"><h2 id="h-answer" class="label">${name}'s answer</h2><p><strong>The documents don't seem to answer that.</strong></p>${result.html}
-<p>You can ${ask}, or ${search} yourself. If neighbors might wonder too, ${suggest}.</p></section>`;
-      break;
-    case 'no-sources':
-      lead = `<section class="card answer" aria-labelledby="h-answer"><h2 id="h-answer" class="label">No match</h2><p><strong>Nothing in the documents matches that question.</strong></p>
-<p>Try other words, look in the <a href="/faq">questions and answers</a>, or ${ask}. If neighbors might wonder too, ${suggest}.</p></section>`;
-      break;
-    case 'unavailable':
-      lead = `<section class="card answer" aria-labelledby="h-answer"><h2 id="h-answer" class="label">No answer right now</h2><p><strong>${name} can't write an answer right now.</strong> The passages below came closest to your question. Please try again later, or ${ask}.</p></section>`;
-      break;
+  if (result.status === 'no-sources') {
+    return say(pack, 'No match', 'Nothing in the documents matches that question.', `<div class="full"><p>Try other words, look in the <a href="/faq">questions and answers</a>, or ${ask}. If neighbors might wonder too, ${suggest}.</p></div>`, ' answer');
   }
-  return `<div role="status">${lead}</div>${sourcesBlock(assistantName(pack), result)}`;
+  const used = result.cited.map((n) => result.sources[n - 1]).filter(Boolean);
+  const rest = result.sources.filter((s) => !result.cited.includes(s.n));
+  const words = result.status === 'answered'
+    ? `${result.html}
+${used.length ? '' : '<p class="meta">This answer doesn’t point to a passage, so check the ones below before you rely on it.</p>'}
+<p class="meta">${name} is an AI helper and can be wrong. The documents have the last word. For a decision about your home, ${ask}.</p>`
+    : `<p><strong>The documents don't seem to answer that.</strong></p>${result.html}
+<p>You can ${ask}, or <a href="/library?q=${encodeURIComponent(result.terms)}">search the documents</a> yourself. If neighbors might wonder too, ${suggest}.</p>`;
+  const others = `Other passages ${name} read (${rest.length})`;
+  return `${say(pack, `${name}'s answer`, '', `<div class="full">${words}</div>`, ' answer')}
+${used.length ? `<section class="m" aria-labelledby="h-used"><h2 id="h-used">Check it here</h2><p>The numbers match the ones in ${name}’s answer.</p>${hits(used, result.terms, true)}</section>` : ''}
+${!rest.length ? '' : used.length ? `<details class="m"><summary>${others}</summary>${hits(rest, result.terms, true)}</details>` : `<section class="m" aria-labelledby="h-rest"><h2 id="h-rest">Passages that came closest</h2>${hits(rest, result.terms)}</section>`}`;
+}
+
+/** What the words found with no AI. `card` goes between the heading and the list. */
+function found(v: AskView, { sources, terms, corrected }: Matches, card = ''): string {
+  if (!sources.length) return v.asking || v.problem ? card : `<section class="m" aria-labelledby="h-found"><h2 id="h-found">Nothing matches “${e(v.question)}”</h2><p>Try another word for it.</p>${card}</section>`;
+  const fixed = corrected.map((c) => `Nothing has “${e(c.from)}”, so this is for <strong>${e(c.to)}</strong>.`).join(' ');
+  const [heading, sub] = v.asking ? ['Found so far', 'These are the closest rules and answers.'] : v.problem ? ['Closest matches', ''] : [`Matches for “${e(corrected.length ? terms : v.question)}”`, ''];
+  return `<section class="m" aria-labelledby="h-found"><h2 id="h-found">${heading}</h2>${fixed || sub ? `<p>${[fixed, sub].filter(Boolean).join(' ')}</p>` : ''}${card}${hits(sources, terms)}</section>`;
 }
 
 const PROBLEMS: Record<AskProblem, (name: string) => string> = {
-  off: (name) => `${name} isn't turned on for this site yet. You can still <a href="/library">search the documents</a> or <a href="/request?kind=question">send a question</a>.`,
+  off: (name) => `${name} isn't turned on for this site yet. You can still search here, or <a href="/request?kind=question">send a question</a>.`,
   short: () => 'Type a question of a few words, such as “How tall can a fence be?”',
   long: () => `Please keep the question under ${QUESTION_MAX} characters.`,
-  busy: (name) => `${name} has had a lot of questions in the last minute. Please wait a moment and ask again.`,
-  check: () => e(TURNSTILE_PROBLEM),
+  busy: () => "There have been a lot of questions in the last minute. Wait a moment, then try again. Search still works, and here's what it found.",
+  check: () => "The check that you're a person didn't finish. Search still works, and here's what it found.",
 };
+
+/** The part of the page that is about one question or search. The helper's answer takes its place. */
+function results(pack: Pack, v: AskView): string {
+  const name = e(assistantName(pack));
+  const { result, problem, matches } = v;
+  const cant = `${name} can't answer right now`;
+  if (result && result.status !== 'unavailable') return answered(pack, v.question, result);
+  if (result) {
+    const lead = result.sources.length ? "Search still works. Here's what the rules and answers say." : 'Please try again in a while.';
+    return askCard(pack, v, 'press', cant, lead, 'Try again', ' slim') + found({ ...v, problem: 'busy' }, { sources: result.sources, terms: result.terms, corrected: [] });
+  }
+  if (!matches) return '';
+  if (problem === 'busy' || problem === 'check') return askCard(pack, v, 'press', cant, PROBLEMS[problem](name), 'Try again', ' slim') + found(v, matches);
+  if (v.asking) return askCard(pack, v, v.asking, `Ask ${name}`, `${name} is an AI helper. It reads the rules and answers, then writes you a short answer.`, `Ask ${name}`) + found(v, matches);
+  if (problem) return found(v, matches);
+  const { terms } = matches;
+  if (!askable(terms)) return found(v, matches);
+  return found(v, matches, say(pack, matches.sources.length ? 'Want it in a few sentences?' : 'Want some help?', `<a class="btn" href="${askHref(terms)}" rel="nofollow">Ask ${name} about ${terms.length > 40 ? 'this' : e(terms)}</a>`, '', ' slim'));
+}
+
+/** Where else to look, below what was found. */
+function lookFurther(question: string): string {
+  const q = encodeURIComponent(question);
+  return `<nav class="more" aria-labelledby="h-more"><h2 id="h-more">Not what you were looking for?</h2><ul class="chips"><li><a class="chip" href="/faq?q=${q}">Search the questions</a></li><li><a class="chip" href="/library?q=${q}">Search the documents</a></li><li><a class="chip" href="${requestHref(question)}">Ask the board and manager</a></li></ul></nav>`;
+}
 
 // How to add a skill in each app, from their own help pages (checked Dec 24, 2026):
 // support.claude.com/en/articles/12512180, help.openai.com/en/articles/20001066, support.google.com/gemini/answer/17094296.
@@ -108,20 +166,19 @@ ${agents ? `<details><summary>For board members</summary><p style="margin-top:0"
 <p class="meta" style="margin-top:12px">Those chats are in your own account with that company, under its privacy terms. The board can't see them.</p></section>`;
 }
 
-/** The Ask page, with an answer when there is one. `agents` is whether people's own AI agents can connect to the board room. */
-export function askPage(pack: Pack, question: string, result: AskResult | null, problem?: AskProblem, check = '', agents = false): string {
+/** The Ask page: the box, then what was found or answered. With nothing asked yet, it offers the helper for people's own AI apps. */
+export function askPage(pack: Pack, v: AskView): string {
   const nameText = assistantName(pack);
   const name = e(nameText);
+  const { question, result, problem } = v;
   const intro = pack.community.assistant?.intro;
-  const form =
-    problem === 'off'
-      ? ''
-      : `<form class="stack" method="post" action="/ask" style="margin-top:20px"><div><label for="aq">Your question <span class="hint">Please leave out names, addresses and account details.</span></label><textarea id="aq" name="q" maxlength="${QUESTION_MAX}" required style="min-height:96px">${e(question)}</textarea></div>${check}<div><button class="btn" type="submit">Ask ${name}</button></div></form>`;
-  const lead = intro ? e(intro) : `Ask a question about the neighborhood's rules and documents. ${name} writes a short answer from the published answers and documents and shows where each point comes from.`;
-  const body = `<p class="meta" style="max-width:720px">${name} is an AI helper. It answers only from the <a href="/faq">published answers</a>${hasFixes(pack) ? ', <a href="/explorer">Who fixes this?</a>' : ''} and <a href="/library">public documents</a>, can be wrong, and doesn't make decisions for the board. Questions aren't saved.</p>
-${problem ? `<div class="problems" role="alert"><p style="margin:0">${PROBLEMS[problem](name)}</p></div>` : ''}
-${form}
-${result ? `<div style="margin-top:32px">${resultBlock(pack, question, result)}</div>` : takeAway(pack, name, agents)}
+  const lead = intro ? e(intro) : `Ask a question about the neighborhood's rules and documents, or type a word to search. ${name} writes a short answer and shows where each point comes from.`;
+  const about = `<p class="meta" style="max-width:780px;margin-top:20px">${name} is an AI helper. It answers only from the <a href="/faq">published answers</a>${hasFixes(pack) ? ', <a href="/explorer">Who fixes this?</a>' : ''} and <a href="/library">public documents</a>, can be wrong, and doesn't make decisions for the board. Questions aren't saved. Please leave out names, addresses and account details. A search for a word or two doesn't use AI.</p>`;
+  const wrong = problem === 'off' || problem === 'short' || problem === 'long' ? `<div class="problems" role="alert" style="margin-top:20px"><p style="margin:0">${PROBLEMS[problem](name)}</p></div>` : '';
+  const shown = results(pack, v);
+  const body = `${askBox(pack, question)}
+${wrong}${shown ? `<div id="found" tabindex="-1">${shown}</div><p class="sr" role="status" id="said"></p>${lookFurther(question)}${about}` : `${about}${takeAway(pack, name, Boolean(v.agents))}`}
 <p class="label" style="text-transform:none;letter-spacing:0;margin-top:32px">The original documents have the last word. ${e(pack.community.disclaimer)}</p>`;
-  return layout(pack, result ? `Answer from ${nameText}` : `Ask ${nameText}`, '/ask', main(body), { title: `Ask ${nameText}`, intro: lead });
+  const title = result ? `Answer from ${nameText}` : question && shown ? `“${question}” · Ask ${nameText}` : `Ask ${nameText}`;
+  return layout(pack, title, '/ask', main(body), { title: `Ask ${nameText}`, ...(shown ? {} : { intro: lead }) }, STYLE);
 }

@@ -149,11 +149,17 @@ test('each scene draws its own weather, and all of it can be stopped', () => {
   assert.ok(has('weather=snow', 'wx-fall') && has('weather=storm', 'wx-bolt') && has('weather=fog', 'wx-haze') && has('weather=wind', 'wx-gust'));
   assert.ok(has('time=night&day=07-04', 'wx-burst') && !has('day=07-04', 'wx-burst'), 'fireworks wait for the dark');
   for (const weather of PREVIEWS) for (const time of HOURS) {
-    const { css, now } = drawn(`weather=${weather}&time=${time}&day=12-31`);
+    const { css, front } = drawn(`weather=${weather}&time=${time}&day=12-31`);
     const [before, moving = ''] = css.split('@media (prefers-reduced-motion:no-preference){');
     assert.doesNotMatch(before, /animation|@keyframes/, `${weather} at ${time} moves for someone who asked for less motion`);
-    assert.equal(/animation:/.test(moving), now.includes('id="wx-still"'), 'whatever moves has a way to stop it');
+    assert.equal(/animation:/.test(moving), front.includes('id="wx-still"'), 'whatever moves has a way to stop it');
   }
+  // A small button with two pictures. Its name is said aloud, a keyboard reaches it, and it's big enough to tap.
+  const { css, front } = drawn('weather=snow');
+  assert.match(front, /<label class="wx-still" title="[^"]+"><input type="checkbox" id="wx-still" aria-label="Pause the animation"><svg[\s\S]*?<\/svg><svg[\s\S]*?<\/svg><\/label>$/);
+  assert.match(css, /\.wx-still input\{width:44px;height:44px;/);
+  assert.match(css, /\.wx-still:has\(:focus-visible\)\{outline:/);
+  assert.match(css, /@media \(prefers-reduced-motion:reduce\)\{\.wx-still\{display:none\}\}/);
   const snow = pack.art![layers.snow!].src;
   assert.ok(drawn('weather=snow').front.includes(snow) && !drawn('weather=rain').front.includes(snow));
 });

@@ -230,9 +230,11 @@ if (pack.board) {
   appendFileSync(join(publicDir, '_headers'), scriptHeaders('reader'));
 }
 
-// The editor for the staff desk's formatted text (editor/, docs/editor.md), and the Copy button beside a field (copy/).
+// The editor for the staff desk's formatted text (editor/, docs/editor.md), the Copy button beside a field
+// (copy/), and the helper's answer on the Ask page (answer/, docs/ask.md).
 pack.editor = bundleScript('editor', EDITOR_CREDIT);
 pack.copy = bundleScript('copy');
+pack.answer = bundleScript('answer');
 
 /** The script in one of the repo's folders, with its styles in it and a content hash in its name. */
 function bundleScript(folder: string, credit = ''): { js: string } {

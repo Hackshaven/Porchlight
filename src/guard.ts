@@ -45,9 +45,9 @@ export function turnstileKey(env: GuardEnv): string | null {
   return env.TURNSTILE_SECRET && env.TURNSTILE_SITE_KEY && SITE_KEY.test(env.TURNSTILE_SITE_KEY) ? env.TURNSTILE_SITE_KEY : null;
 }
 
-/** The check, placed inside a form just before its button. */
-export function turnstileField(siteKey: string): string {
-  return `<div class="cf-turnstile" data-sitekey="${e(siteKey)}" data-theme="light" data-size="flexible"></div>
+/** The check, placed inside a form just before its button. A quiet one shows only to a visitor it has to ask something. */
+export function turnstileField(siteKey: string, quiet = false): string {
+  return `<div class="cf-turnstile" data-sitekey="${e(siteKey)}" data-theme="light" data-size="flexible"${quiet ? ' data-appearance="interaction-only"' : ''}></div>
 <script src="${TURNSTILE_ORIGIN}/turnstile/v0/api.js" async defer></script>
 <noscript><p class="callout" style="margin:0">This form uses a quick check that you're a person, and the check needs JavaScript. Please turn JavaScript on for this site, or contact the manager another way.</p></noscript>`;
 }

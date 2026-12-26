@@ -204,7 +204,7 @@ test("a tour's panel and welcome look the same on every page", async () => {
 test('a visitor can take the tour with no sign-in', async () => {
   const s = await site();
   const titles = await walk((path) => s.get(path), 'site', siteTour(pack, FACTS), 'a visitor');
-  assert.deepEqual(titles, ['Start with a question', 'See who fixes what', 'Ask Acorn', 'Ask before you change your home', 'Tell us what you need', 'Look around in 3D', 'Know what’s coming up', 'You know your way around'].map((t) => t.replace(/’/g, "'")));
+  assert.deepEqual(titles, ['Ask Acorn, or search', 'See who fixes what', 'Ask before you change your home', 'Tell us what you need', 'Look around in 3D', 'Know what’s coming up', 'You know your way around'].map((t) => t.replace(/’/g, "'")));
 });
 
 test("a resident's tour fits whether or not their home is linked", async () => {
@@ -269,21 +269,21 @@ test('doing what a stop says keeps the tour', async () => {
   const go = (tour: TourId, list: Stop[], id: string) => v.go(stopHref(tour, list.find((t) => t.id === id)!).replace(/#.*$/, ''));
 
   await go('site', stops, 'find');
-  const found = await still('/faq?q=fence', '1 of 8', true);
+  const found = await still('/faq?q=fence', '1 of 7', true);
+  assert.match(await still('/ask?q=gutters', '1 of 7', true), /Matches for/, 'with what the search found');
+  assert.match(await still('/ask', '1 of 7', true, { q: 'How tall can a fence be?' }), /Up to five feet/, 'with the answer on the page');
+  assert.match(await still('/ask', '1 of 7', true, { q: '' }), /role="alert"/, 'or with what to fix');
   assert.ok(found.includes(`href="${stopHref('site', stops[1])}">Next`) && found.includes(`href="${stopHref('site', stops[0])}">Back`), 'on to the next stop, or back to this one');
 
   // Every number on the picture, and every other way to pick a part, leaves the panel and its ring where they were.
   const picks = [...(await go('site', stops, 'fixes')).body.matchAll(/href="(\/explorer\?[^"#]*)/g)].map((m) => m[1].replace(/&amp;/g, '&')).filter((h) => !h.includes('tour='));
   assert.ok(picks.length > 8);
-  for (const path of new Set(picks)) assert.match(await still(path, '2 of 8', false), / data-tour/, path);
+  for (const path of new Set(picks)) assert.match(await still(path, '2 of 7', false), / data-tour/, path);
 
-  await go('site', stops, 'ask');
-  assert.match(await still('/ask', '3 of 8', false, { q: 'How tall can a fence be?' }), /Up to five feet/, 'with the answer on the page');
-  assert.match(await still('/ask', '3 of 8', false, { q: '' }), /role="alert"/, 'or with what to fix');
   await go('site', stops, 'change');
-  await still('/forms/exterior-change', '4 of 8', true);
+  await still('/forms/exterior-change', '3 of 7', true);
   await go('site', stops, 'request');
-  await still('/request', '5 of 8', false, { name: '' });
+  await still('/request', '4 of 7', false, { name: '' });
 
   // The way out leads back to the same page without the tour, and it stays gone.
   const out = await v.go('/explorer?part=gutters&tour=off');
@@ -305,9 +305,9 @@ test('doing what a stop says keeps the tour', async () => {
   await still('/me', '3 of 6', false);
   // An owner on the visitor's tour keeps that one on their own page, until they start the other.
   await go('site', stops, 'find');
-  assert.doesNotMatch(await still('/me', '1 of 8', true), WELCOME);
+  assert.doesNotMatch(await still('/me', '1 of 7', true), WELCOME);
   // A stop that isn't there, or is on another page, doesn't end it.
-  for (const path of ['/faq?tour=home.nothing', '/faq?tour=home.home', '/me?tour=home.nothing', '/faq?tour=desk.home', '/faq?tour=site.nothing']) await still(path, '1 of 8', true);
+  for (const path of ['/faq?tour=home.nothing', '/faq?tour=home.home', '/me?tour=home.nothing', '/faq?tour=desk.home', '/faq?tour=site.nothing']) await still(path, '1 of 7', true);
   await go('home', homeTour(pack), homeTour(pack)[0].id);
   await still('/me', '1 of 6', false);
 });

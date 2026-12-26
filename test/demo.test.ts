@@ -233,7 +233,7 @@ test('AI answers stop at the daily share, and the passages still show', async ()
   assert.match((await v.go('/ask', { q: 'How tall can a fence be?' })).body, /Up to five feet/);
   const before = calls;
   const second = await v.go('/ask', { q: 'How tall can a fence be?' });
-  assert.match(second.body, /can't write an answer right now/);
+  assert.match(second.body, /can't answer right now/);
   assert.match(second.body, /cedar/);
   assert.equal(calls, before);
 });

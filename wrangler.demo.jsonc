@@ -8,7 +8,8 @@
   "compatibility_date": "2026-12-01",
   "workers_dev": true,
   "preview_urls": false,
-  "observability": { "enabled": true },
+  // What someone asks or searches for is in the address, and invocation logs would keep each one (docs/ask.md#safety).
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
   // Always rebuilds from packs/demo, so no other pack can end up behind the open desk.
   "build": { "command": "node scripts/build-demo.ts", "watch_dir": ["demo", "packs/demo", "migrations"] },
   // The Worker answers for the 3D map's files, so it can check who may see each one (docs/map.md).
