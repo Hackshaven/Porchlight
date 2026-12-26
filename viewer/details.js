@@ -86,9 +86,12 @@ function ways(about) {
   }));
 }
 
-/** Buttons that open directions in a map app. */
-const wayThere = (spot) =>
-  el('div', { className: 'there', role: 'group', ariaLabel: 'Directions' }, el('strong', { textContent: 'Directions' }), el('div', { className: 'ways' }, ...directions(spot).map(([app, href]) => el('a', { className: 'btn outline', href, target: '_blank', rel: 'noopener noreferrer', textContent: app }))));
+/** Buttons that open other sites, under a heading. */
+const elsewhere = (title, links) =>
+  el('div', { className: 'there', role: 'group', ariaLabel: title }, el('strong', { textContent: title }), el('div', { className: 'ways' }, ...links.map(([name, href]) => el('a', { className: 'btn outline', href, target: '_blank', rel: 'noopener noreferrer', textContent: name }))));
+const wayThere = (spot) => elsewhere('Directions', directions(spot));
+/** The county's own pages about a home. Only the board's map is sent any. */
+const countyRecord = (name) => map.county?.[name] && elsewhere('County record', map.county[name].map((p) => [p.name, p.href]));
 
 /** One announcement or date, with a link to where the site says it. */
 const notice = (n) =>
@@ -101,7 +104,7 @@ function spotCard(l, f) {
   const p = (place || f).properties;
   const { x, y } = heart(area, place || f);
   const t = place && now.solid.find((o) => o.userData.t && placeBy(area, o.userData.t)?.[1] === place)?.userData.t;
-  card(news.length ? 'Happening here' : l.name, p.title, [], ...news.map(notice), p.detail, wayThere(p.arrive || degrees(area, x, y)), ...factList([...(p.rows || []), ...thingRows(t)]), t?.detail !== p.detail && t?.detail, t?.board?.detail);
+  card(news.length ? 'Happening here' : l.name, p.title, [], ...news.map(notice), p.detail, wayThere(p.arrive || degrees(area, x, y)), countyRecord(p.title), ...factList([...(p.rows || []), ...thingRows(t)]), t?.detail !== p.detail && t?.detail, t?.board?.detail);
 }
 
 /** What a small structure's card says. The board gets more. */
@@ -211,7 +214,7 @@ export function home(h, name) {
     ...Object.entries(paint?.parts || {}),
   ];
   const at = area.addresses.find((a) => a.name === name);
-  card('Home', name, [], at && wayThere(degrees(area, at.x, at.y)), ...factList(rows), map.buildingNotes?.[h.note]);
+  card('Home', name, [], at && wayThere(degrees(area, at.x, at.y)), countyRecord(name), ...factList(rows), map.buildingNotes?.[h.note]);
 }
 
 function tree(t) {

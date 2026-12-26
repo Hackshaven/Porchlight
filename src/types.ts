@@ -611,6 +611,41 @@ export interface WeatherPack {
   };
 }
 
+/** What an owner pays the association when a home sells, as a share of the price. */
+export interface SaleFee {
+  name: string;
+  /** Of the price, such as 0.5. */
+  percent: number;
+  /** The numbers of the budget lines it lands on in the manager's report. */
+  lines: string[];
+  /** The number of the bank account it belongs in, when the rules keep it apart. */
+  fund?: string;
+  /** Where the rules say so, such as "Declaration 7.4". */
+  source?: string;
+}
+
+/** property.json: each home's page in the county's public record, and a monthly look for recorded sales (docs/property.md). */
+export interface PropertyPack {
+  /** Who keeps the record, such as "Example County". */
+  county: string;
+  /** Up to three of the county's pages about one home. {account} in the address stands for its account number. */
+  pages?: Array<{ name: string; url: string }>;
+  /** The county's account number for each home, by the home's address on the map. */
+  accounts: Record<string, string>;
+  /** Turns on the page of recorded sales. */
+  sales?: {
+    /** The county's public table of recorded deeds: the address of an ArcGIS layer, ending in its number. */
+    source: string;
+    /** What the table calls each of these. No other column is asked for. */
+    fields: { account: string; day: string; price: string; paper: string; deed?: string };
+    /** Deeds from before this day are left out, such as "2025-01-01". */
+    from: string;
+    /** What the county's short codes for kinds of deed mean. */
+    deeds?: Record<string, string>;
+    fee?: SaleFee;
+  };
+}
+
 /** What a form can ask for. "part", "urgency" and "spot" fill in the request's own fields. */
 export const FIELD_TYPES = ['text', 'paragraph', 'choice', 'choices', 'date', 'number', 'agree', 'files', 'part', 'urgency', 'spot'] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
@@ -728,6 +763,8 @@ export interface Pack {
   board?: BoardPack;
   /** Weather in the board room, when the pack has a weather.json. */
   weather?: WeatherPack;
+  /** Links to the county's record of each home, and recorded sales, when the pack has a property.json. */
+  property?: PropertyPack;
   theme: Theme;
   maintenance?: Maintenance;
   paint?: Paint;

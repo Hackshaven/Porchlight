@@ -11,7 +11,8 @@ import { insideFor, layersFor, plannedFor, trustFor, type BuiltMap, type MapAudi
 import type { NewsSpot } from './news-map.ts';
 import { isPlaced, nearWords, PIN_KINDS, type MapNotes } from './map-notes.ts';
 import { STATUSES, timeZoneOf } from './requests.ts';
-import type { Pack } from './types.ts';
+import { countyPages } from './property.ts';
+import type { Pack, PropertyPack } from './types.ts';
 
 /** /map for residents and visitors, /desk/map for staff. The page's files sit under the same path. */
 export type MapBase = '/map' | '/desk/map';
@@ -133,7 +134,7 @@ export function mapList(pack: Pack, map: BuiltMap, level: MapAudience, base: Map
       return `<section class="card" aria-labelledby="area-${e(a.id)}"><h3 id="area-${e(a.id)}">${e(a.name)}</h3>
 <p>${a.addresses.length} ${a.addresses.length === 1 ? 'address' : 'addresses'}: ${e(a.addresses.map((h) => h.name).join(', '))}.</p>
 ${streets.length ? `<p>Streets: ${e(streets.join(', '))}.</p>` : ''}
-${homeWays(map, base, a.addresses)}${fold(map, base, 'Homes', inside.homes)}${fold(map, base, 'Small structures', inside.things)}${fold(map, base, 'Trees', inside.trees)}</section>`;
+${homeWays(map, base, a.addresses, level === 'board' ? pack.property : undefined)}${fold(map, base, 'Homes', inside.homes)}${fold(map, base, 'Small structures', inside.things)}${fold(map, base, 'Trees', inside.trees)}</section>`;
     })
     .join('');
   const kinds = Object.entries(m.buildingNotes || {});
@@ -195,13 +196,14 @@ const ways = (spot: MapSpot, title: string): string =>
   `Directions: ${directions(spot.arrive || spot.at).map(([app, href]) => `<a href="${e(href)}">${app}<span class="sr"> to ${e(title)}</span></a>`).join(', ')}.`;
 
 /** Each home by its address, with the links its card on the map has. The facts are by building, below. */
-function homeWays(map: BuiltMap, base: MapBase, homes: { name: string }[]): string {
+function homeWays(map: BuiltMap, base: MapBase, homes: { name: string }[], property?: PropertyPack): string {
   const items = homes.flatMap(({ name }) => {
     const key = homeKey(name);
     const spot = map.spots?.[key];
-    return spot ? [`<li><a href="${base}?at=${e(key)}"><strong>${e(name)}</strong></a>. ${ways(spot, name)}</li>`] : [];
+    const county = countyPages(property, name).map((p) => `<a href="${e(p.href)}" rel="noreferrer">${e(p.name)}<span class="sr"> of ${e(name)}</span></a>`);
+    return spot ? [`<li><a href="${base}?at=${e(key)}"><strong>${e(name)}</strong></a>. ${ways(spot, name)}${county.length ? ` County record: ${county.join(', ')}.` : ''}</li>`] : [];
   });
-  return items.length ? `<details><summary>Directions to a home (${items.length})</summary><ul>${items.join('')}</ul></details>` : '';
+  return items.length ? `<details><summary>Directions to a home${property?.pages ? ', and its county record' : ''} (${items.length})</summary><ul>${items.join('')}</ul></details>` : '';
 }
 
 const line = (map: BuiltMap, base: MapBase) => (i: MapItem) => {

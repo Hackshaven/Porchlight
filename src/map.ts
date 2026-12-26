@@ -3,6 +3,7 @@
 // copies its files; the Worker (index.ts, pages-map.ts) uses only what is in this file.
 
 import type { PaintGroup, Pack } from './types.ts';
+import { countyPages } from './property.ts';
 
 /** Who may see the map, or one layer of it. Each level sees everything the ones before it see. */
 export const MAP_AUDIENCES = ['everyone', 'residents', 'board'] as const;
@@ -258,7 +259,7 @@ export const sameForAll = ({ manifest }: BuiltMap): boolean =>
   manifest.audience === 'everyone' && ![...manifest.layers, ...(manifest.planned || []), ...(manifest.trees?.lists || []), ...(manifest.trust || [])].some((x) => typeof x !== 'string' && x.audience === 'residents');
 
 /** The manifest the viewer gets: only this person's layers and tree lists, with the paint groups for the homes' cards. */
-export function manifestFor(pack: Pack, map: BuiltMap, level: MapAudience): Partial<MapManifest> & { paint: Array<Pick<PaintGroup, 'id' | 'label' | 'parts'>> } {
+export function manifestFor(pack: Pack, map: BuiltMap, level: MapAudience): Partial<MapManifest> & { paint: Array<Pick<PaintGroup, 'id' | 'label' | 'parts'>>; county?: Record<string, ReturnType<typeof countyPages>> } {
   const { version, title, buildingNotes } = map.manifest;
   const areas = map.manifest.areas.map(({ files: { more, ...files }, ...a }) => ({ ...a, files: more && mayFetch(map, more, level) ? { ...files, more } : files }));
   const lists = map.manifest.trees?.lists?.filter((l) => rank(l.audience || map.manifest.audience) <= rank(level));
@@ -266,7 +267,9 @@ export function manifestFor(pack: Pack, map: BuiltMap, level: MapAudience): Part
   const { families, conifers, ...measured } = map.manifest.trees || {};
   const trees = map.manifest.trees && { ...measured, lists, ...(lists?.length ? { families, conifers } : {}) };
   const paint = (pack.paint?.groups || []).map(({ id, label, parts }) => ({ id, label, parts }));
-  return { version, title, areas, layers: layersFor(map, level), trees, buildingNotes, paint };
+  // The links are public pages, and still only the board's map points at someone's home with them.
+  const county = level === 'board' && pack.property?.pages ? Object.fromEntries(Object.keys(pack.property.accounts).map((home) => [home, countyPages(pack.property, home)])) : undefined;
+  return { version, title, areas, layers: layersFor(map, level), trees, buildingNotes, paint, county };
 }
 
 /**

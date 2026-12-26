@@ -20,6 +20,7 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 | `art/` | no | Pictures named in `theme.json`, `maintenance.json`, `timeline.json`, `community.json` or a custom page (see [Pictures](#pictures)) |
 | `board.json` | no | Turns on the board room on the staff desk, with the columns of the board's project tracker and calendar (see [board.md](board.md)) and when the manager's reports are expected, which also turns on the money pages (see [reports.md](reports.md) and [money.md](money.md)). It can also turn on the yearly disclosures and the records request log (see [records.md](records.md)) |
 | `weather.json` | no | The community's location and snow agreements. Puts snow and hail days on the board calendar and adds a climate page, both filled from public records (see [climate.md](climate.md)). It can also show weather alerts on the home page (see [news.md](news.md#weather-alerts)) and the weather now (see [banner.md](banner.md)). Needs `board.json` |
+| `property.json` | no | Each home's account number with the county. Puts links to the county's record on the board's map, and adds a page of recorded sales to the money pages (see [property.md](property.md)). Sales need `reports` in `board.json` |
 | `map/` | no | A 3D map of the community's land, homes, trees and more, with layers that can be for everyone, residents or the board (see [map.md](map.md)) |
 
 ## community.json

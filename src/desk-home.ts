@@ -8,6 +8,7 @@ import { boardSummary, byUrgency, isFor, type BoardSummary, type Need } from './
 import { dueDate, showDate } from './clocks.ts';
 import { unlinkedPeople } from './homes.ts';
 import { casesWaiting } from './neighbors.ts';
+import { listSales, salesNeed } from './property.ts';
 import { listForDesk, type DeskRow } from './requests.ts';
 import { reviewHref } from './pages-reviews.ts';
 import { sentQuestions, waitsOnManager, type SentQuestion } from './reports.ts';
@@ -88,6 +89,10 @@ async function deskNeeds(db: Database, pack: Pack, day: string, user: DeskUser):
         when,
       });
     }
+  }
+  if (pack.property?.sales && opens(user, 'money')) {
+    const sales = salesNeed(await listSales(db, pack), day, when);
+    if (sales) needs.push(sales);
   }
   return needs;
 }

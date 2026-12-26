@@ -53,6 +53,8 @@ A management report's page also matches its items to the board's projects by the
 
 **Questions** (`/desk/board/reports/questions`) drafts a question for each thing worth asking about. One person, such as the treasurer, goes through them: change the wording, untick the ones not to ask, save. The kept ones become a numbered list to copy into an email. The app doesn't send it. After sending, "I sent these" moves them to the ones waiting for an answer, where the answer can be written down.
 
+A community that charges a fee when a home sells can have those checked too, against the county's record of sales ([property.md](property.md#recorded-sales)).
+
 Each question is suggested once. When next month's report shows the same thing, it isn't suggested again. When the figures or dates change, that is a new question.
 
 ### The manager's side

@@ -45,6 +45,13 @@ const EXPENSES: Array<{ group: string; accounts: Account[] }> = [
 
 const RESERVE_BUDGET = 2600;
 
+/** The garden fee on the sample sale (samples.ts), which reached the books in the third sample month. */
+export const SAMPLE_SALE = { cents: 42_000_000, fee: 1050 };
+const feeLine = (period: string, steps: number): Account => {
+  const came = addMonths(period, 2 - steps);
+  return { code: '4300', name: 'Garden Fees from Sales', budget: 0, actual: (m) => (`${period.slice(0, 5)}${String(m).padStart(2, '0')}` === came ? SAMPLE_SALE.fee : 0) };
+};
+
 /** A month's financial report: a balance sheet and a budget comparison. `steps` counts the months since the first sample. */
 export function sampleFinancials(period: string, steps: number): string {
   const month = Number(period.slice(5));
@@ -59,14 +66,15 @@ export function sampleFinancials(period: string, steps: number): string {
   // Income above budget is good and spending above it isn't, so the difference turns around.
   const line = (name: string, r: Row, sign: 1 | -1) => [name, r.now, r.budget, (r.now - r.budget) * sign, r.year, r.yearBudget, (r.year - r.yearBudget) * sign, r.annual].map((v) => (typeof v === 'number' ? paren(v) : v)).join('   ');
   const accounts = (list: Account[], sign: 1 | -1) => list.map((a) => line(`${a.code} - ${a.name}`, row(a), sign));
-  const income = add(INCOME.map(row));
+  const incomes = [...INCOME, feeLine(period, steps)];
+  const income = add(incomes.map(row));
   const spent = add(EXPENSES.flatMap((g) => g.accounts).map(row));
   const budget = [
     'Budget Comparison',
     `${day(period)} - ${day(period, true)}`,
     'Actual   Budget   Variance   Actual   Budget   Variance   Annual Budget',
     'Income',
-    ...accounts(INCOME, 1),
+    ...accounts(incomes, 1),
     line('Total Income', income, 1),
     'Expense',
     ...EXPENSES.flatMap((g) => [g.group, ...accounts(g.accounts, -1), line(`Total ${g.group}`, add(g.accounts.map(row)), -1)]),
@@ -76,13 +84,16 @@ export function sampleFinancials(period: string, steps: number): string {
   const checking = 1_824_000 + steps * 21_300 - (month % 3) * 48_000;
   const [reserves, cd] = [6_430_000 + steps * RESERVE_BUDGET * 100, 4_000_000];
   const debt = 320_000;
+  // The fees belong here, and nobody has moved them in.
+  const garden = 115_000 + steps * 40;
   const balance = [
     'Balance Sheet',
     day(period, true),
     'Assets',
     'Cash - Operating',
     `1000 - Operating Checking 0142   ${money(checking)}`,
-    `Total Cash - Operating   ${money(checking)}`,
+    `1050 - Garden Fund 0158   ${money(garden)}`,
+    `Total Cash - Operating   ${money(checking + garden)}`,
     'Cash - Reserves',
     `1100 - Reserve Savings 0163   ${money(reserves)}`,
     `1110 - Reserve CD 0177 ${cdDate(period, steps)} 3.9%   ${money(cd)}`,
@@ -90,13 +101,13 @@ export function sampleFinancials(period: string, steps: number): string {
     'Other Assets',
     `1500 - Due to Operating from Reserves   ${money(debt)}`,
     `Total Other Assets   ${money(debt)}`,
-    `Total Assets   ${money(checking + reserves + cd + debt)}`,
+    `Total Assets   ${money(checking + garden + reserves + cd + debt)}`,
     'Liabilities and Equity',
     'Liabilities',
     `2100 - Due to Operating from Reserves   ${money(debt)}`,
     `Total Liabilities   ${money(debt)}`,
-    `Retained Earnings   ${money(checking + reserves + cd)}`,
-    `Total Liabilities and Equity   ${money(checking + reserves + cd + debt)}`,
+    `Retained Earnings   ${money(checking + garden + reserves + cd)}`,
+    `Total Liabilities and Equity   ${money(checking + garden + reserves + cd + debt)}`,
   ];
   return `=== page 1 ===\nMaple Commons Owners Association\n${balance.join('\n')}\n\n=== page 2 ===\nMaple Commons Owners Association\n${budget.join('\n')}`;
 }
