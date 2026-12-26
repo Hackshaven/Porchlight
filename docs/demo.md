@@ -1,6 +1,6 @@
 # The public demo
 
-The demo is the real app with the made-up community in `packs/demo`, on a public address, with everything open to try: the request form, the staff desk, an owner's page, the documents and the AI helper. Its **About** page (`/demo`) suggests things to try and lists each file in the community pack, what it does and what a real association gathers to write it.
+The demo is the real app with the made-up community in `packs/demo`, on a public address, with everything open to try: the request form, the staff desk, an owner's page, the documents and the AI helper. Its **About** page (`/demo`) suggests things to try and lists each file in the community pack, what it does and what a real association gathers to write it. It starts by saying that the demo comes as it is, that the AI can be wrong, and that nobody should type anything real.
 
 ## How it works
 

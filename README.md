@@ -37,6 +37,8 @@ AI drafts, and people decide. Nothing it writes is sent, approved or recorded un
 
 ## Set one up for your community
 
+Your association runs its own copy, in its own account, and is [responsible for it](#license).
+
 - **[docs/setup.md](docs/setup.md)** goes from nothing to a working site. The first two steps run on your own computer, need no accounts and cost nothing.
 - **[docs/running.md](docs/running.md)** is for whoever looks after it: updates, backups, people coming and going, and what to do when something breaks.
 - **[docs/security.md](docs/security.md)** lists the settings that keep records safe, the limits on signing in, and how soon to fix things.
@@ -106,4 +108,8 @@ Everything under [What it does](#what-it-does) is built. These are ideas, not pr
 
 ## License
 
-Code: [Apache License 2.0](LICENSE). Law packs and the demo community: CC BY 4.0. See [NOTICE](NOTICE).
+Code: [Apache License 2.0](LICENSE). Law packs and the demo community: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode.en). See [NOTICE](NOTICE).
+
+**No warranty.** Porchlight is free and comes as it is. As far as the law allows, there is no warranty of any kind, and the people who write it aren't liable for what comes of using it. The exact words are in sections 7 and 8 of the Apache License, and in section 5 of CC BY 4.0. This note doesn't add to them or change them.
+
+**Your site is yours.** An association that runs Porchlight is responsible for its own site: the records in it and who can open them, backups, what its pages and its AI helper say, and its legal deadlines. A law pack is a starting point, not legal advice, so have your association's attorney check it before you rely on it.

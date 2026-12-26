@@ -41,7 +41,9 @@ A sign-in lasts 30 days in one browser. **Sign out everywhere** on Your home end
 
 Porchlight uses few outside packages, and only one of them, `postal-mime`, which reads forwarded email, runs on the server. The editor, the map and the PDF reader run others in the browser. `npm audit` lists known weaknesses in all of them.
 
-| How bad it is | Fixed and live within |
+These are goals, for Porchlight and for a community's site. They aren't promises.
+
+| How bad it is | Aim to have the fix live within |
 | --- | --- |
 | Critical | 7 days |
 | High | 30 days |

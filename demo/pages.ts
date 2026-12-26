@@ -6,6 +6,9 @@ import { escapeHtml as e } from '../src/markdown.ts';
 import { layout, SOURCE_URL } from '../src/render.ts';
 import { stampText } from '../src/pages-requests.ts';
 
+/** What the About page says first (docs/demo.md). */
+export const AS_IS = 'The demo comes as it is, with no warranty. Its AI helper can be wrong, and nothing here is advice about a real association. Please don\'t type anything real about yourself or anyone else.';
+
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
 
 const STYLE = `<style>
@@ -128,7 +131,8 @@ export function aboutPage(pack: Pack, packFiles: string[]): string {
     .join('');
   const others = packFiles.filter((f) => !PACKAGE.some((p) => p.match.test(f)));
   const more = others.length ? `<p>Also in the package: ${others.map((f) => `<a href="${e(files(f))}">${e(f)}</a>`).join(', ')}.</p>` : '';
-  const body = main(`<section aria-labelledby="h-try"><h2 id="h-try">Things to try</h2>
+  const body = main(`<p style="max-width:780px">${AS_IS}</p>
+<section aria-labelledby="h-try"><h2 id="h-try">Things to try</h2>
 <ul>
 <li>Take the tour each person gets: <a href="/">a visitor's</a> on the home page, <a href="/me">an owner's</a> once you sign in as Jordan Lee, and <a href="/desk">the board's</a> on the staff desk. <a href="/demo/desk?as=manager">The management company's</a> is shorter, because it shows only what their role opens. To see one again, open <a href="/help">Help</a>.</li>
 <li><a href="/request?kind=maintenance&amp;part=gutters&amp;title=Loose%20gutter&amp;where=8%20Orchard%20Lane&amp;body=The%20gutter%20over%20the%20garage%20is%20hanging%20loose.">Send a request</a>, then answer it from the <a href="/desk/requests">staff desk</a>. The bar at the top takes you from one side to the other.</li>
