@@ -58,7 +58,7 @@ ${problemBox(options.problem || '')}
 ${options.check || ''}
 <div><button class="btn" type="submit">Email me a code</button></div>
 </form>
-<p style="max-width:720px;margin-top:24px"><small>No password. We email you a six-digit code and a link, and either one signs you in. You don't need to sign in to read this site or to send a request.</small></p>
+<p style="max-width:720px;margin-top:24px"><small>No password. We email you a six-digit code and a link, and either one signs you in. You don't need to sign in to read this site or to send a request.${pack.community.privacy ? ' <a href="/privacy">What we keep when you sign in</a>.' : ''}</small></p>
 <p style="max-width:720px"><small>${staffDoor(pack)}: <a href="/desk">the staff desk has its own sign-in</a>.</small></p>`);
   return layout(pack, 'Sign in', '/me', body);
 }

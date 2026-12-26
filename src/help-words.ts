@@ -307,6 +307,10 @@ export function siteHowTos(pack: Pack, facts: SiteFacts = {}): HowToGroup[] {
           steps: list<string>('Open your private link. If you gave us your email, we sent it there too.', 'Read the reply and see where your request stands.', 'To add something, write it there and press **Add to my request**.'),
           note: c.signIn ? 'If you send it while signed in, you can also find it under [Your home](/me).' : undefined,
         },
+        c.privacy && {
+          title: 'See what we do with what you send',
+          steps: ['Go to the bottom of any page.', 'Open **Your privacy**. It says who can read what you send, and what we keep.'],
+        },
       ),
     },
     {

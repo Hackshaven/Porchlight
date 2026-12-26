@@ -7,6 +7,7 @@ import { isDay } from './clocks.ts';
 import { fontProblems } from './fonts.ts';
 import { QUILT_SETS } from './quilts.ts';
 import { KINDS } from './requests.ts';
+import { THIS_SITE } from './privacy.ts';
 import { guideProblems, skillProblems } from './skill.ts';
 import { DAY_OF_YEAR } from './weather-now.ts';
 
@@ -33,6 +34,37 @@ export function svgProblems(name: string, svg: string): string[] {
 
 function linkOk(href: string): boolean {
   return /^\/(?!\/)/.test(href) || href.startsWith('https://');
+}
+
+/** Checks community.privacy, and the association's own page when it has one. */
+function privacyProblems(pack: Pack): string[] {
+  const p = pack.community.privacy as unknown;
+  if (typeof p !== 'object' || p === null || Array.isArray(p)) return ['community.privacy must be an object, such as {}'];
+  const errors: string[] = [];
+  const given = p as Record<string, unknown>;
+  // These finish a sentence of the page's, so a period would land in the middle of it.
+  for (const k of ['readers', 'caretaker']) {
+    const v = given[k];
+    if (v !== undefined && (!str(v) || v.length > 160 || /[.!?]\s*$/.test(v))) errors.push(`community.privacy.${k} must be a few words with no period at the end, such as "a volunteer on the board"`);
+  }
+  for (const k of ['kept', 'ask']) {
+    const v = given[k];
+    if (v === undefined) continue;
+    if (!str(v) || v.length > 400 || !/[.!?]\s*$/.test(v)) errors.push(`community.privacy.${k} must be whole sentences, 400 characters or fewer`);
+    else for (const [, href] of v.matchAll(LINKS)) if (!linkOk(href) && !/^(mailto|tel):/.test(href)) errors.push(`community.privacy.${k} links to "${href}"; use an address on this site such as /request, or https`);
+  }
+  if (given.adopted !== undefined && !(str(given.adopted) && isDay(given.adopted))) errors.push('community.privacy.adopted must be the day the board adopted the page, such as 2027-02-10');
+  if (given.file !== undefined) {
+    if (!str(given.file)) errors.push('community.privacy.file must be a file path, such as pages/privacy.md');
+    else if (!str(pack.privacy)) errors.push(`community.privacy.file: there is nothing in ${given.file}`);
+    else {
+      if (/^\s*# /.test(pack.privacy)) errors.push(`${given.file}: leave out the title. The page is always called "Your privacy"`);
+      if (pack.privacy.replace(THIS_SITE, '').includes('{{')) errors.push(`${given.file} can have {{this-site}} once, on a line of its own, and nothing else in {{ }}`);
+      // Those words are the site's, so with the site's words left out nobody would see these.
+      if (!THIS_SITE.test(pack.privacy)) for (const k of ['readers', 'caretaker', 'kept', 'ask']) if (given[k] !== undefined) errors.push(`community.privacy.${k} shows only where ${given.file} has a line that says {{this-site}}`);
+    }
+  }
+  return errors;
 }
 
 const DARK_COLORS = ['brand', 'onBrand', 'surface', 'raised', 'ink', 'inkMuted', 'accent', 'line', 'tint', 'warmTint'] as const;
@@ -102,6 +134,8 @@ export function validatePack(pack: Pack): string[] {
       else for (const [, href] of c.calendar.intro.matchAll(LINKS)) if (!linkOk(href) && !/^(mailto|tel):/.test(href)) errors.push(`community.calendar.intro links to "${href}"; use an address on this site such as /library, or https`);
     }
   }
+
+  if (c.privacy !== undefined) errors.push(...privacyProblems(pack));
 
   if (c.neighbors !== undefined) {
     if (typeof c.neighbors !== 'object' || c.neighbors === null) errors.push('community.neighbors must be an object, such as {}');
@@ -238,6 +272,7 @@ export function validatePack(pack: Pack): string[] {
     if (!SLUG.test(ref.slug)) errors.push(`page "${ref.slug}" needs a slug`);
     if (!(ref.slug in pack.pages)) errors.push(`page "${ref.slug}" has no file ${ref.file}`);
     if (ref.intro !== undefined && (!str(ref.intro) || ref.intro.length > 300)) errors.push(`page "${ref.slug}" intro must be 300 characters or fewer`);
+    if (ref.footer !== undefined && typeof ref.footer !== 'boolean') errors.push(`page "${ref.slug}" footer must be true or false`);
     for (const pic of pagePictures(pack.pages[ref.slug] ?? '')) {
       if (!str(pic.alt)) errors.push(`page "${ref.slug}" needs alt text for ${pic.file}`);
     }

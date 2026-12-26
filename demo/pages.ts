@@ -41,6 +41,7 @@ export const SIDES = {
   faq: '<p>This is what residents see. Staff write and edit these answers.</p><a href="/desk/answers">Edit them as staff</a>',
   deskAnswers: '<p>This is what staff see. Change an answer and publish it, then look at the site.</p><a href="/faq">See what residents see</a>',
   calendar: '<p>This is what residents see. Staff choose which dates go here.</p><a href="/desk/news">Change them as staff</a>',
+  privacy: '<p>What Maple Commons decided here is made up. The site wrote the rest from what it has turned on. What you type in this demo is erased after a day.</p>',
   emergency: '<p>The county, its post and the phone numbers are made up. A real community puts its own in one file, and a county post goes up by itself.</p><a href="/desk/news">See what staff can do with it</a>',
   deskNews: '<p>This is what staff see. Publish an announcement or add a date, then look at the home page.</p><a href="/">See what residents see</a>',
   neighbors: '<p>Only residents who have signed in see this. The neighbors are made up, and nobody gets your messages.</p><a href="/desk/neighbors">See what the person checking reports sees</a>',
@@ -97,7 +98,7 @@ interface PackageFile {
 
 /** What each file in a community pack does. docs/pack-format.md has every field. */
 export const PACKAGE: PackageFile[] = [
-  { match: /^community\.json$/, name: 'community.json', required: true, does: 'The name, home types, contacts, emergency line, deadlines, disclaimer and home page links. It also turns on the residents\' calendar and the neighbor cards.', gather: 'Legal name, the manager\'s contact details, the after-hours number and the days the board has to decide an application.', see: [['Home', '/'], ['Calendar', '/calendar'], ['Deadlines on the desk', '/desk/requests']] },
+  { match: /^community\.json$/, name: 'community.json', required: true, does: 'The name, home types, contacts, emergency line, deadlines, disclaimer and home page links. It also turns on the residents\' calendar, the neighbor cards and the page about privacy.', gather: 'Legal name, the manager\'s contact details, the after-hours number and the days the board has to decide an application.', see: [['Home', '/'], ['Calendar', '/calendar'], ['Your privacy', '/privacy'], ['Deadlines on the desk', '/desk/requests']] },
   { match: /^theme\.json$/, name: 'theme.json', required: true, does: 'Colors, fonts and where the artwork goes.', gather: 'A brand sheet, or a handful of colors that read well together.', see: [['Any page', '/']] },
   { match: /^logo\.svg$/, name: 'logo.svg', does: 'The mark beside the name at the top of every page.', gather: 'A simple logo that still reads at the size of a fingertip.', see: [['Home', '/']] },
   { match: /^maintenance\.json$/, name: 'maintenance.json', does: 'Who looks after each part of a home, whether a change needs approval, and where that rule is written.', gather: 'The maintenance chart in the governing documents, with a section number for every rule and a column for each kind of home.', see: [['Who fixes this?', '/explorer'], ['An owner\'s page', '/me']] },

@@ -45,6 +45,7 @@ const PAGES: Array<{ name: string; title: string; path: string; dark?: boolean; 
   { name: 'faq-tag', title: 'Questions with a tag', path: '/faq?tag=approval' },
   { name: 'faq-answer', title: 'One answer', path: '/faq/can-i-put-up-a-fence-and-how-tall-can-it-be', dark: true },
   { name: 'faq-suggest', title: 'Suggest a question', path: '/faq/suggest?answer=solar-panels' },
+  { name: 'privacy', title: 'Your privacy', path: '/privacy', dark: true },
   { name: 'paint', title: 'Paint colors', path: '/paint' },
   { name: 'our-story', title: 'Our story', path: '/p/our-story', dark: true },
   { name: 'map', title: 'Map', path: '/map' },
