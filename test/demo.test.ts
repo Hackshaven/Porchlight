@@ -6,7 +6,7 @@ import { DemoSandbox, type DemoEnv } from '../demo/sandbox.ts';
 import { demo, type WorkerEnv } from '../demo/worker.ts';
 import { NEIGHBORS, POSTS, TALKS } from '../demo/neighbors.ts';
 import { PEOPLE, REQUESTS } from '../demo/samples.ts';
-import { PACKAGE } from '../demo/pages.ts';
+import { AS_IS, PACKAGE } from '../demo/pages.ts';
 import { SAMPLE_PACKET } from '../demo/reports.ts';
 import { stops } from '../src/neighbor-words.ts';
 import { BLANK, cardProblems } from '../src/neighbors.ts';
@@ -320,6 +320,17 @@ test('the About page explains each kind of file in the package', async () => {
   const { body } = await visitor(env).go('/demo');
   for (const f of build.packFiles) assert.ok(body.includes(`>${f}</a>`), f);
   for (const p of PACKAGE) assert.ok(build.packFiles.some((f) => p.match.test(f)), `${p.name} is no longer in packs/demo`);
+});
+
+test('the About page starts by saying the demo comes as it is', async () => {
+  const { env } = setup();
+  const { body } = await visitor(env).go('/demo');
+  const said = body.indexOf(AS_IS);
+  assert.ok(said > 0, 'the note is there');
+  assert.ok(said < body.indexOf('Things to try'), 'and it comes before anything to try');
+  assert.match(AS_IS, /no warranty/);
+  assert.match(AS_IS, /can be wrong/);
+  assert.match(AS_IS, /don't type anything real/);
 });
 
 test('the board room starts with made-up projects and a meeting coming up', async () => {

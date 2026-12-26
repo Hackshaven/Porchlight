@@ -6,6 +6,8 @@ This guide takes a community from nothing to a working site: first on your own c
 
 **What it costs.** A web address is usually $10 to $20 a year. Cloudflare's free plans cover the rest for most associations. You need Workers Paid, $5 a month, once you email people outside the board, such as sign-in codes for owners. Cloudflare asks for a card for its sign-in and file storage products even on their free plans.
 
+**What your association takes on.** Porchlight is free and comes as it is, with no warranty ([license](../LICENSE), sections 7 and 8). You run your own copy, so your association is responsible for the site: the records in it and who can open them, backups, what the pages and the AI helper say, and every legal deadline. The deadlines and lists in a law pack are a starting point, not legal advice. Have your association's attorney check them before you rely on them.
+
 **How sure this is.** Steps 1 and 2 were followed on a clean copy in December 2026. The Cloudflare steps come from a site that runs this way and from Cloudflare's own documentation, but nobody has yet followed them from the start on a new account. Dashboards move things around, so if a button isn't where this says, look nearby, and please open an issue.
 
 ## 1. See it on your own computer
