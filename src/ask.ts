@@ -449,7 +449,7 @@ async function aboutHelper(o: AskOptions, model: string, question: string): Prom
       10_000,
     );
     const text = replyText(result).trim();
-    return { text: text.includes(NOT_ABOUT) ? '' : text, neurons: neuronsOf(result) };
+    return { text: text.includes(NOT_ABOUT) || madeUpNumber(text, [question]) ? '' : text, neurons: neuronsOf(result) };
   } catch {
     return { text: '', neurons: 0 };
   }
@@ -527,11 +527,17 @@ export function renderAnswer(text: string, sourceCount: number): { html: string;
   return { html: blocks.join(''), cited, notFound };
 }
 
-/** Whether an answer has a phone number that nothing it was given has. A wrong one could cost someone time they don't have. */
+/** Anything that could be a phone number: with an area code or not, with nothing between the digits, or with a country code. */
+const ANY_PHONE = /(?<![\w$.-])(?:\+(?!1\D?\d{3})\d[\d() .-]{6,20}\d|(?:\+?1[-. ]?)?(?:\(\d{3}\) ?|\d{3}[-. ]?)?\d{3}[-. ]?\d{4})(?![\w-])/g;
+
+/**
+ * Whether an answer has a phone number that nothing it was given has. A wrong one could cost someone time they
+ * don't have, so the whole number has to match: with another area code it's another number.
+ */
 function madeUpNumber(text: string, given: string[]): boolean {
-  const digits = (t: string) => (t.match(PHONE) || []).map((n) => n.replace(/\D/g, ''));
-  const known = given.flatMap(digits);
-  return digits(text).some((n) => !known.some((k) => k.endsWith(n) || n.endsWith(k)));
+  const numbers = (t: string) => (t.match(ANY_PHONE) || []).map((n) => n.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''));
+  const known = new Set(given.flatMap(numbers));
+  return numbers(text).some((n) => !known.has(n));
 }
 
 /** Answers one question from the published answers and the library. Never throws for a model failure: the passages still come back. */

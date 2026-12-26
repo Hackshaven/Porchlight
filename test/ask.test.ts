@@ -5,6 +5,7 @@ import { handle, type Env } from '../src/index.ts';
 import { librarySql, loadDocument } from '../src/library-text.ts';
 import { publishedAnswers, searchAnswers } from '../src/answers.ts';
 import { askLibrary, buildMessages, findMatches, gatherSources, isQuestion, renderAnswer, replyText, searchWords, type AiBinding } from '../src/ask.ts';
+import { helperNotes } from '../src/skill-build.ts';
 import { validatePack } from '../src/validate.ts';
 import type { LibraryManifest, Pack } from '../src/types.ts';
 import { testDatabase } from './helpers/d1.ts';
@@ -405,8 +406,23 @@ test('the numbers on the emergency page are found by name, with or without the A
 });
 
 test('an answer with a phone number that nothing it read has is not shown', async () => {
-  const result = await askLibrary({ db: demoLibrary(), ai: fakeAi('fence', 'Call 555-0142 about your fence [1].').ai, assistantName: 'Acorn', communityName: 'Maple Commons' }, 'Who do I call about a fence?');
-  assert.equal(result.status, 'unavailable');
+  const status = async (says: string, phone = '555-0120') => {
+    const calls = [{ name: 'Fence company', phone, when: 'A fence that fell over.' }];
+    const result = await askLibrary({ db: demoLibrary(), ai: fakeAi('fence', says).ai, assistantName: 'Acorn', communityName: 'Maple Commons', calls }, 'Who do I call about the fence company?');
+    return result.status;
+  };
+  assert.equal(await status('Call 555-0120 [1].'), 'answered');
+  assert.equal(await status('Call 555-0142 [1].'), 'unavailable');
+  assert.equal(await status('Call 5550142 [1].'), 'unavailable', 'with nothing between the digits');
+  assert.equal(await status('Call 303-555-0120 [1].'), 'unavailable', 'an area code nobody gave');
+  assert.equal(await status('Call 555-0120 [1].', '303-555-0120'), 'unavailable', 'an area code left out');
+  // The same number written another way is still the same number.
+  assert.equal(await status('Call 555-0120 [1].', '5550120'), 'answered');
+  assert.equal(await status('Call +1 (303) 555-0120 [1].', '303.555.0120'), 'answered');
+  assert.equal(await status('Call 1-303-555-0120 [1].', '3035550120'), 'answered');
+  assert.equal(await status('Call +44 20 7946 0958 [1].', '+44 20 7946 0958'), 'answered');
+  assert.equal(await status('Call +44 20 7946 0959 [1].', '+44 20 7946 0958'), 'unavailable');
+  assert.equal(await status('It was painted on 2026-12-26, or in 2024-2025, for $1500000 [1].'), 'answered', 'dates and amounts are not phone numbers');
 });
 
 test("the pack's own notes go with each question", async () => {
@@ -414,6 +430,14 @@ test("the pack's own notes go with each question", async () => {
   await ask({ DB: demoLibrary(), AI: ai }, 'How tall can a fence be?');
   assert.ok(pack.helperNotes);
   assert.ok((calls[1].input.messages as Array<{ content: string }>)[0].content.endsWith(pack.helperNotes));
+
+  const notes = (text: string) => helperNotes(pack, [{ path: 'general.md', text }]);
+  assert.equal(notes('{{community}} has a pond.\n{{#agents}}\nConnect your AI app at {{site}}/agents.\n{{/agents}}\nThe pool is small.'), `${pack.community.shortName} has a pond.\nThe pool is small.`, 'how to connect an AI app is for the download');
+  assert.equal(notes('{{#agents}}Connect.{{/agents}}'), undefined);
+  const sentence = 'The pond is deep. ';
+  assert.equal(notes(sentence.repeat(200)), sentence.repeat(83).trim(), 'one long paragraph is cut at a sentence');
+  assert.equal(notes('x'.repeat(2000))!.length, 1500);
+  assert.equal(notes(`Short.\n${'y'.repeat(2000)}`), 'Short.');
 });
 
 test('the Ask page can fill in the repair form', async () => {
@@ -423,6 +447,14 @@ test('the Ask page can fill in the repair form', async () => {
   const body = await open(long);
   assert.doesNotMatch(body, /name="f-what"[^>]*value="Water/);
   assert.match(body, /<textarea[^>]*name="f-describe"[^>]*>Water has been running/);
+  // A question with no limit of its own has the usual one, so a long message still goes in the description.
+  const loose = structuredClone(pack);
+  delete loose.forms!.find((f) => f.id === 'repair')!.sections.flatMap((s) => s.fields).find((f) => f.id === 'what')!.max;
+  const longer = `${long} `.repeat(2).trim();
+  assert.ok(longer.length > 200);
+  const page = await (await handle(new Request(`${origin}/forms/repair?words=${encodeURIComponent(longer)}`), { DB: demoLibrary() }, loose)).text();
+  assert.doesNotMatch(page, /name="f-what"[^>]*value="Water/);
+  assert.match(page, /<textarea[^>]*name="f-describe"[^>]*>Water has been running/);
 });
 
 test('questions are checked: from this site, a few words, not too long, and not too many at once', async () => {

@@ -142,9 +142,12 @@ function buildGuides(pack: SkillPack, folder: string, name: string, shared: Skil
 export function helperNotes(pack: SkillPack, notes: SkillFile[]): string | undefined {
   const note = notes.find((n) => n.path === GENERAL_NOTES)?.text.trim();
   if (!note) return undefined;
-  // It goes with every question, so a long one is cut at a line.
-  const text = fill(note, words(pack, '')).replaceAll('{{site}}', '');
-  return text.length > NOTES_LENGTH ? text.slice(0, Math.max(text.lastIndexOf('\n', NOTES_LENGTH), 0)) : text;
+  // What only the download needs is left out: how to connect an AI app, its version and the site's address.
+  const text = fill(note, words(pack, '')).replace(/\{\{#agents\}\}[\s\S]*?\{\{\/agents\}\}\n?/g, '').replace(/\{\{(?:site|version)\}\}/g, '').trim();
+  if (text.length <= NOTES_LENGTH) return text || undefined;
+  // It goes with every question, so a long one is cut, at the end of a line or a sentence when there is one.
+  const start = text.slice(0, NOTES_LENGTH);
+  return (/^[\s\S]*(?:\n|[.!?](?=\s))/.exec(start)?.[0] ?? start).trimEnd();
 }
 
 /** The helper residents download, from skill/. */

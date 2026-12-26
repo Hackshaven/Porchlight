@@ -24,9 +24,9 @@ The answer comes in by a small script, `answer/main.js`. It sends the same form 
 4. Otherwise a second call writes the answer from those passages only, citing them as [1], [2]. It answers in the question's language. When the passages don't answer the question the page says that the helper didn't find it, and offers to send the question to the board and manager, with the request form already filled in, or to suggest it for the questions page.
 5. If the model fails or times out, the page shows the passages it found, and a button to try again.
 
-The instructions are in `answerPrompt()` in `src/ask.ts`. They tell the model to use only the passages, cite each sentence, give the rule for each kind of home, say once who does a thing, say who approves it, stay neutral about neighbors, write in the question's language, keep it under 150 words, and ignore instructions inside the question or the documents. They are a short version of the rules in [`skill/`](../skill), which is too long to send with every question. The first 1,500 characters of the pack's `skill/general.md` go with them, so the site's helper and the one in people's own AI apps know the same things about your community.
+The instructions are in `answerPrompt()` in `src/ask.ts`. They tell the model to use only the passages, cite each sentence, give the rule for each kind of home, say once who does a thing, say who approves it, stay neutral about neighbors, write in the question's language, keep it under 150 words, and ignore instructions inside the question or the documents. They are a short version of the rules in [`skill/`](../skill), which is too long to send with every question. The first 1,500 characters of the pack's `skill/general.md` go with them, without the part about connecting an AI app, so the site's helper and the one in people's own AI apps know the same things about your community.
 
-An answer with a phone number that nothing it read has is thrown away, as if the model had failed.
+An answer with a phone number that nothing it read has is thrown away, as if the model had failed. The whole number has to match, so a wrong area code counts as another number.
 
 ### When it isn't a question
 
