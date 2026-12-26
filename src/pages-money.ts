@@ -8,6 +8,8 @@ import { dayLabel, dollars, listWords, monthLabel } from './findings.ts';
 import { historyList, linkList, problemsBox, shell, type BoardContext } from './pages-board.ts';
 import { REPORT_STYLE, reportHref } from './pages-reports.ts';
 import { contractHref } from './pages-contracts.ts';
+import type { BoardFile } from './board-files.ts';
+import { documentsBox, filesFact, formType } from './pages-files.ts';
 import type { ChangeRow } from './board.ts';
 import type { FinancialReport } from './reports.ts';
 import { sumProblems, type BalanceLine } from './financials.ts';
@@ -72,11 +74,12 @@ export function fromReport(r: FinancialReport, late: string[]): string {
 }
 
 /** The form for one kind of record. Its fields, in their order, come from money-records.ts. */
-export function moneyForm(kind: MoneyKind, values: MoneyValues, action: string, button: string, revision?: number): string {
+export function moneyForm(ctx: BoardContext, kind: MoneyKind, values: MoneyValues, action: string, button: string, revision?: number): string {
   const box = (f: MoneyField) => {
     const id = `m-${f.key.replace(/_/g, '-')}`;
     const label = `<label for="${id}">${e(f.label)}${f.hint ? `<span class="hint">${e(f.hint)}</span>` : ''}</label>`;
     const value = values[f.key] || '';
+    if (f.key === 'links') return documentsBox(ctx, { id, label: f.label, value, hint: f.hint || '', limit: moneyLimit(f) });
     const max = ` maxlength="${moneyLimit(f)}"`;
     if (f.type === 'long') return `<div>${label}<textarea id="${id}" name="${f.key}"${max} style="min-height:110px">${e(value)}</textarea></div>`;
     if (f.type === 'menu') return `<div>${label}<select id="${id}" name="${f.key}">${f.none === undefined ? '' : `<option value="">${e(f.none)}</option>`}${Object.entries(f.choices!).map(([v, words]) => `<option value="${v}"${v === value ? ' selected' : ''}>${e(words)}</option>`).join('')}</select></div>`;
@@ -98,7 +101,7 @@ export function moneyForm(kind: MoneyKind, values: MoneyValues, action: string, 
     } else row.push(box(f));
   }
   close();
-  return `<form method="post" action="${e(action)}" class="stack"><input type="hidden" name="form-action" value="save">${revision === undefined ? '' : `<input type="hidden" name="form-seen" value="${revision}">`}
+  return `<form method="post" action="${e(action)}" class="stack"${formType(ctx)}><input type="hidden" name="form-action" value="save">${revision === undefined ? '' : `<input type="hidden" name="form-seen" value="${revision}">`}
 <p class="meta">Leave a box empty when nobody knows. It shows as unknown, not as a guess.</p>
 ${parts.join('\n')}
 <div><button class="btn" type="submit">${e(button)}</button></div></form>`;
@@ -109,6 +112,7 @@ export interface EditOptions {
   values?: MoneyValues;
   saved?: boolean;
   wholeHistory?: boolean;
+  files?: BoardFile[];
 }
 
 export const fact = (label: string, html: string) => (html ? `<dt>${e(label)}</dt><dd>${html}</dd>` : '');
@@ -128,7 +132,7 @@ export function archivedList(rows: Array<{ name: string; href: string }>): strin
 
 /** A page with one form, for something new. */
 export function newMoneyPage(pack: Pack, ctx: BoardContext, tab: Tab, title: string, up: { href: string; name: string }, kind: MoneyKind, values: MoneyValues, action: string, problems: string[] = []): string {
-  return moneyShell(pack, ctx, tab, title, `<p class="label"><a href="${e(up.href)}">${e(up.name)}</a></p><h1>${e(title)}</h1>${problemsBox(problems)}${moneyForm(kind, values, action, title)}`);
+  return moneyShell(pack, ctx, tab, title, `<p class="label"><a href="${e(up.href)}">${e(up.name)}</a></p><h1>${e(title)}</h1>${problemsBox(problems)}${moneyForm(ctx, kind, values, action, title)}`);
 }
 
 // The budget.
@@ -316,6 +320,7 @@ export function accountsPage(pack: Pack, ctx: BoardContext, report: FinancialRep
 
 export function accountPage(pack: Pack, ctx: BoardContext, code: string, view: AccountView | undefined, known: Account | null, values: MoneyValues, changes: ChangeRow[], options: EditOptions = {}): string {
   const name = view?.line.name || code;
+  const here = accountHref(code);
   const { problems = [], saved, wholeHistory } = options;
   const facts = [
     fact('Balance', view ? e(dollars(view.line.cents)) : `${unknown}${under("The latest report doesn't have this account")}`),
@@ -323,10 +328,10 @@ export function accountPage(pack: Pack, ctx: BoardContext, code: string, view: A
     fact('Interest rate', known?.rate_bp === null || known?.rate_bp === undefined ? unknown : e(percentText(known.rate_bp))),
     fact('Comes due', view ? dueCell(view, ctx.today) : known?.matures_on ? e(dayLabel(known.matures_on)) : ''),
     fact('Spread among banks', known?.spread ? e(MONEY_FIELDS.account.find((f) => f.key === 'spread')!.choices![known.spread]) : unknown),
+    filesFact(pack, options.files, here, ctx.canAct),
     papers({ links: known?.links ?? null, note: known?.note ?? null }),
   ].join('');
-  const here = accountHref(code);
-  const edit = ctx.canAct ? `<details${problems.length ? ' open' : ''}><summary>${known ? 'Change what we know' : 'Write down what we know'}</summary>${problemsBox(problems)}${moneyForm('account', values, here, 'Save', known?.revision ?? 0)}</details>` : '';
+  const edit = ctx.canAct ? `<details${problems.length ? ' open' : ''}><summary>${known ? 'Change what we know' : 'Write down what we know'}</summary>${problemsBox(problems)}${moneyForm(ctx, 'account', values, here, 'Save', known?.revision ?? 0)}</details>` : '';
   const inner = `<p class="label"><a href="${ACCOUNTS}">Accounts</a></p><h1>${e(name)}</h1>${saved ? '<p role="status" class="callout">Saved.</p>' : ''}
 <section class="card"><dl class="facts">${facts}</dl></section>${edit}
 ${recordEnd(pack, ctx, 'account', here, null, changes, wholeHistory)}`;

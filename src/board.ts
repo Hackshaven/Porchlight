@@ -461,6 +461,9 @@ export interface ChangeRow {
   via: string | null;
 }
 
+/** The field a change has when a file was added, renamed or taken away (board-files.ts). The dash keeps it apart from a community's own columns. */
+export const FILE_CHANGE = 'a-file';
+
 /** An item's changes, newest first: the latest `limit`, or all of them when `limit` is 0. */
 export async function changesFor(db: Database, kind: ChangeKind, id: string, limit = HISTORY_SHOWN + 1): Promise<ChangeRow[]> {
   const sql = `SELECT * FROM board_changes WHERE kind = ? AND item_id = ? ORDER BY at DESC, id DESC${limit ? ' LIMIT ?' : ''}`;
@@ -1206,6 +1209,7 @@ export async function recentChanges(db: Database, pack: Pack, since: string, use
   for (const c of changes.results) {
     const name = c.name || 'A calendar date';
     const labelOf = (f: string) => {
+      if (f === FILE_CHANGE) return 'files';
       if (c.kind === 'project' || c.kind === 'date') return columnLabel(pack, c.kind, f);
       return c.kind === 'contract' ? contractLabel(f) : c.kind === 'disclosure' ? disclosureLabel(f) : c.kind === 'records' ? recordsLabel(f) : moneyLabel(c.kind, f);
     };

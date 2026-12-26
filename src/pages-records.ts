@@ -9,6 +9,8 @@ import { clip, historyList, linkList, problemsBox, shell, type BoardContext } fr
 import { REPORT_STYLE } from './pages-reports.ts';
 import { fact, tile, under } from './pages-money.ts';
 import { minutesHref } from './pages-minutes.ts';
+import type { BoardFile } from './board-files.ts';
+import { documentsBox, fileList, filesFact, formType, OPENED_BY } from './pages-files.ts';
 import type { ChangeRow } from './board.ts';
 import type { LibraryDocument } from './library.ts';
 import {
@@ -43,6 +45,7 @@ const STYLE = `${REPORT_STYLE}
 .give .rest .note{white-space:pre-line}
 .give .rest a{display:inline-flex;align-items:center;min-height:44px}
 .give .rest ul{list-style:disc}
+.give .rest ul.filed{list-style:none}
 @media (max-width:640px){.give>li{grid-template-columns:minmax(0,1fr)}.give .side{justify-content:flex-start}}
 .board-main table td{vertical-align:baseline}
 .board-main .facts{align-items:baseline}
@@ -80,13 +83,15 @@ function onSite(item: DisclosureItem, docs: LibraryDocument[]): string {
   return docs.filter((d) => item.library?.includes(d.id)).map((d) => `<a href="/library/${encodeURIComponent(d.id)}">${e(d.title)}</a>`).join(', ');
 }
 
-function itemRow(ctx: BoardContext, v: ItemView, year: number, docs: LibraryDocument[], saved: boolean): string {
+function itemRow(pack: Pack, ctx: BoardContext, v: ItemView, year: number, docs: LibraryDocument[], files: BoardFile[], saved: boolean): string {
   const site = onSite(v.item, docs);
   const carry = ctx.canAct && canCarry(v)
     ? `<form method="post" action="${e(itemHref(year, v.item.id))}"><input type="hidden" name="form-action" value="same"><button class="btn outline" type="submit">${v.before ? "Same as last year's" : 'This is current'}<span class="sr">: ${e(v.label)}</span></button></form>`
     : '';
   const rest = [
     saved ? '<p role="status"><strong>Saved.</strong></p>' : '',
+    // They're renamed and removed on the item's own page.
+    fileList(pack, files, itemHref(year, v.item.id), false),
     v.row?.links ? linkList(v.row.links) : '',
     site ? `<p>On the Documents page: ${site}</p>` : '',
     v.row?.note ? `<p class="note">${e(v.row.note)}</p>` : '',
@@ -113,6 +118,8 @@ export interface YearOptions {
   /** Years to offer, the latest first. */
   years: number[];
   docs: LibraryDocument[];
+  /** The files of every item that year. */
+  files: BoardFile[];
   changes: ChangeRow[];
   /** The item that was just saved, or "given" for how they were given to owners. */
   saved?: string;
@@ -154,7 +161,7 @@ ${years(o.years, v.year, (y) => yearHref(Number(y)), (y) => yearLabel(list, Numb
 <p>What every owner has to get within ${list.days} days after the ${e(last)} fiscal year ends${list.citation ? ` (${rule(list.citation, list.link)}${list.source ? `; ${e(list.source)}` : ''})` : list.source ? ` (${e(list.source)})` : ''}. ${e(list.about)} This page is the board's own list. Nothing on it is shown to owners.</p>
 <ul class="figures">${tiles}</ul>
 ${needed.length ? `<section class="card" aria-labelledby="h-needed"><h2 id="h-needed">Still needed</h2><ul>${needed.map((x) => `<li><a href="#${itemAnchor(x.item.id)}">${e(x.label)}</a>${x.row!.note ? `: ${e(clip(x.row!.note.split('\n')[0], 140))}` : ''}</li>`).join('')}</ul></section>` : ''}
-${groups.map((g, i) => `<section aria-labelledby="h-g${i}"><h2 id="h-g${i}">${e(g)}</h2><ul class="give">${v.items.filter((x) => x.item.group === g).map((x) => itemRow(ctx, x, v.year, o.docs, o.saved === x.item.id)).join('')}</ul></section>`).join('\n')}
+${groups.map((g, i) => `<section aria-labelledby="h-g${i}"><h2 id="h-g${i}">${e(g)}</h2><ul class="give">${v.items.filter((x) => x.item.group === g).map((x) => itemRow(pack, ctx, x, v.year, o.docs, o.files.filter((f) => f.record_id === `${v.year}/${x.item.id}`), o.saved === x.item.id)).join('')}</ul></section>`).join('\n')}
 <section class="card" id="given" aria-labelledby="h-given"><h2 id="h-given">Giving them to owners</h2>${o.saved === 'given' ? '<p role="status"><strong>Saved.</strong></p>' : ''}${untold}${how}${form}
 <details><summary>Words for a notice to owners</summary><p>Fill in the rest, check it and send it yourself. The app sends nothing. It lists what's marked ready.</p><label class="sr" for="notice">Notice to owners</label><textarea id="notice" readonly style="min-height:320px">${e(noticeText(pack, v))}</textarea></details></section>
 ${o.changes.length ? `<section aria-labelledby="h-hist"><h2 id="h-hist">What changed about giving them</h2>${historyList(pack, o.changes, o.wholeHistory ? null : `${yearHref(v.year)}?history=all#h-hist`, disclosureLabel)}</section>` : ''}
@@ -164,6 +171,10 @@ ${o.changes.length ? `<section aria-labelledby="h-hist"><h2 id="h-hist">What cha
 
 export interface ItemOptions {
   docs: LibraryDocument[];
+  files: BoardFile[];
+  /** The files it had the year before. */
+  before: BoardFile[];
+  saved?: boolean;
   changes: ChangeRow[];
   /** The year before's meetings, for an item that needs their minutes. */
   meetings?: MeetingMinutes[];
@@ -187,26 +198,27 @@ function helpFor(pack: Pack, item: DisclosureItem, meetings: MeetingMinutes[] | 
 export function itemPage(pack: Pack, ctx: BoardContext, list: DisclosureList, year: number, v: ItemView, o: ItemOptions): string {
   const [label, last] = [yearLabel(list, year), yearLabel(list, year - 1)];
   const site = onSite(v.item, o.docs);
+  const here = itemHref(year, v.item.id);
   const facts = [
     fact('The rule', v.item.citation ? rule(v.item.citation, v.item.link) : ''),
     fact('On the Documents page', site),
+    filesFact(pack, o.files, here, ctx.canAct),
     ctx.canAct ? '' : fact(disclosureLabel('links'), v.row?.links ? linkList(v.row.links) : '') + fact(disclosureLabel('note'), e(v.row?.note || '')),
-    v.before ? fact(`For ${last}`, `${e(ITEM_STATES[v.before.state])}${v.before.links ? linkList(v.before.links) : ''}${under(v.before.note || '')}`) : '',
+    v.before ? fact(`For ${last}`, `${e(ITEM_STATES[v.before.state])}${fileList(pack, o.before, itemHref(year - 1, v.item.id), false)}${v.before.links ? linkList(v.before.links) : ''}${under(v.before.note || '')}`) : '',
   ].join('');
-  const box = (key: 'links' | 'note', hint: string) => `<div><label for="d-${key}">${e(disclosureLabel(key))}<span class="hint">${e(hint)}</span></label><textarea id="d-${key}" name="${key}" maxlength="${LONG_LIMIT}" style="min-height:110px">${e(o.values[key])}</textarea></div>`;
   const form = ctx.canAct
-    ? `<form method="post" action="${e(itemHref(year, v.item.id))}" class="stack"><input type="hidden" name="form-action" value="save"><input type="hidden" name="form-seen" value="${v.row?.revision || 0}">
+    ? `<form method="post" action="${e(here)}" class="stack"${formType(ctx)}><input type="hidden" name="form-action" value="save"><input type="hidden" name="form-seen" value="${v.row?.revision || 0}">
 <fieldset><legend>${e(disclosureLabel('state'))}</legend>${(Object.keys(ITEM_STATES) as ItemState[]).map((s) => `<label class="radio"><input type="radio" name="state" value="${s}" required${s === o.values.state ? ' checked' : ''}><span>${ITEM_STATES[s]}</span></label>`).join('')}</fieldset>
-${box('links', 'One on each line, with its name first, such as "2027 budget: https://...".')}
-${box('note', 'What is missing and who is on it, or why there is nothing to give.')}
+${documentsBox(ctx, { id: 'd-links', label: disclosureLabel('links'), value: o.values.links, hint: `One on each line, with its name first, such as "${label} budget: https://…".`, limit: LONG_LIMIT, who: `${OPENED_BY}. Owners can't, so they still need their copy. Leave out pages about any one owner.` })}
+<div><label for="d-note">${e(disclosureLabel('note'))}<span class="hint">What is missing and who is on it, or why there is nothing to give.</span></label><textarea id="d-note" name="note" maxlength="${LONG_LIMIT}" style="min-height:110px">${e(o.values.note)}</textarea></div>
 <div class="actions"><button class="btn" type="submit">Save</button><button class="btn outline" type="submit" name="then" value="next">Save and open the next one</button></div></form>`
     : '';
   const inner = `<p class="label"><a href="${yearHref(year)}#${itemAnchor(v.item.id)}">${e(label)} disclosures</a></p><h1>${e(v.label)}</h1>
-<p>${stateBadge(v.row)}</p>${v.item.about ? `<p>${e(v.item.about)}</p>` : ''}
+<p>${stateBadge(v.row)}</p>${o.saved ? '<p role="status" class="callout">Saved.</p>' : ''}${v.item.about ? `<p>${e(v.item.about)}</p>` : ''}
 ${facts ? `<dl class="facts">${facts}</dl>` : ''}
 ${helpFor(pack, v.item, o.meetings, last)}
 ${problemsBox(o.problems || [])}${form}
-<section aria-labelledby="h-hist"><h2 id="h-hist">History</h2>${historyList(pack, o.changes, o.wholeHistory ? null : `${itemHref(year, v.item.id)}?history=all#h-hist`, disclosureLabel)}</section>`;
+<section aria-labelledby="h-hist"><h2 id="h-hist">History</h2>${historyList(pack, o.changes, o.wholeHistory ? null : `${here}?history=all#h-hist`, disclosureLabel)}</section>`;
   return recordsShell(pack, ctx, 'owners', v.label, inner);
 }
 
@@ -273,7 +285,7 @@ ${archived.length ? `<details><summary>Taken off the log (${archived.length})</s
 }
 
 /** `site` is for one sent on the site, and `known` when the desk still says which day it came. */
-function requestForm(pack: Pack, values: RecordsValues, action: string, button: string, revision?: number, site = false, known = false): string {
+function requestForm(pack: Pack, ctx: BoardContext, values: RecordsValues, action: string, button: string, revision?: number, site = false, known = false): string {
   const id = (key: RecordsKey) => `r-${key.replace(/_/g, '-')}`;
   const label = (key: RecordsKey, hint = '') => `<label for="${id(key)}">${e(recordsLabel(key))}${hint ? `<span class="hint">${e(hint)}</span>` : ''}</label>`;
   const day = (key: RecordsKey, extra = '') => `<div>${label(key)}<input id="${id(key)}" name="${key}" type="date" value="${e(values[key])}"${extra}></div>`;
@@ -285,7 +297,7 @@ function requestForm(pack: Pack, values: RecordsValues, action: string, button: 
   const rules = pack.law?.requests;
   const boxes = (title: string, list: HoldReason[] | undefined) => (list?.length ? `<p class="meta" style="margin-top:12px">${title}</p>${list.map((r) => `<label class="radio"><input type="checkbox" name="held" value="${e(r.id)}"${held.has(r.id) ? ' checked' : ''}><span>${e(shortReason(r))}</span></label>`).join('')}` : '');
   const came = Object.entries(CAME).filter(([v]) => site || v !== 'site');
-  return `<form method="post" action="${e(action)}" class="stack"><input type="hidden" name="form-action" value="save">${revision === undefined ? '' : `<input type="hidden" name="form-seen" value="${revision}">`}
+  return `<form method="post" action="${e(action)}" class="stack"${formType(ctx)}><input type="hidden" name="form-action" value="save">${revision === undefined ? '' : `<input type="hidden" name="form-seen" value="${revision}">`}
 ${known ? '' : `<div class="two">${day('asked_on', ' required')}${menu('came', came, 'Unknown')}</div>`}
 ${line('who', 'Only people who can open the board room see this.')}
 ${long('what', '', ' required')}
@@ -294,14 +306,14 @@ ${long('gave', 'Such as "Copies of the 2026 minutes, by email" or "Looked at the
 <details${held.size || values.held_note ? ' open' : ''}><summary>If anything was held back</summary>${holdReasons(rules).length ? `<fieldset><legend>${e(recordsLabel('held'))}</legend>${boxes('Has to be held back', rules?.must)}${boxes('May be held back', rules?.may)}</fieldset>` : ''}
 <div style="margin-top:16px">${long('held_note', 'Name the records without saying what is in them.')}</div></details>
 ${line('fee', 'Leave it empty if they paid nothing.', ' inputmode="decimal"')}
-${long('links', 'Such as the request itself and what was sent, one on each line.')}
+${documentsBox(ctx, { id: id('links'), label: recordsLabel('links'), value: values.links, hint: 'Such as the request itself and what was sent, one on each line.', limit: recordsLimit('links'), who: `${OPENED_BY}.` })}
 ${long('note')}
 <div><button class="btn" type="submit">${e(button)}</button></div></form>`;
 }
 
 export function newRequestPage(pack: Pack, ctx: BoardContext, values: RecordsValues, from: { id: string; due_on: string | null } | null, problems: string[] = []): string {
   const site = from ? `<p>It came in on this site on ${e(dayLabel(values.asked_on))} as <a href="/desk/r/${e(from.id)}">${e(from.id)}</a>${from.due_on ? `, and an answer is due ${e(dayLabel(from.due_on))}` : ''}. Answer the owner there, then write down here what they got.</p>` : '';
-  const inner = `<p class="label"><a href="${REQUESTS}">Records requests</a></p><h1>${from ? 'Write down the answer' : 'Write down a records request'}</h1>${site}${problemsBox(problems)}${requestForm(pack, values, `${REQUESTS}/new${from ? `?from=${encodeURIComponent(from.id)}` : ''}`, 'Save', undefined, Boolean(from), Boolean(from))}`;
+  const inner = `<p class="label"><a href="${REQUESTS}">Records requests</a></p><h1>${from ? 'Write down the answer' : 'Write down a records request'}</h1>${site}${problemsBox(problems)}${requestForm(pack, ctx, values, `${REQUESTS}/new${from ? `?from=${encodeURIComponent(from.id)}` : ''}`, 'Save', undefined, Boolean(from), Boolean(from))}`;
   return recordsShell(pack, ctx, 'requests', from ? 'Write down the answer' : 'Write down a records request', inner);
 }
 
@@ -310,6 +322,7 @@ export interface RequestOptions {
   values?: RecordsValues;
   saved?: boolean;
   wholeHistory?: boolean;
+  files?: BoardFile[];
 }
 
 export function requestPage(pack: Pack, ctx: BoardContext, v: RecordsView, values: RecordsValues, changes: ChangeRow[], o: RequestOptions = {}): string {
@@ -324,12 +337,13 @@ export function requestPage(pack: Pack, ctx: BoardContext, v: RecordsView, value
     fact(recordsLabel('gave'), e(r.gave || '')),
     reasons.length || r.held_note ? fact('Held back', `${reasons.length ? reasonList(reasons) : ''}${under(r.held_note || '')}`) : '',
     fact(recordsLabel('fee'), r.fee_cents === null ? '' : e(money(r.fee_cents))),
+    filesFact(pack, o.files, here, ctx.canAct),
     fact(recordsLabel('links'), r.links ? linkList(r.links) : ''),
     fact(recordsLabel('note'), e(r.note || '')),
     fact('On the desk', v.request ? `<a href="/desk/r/${e(v.request.id)}">${e(v.request.id)}</a>` : ''),
   ].join('');
   const still = v.request && v.request.status !== 'closed' && v.outcome !== 'open' ? `<p class="callout"><a href="/desk/r/${e(v.request.id)}">${e(v.request.id)}</a> is still open on the desk. Close it there too, so its deadline stops.</p>` : '';
-  const form = ctx.canAct ? `<section aria-labelledby="h-edit"><h2 id="h-edit">Change this</h2>${problemsBox(o.problems || [])}${requestForm(pack, values, here, 'Save', r.revision, Boolean(r.request_id), Boolean(v.request))}</section>` : '';
+  const form = ctx.canAct ? `<section aria-labelledby="h-edit"><h2 id="h-edit">Change this</h2>${problemsBox(o.problems || [])}${requestForm(pack, ctx, values, here, 'Save', r.revision, Boolean(r.request_id), Boolean(v.request))}</section>` : '';
   const archive = ctx.canAct ? `<section aria-labelledby="h-off"><h2 id="h-off">${r.archived ? 'Off the log' : 'Added by mistake?'}</h2><p>${r.archived ? "The year in numbers doesn't count it." : "Take it off the log, and the year in numbers won't count it. Its history stays, and you can bring it back. Leave a finished request where it is."}</p>
 <form method="post" action="${here}"><input type="hidden" name="form-action" value="${r.archived ? 'restore' : 'archive'}"><button class="btn outline" type="submit">${r.archived ? 'Bring back to the log' : 'Take it off the log'}</button></form></section>` : '';
   const inner = `<p class="label"><a href="${REQUESTS}">Records requests</a></p><h1>${e(clip(r.what, 120))}</h1>

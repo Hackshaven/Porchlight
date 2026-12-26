@@ -52,6 +52,22 @@ Add the contracts from earlier years under the same names as today's, and the Pr
 
 An earlier contract that a newer one took over from asks for nothing. One with nothing newer under the same name does, because the page can't know that the work is over: archive it instead.
 
+## Files
+
+A project, a contract, a records request, each thing owners get each year, and each fund, piece of work, coverage and account on the money pages can hold documents in two ways:
+
+- **Add files**: PDFs or photos, from a phone or a computer. The site keeps its own copy.
+- **Links**, for something kept somewhere else, such as a shared drive. One on each line, with its name first ("Bid sheet: https://…").
+
+A project or a date takes files when its columns in `board.json` include `links`. Files need the R2 bucket that [requests](requests.md#photos-and-pdfs) use, bound as `FILES`. Without it, these pages take links alone.
+
+- **Who can open one**: whoever can open the page it's on, and nobody else. A file's address is under the page's own, so a [role](accounts.md#roles) without the money pages can't open a file kept there, and files with a records request that only the board sees stay with the board. Someone who can only look can open files and not change them. Owners can't open any, and neither can [people's own AI agents](agents.md): an agent isn't told a file's name.
+- **What's accepted**: the same types and checks as [files with a request](requests.md#photos-and-pdfs). Up to 6 files and 30 MB at a time, 10 MB a file, 12 files a record. They don't count toward `UPLOAD_DAILY_LIMIT`. If one is refused, nothing is saved, what was typed comes back, and the page asks for the files again, because browsers let go of them.
+- **Names**: a file keeps its own name, tidied. **Rename or remove** beside it changes that. PDFs only download.
+- **Removing one deletes the stored copy**, and nothing brings it back. The page's history keeps the name, who removed it and when. The app's copy is for convenience: keep the original with the association's records.
+
+The files on a contract, a records request or a year's disclosures are named in the page's spreadsheet. The projects spreadsheet leaves them out, because it can be brought back in.
+
 ## The board's spreadsheets
 
 Most boards already keep a project tracker and a calendar of deadlines in spreadsheets. The board room takes them in and gives them back:
@@ -143,4 +159,4 @@ The board room is on when the community pack has a `board.json`. Every part of i
 
 Projects, dates, contracts, reserve funds, decisions and feedback live in the records database (`migrations/0006_board.sql`, `migrations/0019_contracts.sql`, `migrations/0021_money.sql`), never in the pack or in git, because they hold names, amounts and the board's working notes. `board.json` holds only the column headings and lists of words.
 
-The tables are `board_items` (projects and dates, with columns a community adds kept as JSON in `fields`), `board_contracts` (one row per contract, empty where something isn't known), `board_changes` (one row per changed field of any of them), `board_decisions` and `feedback`. [money.md](money.md#records) lists the tables of the money pages, and [records.md](records.md#where-its-kept) those of the records pages. Live calendar links are in `calendar_feeds` (`migrations/0008_calendar_feeds.sql`): whose each link is, its settings and a hash of its secret, never the secret. [minutes.md](minutes.md#records) lists the tables for the inbox and the minutes.
+The tables are `board_items` (projects and dates, with columns a community adds kept as JSON in `fields`), `board_contracts` (one row per contract, empty where something isn't known), `board_changes` (one row per changed field of any of them), `board_decisions` and `feedback`. `board_files` (`migrations/0035_board_files.sql`) has one row for each [file](#files), with its name and where its copy is in the bucket. A removed one keeps its row. [money.md](money.md#records) lists the tables of the money pages, and [records.md](records.md#where-its-kept) those of the records pages. Live calendar links are in `calendar_feeds` (`migrations/0008_calendar_feeds.sql`): whose each link is, its settings and a hash of its secret, never the secret. [minutes.md](minutes.md#records) lists the tables for the inbox and the minutes.

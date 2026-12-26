@@ -6,6 +6,7 @@ import type { Pack } from './types.ts';
 import type { BoardHttp } from './board-routes.ts';
 import type { BoardContext } from './pages-board.ts';
 import { changesFor, isMeeting, listItems, STALE_EDIT } from './board.ts';
+import { boardFiles, carryFiles, chooseAgain, filesByRecord, saveWithFiles } from './board-files.ts';
 import { listDocuments } from './library.ts';
 import {
   canCarry, carried, DISCLOSURE, disclosureList, disclosuresCsv, itemValues, lastYearsMinutes, readItem, readShare, saveItem, saveShare, sharedIn, workingYear, yearsKept, yearView,
@@ -30,7 +31,7 @@ export async function recordsRoutes(form: FormData | null, url: URL, path: strin
   const at = /^\/((?:19|20)\d\d)(\.csv|\/([a-z0-9][a-z0-9-]{0,63}))?$/.exec(path.slice(RECORDS.length));
   if (!list || !at) return http.notFound();
   const year = Number(at[1]);
-  if (at[2] === '.csv') return form ? http.refused(405, 'Nothing to send here.') : http.download(disclosuresCsv(await yearView(db, list, year)), `disclosures-${year}.csv`, CSV);
+  if (at[2] === '.csv') return form ? http.refused(405, 'Nothing to send here.') : http.download(disclosuresCsv(await yearView(db, list, year), await filesByRecord(db, DISCLOSURE, list.items.map((i) => `${year}/${i.id}`))), `disclosures-${year}.csv`, CSV);
   if (at[3]) return itemRoutes(form, url, db, pack, ctx, http, now, list, year, at[3]);
 
   if (!form) return http.page(await showYear(db, pack, ctx, list, year, url));
@@ -51,6 +52,7 @@ async function showYear(db: Database, pack: Pack, ctx: BoardContext, list: Discl
   return yearPage(pack, ctx, list, { ...(await yearView(db, list, year)), ...checked }, {
     years: [...new Set([now, year, ...(await yearsKept(db))])].sort((a, b) => b - a),
     docs: await listDocuments(db),
+    files: await boardFiles(db, DISCLOSURE, list.items.map((i) => `${year}/${i.id}`)),
     changes: await changesFor(db, DISCLOSURE, String(year), whole ? 0 : undefined),
     saved: url.searchParams.get('saved') || '',
     problems,
@@ -64,6 +66,7 @@ async function itemRoutes(form: FormData | null, url: URL, db: Database, pack: P
   const view = await load();
   const item = view.items.find((v) => v.item.id === id);
   if (!item) return http.notFound();
+  const [own, last] = [`${year}/${id}`, `${year - 1}/${id}`];
   const show = async (problems: string[] = [], values?: ItemValues, status = 200) => {
     const whole = url.searchParams.get('history') === 'all';
     // The latest only when the page says it changed. A form to correct stays with the one it was checked against.
@@ -71,20 +74,22 @@ async function itemRoutes(form: FormData | null, url: URL, db: Database, pack: P
     const meetings = item.item.from === 'minutes'
       ? await lastYearsMinutes(db, list, year, ctx.today, [...(await listItems(db, 'date')), ...(await listItems(db, 'date', true))].filter((d) => isMeeting(pack, d)))
       : undefined;
-    const changes = await changesFor(db, DISCLOSURE, `${year}/${id}`, whole ? 0 : undefined);
-    return http.page(itemPage(pack, ctx, list, year, fresh, { docs: await listDocuments(db), changes, meetings, problems, values: values || itemValues(fresh.row), wholeHistory: whole }), status);
+    const changes = await changesFor(db, DISCLOSURE, own, whole ? 0 : undefined);
+    const files = await filesByRecord(db, DISCLOSURE, [own, last]);
+    return http.page(itemPage(pack, ctx, list, year, fresh, { docs: await listDocuments(db), files: files.get(own) || [], before: files.get(last) || [], saved: !problems.length && url.searchParams.has('saved'), changes, meetings, problems, values: values || itemValues(fresh.row), wholeHistory: whole }), status);
   };
   if (!form) return show();
   const back = () => http.redirect(`${yearHref(year)}?saved=${id}#${itemAnchor(id)}`);
   if (form.get('form-action') === 'same') {
     // Someone may have filled it in since the list was opened. Theirs stands.
-    if (canCarry(item)) await saveItem(db, year, id, null, carried(item), ctx.staff, now);
+    if (canCarry(item) && (await saveItem(db, year, id, null, carried(item), ctx.staff, now)) && item.before) await carryFiles(db, { record: DISCLOSURE, id: last }, { record: DISCLOSURE, id: own }, ctx.staff, now);
     return back();
   }
   const { values, problems } = readItem((key) => form.get(key));
-  if (String(form.get('form-seen')) !== String(item.row?.revision || 0)) return show([STALE_EDIT, ...problems], values, 409);
-  if (problems.length) return show(problems, values, 422);
-  if (!(await saveItem(db, year, id, item.row, values, ctx.staff, now))) return show([STALE_EDIT], values, 409);
+  if (String(form.get('form-seen')) !== String(item.row?.revision || 0)) return show([STALE_EDIT, ...problems, ...chooseAgain(http, form)], values, 409);
+  if (problems.length) return show([...problems, ...chooseAgain(http, form)], values, 422);
+  const saved = await saveWithFiles(db, http, form, DISCLOSURE, own, ctx.staff, now, async () => ((await saveItem(db, year, id, item.row, values, ctx.staff, now)) ? { id: own } : { problems: [STALE_EDIT] }));
+  if (!saved.id) return show(saved.problems, values, saved.status);
   if (form.get('then') !== 'next') return back();
   // The next one that nobody has looked at, starting over at the top after the last. With none left, back to the list.
   const from = view.items.indexOf(item);
@@ -98,7 +103,7 @@ async function requestRoutes(form: FormData | null, url: URL, path: string, db: 
   if (path === REQUESTS || path === `${REQUESTS}.csv`) {
     if (form) return http.refused(405, 'Nothing to send here.');
     const views = await recordsViews(db, pack, ctx.today, shared);
-    if (path !== REQUESTS) return http.download(recordsCsv(pack, views), `records-requests-${ctx.today}.csv`, CSV);
+    if (path !== REQUESTS) return http.download(recordsCsv(pack, views, await filesByRecord(db, 'records', views.flatMap((v) => (v.row ? [String(v.row.id)] : [])))), `records-requests-${ctx.today}.csv`, CSV);
     const year = /^(?:19|20)\d\d$/.exec(url.searchParams.get('year') || '')?.[0] || ctx.today.slice(0, 4);
     return http.page(requestsPage(pack, ctx, views, await archivedRecords(db, shared), year));
   }
@@ -109,9 +114,10 @@ async function requestRoutes(form: FormData | null, url: URL, path: string, db: 
     if (!fresh) return http.notFound();
     const view = await recordsView(db, pack, ctx.today, fresh);
     const changes = await changesFor(db, 'records', String(id), whole ? 0 : undefined);
+    const files = await boardFiles(db, 'records', [String(id)]);
     // Asked last: the board may have kept its request to itself meanwhile.
     if (shared && !(await getRecords(db, id, true))) return http.notFound();
-    return http.page(requestPage(pack, ctx, view, values || recordsValues(fresh), changes, { problems, saved: !problems.length && url.searchParams.has('saved'), wholeHistory: whole }), status);
+    return http.page(requestPage(pack, ctx, view, values || recordsValues(fresh), changes, { problems, saved: !problems.length && url.searchParams.has('saved'), wholeHistory: whole, files }), status);
   };
   const read = (f: FormData, sent: SiteRequest | null) => {
     const known: Partial<RecordsValues> = sent ? sentValues(pack, sent) : {};
@@ -131,17 +137,26 @@ async function requestRoutes(form: FormData | null, url: URL, path: string, db: 
     }
     const { values, row, problems } = read(form, sent);
     // Someone already wrote down the answer to this one. The same form sent twice is fine, and anything else they typed comes back.
-    const already = (r: RecordsRow) => {
+    const already = async (r: RecordsRow) => {
       const [kept, typed] = [recordsValues(r), row ? recordsValues({ ...r, ...row }) : values];
-      return RECORDS_FIELDS.every(([key]) => kept[key] === typed[key]) ? http.redirect(requestHref(r.id)) : show(r.id, [STALE_EDIT, ...problems], values, 409);
+      if (!RECORDS_FIELDS.every(([key]) => kept[key] === typed[key])) return show(r.id, [STALE_EDIT, ...problems, ...chooseAgain(http, form)], values, 409);
+      const saved = await saveWithFiles(db, http, form, 'records', String(r.id), ctx.staff, now, async () => ({ id: String(r.id) }));
+      return saved.id ? http.redirect(requestHref(r.id)) : show(r.id, saved.problems, values, saved.status);
     };
     if (known) return already(known);
-    if (!row) return http.page(newRequestPage(pack, ctx, values, sent, problems), 422);
-    const id = await addRecords(db, row, sent?.id || null, ctx.staff, now, shared);
-    if (id) return http.redirect(`${requestHref(id)}?saved=1`);
+    if (!row) return http.page(newRequestPage(pack, ctx, values, sent, [...problems, ...chooseAgain(http, form)]), 422);
+    let tried = false;
+    const saved = await saveWithFiles(db, http, form, 'records', null, ctx.staff, now, async () => {
+      tried = true;
+      const id = await addRecords(db, row, sent?.id || null, ctx.staff, now, shared);
+      return id ? { id: String(id) } : {};
+    });
+    if (saved.id) return http.redirect(`${requestHref(Number(saved.id))}?saved=1`);
+    // Something is wrong with its files.
+    if (!tried) return http.page(newRequestPage(pack, ctx, values, sent, saved.problems), saved.status);
     if (sent && shared && !(await findById(db, sent.id, true))) return http.notFound();
     const other = await logged();
-    return other ? already(other) : http.page(newRequestPage(pack, ctx, values, sent, ["Someone sorted this request as something else since you opened this page, so it can't go on the log. If it is a records request, change how it's sorted on its own page first."]), 409);
+    return other ? already(other) : http.page(newRequestPage(pack, ctx, values, sent, ["Someone sorted this request as something else since you opened this page, so it can't go on the log. If it is a records request, change how it's sorted on its own page first.", ...chooseAgain(http, form)]), 409);
   }
 
   const id = /^[1-9]\d{0,9}$/.exec(path.slice(REQUESTS.length + 1));
@@ -155,8 +170,10 @@ async function requestRoutes(form: FormData | null, url: URL, path: string, db: 
     return http.redirect(requestHref(row.id));
   }
   const { values, row: next, problems } = read(form, row.request_id ? await siteRequest(db, row.request_id) : null);
-  if (String(form.get('form-seen')) !== String(row.revision)) return show(row.id, [STALE_EDIT, ...problems], values, 409);
-  if (!next) return show(row.id, problems, values, 422, row);
-  if (!(await updateRecords(db, pack, row, next, ctx.staff, now, shared))) return show(row.id, [STALE_EDIT], values, 409);
+  if (String(form.get('form-seen')) !== String(row.revision)) return show(row.id, [STALE_EDIT, ...problems, ...chooseAgain(http, form)], values, 409);
+  if (!next) return show(row.id, [...problems, ...chooseAgain(http, form)], values, 422, row);
+  const own = String(row.id);
+  const saved = await saveWithFiles(db, http, form, 'records', own, ctx.staff, now, async () => ((await updateRecords(db, pack, row, next, ctx.staff, now, shared)) ? { id: own } : { problems: [STALE_EDIT] }));
+  if (!saved.id) return show(row.id, saved.problems, values, saved.status, saved.status === 409 ? undefined : row);
   return http.redirect(`${requestHref(row.id)}?saved=1`);
 }

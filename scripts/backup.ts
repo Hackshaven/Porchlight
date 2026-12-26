@@ -138,6 +138,8 @@ async function readAll(query: Query, now: Date): Promise<Backup> {
       ...of('request_files').map((f) => fileKey(String(f.request_id), String(f.id))),
       ...of('board_question_files').map((f) => questionFileKey(Number(f.question_id), String(f.id))),
       ...of('board_recordings').map((f) => recordingKey(String(f.id))),
+      // Two years can share one copy.
+      ...new Set(of('board_files').map((f) => String(f.stored))),
     ],
   };
 }

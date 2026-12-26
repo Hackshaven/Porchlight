@@ -533,6 +533,8 @@ function boardHttp(pack: Pack, env: Env): BoardHttp {
     readForm,
     readUpload: readUploadForm,
     files: env.FILES,
+    filesOff: filesOff(env),
+    log,
     eventHost: eventHost(env),
     // A plus sign starts the part that says whose inbox it is, so the address itself can't have one.
     intake: /^[^\s@+]+@[^\s@+]+$/.test(env.INTAKE_ADDRESS || '') ? env.INTAKE_ADDRESS : undefined,

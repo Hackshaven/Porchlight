@@ -9,10 +9,10 @@ import { decideQuestions, listQuestions, markAsked } from '../src/reports.ts';
 import type { DeskUser } from '../src/access.ts';
 import type { Pack } from '../src/types.ts';
 import { testDatabase } from './helpers/d1.ts';
+import { enc, file, memoryStore, pdf } from './helpers/files.ts';
 
 const pack = JSON.parse(readFileSync(new URL('../src/generated/pack.json', import.meta.url), 'utf8')) as Pack;
 const origin = 'http://localhost:8787';
-const enc = (s: string) => [...s].map((c) => c.charCodeAt(0));
 const text = (b: Uint8Array) => String.fromCharCode(...b);
 
 /** EXIF (little-endian TIFF) with orientation 6, a time taken and a location. */
@@ -99,16 +99,6 @@ function webp(): Uint8Array {
   const n = body.length;
   return new Uint8Array([...enc('RIFF'), n & 0xff, (n >> 8) & 0xff, 0, 0, ...body]);
 }
-
-function pdf(...objects: Array<string | Uint8Array>): Uint8Array {
-  const parts = ['%PDF-1.7\n', ...objects, '\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n'].map((p) => (typeof p === 'string' ? new Uint8Array(enc(p)) : p));
-  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
-  let at = 0;
-  for (const p of parts) (out.set(p, at), (at += p.length));
-  return out;
-}
-
-const file = (bytes: Uint8Array, name: string, type = 'application/octet-stream') => new File([bytes as Uint8Array<ArrayBuffer>], name, { type });
 
 test('files are known by their bytes, not their names', () => {
   assert.equal(sniff(phoneJpeg()), 'jpeg');
@@ -229,20 +219,6 @@ test('the checks speak plainly and refuse what the site does not take', async ()
 
 // ---------------------------------------------------------------------------
 // The pages
-
-function memoryStore(): FileStore & { items: Map<string, { bytes: Uint8Array; type?: string }> } {
-  const items = new Map<string, { bytes: Uint8Array; type?: string }>();
-  return {
-    items,
-    put: async (key, value, options) => void items.set(key, { bytes: value instanceof Uint8Array ? value : new Uint8Array(await new Response(value).arrayBuffer()), type: options?.httpMetadata?.contentType }),
-    get: async (key, options) => {
-      const item = items.get(key);
-      const { offset = 0, length = Infinity } = options?.range || {};
-      return item ? { body: new Blob([item.bytes.slice(offset, offset + length)]).stream(), size: item.bytes.length } : null;
-    },
-    delete: async (key) => void items.delete(key),
-  };
-}
 
 function envWithFiles(): Env & { FILES: ReturnType<typeof memoryStore> } {
   return { DB: testDatabase(), STAFF_EMAILS: 'manager@example.org', DEV_STAFF_EMAIL: 'manager@example.org', FILES: memoryStore() };

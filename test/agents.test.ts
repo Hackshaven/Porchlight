@@ -468,6 +468,17 @@ test('nothing private comes back from any tool', async () => {
   assert.match(all, /CHECKEDMINUTES[\s\S]*APPROVEDMINUTES|APPROVEDMINUTES[\s\S]*CHECKEDMINUTES/, 'the open ones do');
 });
 
+test("a project's files stay in the board room, and so do their names", async () => {
+  const env = await filled();
+  const by = `'${now.toISOString()}', '${staff}'`;
+  env.DB.exec(`INSERT INTO board_files (id, record, record_id, name, kind, content_type, bytes, sha256, stored, created_at, created_by) VALUES ('f_1', 'project', 'G-1', 'PROJECTFILE', 'pdf', 'application/pdf', 1, 's', 'board/f_1', ${by});
+    INSERT INTO board_changes (kind, item_id, at, actor, what, field, new) VALUES ('project', 'G-1', ${by}, 'changed', 'a-file', 'PROJECTFILE')`);
+  const said = await call(env, 'get_project', { id: 'G-1' });
+  assert.ok(said.data.changes.some((c: { what: string }) => c.what === 'Files changed'), 'only that they changed');
+  const all = [said, await call(env, 'board_overview'), await call(env, 'list_projects', { show: 'all' }), await call(env, 'search_documents', { query: 'PROJECTFILE' })].map((r) => r.text).join('\n');
+  assert.doesNotMatch(all, /PROJECTFILE|f_1|a-file/);
+});
+
 test('notes about collections or a lawyer stay out, and a search can\'t find what was taken out', async () => {
   const env = await filled();
   const next = async (text: string) => {

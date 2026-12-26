@@ -11,6 +11,7 @@ import { toCsv } from './csv.ts';
 import { dayLabel } from './findings.ts';
 import type { MinutesRow } from './minutes.ts';
 import { stamp } from './signin.ts';
+import { documentsText, type BoardFile } from './board-files.ts';
 
 // The rules.
 
@@ -277,10 +278,10 @@ For a copy, or with a question, write or call ${ask}.
 The Board of Directors`;
 }
 
-export function disclosuresCsv(v: YearView): string {
+export function disclosuresCsv(v: YearView, files: Map<string, BoardFile[]>): string {
   return toCsv([
     ['Heading', 'What', 'Where it stands', 'Documents', 'Notes', 'Rule', 'Last changed'],
-    ...v.items.map(({ item, label, row }) => [item.group, label, row ? ITEM_STATES[row.state] : 'Not looked at', row?.links || '', row?.note || '', item.citation || '', row?.updated_at.slice(0, 10) || '']),
+    ...v.items.map(({ item, label, row }) => [item.group, label, row ? ITEM_STATES[row.state] : 'Not looked at', documentsText(row?.links, files.get(`${v.year}/${item.id}`)), row?.note || '', item.citation || '', row?.updated_at.slice(0, 10) || '']),
   ]);
 }
 

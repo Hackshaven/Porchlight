@@ -8,6 +8,7 @@ import { daysBetween, dueDate, isDay } from './clocks.ts';
 import { toCsv } from './csv.ts';
 import { dayLabel, money } from './findings.ts';
 import { stamp } from './signin.ts';
+import { documentsText, type BoardFile } from './board-files.ts';
 
 /** What happens on the end date. */
 export type AtEnd = 'renews' | 'ends' | 'open';
@@ -443,11 +444,11 @@ export function priceHistory(views: ContractView[]): PriceHistory[] {
 const percentUp = (from: number, to: number) => ((to - from) / from) * 100;
 
 /** The contracts as a spreadsheet, with the notice deadline worked out. */
-export function contractsCsv(views: ContractView[]): string {
+export function contractsCsv(views: ContractView[], files: Map<string, BoardFile[]>): string {
   const rows = views.map((v) => {
     const values = valuesOf(v.contract);
     // Dates stay as 2027-03-04, which spreadsheets read as dates.
-    return [...CONTRACT_FIELDS.map(([key]) => (key.endsWith('_on') ? values[key] : shownValue(key, values[key]))), v.noticeBy || ''];
+    return [...CONTRACT_FIELDS.map(([key]) => (key.endsWith('_on') ? values[key] : key === 'links' ? documentsText(values.links, files.get(String(v.contract.id))) : shownValue(key, values[key]))), v.noticeBy || ''];
   });
   return toCsv([[...CONTRACT_FIELDS.map(([, label]) => label), 'Give notice by'], ...rows]);
 }

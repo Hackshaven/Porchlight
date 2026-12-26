@@ -11,6 +11,7 @@ import { toCsv } from './csv.ts';
 import { dayLabel, listWords, money } from './findings.ts';
 import { timeZoneOf } from './requests.ts';
 import { stamp } from './signin.ts';
+import { documentsText, type BoardFile } from './board-files.ts';
 
 export type Outcome = 'open' | 'given' | 'partly' | 'withheld' | 'nothing' | 'withdrawn';
 export type Came = 'site' | 'email' | 'letter' | 'certified' | 'hand';
@@ -334,13 +335,13 @@ export function yearWords(pack: Pack, y: RecordsYear): string {
   return parts.join(' ');
 }
 
-export function recordsCsv(pack: Pack, views: RecordsView[]): string {
+export function recordsCsv(pack: Pack, views: RecordsView[], files: Map<string, BoardFile[]>): string {
   const rows = views.map((v) => {
     const values = v.row ? recordsValues(v.row) : { ...emptyRecords(), ...sentValues(pack, v.request!), who: v.request!.contact_name || '', what: v.request!.title };
     return [
       v.request?.id || v.row?.request_id || '',
       // Days stay as 2027-03-04, which spreadsheets read as dates.
-      ...RECORDS_FIELDS.map(([key]) => (key.endsWith('_on') ? values[key] : key === 'outcome' && v.outcome === 'closed' ? 'Closed, with no answer written down' : shownRecords(pack, key, values[key]))),
+      ...RECORDS_FIELDS.map(([key]) => (key.endsWith('_on') ? values[key] : key === 'outcome' && v.outcome === 'closed' ? 'Closed, with no answer written down' : key === 'links' ? documentsText(values.links, v.row ? files.get(String(v.row.id)) : []) : shownRecords(pack, key, values[key]))),
       v.due || '', v.took !== null && v.due ? (v.late ? 'Late' : 'In time') : '',
     ];
   });
