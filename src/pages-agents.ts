@@ -110,7 +110,7 @@ function connectSection(pack: Pack, ctx: BoardContext, address: string, visit: A
 <p>Not every plan has this. If you don't see the choice in step 1, use the app on your computer.</p><ol class="agents-steps">
 <li>Open ${outside(CHATGPT_PLUGINS, 'Plugins')}, press the plus button and choose <strong>Add custom MCP server</strong>.</li>
 <li>Name it "Board room", paste the address and choose <strong>OAuth</strong>. Accept the warning, then press <strong>Create as a plugin</strong>.</li>
-<li>Sign in with the email you use here. In a new chat, type @ and pick it.</li></ol></details>
+<li>Sign in with the email you use here. In a new chat, type @ and pick it. After that it works in ChatGPT on your phone too.</li></ol></details>
 <details><summary>Use Claude Code or another app</summary><ul class="agents-help">
 <li><strong>Claude Code:</strong> run this, then type <code>/mcp</code> and sign in. <code class="agents-code">claude mcp add --transport http board-room ${e(address)}</code></li>
 <li><strong>Another app:</strong> it has to take remote MCP servers that ask for a sign-in, and this site has to allow it first. Ask whoever looks after the site, and give the app this address. <code class="agents-code">${e(address)}</code></li></ul></details>`;

@@ -140,7 +140,7 @@ Until then, a director's front page has a card that leads there, which anyone ca
 **ChatGPT** has no link that fills in its form, so the page has the steps and the address to paste. As of December 26, 2026:
 
 - The desktop app takes one under **Settings**, **MCP servers** ([OpenAI's guide](https://learn.chatgpt.com/docs/extend/mcp)), and OpenAI lists that for its Plus, Pro, business and school plans. It comes back to an address on the person's own computer.
-- The website takes one under **Plugins** ([OpenAI's guide](https://developers.openai.com/api/docs/guides/developer-mode)). A Pro account can add one that only reads, which is all this one does. On a business or school plan an admin adds it. OpenAI's own pages disagree about Plus. It needs ChatGPT's address in step 3 above.
+- The website takes one under **Plugins** ([OpenAI's guide](https://developers.openai.com/api/docs/guides/developer-mode)). A Pro account can add one that only reads, which is all this one does. On a business or school plan an admin adds it. OpenAI's own pages disagree about Plus. It needs ChatGPT's address in step 3 above. One added on the website works in the phone app too (tried on a business plan).
 
 **Gemini** takes one from adults in the US with a personal account ([Google's guide](https://support.google.com/gemini/answer/17209137)). It comes back through `https://oauth-redirect.googleusercontent.com/r/`, followed by a name that is different for each person. Other Google projects use that address too, and Access can only allow a whole folder or one exact address. **Don't allow `/r/*`.** A made-up link could then send someone's sign-in to a project you don't know. The page has no steps for Gemini for that reason.
 
