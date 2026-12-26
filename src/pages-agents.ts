@@ -9,6 +9,7 @@ import { CONNECTED, READS_KEPT_DAYS, READS_SHOWN } from './agents.ts';
 import { dayOf, daysBetween, showDate } from './clocks.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { AGENTS, shell, type BoardContext } from './pages-board.ts';
+import { copyable } from './render.ts';
 import { stampText } from './pages-requests.ts';
 import { SOURCE_URL } from './render.ts';
 import { timeZoneOf } from './requests.ts';
@@ -75,8 +76,8 @@ function partsSection(pack: Pack, v: PartsView): string {
 <ul class="agents-parts">${rows}</ul></section>`;
 }
 
-/** Words to copy into another app, in a field so that the keyboard reaches them too. */
-const toCopy = (id: string, label: string, value: string) => `<div class="agents-copy"><label for="${id}">${label}</label><input id="${id}" type="text" readonly value="${e(value)}"></div>`;
+/** Words to copy into another app, in a field so that the keyboard reaches them too. `what` is what the Copy button copies. */
+const toCopy = (id: string, label: string, what: string, value: string) => `<div class="agents-copy"><label for="${id}">${label}</label>${copyable(`<input id="${id}" type="text" readonly value="${e(value)}">`, id, what)}</div>`;
 
 /** Whether the reader's own agent has been here, and the steps to connect one. */
 function connectSection(pack: Pack, ctx: BoardContext, address: string, visit: AgentVisit | undefined): string {
@@ -97,7 +98,7 @@ function connectSection(pack: Pack, ctx: BoardContext, address: string, visit: A
 <li><strong>Check that it worked.</strong> Come back and <a href="${AGENTS}">load this page again</a>. It says "Connected" when your AI has signed in.</li>
 <li><strong>Ask it something</strong> in a new chat, such as "What needs the board right now?"</li></ol>
 <p>A computer is easiest for this. After that it works in Claude on your phone too.</p>
-${toCopy('agents-address', "The board room's address, for an app that asks for it", address)}
+${toCopy('agents-address', "The board room's address, for an app that asks for it", 'the address', address)}
 <details><summary>If something doesn't work</summary><ul class="agents-help">
 <li><strong>Claude asked you to sign in to Claude first.</strong> Do that, then come back here and press the button again.</li>
 <li><strong>Nothing was filled in.</strong> In Claude, open ${outside(CLAUDE_CONNECTORS, 'Connectors')}, choose Add, then "Add custom connector". Paste the address from the box above.</li>
@@ -116,7 +117,7 @@ ${toCopy('agents-address', "The board room's address, for an app that asks for i
 <li>Name it "Board room", paste the address and choose <strong>OAuth</strong>. Accept the warning, then press <strong>Create as a plugin</strong>.</li>
 <li>Sign in with the email you use here. In a new chat, type @ and pick it. After that it works in ChatGPT on your phone too.</li></ol></details>
 <details><summary>Use Claude Code or another app</summary><ul class="agents-help">
-<li><strong>Claude Code:</strong> run the command below, then type <code>/mcp</code> and sign in. ${toCopy('agents-command', 'Command for Claude Code', `claude mcp add --transport http board-room ${address}`)}</li>
+<li><strong>Claude Code:</strong> run the command below, then type <code>/mcp</code> and sign in. ${toCopy('agents-command', 'Command for Claude Code', 'the command', `claude mcp add --transport http board-room ${address}`)}</li>
 <li><strong>Another app:</strong> it has to take remote MCP servers that ask for a sign-in, and this site has to allow it first. Ask whoever looks after the site, and give the app the address in the box above.</li></ul></details>`;
   return `<section class="card" id="connect" aria-labelledby="h-connect"><h2 id="h-connect">Connect your AI</h2>
 ${state}

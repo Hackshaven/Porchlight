@@ -895,9 +895,9 @@ test('staff see what agents read, without the words they searched for', async ()
   assert.equal(odd.status, 200);
   const open = (path: string, e: Env = env) => handle(new Request(`https://hoa.example.org${path}`), e, pack, undefined, { who: staff, canAct: true });
   const page = await (await open('/desk/board/agents')).text();
-  // Fields, so that the keyboard reaches them to copy.
-  assert.match(page, /<label for="agents-address">[^<]+<\/label><input id="agents-address" type="text" readonly value="https:\/\/agents\.example\.org\/mcp">/);
-  assert.match(page, /<label for="agents-command">[^<]+<\/label><input id="agents-command" type="text" readonly value="claude mcp add [^"]*https:\/\/agents\.example\.org\/mcp">/);
+  // Fields, so that the keyboard reaches them to copy, each with a button that copies it.
+  assert.match(page, /<label for="agents-address">[^<]+<\/label><div class="copyable"><input id="agents-address" type="text" readonly value="https:\/\/agents\.example\.org\/mcp"><button [^>]*data-copy="agents-address"[^>]*>Copy<span class="sr"> the address</);
+  assert.match(page, /<label for="agents-command">[^<]+<\/label><div class="copyable"><input id="agents-command" type="text" readonly value="claude mcp add [^"]*https:\/\/agents\.example\.org\/mcp"><button [^>]*data-copy="agents-command"[^>]*>Copy<span class="sr"> the command</);
   // ChatGPT has no link that fills in its form, so its steps come with the address.
   assert.match(page, /id="agents-address"[\s\S]*?<summary>Use ChatGPT<\/summary>[\s\S]*?href="https:\/\/chatgpt\.com\/plugins"/);
   assert.match(page, /Read a project: G-1<\/td><td>2</);
