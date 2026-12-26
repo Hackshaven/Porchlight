@@ -4,6 +4,7 @@
 //
 // Run it after each deploy. It asks the AI helper one question, which counts toward the
 // demo's daily share, and starts one private copy, which erases itself after a day.
+// test/check-demo.test.ts runs it on the demo here, so it keeps up with the pages.
 
 export {}; // so TypeScript reads this file as a module
 
@@ -40,7 +41,8 @@ for (let i = 0; i < 24; i++) {
 
 async function round(): Promise<void> {
   for (const [path, words] of [
-    ['/', 'What do you need today?'],
+    ['/', '<h1>Ask Acorn</h1>'],
+    ['/ask?q=gutters', 'Matches for “gutters”'],
     ['/calendar', 'Keep it in your own calendar'],
     ['/calendar.ics', 'BEGIN:VEVENT'],
     ['/demo', 'community.json'],
