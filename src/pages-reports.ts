@@ -3,6 +3,7 @@
 
 import type { Pack } from './types.ts';
 import { escapeHtml as e } from './markdown.ts';
+import { copyable } from './render.ts';
 import { daysBetween, showDate } from './clocks.ts';
 import { clip, forPart, has, problemsBox, projectHref, shell, statusBadge, type BoardContext } from './pages-board.ts';
 import { answersBoard, mayOpenDesk } from './roles.ts';
@@ -430,7 +431,7 @@ ${ctx.canAct ? `<form method="post" action="${QUESTIONS}"><input type="hidden" n
   const ready = kept.length
     ? `<section aria-labelledby="h-ready"><h2 id="h-ready">Ready to send (${kept.length})</h2>
 <p>Copy this into an email to the manager. The app doesn't send it. Once you press "I sent these", a manager who signs in here also sees them first thing, and can answer them.</p>
-<label for="letter">Questions</label><textarea id="letter" readonly style="min-height:240px">${e(letter)}</textarea>
+<label for="letter">Questions</label>${copyable(`<textarea id="letter" readonly style="min-height:240px">${e(letter)}</textarea>`, 'letter', 'the questions')}
 ${ctx.canAct ? `<form method="post" action="${QUESTIONS}" class="actions"><input type="hidden" name="form-action" value="asked">${kept.map((q) => `<input type="hidden" name="ids" value="${q.id}">`).join('')}<button class="btn" type="submit">I sent these</button></form>
 <details><summary>Change or take out one of these</summary><ul class="qs" style="margin-top:12px">${kept.map((q) => `<li>${questionForm(q.id, 'text', `<label for="t-${q.id}">Question</label><textarea id="t-${q.id}" name="text" maxlength="1500">${e(q.text)}</textarea><div class="actions"><button class="btn outline" ${SMALL} type="submit">Save the wording</button></div>`)}${questionForm(q.id, 'drop', `<button class="btn outline" ${SMALL} type="submit">Take it out</button>`)}</li>`).join('')}</ul></details>` : ''}</section>`
     : '';

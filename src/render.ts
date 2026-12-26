@@ -141,6 +141,9 @@ form.stack label{display:block;font-weight:700;margin-bottom:6px}
 form.stack .hint{display:block;font-weight:400;color:var(--muted);font-size:15px}
 input[type=text],input[type=email],input[type=tel],select,textarea{width:100%;min-height:48px;padding:10px 12px;border:1px solid var(--muted);border-radius:6px;background:var(--raised);color:var(--ink);font:17px/1.4 var(--body)}
 textarea{min-height:160px;resize:vertical}
+.copyable{display:flex;gap:8px}.copyable input{flex:1;min-width:0}.copyable .btn{flex:none;min-width:112px}
+.copyable:has(textarea){flex-direction:column;align-items:flex-start}
+@media print{.copyable .btn{display:none}}
 fieldset{border:0;margin:0;padding:0;min-width:0}legend{font-weight:700;margin-bottom:6px;padding:0}
 .radio,form.stack .radio{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;font-weight:400}.radio input{flex:none;width:22px;height:22px;margin:0}
 .problems{background:var(--warm);border-left:6px solid var(--accent);border-radius:6px;padding:16px 20px;margin-bottom:20px}
@@ -729,6 +732,14 @@ ${parts.length ? houseDrawing(pack, type.id, part) : ''}
 ${divider(pack)}<p class="label" style="text-transform:none;letter-spacing:0">${e(pack.community.disclaimer)}</p>
 </div></main>`;
   return layout(pack, 'Who fixes this?', '/explorer', body, head);
+}
+
+/**
+ * A read-only field with a Copy button beside it. `id` is the field's own, and `what` finishes the button's name
+ * for screen readers: "the calendar's address". The site's own script (copy/) shows the button and makes it work.
+ */
+export function copyable(field: string, id: string, what: string): string {
+  return `<div class="copyable">${field}<button class="btn outline" type="button" data-copy="${id}" style="display:none">Copy<span class="sr"> ${e(what)}</span></button><span class="sr" role="status"></span></div>`;
 }
 
 /** A small color chip beside a color's name. Decorative: the name and code carry the meaning. */

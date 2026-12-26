@@ -820,6 +820,8 @@ export interface Pack {
   reader?: { js: string; worker: string };
   /** The script that turns the staff desk's boxes for formatted text into an editor (docs/editor.md). */
   editor?: { js: string };
+  /** The script that makes the Copy button beside a field work (copyable in render.ts). */
+  copy?: { js: string };
   /** The 3D map, when the pack has a map/map.json (docs/map.md). */
   map?: BuiltMap;
   /** The AI helper's files for people's own AI apps, when community.assistant.skill is set (skill.ts). */

@@ -203,17 +203,18 @@ if (pack.board) {
   appendFileSync(join(publicDir, '_headers'), scriptHeaders('reader'));
 }
 
-// The editor for the staff desk's formatted text (editor/, docs/editor.md).
-pack.editor = bundleEditor();
-appendFileSync(join(publicDir, '_headers'), scriptHeaders('editor'));
+// The editor for the staff desk's formatted text (editor/, docs/editor.md), and the Copy button beside a field (copy/).
+pack.editor = bundleScript('editor', EDITOR_CREDIT);
+pack.copy = bundleScript('copy');
 
-/** The editor's script, with its styles in it and a content hash in its name. */
-function bundleEditor(): { js: string } {
-  const dir = join(publicDir, 'editor');
+/** The script in one of the repo's folders, with its styles in it and a content hash in its name. */
+function bundleScript(folder: string, credit = ''): { js: string } {
+  const dir = join(publicDir, folder);
   mkdirSync(dir, { recursive: true });
-  const { outputFiles } = buildSync({ entryPoints: [join(root, 'editor', 'main.js')], bundle: true, minify: true, format: 'esm', target: 'es2022', loader: { '.css': 'text' }, banner: { js: EDITOR_CREDIT }, write: false });
-  const js = `editor-${createHash('sha256').update(outputFiles[0].contents).digest('hex').slice(0, 10)}.js`;
+  const { outputFiles } = buildSync({ entryPoints: [join(root, folder, 'main.js')], bundle: true, minify: true, format: 'esm', target: 'es2022', loader: { '.css': 'text' }, banner: { js: credit }, write: false });
+  const js = `${folder}-${createHash('sha256').update(outputFiles[0].contents).digest('hex').slice(0, 10)}.js`;
   writeFileSync(join(dir, js), outputFiles[0].contents);
+  appendFileSync(join(publicDir, '_headers'), scriptHeaders(folder));
   return { js };
 }
 

@@ -692,6 +692,7 @@ test('a live calendar link follows the calendar until it is turned off', async (
   assert.equal((await post(env, '/desk/board/calendar/links', { 'form-action': 'make', label: '  ', only: 'all' })).status, 422);
 
   const made = await (await post(env, '/desk/board/calendar/links', { 'form-action': 'make', label: 'Casey  Example', only: 'all' })).text();
+  assert.match(made, /<input id="feed-url"[^>]* readonly[^>]*><button [^>]*data-copy="feed-url" style="display:none">Copy<span class="sr"> the link<\/span>[\s\S]*<script type="module" src="\/copy\/copy-/, 'with a button that copies it');
   const link = /value="(http:\/\/localhost:8787\/feed\/board\/([A-Za-z0-9_-]+)\.ics)"/.exec(made);
   assert.ok(link, 'the new link is shown once');
   assert.match(made, /The link for Casey Example/);

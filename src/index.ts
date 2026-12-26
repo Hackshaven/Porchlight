@@ -289,7 +289,7 @@ const MAP_HEADERS: Record<string, string> = {
   'content-security-policy': SECURITY_HEADERS['content-security-policy'].replace("script-src 'none'", "script-src 'self'; connect-src 'self'"),
 };
 
-// A page with the editor runs the site's own script, which fetches nothing.
+// A page with the editor or a Copy button runs the site's own script, which fetches nothing.
 const OWN_SCRIPT: Record<string, string> = {
   'content-security-policy': SECURITY_HEADERS['content-security-policy'].replace("script-src 'none'", "script-src 'self'"),
 };
@@ -300,16 +300,19 @@ const READER_HEADERS: Record<string, string> = {
   'content-security-policy': SECURITY_HEADERS['content-security-policy'].replace("script-src 'none'", "script-src 'self'; worker-src 'self'; connect-src 'self'"),
 };
 
-// A box for formatted text says so with this attribute, and the site's own script (editor/) turns it
-// into an editor. Text is always escaped, so nothing someone typed can look like it.
-const EDITOR_BOX = ' data-editor="';
+// A box for formatted text says so with data-editor, and the site's own script (editor/) turns it into
+// an editor. A Copy button has data-copy, and copy/ makes it work. Text is always escaped, so nothing
+// someone typed can look like either.
+const OWN_SCRIPTS = ['editor', 'copy'] as const;
 
-/** A staff page, with the editor's script when it has a box for it, and leave to run that script. */
-function staffHtml(pack: Pack, body: string, status = 200, extra: Record<string, string> = {}): Response {
-  if (!pack.editor || !body.includes(EDITOR_BOX)) return html(body, status, { ...PRIVATE_HEADERS, ...extra });
-  const script = `<script type="module" src="/editor/${pack.editor.js}"></script>`;
-  return html(body.replace('</body>', () => `${script}\n</body>`), status, { ...PRIVATE_HEADERS, ...OWN_SCRIPT, ...extra });
+/** A page with the site's own scripts that it has something for, and leave to run them. */
+function scriptedHtml(pack: Pack, body: string, status: number, headers: Record<string, string>, extra: Record<string, string> = {}): Response {
+  const scripts = OWN_SCRIPTS.filter((name) => pack[name] && body.includes(` data-${name}="`)).map((name) => `<script type="module" src="/${name}/${pack[name]!.js}"></script>\n`);
+  if (!scripts.length) return html(body, status, { ...headers, ...extra });
+  return html(body.replace('</body>', () => `${scripts.join('')}</body>`), status, { ...headers, ...OWN_SCRIPT, ...extra });
 }
+
+const staffHtml = (pack: Pack, body: string, status = 200, extra: Record<string, string> = {}): Response => scriptedHtml(pack, body, status, PRIVATE_HEADERS, extra);
 
 function privateHtml(body: string, status = 200, needs: PageNeeds = {}): Response {
   return html(body, status, { ...PRIVATE_HEADERS, ...scriptHeaders(needs) });
@@ -777,7 +780,7 @@ function formHttp(pack: Pack, env: Env): FormHttp {
 function answerHttp(pack: Pack): AnswerHttp {
   return {
     // Browsers ask again each time, so an answer staff just changed is never an old copy.
-    open: (body, status = 200) => html(body, status, { 'cache-control': 'public, no-cache' }),
+    open: (body, status = 200) => scriptedHtml(pack, body, status, { 'cache-control': 'public, no-cache' }),
     page: (body, status, check) => (check ? privateHtml(body, status, { check }) : staffHtml(pack, body, status)),
     text: (body) => new Response(body, { headers: { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'public, no-cache', 'x-robots-tag': 'noindex', ...SECURITY_HEADERS } }),
     redirect: (location) => redirect(location),
