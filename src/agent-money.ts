@@ -5,7 +5,7 @@
 // Three things stay out whatever is on: a report's link to its original, which can hold owners'
 // balances, the county's recorded sales, which each name a home, and files.
 
-import { clip, link, shown, type AgentContext, type AgentTool, type Out } from './agent-context.ts';
+import { clearedOfContacts, link, shown, type AgentContext, type AgentTool, type Out } from './agent-context.ts';
 import { budgetYear, sumOf, type BudgetGroup, type BudgetRow } from './budget.ts';
 import { dayOf, today } from './clocks.ts';
 import { AT_END, contractGaps, contractGroups, contractName, contractViews, costWords, getContract, listContracts, PAPER, priceHistory, same, yearlyCents, type ContractView, type PriceHistory } from './contracts.ts';
@@ -187,7 +187,7 @@ function managementReport(c: AgentContext, r: ManagementReport): Out {
     note: "The manager wrote this. Owners' names and addresses were taken out by rules that can miss one, so leave any you see out of what you write.",
     items: r.data.items.map((i) => ({ section: SECTIONS[i.section], mark: i.mark, text: shown(i.text), report_page: i.page })),
     // What vendors charge is a part of its own.
-    ...(c.parts.has('contracts') ? { contracts: r.data.contracts.map((x) => filled({ type: name(x.type), vendor: name(x.vendor), ends: x.ends, price: shown(x.cost) })) } : {}),
+    ...(c.parts.has('contracts') ? { contracts: r.data.contracts.map((x) => filled({ type: name(x.type), vendor: name(x.vendor), ends: shown(x.ends), price: shown(x.cost) })) } : {}),
     ...(r.data.totals.length ? { totals_it_gives: r.data.totals.map((t) => ({ name: name(t.name), amount: usd(t.cents), against_budget: usd(t.against) })) } : {}),
     ...link(c, reportHref(r.id)),
   };
@@ -212,7 +212,7 @@ export async function needsTheBoard(c: AgentContext, on: string): Promise<Out> {
   return out;
 }
 
-export const MONEY_TOOLS: AgentTool[] = [
+const TOOLS: AgentTool[] = [
   {
     name: 'get_budget',
     title: 'Read the budget',
@@ -451,3 +451,5 @@ export const MONEY_TOOLS: AgentTool[] = [
     },
   },
 ];
+
+export const MONEY_TOOLS: AgentTool[] = TOOLS.map((t) => ({ ...t, run: async (args, c) => clearedOfContacts(await t.run(args, c)) }));

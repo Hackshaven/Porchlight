@@ -8,7 +8,7 @@ import type { Pack } from './types.ts';
 import { showDate, today } from './clocks.ts';
 import { timeZoneOf } from './requests.ts';
 import {
-  addDecision, addFeedback, addItem, applyImport, changesFor, checkValues, columnLabel, editableColumns, formValues, getItem, itemsCsv, listDecisions, listFeedback, listItems, meetingOn,
+  addDecision, addFeedback, addItem, applyImport, boxLimit, changesFor, checkValues, columnLabel, editableColumns, formValues, getItem, itemsCsv, listDecisions, listFeedback, listItems, meetingOn,
   planImport, readCsv, readDecision, removeDecision, setArchived, setFeedbackDone, STALE_EDIT, statusGroup, updateItem,
   calendarEntries, calendarEvents, isMeeting, valueOf, type BoardItem, type ItemKind,
 } from './board.ts';
@@ -35,7 +35,7 @@ import { recordingLeft, recordingOf, type RecordingRow } from './recordings.ts';
 import { capital, MINUTES, minutesHref, minutesSection } from './pages-minutes.ts';
 import { AGENT_PARTS, openParts, partsFor, partsOf, setPart } from './agent-parts.ts';
 import { listReads } from './agents.ts';
-import { filledBy, filledNote } from './fill-in.ts';
+import { filledBy, filledNote, fullNote, nextWith } from './fill-in.ts';
 import { agentsPage } from './pages-agents.ts';
 import { createFeed, feedPath, listFeeds, turnOffFeed } from './feeds.ts';
 import {
@@ -333,16 +333,23 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
         const current = fresh.fields.next || '';
         values = { next: (current.includes(next) ? current : [current, next].filter(Boolean).join('\n')).slice(0, 4000) };
       }
+      let full = '';
       const filled = suggested || task || isPost || !user.canAct || fresh.archived ? null : fromLink(pack, 'project', url.searchParams);
       if (filled) {
         // A link never renames a project, and what it says about the next step goes under what's there.
         delete filled.title;
-        const current = fresh.fields.next || '';
-        values = { ...filled, ...(filled.next && { next: (current.includes(filled.next) ? current : [current, filled.next].filter(Boolean).join('\n')).slice(0, 4000) }) };
+        const box = editableColumns(pack, 'project').find((c) => c.key === 'next');
+        const next = box && filled.next && nextWith(fresh.fields.next || '', filled.next, boxLimit(box));
+        if (next) filled.next = next;
+        else if (filled.next) {
+          full = fullNote(columnLabel(pack, 'project', 'next'), filled.next);
+          delete filled.next;
+        }
+        values = filled;
       }
       const source = suggested ? `what the ${suggested.from} management report said` : task ? 'the task from the minutes' : '';
       const note = source ? `"${columnLabel(pack, 'project', 'next')}" now ends with ${source}. Change it as you like. Nothing is saved until you press "Save changes".`
-        : filled && Object.keys(filled).length ? filledNote(Object.keys(filled).map((k) => columnLabel(pack, 'project', k)), 'Save changes') : '';
+        : [filled && Object.keys(filled).length ? filledNote(Object.keys(filled).map((k) => columnLabel(pack, 'project', k)), 'Save changes') : '', full].filter(Boolean).join(' ');
       return http.page(projectPage(pack, ctx, fresh, changes, await listDecisions(db, { project: id }), l, problems, values, saved, whole, note, filedSection(pack, ctx, await filedFor(db, 'project', id))), status);
     }
     const offer = isMeeting(pack, fresh) && !fresh.archived && Boolean(fresh.on_date && fresh.on_date >= ctx.today);
