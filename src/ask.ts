@@ -16,7 +16,7 @@ import type { Database } from './db.ts';
 import type { HomeType, Maintenance, Part, PartRule, SafetyPack } from './types.ts';
 import { plainBody, plainLetters, searchAnswers, stemsOf, type Answer, type AnswerHit, type AnswerResults } from './answers.ts';
 import { showDate } from './clocks.ts';
-import { escapeHtml, inline, PHONE, phoneLink, phoneLinks } from './markdown.ts';
+import { escapeHtml, inline, PHONE, phoneLink } from './markdown.ts';
 import { searchLibrary, similar, wordSet, type LibraryHit } from './library.ts';
 
 /** The Workers AI binding, or anything with the same run() (tests pass a fake). */
@@ -126,7 +126,8 @@ Put one of these labels in front of the words, in capitals, only when it clearly
 DANGER when someone may be hurt or in danger right now: fire, smoke, a gas smell, an injury, a break-in, a power line on the ground, water pouring into a home.
 REPAIR when they say that something is broken, leaking, damaged, blocked, not working or needs work, such as a light or the power being out.
 CONCERN when they complain about a neighbor, noise, parking or a broken rule that they have seen.
-A question about a rule, or about who does or pays for something in general, gets no label.
+A question about a rule, or about who does or pays for something in general, gets no label.`;
+const OR_ABOUT = `
 
 One exception: when the message only says hello or thanks, or asks what you are, whether you are a person, what you can do or how you work as an AI helper, reply with only: ${ABOUT}
 People often say "you" and mean the association, its board or its manager, as in "do you plow the snow?", "what are your hours?" or "how do I reach you?". Those get search words.`;
@@ -143,16 +144,16 @@ export interface SearchWords {
 /**
  * English search words for a question, and what kind of message it is. Asked twice at most, because without the
  * words a question in another language finds little. Empty when the model fails both times; the question itself
- * is still searched.
+ * is still searched. `orAbout` is false once it's clear that the message isn't about the helper.
  */
-export async function searchWords(ai: AiBinding, model: string, question: string): Promise<SearchWords> {
+export async function searchWords(ai: AiBinding, model: string, question: string, orAbout = true): Promise<SearchWords> {
   let neurons = 0;
   for (const patience of [10_000, 6_000]) {
     try {
       const result = await withTimeout(
         ai.run(model, {
           messages: [
-            { role: 'system', content: SEARCH_PROMPT },
+            { role: 'system', content: orAbout ? SEARCH_PROMPT + OR_ABOUT : SEARCH_PROMPT },
             { role: 'user', content: question },
           ],
           max_tokens: 40,
@@ -164,7 +165,10 @@ export async function searchWords(ai: AiBinding, model: string, question: string
       neurons += neuronsOf(result);
       const text = replyText(result);
       const label = LABEL.exec(text);
-      if (label?.[1] === ABOUT) return { words: '', kind: 'about', neurons };
+      if (label?.[1] === ABOUT) {
+        if (orAbout) return { words: '', kind: 'about', neurons };
+        continue;
+      }
       const words = (text.slice(label?.[0].length ?? 0).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).slice(0, 12).join(' ');
       if (words || label) return { words, kind: label ? (label[1].toLowerCase() as Report) : 'question', neurons };
     } catch {
@@ -252,7 +256,7 @@ function callSources(calls: SafetyPack['call'], question: string, words: string,
     .slice(0, MAX_CALLS)
     .map(({ call }, i) => ({
       passageId: -200 - i, documentId: '', title: call.name, page: null, section: null, part: null, alsoPages: [],
-      snippet: `${phoneLinks(call.phone)}<br>${inline(call.when)}`,
+      snippet: `${phoneLink(escapeHtml(call.phone))}<br>${inline(call.when)}`,
       text: `Phone: ${call.phone}. ${plainBody(call.when)}`,
       call: call.phone,
     }));
@@ -543,12 +547,15 @@ function madeUpNumber(text: string, given: string[]): boolean {
 /** Answers one question from the published answers and the library. Never throws for a model failure: the passages still come back. */
 export async function askLibrary(o: AskOptions, question: string): Promise<AskResult> {
   const model = o.model || DEFAULT_MODEL;
-  const search = await searchWords(o.ai, model, question);
+  let search = await searchWords(o.ai, model, question);
   let neurons = search.neurons;
   if (search.kind === 'about') {
     const said = await aboutHelper(o, model, question);
     neurons += said.neurons;
     if (said.text) return { status: 'about', html: renderAnswer(said.text, 0).html, sources: [], cited: [], terms: question, neurons };
+    // It was about something else, so it still needs its search words.
+    search = await searchWords(o.ai, model, question, false);
+    neurons += search.neurons;
   }
   const report = search.kind === 'about' || search.kind === 'question' ? undefined : search.kind;
   const sources = await gatherSources(o.db, question, search.words, o);

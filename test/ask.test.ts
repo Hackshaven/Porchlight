@@ -353,10 +353,28 @@ test('a question about the helper gets an answer from the helper, with no passag
 });
 
 test('a message that only looked like one about the helper is answered like any other', async () => {
-  const replies = ['ABOUT_THE_HELPER', 'NOT_ABOUT_ME', 'A fence can be five feet tall [1].'];
-  const ai: AiBinding = { run: async () => ({ response: replies.shift() }) };
-  const result = await askLibrary({ db: demoLibrary(), ai, assistantName: 'Acorn', communityName: 'Maple Commons' }, 'How tall can a fence be?');
-  assert.deepEqual([result.status, result.cited], ['answered', [1]]);
+  const replies = ['ABOUT_THE_HELPER', 'NOT_ABOUT_ME', 'fence height', 'Una cerca puede medir cinco pies [1].'];
+  const asked: string[] = [];
+  const ai: AiBinding = { run: async (_model, input) => (asked.push((input.messages as Array<{ content: string }>)[0].content), { response: replies.shift(), usage: { neurons: 1 } }) };
+  const result = await askLibrary({ db: demoLibrary(), ai, assistantName: 'Acorn', communityName: 'Maple Commons' }, '¿Qué altura puede tener una cerca?');
+  assert.deepEqual([result.status, result.cited, result.terms, result.neurons], ['answered', [1], 'fence height', 4], 'a question in Spanish still gets English search words');
+  assert.match(asked[0], /ABOUT_THE_HELPER/);
+  assert.doesNotMatch(asked[2], /ABOUT_THE_HELPER/);
+});
+
+test('a number to call links to the whole number, or not at all', async () => {
+  const link = async (phone: string) => {
+    const calls = [{ name: 'Fence company', phone, when: 'A fence that fell over.' }];
+    const db = demoLibrary();
+    const listed = (await findMatches(db, 'fence company', { calls })).sources.find((s) => s.call)!.snippet;
+    const said = (await askLibrary({ db, ai: fakeAi('fence company', `Call ${phone} [1].`).ai, assistantName: 'Acorn', communityName: 'Maple Commons', calls }, 'Who do I call about the fence company?')).html;
+    return [listed, said].map((html) => /href="(tel:[^"]*)"/.exec(html)?.[1]);
+  };
+  assert.deepEqual(await link('303-555-0120'), ['tel:3035550120', 'tel:3035550120']);
+  assert.deepEqual(await link('+1 303-555-0120'), ['tel:+13035550120', 'tel:+13035550120']);
+  assert.deepEqual(await link('+44 161 555 0120'), ['tel:+441615550120', undefined], 'never the end of a number with a country code');
+  assert.deepEqual(await link('+44 (161) 555 0120'), ['tel:+441615550120', undefined]);
+  assert.deepEqual(await link('5550120'), ['tel:5550120', undefined]);
 });
 
 test('someone who tells of a problem gets the next step, whether or not the documents cover it', async () => {

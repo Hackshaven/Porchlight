@@ -27,8 +27,9 @@ export const releaseMarks = (text: string) => text.replace(/[\ue021-\ue07e]/g, (
 /** A web address that's typed out. */
 export const ADDRESS = /(?<!\]\()(?<![\w/])https:\/\/[^\s)<>|*`[\]\\]*[^\s)<>|*`[\]\\.,;:!?'"]/g;
 const LINK_OR_ADDRESS = new RegExp(`\\[(?:\\\\.|[^\\]\\\\])+\\]\\([^)\\s]+\\)|${ADDRESS.source}`, 'g');
-export const PHONE = /(?<![\w.-])(?:(?:\(\d{3}\) ?|\d{3}[-. ])?\d{3}[-. ]\d{4})(?![\w-])/g;
-export const phoneLink = (n: string) => `<a href="tel:${n.replace(/\D/g, '')}">${n}</a>`;
+/** The end of a number with another country's code isn't one: a link from it would call someone else. */
+export const PHONE = /(?<![\w.-]|\+\d[\d() .-]{0,12}[ )])(?:\+1[-. ]?)?(?:(?:\(\d{3}\) ?|\d{3}[-. ])?\d{3}[-. ]\d{4})(?![\w-])/g;
+export const phoneLink = (n: string) => `<a href="tel:${n.replace(/[^\d+]/g, '')}">${n}</a>`;
 /** Plain text for a page, with each phone number a link that calls it. */
 export const phoneLinks = (text: string) => escapeHtml(text).replace(PHONE, phoneLink);
 

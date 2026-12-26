@@ -34,7 +34,7 @@ People also tell the helper things. The first call sorts those out, and the page
 
 | Someone types | What they get |
 | --- | --- |
-| "Are you a person?", "Hi", "Thanks" | A short, friendly reply. All it may say about itself is in `aboutPrompt()`: it's a computer program, it can be wrong, it can't send or change anything, and it remembers nothing. No passages, and a link for reaching a person |
+| "Are you a person?", "Hi", "Thanks" | A short, friendly reply. All it may say about itself is in `aboutPrompt()`: it's a computer program, it can be wrong, it can't send or change anything, and it remembers nothing. No passages, and a link for reaching a person. If it turns out to be about something else, it's answered like any question |
 | "A sprinkler is broken by the mailboxes" | Who looks after it, then "Nothing has been sent yet" and a button that opens the repair form with their words in it. Under that, 911 and the `contacts.emergency` line |
 | "The dog next door barks all night" | What the rule is, and a button that opens the request form as a concern, with their words in it. Where a request can go to [only the board](requests.md#only-the-board), there's a link for a concern about the manager |
 | "I smell gas in my garage" | "Call 911 first" above everything, then who else to call from the emergency page, and the repair form for when everyone is safe |
