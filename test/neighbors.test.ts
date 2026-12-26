@@ -99,14 +99,16 @@ test('a trial is there for whoever checks reports, and nobody else sees a trace 
 
   // A director, a visitor and someone signed out get what they'd get with it off, word for word.
   for (const who of [rosa, null]) {
-    for (const path of [...paths, '/me', '/', '/help', '/faq', '/signin']) {
+    for (const path of [...paths, '/me', '/', '/help', '/faq', '/signin', '/privacy']) {
       const [now, before] = [await as(who, path), await s.ask(path, who?.as ?? '', undefined, off)];
       assert.deepEqual([now.status, now.to, now.body], [before.status, before.to, before.body], path);
     }
     assert.equal((await as(who, '/neighbors/card', { name: 'Rosa', ...lines(), action: 'share' })).status, 405);
   }
+  assert.match((await s.ask('/privacy', '')).body, /If you make a neighbor card/);
+  assert.doesNotMatch((await as(null, '/privacy')).body, /neighbor card/i);
   // Nothing an administrator has on screen gives it away either, but for their own page and the list of what a role opens.
-  for (const path of ['/', '/help', '/faq']) assert.equal((await as(chris, path)).body, (await s.ask(path, chris.as, undefined, off)).body, path);
+  for (const path of ['/', '/help', '/faq', '/privacy']) assert.equal((await as(chris, path)).body, (await s.ask(path, chris.as, undefined, off)).body, path);
   for (const path of ['/desk', '/desk/help', '/desk/people']) assert.equal((await s.ask(path, '', undefined, trial, checker)).body, (await s.ask(path, '', undefined, off, checker)).body, path);
   assert.match((await s.ask('/desk/accounts/roles/new', '', undefined, trial, checker)).body, /Neighbor cards/);
   // Nothing kept by a browser or a cache outlives the check of who is asking.

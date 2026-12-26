@@ -7,6 +7,7 @@
 import buildJson from '../src/generated/demo.json' with { type: 'json' };
 import { handle, sameOrigin } from '../src/index.ts';
 import { CALENDAR_PATH } from '../src/news-routes.ts';
+import { PRIVACY_PATH } from '../src/privacy.ts';
 import { base64url } from '../src/requests.ts';
 import { cookie, readCookie } from '../src/signin.ts';
 import { underLimit, visitorKey, type RateLimiter } from '../src/guard.ts';
@@ -54,9 +55,10 @@ export async function demo(request: Request, env: WorkerEnv, now = new Date()): 
   };
 
   if (SHARED.test(path)) return shared();
-  // The home page and the calendar show what this visitor may have announced, and the helper reads the
-  // answers they may have changed. Looking or asking never starts a copy.
-  if (path === '/' || path === '/ask' || path.startsWith('/ask/') || CALENDAR_PATH.test(path)) return (await own()) ?? shared();
+  // The home page and the calendar show what this visitor may have announced, the helper reads the answers
+  // they may have changed, and the privacy page depends on whose role opens requests. Looking or asking
+  // never starts a copy.
+  if (path === '/' || path === '/ask' || path.startsWith('/ask/') || path === PRIVACY_PATH || CALENDAR_PATH.test(path)) return (await own()) ?? shared();
   if (path === DESK_PATH && reading) {
     const seat = seatNamed(url.searchParams.get('as'));
     return new Response(null, { status: 303, headers: { location: '/desk', 'cache-control': 'no-store', 'set-cookie': seat ? cookie(DESK_COOKIE, SEATS[seat], COPY_HOURS * 3600) : cookie(DESK_COOKIE, '', 0) } });
