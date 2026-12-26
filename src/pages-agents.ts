@@ -1,11 +1,10 @@
-// The staff page about people's own AI agents: what they can read, how to connect one, and what
+// The staff pages about people's own AI agents: what they can read, how to connect one, and what
 // they have read (docs/agents.md).
 
-import type { AgentRead, AgentVisit } from './agents.ts';
+import type { AgentRead, AgentVisit, ReadsFilter, ReadsFound } from './agents.ts';
 import type { Pack } from './types.ts';
 import { AGENT_PARTS, partsOf, type AgentPart, type OpenPart } from './agent-parts.ts';
-import { AGENT_TOOLS } from './agent-tools.ts';
-import { CONNECTED, READS_KEPT_DAYS, READS_SHOWN } from './agents.ts';
+import { READS_A_PAGE, READS_KEPT_DAYS, toolTitle } from './agents.ts';
 import { dayOf, daysBetween, showDate } from './clocks.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { AGENTS, shell, type BoardContext } from './pages-board.ts';
@@ -15,6 +14,10 @@ import { SOURCE_URL } from './render.ts';
 import { timeZoneOf } from './requests.ts';
 
 const STYLE = '#connect{margin-bottom:32px}.agents-steps>li+li{margin-top:14px}.agents-steps p{margin:0 0 8px}.agents-steps .btn{margin-top:4px}.agents-help li+li{margin-top:10px}#connect details h3{margin:20px 0 8px}.agents-cols li+li{margin-top:6px}.agents-ask li+li{margin-top:6px}.agents-parts{list-style:none;margin:0 0 16px;padding:0}.agents-parts li{border-top:1px solid var(--line);padding:14px 0;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}.agents-parts h3{margin:0}.agents-parts p{margin:4px 0 0}.agents-parts li>div{flex:1 1 300px;max-width:640px}.agents-copy{max-width:640px;margin:16px 0}.agents-copy label{display:block;font-weight:700;margin-bottom:6px}';
+const READS_STYLE = '.reads{max-width:720px}.reads h3{margin:28px 0 4px}.reads .whose{margin:12px 0 4px;overflow-wrap:anywhere}.reads ul{list-style:none;margin:0 0 16px;padding:0}.reads li{display:grid;grid-template-columns:76px minmax(0,1fr);gap:12px;align-items:baseline;padding:8px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.reads .meta{margin:0}.reads li .meta{white-space:nowrap}.reads-find{max-width:720px;margin:16px 0}.reads-find label{display:block;font-weight:700;margin-bottom:6px}.reads-find .line{display:flex;gap:8px}.reads-find input{flex:1;min-width:0;min-height:48px;padding:10px 12px;border:1px solid var(--muted);border-radius:6px;background:var(--raised);color:var(--ink);font:17px/1.4 var(--body)}.reads-find details{margin-top:8px}.reads-find .menus{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px 16px;margin:8px 0 16px}.reads-pages{display:flex;flex-wrap:wrap;gap:12px;margin:24px 0}';
+
+/** Everything agents have read, on a page of its own. */
+export const AGENT_READS = `${AGENTS}/reads`;
 
 /** The part of the page about connecting. Other pages link to it, so the steps are in one place. */
 export const CONNECT = `${AGENTS}#connect`;
@@ -33,14 +36,84 @@ const outside = (href: string, words: string, look = '') => `<a${look ? ` class=
 /** After this many days without a visit, an agent's sign-in may have run out. */
 const QUIET_DAYS = 14;
 
-const toolTitle = (name: string) => name === CONNECTED ? 'Connected' : AGENT_TOOLS.find((t) => t.name === name)?.title || name;
+/** How many of the latest lines are on the page about agents. The rest have a page of their own. */
+export const LATEST_READS = 5;
 
-function readsTable(reads: AgentRead[]): string {
-  if (!reads.length) return '<p>No agent has read anything yet.</p>';
-  const rows = reads.slice(0, READS_SHOWN)
-    .map((r) => `<tr><td>${e(showDate(r.day).replace(/^\w+, /, ''))}</td><td>${e(r.who)}</td><td>${e(r.client || 'Not given')}</td><td>${e(toolTitle(r.tool))}${r.about ? `: ${e(r.about)}` : ''}</td><td>${r.times}</td></tr>`)
-    .join('');
-  return `<div class="table-wrap"><table><caption class="sr">What agents have asked for, latest first</caption><thead><tr><th scope="col">Day</th><th scope="col">Whose agent</th><th scope="col">App</th><th scope="col">What it asked for</th><th scope="col">Times</th></tr></thead><tbody>${rows}</tbody></table></div>${reads.length > READS_SHOWN ? `<p class="meta">Only the latest ${READS_SHOWN} lines are shown.</p>` : ''}`;
+/** Lines of the list by day, and in each day by whose agent it was and in which app, so neither is said on every line. */
+function readsByDay(pack: Pack, reads: AgentRead[]): string {
+  const time = new Intl.DateTimeFormat('en-US', { timeZone: timeZoneOf(pack), hour: 'numeric', minute: '2-digit' });
+  const days = new Map<string, Map<string, AgentRead[]>>();
+  for (const r of reads) {
+    const visits = days.get(r.day) || new Map<string, AgentRead[]>();
+    const key = JSON.stringify([r.who, r.client]);
+    days.set(r.day, visits.set(key, [...(visits.get(key) || []), r]));
+  }
+  const line = (r: AgentRead) => `<li><span class="meta">${e(time.format(new Date(r.last_at)))}</span><span>${e(toolTitle(r.tool))}${r.about ? `: ${e(r.about)}` : ''}${r.times > 1 ? ` <span class="meta">${r.times} times</span>` : ''}</span></li>`;
+  return `<div class="reads">${[...days].map(([day, visits]) => `<h3>${e(showDate(day))}</h3>${[...visits.values()].map((lines) => `<p class="whose"><strong>${e(lines[0].who)}</strong> <span class="meta">${lines[0].client ? `in ${e(lines[0].client)}` : "in an app that didn't say its name"}</span></p><ul>${lines.map(line).join('')}</ul>`).join('')}`).join('')}</div>`;
+}
+
+const NO_NAME = 'Not given';
+/** The choices for how far back to look, by days. */
+const BACK: Array<[days: number, label: string]> = [[1, 'Today'], [7, 'The last 7 days'], [30, 'The last 30 days']];
+
+/** What the list's own address asks for. */
+export function readsAsked(query: URLSearchParams): ReadsFilter {
+  const text = (key: string) => (query.get(key) || '').trim().slice(0, 200);
+  const app = text('app');
+  return {
+    q: text('q').slice(0, 100),
+    who: text('who'),
+    app: app === NO_NAME ? '' : app || undefined,
+    tool: text('tool'),
+    days: BACK.find(([days]) => String(days) === query.get('days'))?.[0],
+    page: Math.trunc(Number(query.get('page'))) || 1,
+  };
+}
+
+/** The address of a page of the list, with the same things asked for. */
+function readsHref(f: ReadsFilter, page: number): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of [['q', f.q], ['who', f.who], ['app', f.app === '' ? NO_NAME : f.app], ['tool', f.tool], ['days', f.days], ['page', page > 1 ? page : '']] as const) if (value) query.set(key, String(value));
+  const asked = String(query);
+  return `${AGENT_READS}${asked && `?${asked}`}`;
+}
+
+export interface ReadsView {
+  asked: ReadsFilter;
+  found: ReadsFound;
+  choices: { people: string[]; apps: string[]; tools: string[] };
+}
+
+/** Everything agents have read, to search and narrow down. */
+export function agentReadsPage(pack: Pack, ctx: BoardContext, { asked: f, found, choices }: ReadsView): string {
+  // Something asked for that has since dropped off the list stays in its menu, so the page says what it's showing.
+  const menu = (id: string, label: string, any: string, options: Array<[value: string, label: string]>, chosen = '') => {
+    const all = chosen && !options.some(([value]) => value === chosen) ? [...options, [chosen, chosen] as [string, string]] : options;
+    return `<div><label for="${id}">${label}</label><select id="${id}" name="${id}"><option value="">${any}</option>${all.map(([value, text]) => `<option value="${e(value)}"${value === chosen ? ' selected' : ''}>${e(text)}</option>`).join('')}</select></div>`;
+  };
+  const same = (values: string[]) => values.map((v): [string, string] => [v, v]);
+  const narrowed = Boolean(f.who || f.app !== undefined || f.tool || f.days);
+  const tools = choices.tools.map((name): [string, string] => [name, toolTitle(name)]).sort((a, b) => a[1].localeCompare(b[1]));
+  const finder = `<form class="reads-find" method="get" action="${AGENT_READS}" role="search"><label for="q">Search</label><div class="line"><input id="q" name="q" type="search" maxlength="100" autocomplete="off" placeholder="A project, a page or an app" value="${e(f.q || '')}"><button class="btn" type="submit">Search</button></div>
+<details${narrowed ? ' open' : ''}><summary>Filter by person, app or day</summary><div class="menus">
+${menu('who', 'Whose agent', 'Everyone', same(choices.people), f.who)}
+${menu('app', 'App', 'Every app', same(choices.apps.map((a) => a || NO_NAME)), f.app === '' ? NO_NAME : f.app)}
+${menu('tool', 'What it asked for', 'Everything', tools, f.tool)}
+${menu('days', 'When', `All ${READS_KEPT_DAYS} days`, BACK.map(([days, label]) => [String(days), label]), f.days ? String(f.days) : '')}
+</div><button class="btn outline" type="submit">Show</button></details></form>`;
+  const { reads, total, page, pages } = found;
+  const from = (page - 1) * READS_A_PAGE + 1;
+  const asking = narrowed || Boolean(f.q);
+  const everything = asking ? ` <a href="${AGENT_READS}">Show everything</a>` : '';
+  const count = !total ? (asking ? `Nothing matches.${everything}` : 'No agent has read anything yet.')
+    : `${pages > 1 ? `${from} to ${from + reads.length - 1} of ${total}` : total} ${total === 1 ? 'line' : 'lines'}, latest first.${everything}`;
+  const turn = pages > 1 ? `<nav class="reads-pages" aria-label="Pages of the list">${page > 1 ? `<a class="btn outline" href="${e(readsHref(f, page - 1))}">Newer</a>` : ''}${page < pages ? `<a class="btn outline" href="${e(readsHref(f, page + 1))}">Older</a>` : ''}</nav>` : '';
+  const inner = `<p class="label"><a href="${AGENTS}">AI agents</a></p><h1>What agents have read</h1>
+<p>Everyone who opens the board room can see this list. It keeps ${READS_KEPT_DAYS} days. When an agent asks for the same thing again on the same day, the line counts it and shows the latest time.</p>
+<p class="meta">The words an agent searched for aren't kept. The app's name is what the app says it is.</p>
+${total || asking ? finder : ''}<h2 class="sr">The list</h2><p role="status">${count}</p>
+${total ? readsByDay(pack, reads) : ''}${turn}`;
+  return shell(pack, ctx, AGENTS, 'What agents have read', inner, READS_STYLE);
 }
 
 export interface PartsView {
@@ -159,7 +232,8 @@ function readersSection(pack: Pack, readers: Reader[]): string {
 export interface AgentsView {
   /** The address agents connect to. */
   address: string;
-  reads: AgentRead[];
+  /** The latest lines of what agents have read, and how many there are in all. */
+  latest: ReadsFound;
   parts: PartsView;
   /** When the reader's own agent was last here. */
   visit?: AgentVisit;
@@ -167,7 +241,7 @@ export interface AgentsView {
   readers: Reader[] | null;
 }
 
-export function agentsPage(pack: Pack, ctx: BoardContext, { address, reads, parts: v, visit, readers }: AgentsView): string {
+export function agentsPage(pack: Pack, ctx: BoardContext, { address, latest, parts: v, visit, readers }: AgentsView): string {
   const later = (['reports', 'money', 'contracts'] as const).filter((p) => partsOf(pack).includes(p));
   const list = (yours: boolean) => later.filter((p) => v.yours.has(p) === yours).map((p) => `<li>${PART_READS[p]}</li>`).join('\n');
   const inner = `<h1>AI agents</h1>
@@ -196,7 +270,7 @@ ${partsSection(pack, v)}
 <p><strong>Watch what you type in notes.</strong> An agent doesn't see emails and phone numbers in a project or a calendar date, or a note that mentions an attorney, a lien or collections. It does see everything else, an owner's name included. Leave names out, or archive the project.</p>
 ${readers ? readersSection(pack, readers) : ''}
 <section aria-labelledby="h-reads" style="margin-top:32px"><h2 id="h-reads">What agents have read</h2>
-<p class="meta">Everyone who opens the board room can see this list. It keeps ${READS_KEPT_DAYS} days. The words an agent searched for aren't kept. The app's name is what the app says it is.</p>
-${readsTable(reads)}</section>`;
-  return shell(pack, ctx, AGENTS, 'AI agents', inner, STYLE);
+${latest.total ? `<p>${latest.total > latest.reads.length ? `The latest ${latest.reads.length} of ${latest.total} lines from` : 'From'} the last ${READS_KEPT_DAYS} days. Everyone who opens the board room can see the list.</p>
+${readsByDay(pack, latest.reads)}<p><a class="btn outline" href="${AGENT_READS}">Search the whole list</a></p>` : `<p>No agent has read anything yet. When one does, it's listed here for everyone who opens the board room.</p>`}</section>`;
+  return shell(pack, ctx, AGENTS, 'AI agents', inner, STYLE + READS_STYLE);
 }

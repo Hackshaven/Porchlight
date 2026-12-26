@@ -325,6 +325,7 @@ export class DemoSandbox {
     }
     if (path === '/desk') return SIDES.deskHome;
     if (path === '/desk/board/agents') return SIDES.agents;
+    if (path === '/desk/board/agents/reads') return SIDES.agentReads;
     return path.startsWith('/desk/') ? SIDES.desk : '';
   }
 }

@@ -36,9 +36,9 @@ import { recordingRoutes } from './recording-routes.ts';
 import { recordingLeft, recordingOf, type RecordingRow } from './recordings.ts';
 import { capital, MINUTES, minutesHref, minutesSection } from './pages-minutes.ts';
 import { AGENT_PARTS, openParts, partsFor, partsOf, setPart } from './agent-parts.ts';
-import { lastVisits, listReads } from './agents.ts';
+import { lastVisits, listReads, readsChoices } from './agents.ts';
 import { filledBy, filledNote, fullNote, nextWith } from './fill-in.ts';
-import { agentsPage } from './pages-agents.ts';
+import { AGENT_READS, agentReadsPage, agentsPage, LATEST_READS, readsAsked } from './pages-agents.ts';
 import { createFeed, feedPath, listFeeds, turnOffFeed } from './feeds.ts';
 import {
   AGENTS, calendarPage, datePage, DECISION_BOXES, decisionsPage, feedbackPage, feedsPage, forPart, has, importPage, meetingPage, meetingsPage, newItemPage, newMeetingPage, projectPage, projectsPage,
@@ -190,10 +190,16 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
       return http.redirect(`${AGENTS}?${action}=${part}#h-parts`);
     }
     const did = (['on', 'off'] as const).flatMap((d) => partsOf(pack).filter((p) => url.searchParams.get(d) === p).map((p) => `${AGENT_PARTS[p].name}: ${d === 'on' ? 'agents can use this now.' : "agents can't use this any more."}`))[0] || '';
-    const reads = await listReads(db, pack, now);
+    const latest = await listReads(db, pack, now, {}, LATEST_READS);
     const visits = await lastVisits(db, ctx.today);
     const readers = keeper ? (await agents.staff()).filter((u) => opens(u, 'board')).map((u) => ({ who: u.who, visit: visits.get(u.who) })) : null;
-    return http.page(agentsPage(pack, ctx, { address: agents.address, reads, parts: { open: await openParts(db, pack), yours: await partsFor(db, pack, user), keeper, did }, visit: visits.get(staff), readers }));
+    return http.page(agentsPage(pack, ctx, { address: agents.address, latest, parts: { open: await openParts(db, pack), yours: await partsFor(db, pack, user), keeper, did }, visit: visits.get(staff), readers }));
+  }
+  if (path === AGENT_READS) {
+    if (!agents) return http.notFound();
+    if (isPost) return http.refused(405, 'Nothing to send here.');
+    const asked = readsAsked(url.searchParams);
+    return http.page(agentReadsPage(pack, ctx, { asked, found: await listReads(db, pack, now, asked), choices: await readsChoices(db) }));
   }
 
   if (path === '/desk/board/feedback') {

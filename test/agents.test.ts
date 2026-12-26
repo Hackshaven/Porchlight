@@ -900,8 +900,8 @@ test('staff see what agents read, without the words they searched for', async ()
   assert.match(page, /<label for="agents-command">[^<]+<\/label><div class="copyable"><input id="agents-command" type="text" readonly value="claude mcp add [^"]*https:\/\/agents\.example\.org\/mcp"><button [^>]*data-copy="agents-command"[^>]*>Copy<span class="sr"> the command</);
   // ChatGPT has no link that fills in its form, so its steps come with the address.
   assert.match(page, /id="agents-address"[\s\S]*?<summary>Use ChatGPT<\/summary>[\s\S]*?href="https:\/\/chatgpt\.com\/plugins"/);
-  assert.match(page, /Read a project: G-1<\/td><td>2</);
-  assert.match(page, /Read a document page: declaration page 2/);
+  assert.match(page, /<span>Read a project: G-1 <span class="meta">2 times<\/span><\/span>/);
+  assert.match(page, /<span>Read a document page: declaration page 2<\/span>/);
   assert.match(page, /a skill called <strong>maple-commons-board-guide<\/strong>/);
   assert.doesNotMatch(page, /someone private|<script>alert|old@example/);
   assert.match(await (await open('/desk')).text(), /href="\/desk\/board\/agents"/);
@@ -909,6 +909,86 @@ test('staff see what agents read, without the words they searched for', async ()
   const off = { ...env, AGENT_HOST: undefined };
   assert.equal((await open('/desk/board/agents', off)).status, 404);
   assert.doesNotMatch(await (await open('/desk', off)).text(), /AI agents/);
+});
+
+/** The lines of the list on a page, as day, whose, app and what. */
+function readsOn(page: string): string[] {
+  const text = (html: string) => html.replace(/<[^>]+>/g, '').trim();
+  return [...page.matchAll(/<h3>([^<]*)<\/h3>((?:<p class="whose">[\s\S]*?<\/ul>)+)/g)].flatMap(([, on, visits]) =>
+    [...visits.matchAll(/<p class="whose">([\s\S]*?)<\/p><ul>([\s\S]*?)<\/ul>/g)].flatMap(([, whose, lines]) =>
+      [...lines.matchAll(/<li><span class="meta">[^<]*<\/span>([\s\S]*?)<\/li>/g)].map((m) => `${on} | ${text(whose)} | ${text(m[1])}`)));
+}
+
+test('the whole list of what agents read can be searched, narrowed down and paged through', async () => {
+  const env = setup();
+  const add = (ago: number, at: string, who: string, client: string, tool: string, about = '', times = 1) =>
+    env.DB.prepare('INSERT INTO agent_reads (day, who, client, tool, about, times, last_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(day(-ago), who, client, tool, about, times, `${day(-ago)}T${at}:00Z`).run();
+  await add(0, '18:05', staff, 'Claude', 'get_project', 'G-1', 3);
+  await add(0, '18:04', 'casey@example.org', 'ChatGPT', 'list_projects');
+  await add(0, '18:03', staff, 'Claude', 'connect');
+  await add(6, '18:00', staff, '', 'get_project', 'G-10');
+  await add(7, '18:00', staff, 'Claude', 'search_documents');
+  await add(40, '18:00', 'casey@example.org', '<b>App</b>', 'read_document', 'declaration page 2');
+  const open = async (query = '', e: Env = env, user = { who: staff, canAct: true }) => handle(new Request(`https://hoa.example.org/desk/board/agents/reads${query}`), e, pack, undefined, user);
+  const lines = async (query = '') => readsOn(await (await open(query)).text()).map((l) => l.split(' | ').slice(1).join(' | '));
+
+  const all = await (await open()).text();
+  assert.equal(readsOn(all).length, 6);
+  assert.match(all, /<p role="status">6 lines, latest first\.<\/p>/);
+  // A person's lines in one app are together, though someone else's agent came by in between.
+  assert.deepEqual((await lines()).slice(0, 3), ['board@example.org in Claude | Read a project: G-1 3 times', 'board@example.org in Claude | Connected', 'casey@example.org in ChatGPT | List projects']);
+  assert.match(all, /in &lt;b&gt;App&lt;\/b&gt;/);
+  assert.doesNotMatch(all, /<b>App/);
+  assert.doesNotMatch(all, /<details open><summary>Filter|class="reads-pages"/);
+
+  // Search takes what the page shows, however it's typed, and every word has to be in the line.
+  assert.deepEqual(await lines('?q=read+a+project:+g-10'), ["board@example.org in an app that didn't say its name | Read a project: G-10"]);
+  assert.deepEqual(await lines('?q=DECLARATION'), ['casey@example.org in &lt;b&gt;App&lt;/b&gt; | Read a document page: declaration page 2']);
+  assert.deepEqual(await lines('?q=casey+chatgpt'), ['casey@example.org in ChatGPT | List projects']);
+  assert.deepEqual(await lines('?q=connected'), ['board@example.org in Claude | Connected']);
+  assert.deepEqual(await lines('?q=%25'), [], 'a percent sign is only a percent sign');
+
+  assert.equal((await lines('?who=casey%40example.org')).length, 2);
+  assert.equal((await lines('?app=Claude')).length, 3);
+  assert.deepEqual(await lines('?app=Not+given'), ["board@example.org in an app that didn't say its name | Read a project: G-10"]);
+  assert.equal((await lines('?tool=get_project')).length, 2);
+  assert.deepEqual([(await lines('?days=1')).length, (await lines('?days=7')).length, (await lines('?days=30')).length, (await lines('?days=9999')).length], [3, 4, 5, 6]);
+  assert.equal((await lines('?who=board%40example.org&app=Claude&tool=get_project&days=7&q=g-1')).length, 1);
+
+  const narrowed = await (await open('?who=casey%40example.org&days=7')).text();
+  assert.match(narrowed, /<details open><summary>Filter/);
+  assert.match(narrowed, /<option value="casey@example\.org" selected>/);
+  assert.match(narrowed, /<option value="7" selected>/);
+  assert.match(narrowed, /1 line, latest first\. <a href="\/desk\/board\/agents\/reads">Show everything<\/a>/);
+  const gone = await (await open('?who=%22%3E%3Cscript%3E')).text();
+  assert.match(gone, /Nothing matches\. <a[^>]*>Show everything/);
+  assert.match(gone, /<option value="&quot;&gt;&lt;script&gt;" selected>/, 'the menu still says what was asked for');
+
+  // More than a page of them. Turning the page keeps what was asked for.
+  for (let i = 0; i < 60; i++) await add(20, `10:${String(i).padStart(2, '0')}`, 'casey@example.org', 'ChatGPT', 'get_project', `B-${i}`);
+  const first = await (await open('?q=b-&who=casey%40example.org')).text();
+  assert.equal(readsOn(first).length, 50);
+  assert.match(first, /1 to 50 of 60 lines/);
+  assert.doesNotMatch(first, />Newer</);
+  const older = /<a class="btn outline" href="([^"]+)">Older</.exec(first)![1].replaceAll('&amp;', '&');
+  const second = await (await handle(new Request(`https://hoa.example.org${older}`), env, pack, undefined, { who: staff, canAct: true })).text();
+  assert.match(second, /51 to 60 of 60 lines/);
+  assert.equal(new Set([...readsOn(first), ...readsOn(second)]).size, 60, 'every line is on one page or the other');
+  assert.doesNotMatch(second, />Older</);
+  for (const page of ['99', '1e999', '-4', 'x']) assert.equal((await open(`?page=${page}`)).status, 200, page);
+
+  // The page about agents has only the latest few, and the way to the rest.
+  const { page } = await agentsAs(env, staff);
+  assert.equal(readsOn(page).length, 5);
+  assert.match(page, /The latest 5 of 66 lines from the last 90 days/);
+  assert.match(page, /href="\/desk\/board\/agents\/reads">Search the whole list</);
+
+  assert.equal((await open('', { ...env, AGENT_HOST: undefined })).status, 404);
+  assert.equal((await handle(new Request('https://hoa.example.org/desk/board/agents/reads', { headers: { 'cf-access-jwt-assertion': await token('desk', { email: 'manager@example.org' }) } }), env, pack)).status, 403, "someone who can't open the board room can't see it");
+  env.DB.exec('DELETE FROM agent_reads');
+  const none = await (await open()).text();
+  assert.match(none, /No agent has read anything yet/);
+  assert.doesNotMatch(none, /class="reads-find"/);
 });
 
 /** The page as someone sees it, and the part of it about connecting. */
@@ -933,7 +1013,7 @@ test('the page says whether your own AI has connected, as soon as it has', async
     const { page, connect } = await agentsAs(env, staff);
     assert.match(connect, /<span class="badge">Connected<\/span> Your AI was last here [A-Z][a-z]{2} \d+, \d+:\d\d [AP]M, in an app that calls itself Claude\./, method);
     assert.match(connect, /<details><summary>Connect again, or connect another app/);
-    assert.match(page, /<td>Claude<\/td><td>Connected<\/td><td>1<\/td>/);
+    assert.match(page, /<span class="meta">in Claude<\/span><\/p><ul><li><span class="meta">\d+:\d\d [AP]M<\/span><span>Connected<\/span><\/li><\/ul>/);
   }
   assert.match((await agentsAs(env, 'casey@example.org')).connect, /Not connected yet/, "someone else's agent doesn't count");
   assert.equal((await send(env, modern('server/discover'), { headers: modernHeaders('server/discover'), as: await token('agents', { email: 'manager@example.org' }) })).status, 403);
