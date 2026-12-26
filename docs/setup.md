@@ -149,6 +149,7 @@ Each of these is a few lines in `wrangler.jsonc`, where the starter has them rea
 | The manager's monthly reports, the budget and reserves | `reports` in `board.json` | [reports.md](reports.md), [money.md](money.md) |
 | A yearly list of what owners must get, and a records request log | `records` in `board.json` | [records.md](records.md) |
 | Snow days and a climate page | `weather.json` | [climate.md](climate.md) |
+| Links to the county's record of each home, and a monthly look for recorded sales | `property.json` | [property.md](property.md) |
 | A 3D map | The `map/` folder, which takes real work to make | [map.md](map.md) |
 | A director's own AI agent reading the board room | A second address with its own Access application | [agents.md](agents.md) |
 

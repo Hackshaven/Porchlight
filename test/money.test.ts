@@ -231,7 +231,7 @@ test('the budget page and its spreadsheet agree with the report', async () => {
   const [head, ...rows] = parseCsv(await csv.text());
   const snow = rows.find((r) => r[head.indexOf('Account')] === '6200')!;
   assert.deepEqual(snow, ['Spending', 'Grounds', '6200', 'Snow Removal', '1940', '975', '3900', '4865', '']);
-  assert.equal(rows.length, 12);
+  assert.equal(rows.length, 13);
 });
 
 test('a spreadsheet keeps a number below zero as a number, and still guards what someone typed', () => {

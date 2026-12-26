@@ -82,6 +82,8 @@ The desk's map (`/desk/map`) is also a place to keep notes. Anything added there
 
 Only staff ever see any of it, whatever the map's `audience` is. `/map` has no way to ask for it, and the person who sent a request is not shown where staff placed it, only the pin they put on the photo themselves. The cards say who added each thing and when, and every change goes in the audit log. If two people change the same thing, the second is told instead of overwriting the first. A sign-in that is read-only can look but not add.
 
+With a [`property.json`](property.md) in the pack, a home's card here also links to the county's own pages about it. Those links are only on the desk's map and its list.
+
 Links open the map at one thing: `/desk/map?pin=3`, `?request=M-0003`, `?section=F5`, and `?place=M-0003` to choose a request's spot.
 
 The database keeps longitude and latitude, so pins and requests stay put when the map is redrawn. Conditions are kept by the section's `id`, so **keep each fence section's `id` the same** when you update the map, and give a new section a new one.

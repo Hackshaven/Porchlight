@@ -19,6 +19,7 @@ export const MONEY = '/desk/board/money';
 export const RESERVES = `${MONEY}/reserves`;
 export const INSURANCE = `${MONEY}/insurance`;
 export const ACCOUNTS = `${MONEY}/accounts`;
+export const SALES = `${MONEY}/sales`;
 
 const STYLE = `${REPORT_STYLE}
 .meter{position:relative;display:block;height:8px;margin:6px 0 4px;border-radius:4px;background:var(--tint);min-width:110px}
@@ -41,16 +42,18 @@ const STYLE = `${REPORT_STYLE}
 .cards h3 a{display:inline-flex;align-items:center;min-height:44px}
 .cards strong.big{display:block;font-size:26px;line-height:1.25}
 .cards p{margin:6px 0 0;font-size:15px}
+.go{display:flex;flex-wrap:wrap;gap:0 18px}
+.go a{display:inline-flex;align-items:center;min-height:44px}
 .charts .try{margin:0}
 .charts .try .two{grid-template-columns:1fr 1fr;align-items:end}
 .charts .try h2{font-size:20px;margin-top:0}
 `;
 
-type Tab = 'budget' | 'reserves' | 'insurance' | 'accounts';
-const TABS: Array<[Tab, string, string]> = [['budget', MONEY, 'Budget'], ['reserves', RESERVES, 'Reserves'], ['insurance', INSURANCE, 'Insurance'], ['accounts', ACCOUNTS, 'Accounts']];
+type Tab = 'budget' | 'reserves' | 'insurance' | 'accounts' | 'sales';
+const TABS: Array<[Tab, string, string]> = [['budget', MONEY, 'Budget'], ['reserves', RESERVES, 'Reserves'], ['insurance', INSURANCE, 'Insurance'], ['accounts', ACCOUNTS, 'Accounts'], ['sales', SALES, 'Sales']];
 
 export function moneyShell(pack: Pack, ctx: BoardContext, tab: Tab, title: string, inner: string): string {
-  const tabs = `<nav class="subnav" aria-label="Money"><ul class="seg">${TABS.map(([id, href, label]) => `<li><a href="${href}"${id === tab ? ' aria-current="page"' : ''}>${label}</a></li>`).join('')}</ul></nav>`;
+  const tabs = `<nav class="subnav" aria-label="Money"><ul class="seg">${TABS.filter(([id]) => id !== 'sales' || pack.property?.sales).map(([id, href, label]) => `<li><a href="${href}"${id === tab ? ' aria-current="page"' : ''}>${label}</a></li>`).join('')}</ul></nav>`;
   return shell(pack, ctx, MONEY, title, tabs + inner, STYLE);
 }
 

@@ -23,7 +23,7 @@ import { SAMPLE_ACCOUNTS, SAMPLE_COVER, SAMPLE_FUNDS } from './money.ts';
 import { neighborSamples } from './neighbors.ts';
 import { recordsSamples } from './records.ts';
 import type { DemoWeather } from './weather.ts';
-import { SAMPLE_CHECKED, SAMPLE_CHECKED_DOCS, SAMPLE_PACKET_DOCS, SAMPLE_SUMMARY, sampleFinancials, sampleManagement } from './reports.ts';
+import { SAMPLE_CHECKED, SAMPLE_CHECKED_DOCS, SAMPLE_PACKET_DOCS, SAMPLE_SALE, SAMPLE_SUMMARY, sampleFinancials, sampleManagement } from './reports.ts';
 
 /** The made-up owner a visitor can sign in as. */
 export const RESIDENT = 'jordan.lee@example.org';
@@ -298,6 +298,7 @@ export async function loadSamples(db: Database, pack: Pack, staff: string, manag
   if (pack.board) contractSamples(add, at, day, staff);
   if (pack.board?.reports) reportSamples(add, at, day, staff, manager, pack.board.reports.known || []);
   if (pack.board?.reports) moneySamples(add, at, day, staff);
+  if (pack.property?.sales) salesSamples(add, at, day, staff, pack.property.accounts);
   if (pack.board?.records) recordsSamples(add, at, day, staff, pack);
   newsSamples(add, at, day, staff, Boolean(pack.board));
   if (pack.community.neighbors) neighborSamples(add, at, day, staff);
@@ -537,6 +538,17 @@ function moneySamples(add: Add, at: (ago: number, minutes?: number) => string, d
   SAMPLE_COVER.forEach((c, i) => save('cover', 'money_cover', i + 1, c));
   SAMPLE_ACCOUNTS.forEach((a, i) => save('account', 'money_accounts', i + 1, a));
   add("INSERT INTO board_changes (kind, item_id, at, actor, what, field, old, new) VALUES ('work', '4', ?, ?, 'changed', 'note', NULL, 'Put off last year.')", at(4), staff);
+}
+
+/** Deeds as the made-up county recorded them. The first is the sale whose fee the sample reports show. */
+function salesSamples(add: Add, at: (ago: number, minutes?: number) => string, day: (ago: number) => string, staff: string, accounts: Record<string, string>): void {
+  const sale = (home: string, on: string, deed: string, cents: number | null, looked?: { ago: number; note: string }) =>
+    add('INSERT INTO property_sales (account, paper, day, deed, price_cents, added_at, checked_on, checked_by, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', accounts[home], `EX-${on.replaceAll('-', '')}`, on, deed, cents, at(12), looked ? day(looked.ago) : null, looked ? staff : null, looked?.note ?? '');
+  sale('14 Maple Court', `${addMonths(day(0), -6)}-12`, 'WD', SAMPLE_SALE.cents, { ago: 100, note: 'The manager has the new owner. Welcome basket dropped off.' });
+  sale('6 Orchard Lane', day(48), 'QC', null, { ago: 40, note: 'A move into a trust. The same people live there.' });
+  sale('4 Orchard Lane', day(33), 'WD', 39_500_000);
+  sale('3 Orchard Lane', day(26), 'QC', null);
+  add("INSERT INTO property_reads (id, at) VALUES ('sales', ?)", at(12));
 }
 
 type Add = (sql: string, ...values: unknown[]) => void;

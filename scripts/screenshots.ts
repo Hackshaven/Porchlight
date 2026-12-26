@@ -88,6 +88,7 @@ const PAGES: Array<{ name: string; title: string; path: string; dark?: boolean; 
   { name: 'desk-people', title: 'People on the desk', path: '/desk/people' },
   { name: 'desk-neighbors', title: 'Neighbor cards to check', path: '/desk/neighbors', dark: true },
   { name: 'desk-map', title: 'The board\'s map', path: '/desk/map' },
+  { name: 'desk-map-home', title: 'A home on the board\'s map', path: '/desk/map?at=home-2-orchard-lane' },
   { name: 'desk-map-pin', title: 'A pin on the board\'s map', path: '/desk/map?pin=1' },
   { name: 'desk-map-list', title: 'The board\'s map as a list', path: '/desk/map/list' },
   { name: 'board-projects', title: 'Board projects', path: '/desk/board/projects' },
@@ -129,6 +130,8 @@ const PAGES: Array<{ name: string; title: string; path: string; dark?: boolean; 
   { name: 'board-money-fund', title: 'A reserve fund', path: '/desk/board/money/reserves/1' },
   { name: 'board-money-insurance', title: 'Insurance', path: '/desk/board/money/insurance' },
   { name: 'board-money-accounts', title: 'Accounts', path: '/desk/board/money/accounts' },
+  { name: 'board-money-sales', title: 'Recorded sales', path: '/desk/board/money/sales', dark: true },
+  { name: 'board-money-sale', title: 'One recorded sale', path: '/desk/board/money/sales/3' },
   { name: 'board-disclosures', title: 'What owners get each year', path: '/desk/board/records' },
   { name: 'board-disclosure', title: 'One thing owners get each year', path: '/desk/board/records/2027/minutes' },
   { name: 'board-records', title: 'Records requests', path: '/desk/board/records/requests' },
@@ -305,7 +308,7 @@ async function photograph(browser: Browser, url: string, check = false): Promise
         await page.selectOption('#find', { label: '2 Orchard Lane' });
         await page.waitForSelector('#card', { state: 'visible' });
       }
-      if (p.name === 'map-place' && (await page.$('#find optgroup'))) await page.waitForSelector('#card', { state: 'visible' });
+      if ((p.name === 'map-place' || p.name === 'desk-map-home') && (await page.$('#find optgroup'))) await page.waitForSelector('#card', { state: 'visible' });
       if (p.name === 'map-walk' && (await page.$('[data-do=walk]'))) {
         await page.click('[data-do=walk]');
         await page.click('#stand-here');
