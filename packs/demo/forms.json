@@ -68,7 +68,7 @@
     {
       "id": "repair",
       "title": "Repair request",
-      "summary": "Tell the board and the manager about something that is broken, leaking or worn out, at your home or in a shared area.",
+      "summary": "Is something broken, leaking or worn out, at your home or in a shared area? Tell the board and the manager.",
       "becomes": "request",
       "kind": "maintenance",
       "subject": "what",

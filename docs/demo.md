@@ -10,7 +10,7 @@ The demo is the real app with the made-up community in `packs/demo`, on a public
 - **No email leaves or comes in.** Sign-in codes, receipts and updates go to the visitor's Emails page (`/demo/inbox`). The board room's inbox starts with two samples from `demo/minutes.ts`, and forwarding is off.
 - **Nobody can leave a file.** The demo has no `FILES` bucket. Forms that take photos and PDFs on a real site show the box switched off, with the note in `FILES_OFF_NOTE` (`demo/sandbox.ts`).
 - **AI has a daily share.** `ASK_DAILY` caps answers for the whole demo, and the shared copy keeps the count. A suggestion for a request, a packet summary and a draft of the minutes use the same share: one answer for each 8,000 characters the AI reads. After that, a question still shows the matching passages, and both can be written by hand.
-- **The staff desk is open.** `handle()` takes a made-up staff member that only the demo passes. No setting turns it on, and `scripts/build-demo.ts` always builds from `packs/demo`, so a real community's pack can't end up behind an open desk. `/demo/desk?as=requests` shows this browser the desk of a [requests-only sign-in](requests.md#requests-only-sign-ins). `?as=review` and `?as=look` show what two of the sample [accounts](accounts.md) open, changes the visitor made to their roles included. `/demo/desk` goes back.
+- **The staff desk is open.** `handle()` takes a made-up staff member that only the demo passes. No setting turns it on, and `scripts/build-demo.ts` always builds from `packs/demo`, so a real community's pack can't end up behind an open desk. `/demo/desk?as=requests` shows this browser the desk of a [requests-only sign-in](requests.md#requests-only-sign-ins). `?as=review` and `?as=look` show what two of the sample [accounts](accounts.md) open, changes the visitor made to their roles included. `/demo/desk` goes back. Each of them has a [tour](help.md) of its own.
 
 ## Run it
 
@@ -43,4 +43,4 @@ To run it yourself, with an older checkout in `../before`:
 npm run screenshots -- --before ../before
 ```
 
-Leave out `--before` to only take pictures. It uses the Chrome on your computer, or another with `--browser <path>`. When you add a page to the app, add it to `PAGES` in `scripts/screenshots.ts`, with `dark: true` if it has something new to see in the dark, such as a chart. The AI helper is a stand-in here, so the Ask page shows its form only.
+Leave out `--before` to only take pictures. It uses the Chrome on your computer, or another with `--browser <path>`. The first pages in the list are the welcome and the tours, because a browser that has seen a tour no longer gets its welcome. When you add a page to the app, add it to `PAGES` in `scripts/screenshots.ts`, with `dark: true` if it has something new to see in the dark, such as a chart. The AI helper is a stand-in here, so the Ask page shows its form only.

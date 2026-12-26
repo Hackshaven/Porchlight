@@ -15,7 +15,7 @@ const CHOICE = new RegExp(`(?:^|;)\\s*${LOOK_COOKIE}=(light|dark)\\s*(?:;|$)`);
 const YEAR = 365 * 86_400;
 
 /** The bands that keep their light colors in the dark, because their pictures are drawn for them. */
-const BANDS = 'header.site,.hero,.pagehead,footer.site';
+const BANDS = 'header.site,.hero,.pagehead,footer.site,.tour';
 
 type Colors = Pack['theme']['colors'];
 

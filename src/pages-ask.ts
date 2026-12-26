@@ -59,7 +59,7 @@ function resultBlock(pack: Pack, question: string, result: AskResult): string {
     case 'answered':
       lead = `<section class="card answer" aria-labelledby="h-answer"><h2 id="h-answer" class="label">${name}'s answer</h2>${result.html}
 ${result.cited.length ? '' : `<p class="meta">This answer doesn't point to a passage, so check the passages below before relying on it.</p>`}
-<p class="meta">${name} is an AI helper and can be wrong. The documents control. For a decision about your home, ${ask}.</p></section>`;
+<p class="meta">${name} is an AI helper and can be wrong. The documents have the last word. For a decision about your home, ${ask}.</p></section>`;
       break;
     case 'not-found':
       lead = `<section class="card answer" aria-labelledby="h-answer"><h2 id="h-answer" class="label">${name}'s answer</h2><p><strong>The documents don't seem to answer that.</strong></p>${result.html}
@@ -121,6 +121,6 @@ export function askPage(pack: Pack, question: string, result: AskResult | null, 
 ${problem ? `<div class="problems" role="alert"><p style="margin:0">${PROBLEMS[problem](name)}</p></div>` : ''}
 ${form}
 ${result ? `<div style="margin-top:32px">${resultBlock(pack, question, result)}</div>` : takeAway(pack, name)}
-<p class="label" style="text-transform:none;letter-spacing:0;margin-top:32px">The original documents control. ${e(pack.community.disclaimer)}</p>`;
+<p class="label" style="text-transform:none;letter-spacing:0;margin-top:32px">The original documents have the last word. ${e(pack.community.disclaimer)}</p>`;
   return layout(pack, result ? `Answer from ${nameText}` : `Ask ${nameText}`, '/ask', main(body), { title: `Ask ${nameText}`, intro: lead });
 }
