@@ -158,7 +158,6 @@ export interface ReadsFound {
 }
 
 export const READS_A_PAGE = 50;
-const MOST_WORDS = 5;
 
 /** What agents read, latest first, a page at a time. Old lines go here too, for when no agent has come by since. */
 export async function listReads(db: Database, pack: Pack, now: Date, f: ReadsFilter = {}, size = READS_A_PAGE): Promise<ReadsFound> {
@@ -170,20 +169,27 @@ export async function listReads(db: Database, pack: Pack, now: Date, f: ReadsFil
   if (f.tool) tests.push(['tool = ?', f.tool]);
   if (f.days) tests.push(['day >= ?', dueDate(day, 1 - f.days, 'calendar')]);
   // Punctuation is only how the page writes a line, as in "Read a project: G-1".
-  for (const word of (f.q || '').toLowerCase().split(/[\s:,]+/).filter(Boolean).slice(0, MOST_WORDS)) {
-    const tools = [CONNECTED, ...AGENT_TOOLS.map((t) => t.name)].filter((name) => toolTitle(name).toLowerCase().includes(word));
-    tests.push(["(instr(lower(about || ' ' || who || ' ' || client), ?) > 0 OR tool IN (SELECT value FROM json_each(?)))", word, JSON.stringify(tools)]);
+  const words = (f.q || '').toLowerCase().split(/[\s:,]+/).filter(Boolean);
+  if (words.length) {
+    const asked = words.map((word) => ({ word, tools: [CONNECTED, ...AGENT_TOOLS.map((t) => t.name)].filter((name) => toolTitle(name).toLowerCase().includes(word)) }));
+    // No word is missing from the line. They go as one value, since D1 takes only so many.
+    tests.push([`NOT EXISTS (SELECT 1 FROM json_each(?) AS asked
+      WHERE instr(lower(about || ' ' || who || ' ' || client), json_extract(asked.value, '$.word')) = 0
+        AND NOT EXISTS (SELECT 1 FROM json_each(asked.value, '$.tools') AS titled WHERE titled.value = tool))`, JSON.stringify(asked)]);
   }
   const where = tests.length ? ` WHERE ${tests.map(([sql]) => sql).join(' AND ')}` : '';
-  const values = tests.flatMap(([, ...v]) => v);
-  const total = (await db.prepare(`SELECT COUNT(*) AS n FROM agent_reads${where}`).bind(...values).first<{ n: number }>())?.n || 0;
-  const pages = Math.max(1, Math.ceil(total / size));
-  const page = Math.min(Math.max(1, f.page || 1), pages);
+  const wanted = Math.max(1, f.page || 1);
+  // One statement counts the lines and picks the page, so the two agree even when an agent comes by meanwhile.
+  // Past the last page, it picks the last one. D1 may take a number as a fraction, and this has to divide whole ones.
   const { results } = await db
-    .prepare(`SELECT day, who, client, tool, about, times, last_at FROM agent_reads${where} ORDER BY day DESC, last_at DESC, who, client, tool, about LIMIT ? OFFSET ?`)
-    .bind(...values, size, (page - 1) * size)
-    .all<AgentRead>();
-  return { reads: results, total, page, pages };
+    .prepare(`SELECT day, who, client, tool, about, times, last_at, total FROM (
+        SELECT *, COUNT(*) OVER () AS total, ROW_NUMBER() OVER (ORDER BY day DESC, last_at DESC, who, client, tool, about) AS place FROM agent_reads${where})
+      WHERE place > MIN(?, (total - 1) / CAST(? AS INTEGER)) * ? ORDER BY place LIMIT ?`)
+    .bind(...tests.flatMap(([, ...values]) => values), wanted - 1, size, size, size)
+    .all<AgentRead & { total: number }>();
+  const total = results[0]?.total || 0;
+  const pages = Math.max(1, Math.ceil(total / size));
+  return { reads: results, total, page: Math.min(wanted, pages), pages };
 }
 
 /** Everyone, every app and every tool in the list, for its menus. */

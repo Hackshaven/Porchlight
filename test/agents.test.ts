@@ -16,6 +16,8 @@ import { clearedOfContacts, LEFT_OUT } from '../src/agent-context.ts';
 import { MONEY_TOOLS } from '../src/agent-money.ts';
 import { AGENT_PARTS, openParts, PART_IDS, setPart, type AgentPart } from '../src/agent-parts.ts';
 import { AGENT_TOOLS } from '../src/agent-tools.ts';
+import { dueDate } from '../src/clocks.ts';
+import { clientName } from '../src/mcp.ts';
 import { withoutContacts } from '../src/private-text.ts';
 import { buildBoardGuide } from '../src/skill-build.ts';
 import { guideProblems } from '../src/skill.ts';
@@ -919,7 +921,10 @@ function readsOn(page: string): string[] {
       [...lines.matchAll(/<li><span class="meta">[^<]*<\/span>([\s\S]*?)<\/li>/g)].map((m) => `${on} | ${text(whose)} | ${text(m[1])}`)));
 }
 
-test('the whole list of what agents read can be searched, narrowed down and paged through', async () => {
+test('the whole list of what agents read can be searched, narrowed down and paged through', async (t) => {
+  // A few days after the clocks changed, and late in the evening: by UTC it's already tomorrow.
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-05T06:30:00Z') });
+  const day = (ahead: number) => dueDate('2026-11-04', ahead, 'calendar');
   const env = setup();
   const add = (ago: number, at: string, who: string, client: string, tool: string, about = '', times = 1) =>
     env.DB.prepare('INSERT INTO agent_reads (day, who, client, tool, about, times, last_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(day(-ago), who, client, tool, about, times, `${day(-ago)}T${at}:00Z`).run();
@@ -946,11 +951,23 @@ test('the whole list of what agents read can be searched, narrowed down and page
   assert.deepEqual(await lines('?q=DECLARATION'), ['casey@example.org in &lt;b&gt;App&lt;/b&gt; | Read a document page: declaration page 2']);
   assert.deepEqual(await lines('?q=casey+chatgpt'), ['casey@example.org in ChatGPT | List projects']);
   assert.deepEqual(await lines('?q=connected'), ['board@example.org in Claude | Connected']);
+  assert.equal((await lines('?q=read+a+project+g-1+board+claude')).length, 1);
+  assert.equal((await lines('?q=read+a+project+g-1+board+claude+nowhere')).length, 0, 'the last word counts as much as the first');
   assert.deepEqual(await lines('?q=%25'), [], 'a percent sign is only a percent sign');
 
   assert.equal((await lines('?who=casey%40example.org')).length, 2);
   assert.equal((await lines('?app=Claude')).length, 3);
-  assert.deepEqual(await lines('?app=Not+given'), ["board@example.org in an app that didn't say its name | Read a project: G-10"]);
+  assert.deepEqual(await lines('?app=%28none%29'), ["board@example.org in an app that didn't say its name | Read a project: G-10"]);
+  assert.match(await (await open('?app=%28none%29')).text(), /<option value="\(none\)" selected>Not given</);
+  // An app may call itself that, and a long name can be cut at a space.
+  const cut = clientName({ clientInfo: { name: `${'A'.repeat(39)} helper` } }, null);
+  assert.equal(cut, `${'A'.repeat(39)} `);
+  assert.doesNotMatch(clientName({ clientInfo: { name: '(none)' } }, null), /[()]/);
+  await add(50, '18:00', staff, 'Not given', 'get_minutes', '1');
+  await add(51, '18:00', staff, cut, 'get_minutes', '2');
+  assert.deepEqual(await lines('?app=Not+given'), ['board@example.org in Not given | Read minutes: 1']);
+  assert.match(await (await open(`?app=${encodeURIComponent(cut)}`)).text(), /<option value="A{39} " selected>[\s\S]*Read minutes: 2/);
+  env.DB.exec("DELETE FROM agent_reads WHERE tool = 'get_minutes'");
   assert.equal((await lines('?tool=get_project')).length, 2);
   assert.deepEqual([(await lines('?days=1')).length, (await lines('?days=7')).length, (await lines('?days=30')).length, (await lines('?days=9999')).length], [3, 4, 5, 6]);
   assert.equal((await lines('?who=board%40example.org&app=Claude&tool=get_project&days=7&q=g-1')).length, 1);
@@ -975,7 +992,11 @@ test('the whole list of what agents read can be searched, narrowed down and page
   assert.match(second, /51 to 60 of 60 lines/);
   assert.equal(new Set([...readsOn(first), ...readsOn(second)]).size, 60, 'every line is on one page or the other');
   assert.doesNotMatch(second, />Older</);
-  for (const page of ['99', '1e999', '-4', 'x']) assert.equal((await open(`?page=${page}`)).status, 200, page);
+  for (const [page, says] of [['2', '51 to 66 of 66'], ['99', '51 to 66 of 66'], ['1e999', '51 to 66 of 66'], ['-4', '1 to 50 of 66'], ['x', '1 to 50 of 66']]) {
+    const shown = await (await open(`?page=${page}`)).text();
+    assert.ok(shown.includes(`>${says} lines`), `page ${page}`);
+    assert.equal(readsOn(shown).length, says.startsWith('1 ') ? 50 : 16, page);
+  }
 
   // The page about agents has only the latest few, and the way to the rest.
   const { page } = await agentsAs(env, staff);

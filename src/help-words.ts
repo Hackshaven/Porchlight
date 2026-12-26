@@ -461,7 +461,7 @@ export function deskHowTos(pack: Pack, user: DeskUser, areas: Area[], facts: Des
       },
       {
         title: 'See what people’s AI has read', on: facts.agents,
-        steps: ['Open [What agents have read](/desk/board/agents/reads).', 'To find one project or page, type its name and press **Search**.', 'For one person, app or day, open **Filter by person, app or day**. Pick from the menus, then press **Show**.'],
+        steps: ['Open [What agents have read](/desk/board/agents/reads).', 'To find one project, type its ID from the project list, then press **Search**.', 'For one person, app or day, open **Filter by person, app or day**. Pick from the menus, then press **Show**.'],
       },
     ],
     meetings: [

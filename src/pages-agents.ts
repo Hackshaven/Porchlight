@@ -52,21 +52,26 @@ function readsByDay(pack: Pack, reads: AgentRead[]): string {
   return `<div class="reads">${[...days].map(([day, visits]) => `<h3>${e(showDate(day))}</h3>${[...visits.values()].map((lines) => `<p class="whose"><strong>${e(lines[0].who)}</strong> <span class="meta">${lines[0].client ? `in ${e(lines[0].client)}` : "in an app that didn't say its name"}</span></p><ul>${lines.map(line).join('')}</ul>`).join('')}`).join('')}</div>`;
 }
 
-const NO_NAME = 'Not given';
+/** Stands in the address for an app that gave no name. No app's name can have a bracket in it (`clientName` in mcp.ts). */
+const NO_NAME = '(none)';
+const appLabel = (app: string) => (app === NO_NAME ? 'Not given' : app);
+/** Far past the last page there could be. */
+const LAST_PAGE = 1_000_000;
 /** The choices for how far back to look, by days. */
 const BACK: Array<[days: number, label: string]> = [[1, 'Today'], [7, 'The last 7 days'], [30, 'The last 30 days']];
 
 /** What the list's own address asks for. */
 export function readsAsked(query: URLSearchParams): ReadsFilter {
   const text = (key: string) => (query.get(key) || '').trim().slice(0, 200);
-  const app = text('app');
+  // Taken as it is: a name cut to fit can end in a space.
+  const app = (query.get('app') || '').slice(0, 200);
   return {
     q: text('q').slice(0, 100),
     who: text('who'),
     app: app === NO_NAME ? '' : app || undefined,
     tool: text('tool'),
     days: BACK.find(([days]) => String(days) === query.get('days'))?.[0],
-    page: Math.trunc(Number(query.get('page'))) || 1,
+    page: Math.min(LAST_PAGE, Math.trunc(Number(query.get('page'))) || 1),
   };
 }
 
@@ -88,16 +93,15 @@ export interface ReadsView {
 export function agentReadsPage(pack: Pack, ctx: BoardContext, { asked: f, found, choices }: ReadsView): string {
   // Something asked for that has since dropped off the list stays in its menu, so the page says what it's showing.
   const menu = (id: string, label: string, any: string, options: Array<[value: string, label: string]>, chosen = '') => {
-    const all = chosen && !options.some(([value]) => value === chosen) ? [...options, [chosen, chosen] as [string, string]] : options;
+    const all = chosen && !options.some(([value]) => value === chosen) ? [...options, [chosen, appLabel(chosen)] as [string, string]] : options;
     return `<div><label for="${id}">${label}</label><select id="${id}" name="${id}"><option value="">${any}</option>${all.map(([value, text]) => `<option value="${e(value)}"${value === chosen ? ' selected' : ''}>${e(text)}</option>`).join('')}</select></div>`;
   };
-  const same = (values: string[]) => values.map((v): [string, string] => [v, v]);
   const narrowed = Boolean(f.who || f.app !== undefined || f.tool || f.days);
   const tools = choices.tools.map((name): [string, string] => [name, toolTitle(name)]).sort((a, b) => a[1].localeCompare(b[1]));
-  const finder = `<form class="reads-find" method="get" action="${AGENT_READS}" role="search"><label for="q">Search</label><div class="line"><input id="q" name="q" type="search" maxlength="100" autocomplete="off" placeholder="A project, a page or an app" value="${e(f.q || '')}"><button class="btn" type="submit">Search</button></div>
+  const finder = `<form class="reads-find" method="get" action="${AGENT_READS}" role="search"><label for="q">Search</label><div class="line"><input id="q" name="q" type="search" maxlength="100" autocomplete="off" placeholder="A project's ID or an app" value="${e(f.q || '')}"><button class="btn" type="submit">Search</button></div>
 <details${narrowed ? ' open' : ''}><summary>Filter by person, app or day</summary><div class="menus">
-${menu('who', 'Whose agent', 'Everyone', same(choices.people), f.who)}
-${menu('app', 'App', 'Every app', same(choices.apps.map((a) => a || NO_NAME)), f.app === '' ? NO_NAME : f.app)}
+${menu('who', 'Whose agent', 'Everyone', choices.people.map((p): [string, string] => [p, p]), f.who)}
+${menu('app', 'App', 'Every app', choices.apps.map((a): [string, string] => [a || NO_NAME, appLabel(a || NO_NAME)]), f.app === '' ? NO_NAME : f.app)}
 ${menu('tool', 'What it asked for', 'Everything', tools, f.tool)}
 ${menu('days', 'When', `All ${READS_KEPT_DAYS} days`, BACK.map(([days, label]) => [String(days), label]), f.days ? String(f.days) : '')}
 </div><button class="btn outline" type="submit">Show</button></details></form>`;
