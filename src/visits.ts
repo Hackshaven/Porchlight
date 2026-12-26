@@ -45,10 +45,15 @@ export type Deed = keyof typeof DEEDS;
 /** Programs that say what they are. */
 const PROGRAM = /bot|crawl|spider|slurp|preview|headless|lighthouse|monitor|scan|http|curl|wget|python/i;
 
-/** Whether a person opened this in a browser. A browser says when it's opening a page, and programs that fetch pages seldom do. */
-function byPerson(request: Request): boolean {
+/** Where the staff map's own script saves. Everything else on the desk is a form that opens the next page. */
+const MAP_SAVE = '/desk/map/save';
+
+/** Whether a person did this in a browser. A browser says when it's opening a page, and programs that fetch pages seldom do. */
+function byPerson(request: Request, path: string): boolean {
   const said = (name: string) => request.headers.get(name) || '';
-  return said('sec-fetch-mode') === 'navigate' && said('sec-fetch-dest') === 'document' && !/prefetch|prerender/.test(`${said('sec-purpose')} ${said('purpose')}`) && Boolean(said('user-agent')) && !PROGRAM.test(said('user-agent'));
+  const opening = said('sec-fetch-mode') === 'navigate' && said('sec-fetch-dest') === 'document' && !/prefetch|prerender/.test(`${said('sec-purpose')} ${said('purpose')}`);
+  const onMap = path === MAP_SAVE && said('sec-fetch-site') === 'same-origin';
+  return (opening || onMap) && Boolean(said('user-agent')) && !PROGRAM.test(said('user-agent'));
 }
 
 /** The kind of page at an address, such as "faq/fences" or "desk/requests". A private link is only "r". */
@@ -69,7 +74,7 @@ const UNSAVED = /[?&](?:did=(?:stale|same|already|gone|empty)|recording=(?!added
 /** What someone did, going by what they sent and how the site answered. Never what it was about. */
 function deedOf(path: string, url: URL, posted: boolean, res: Response): Deed | '' {
   if (res.status === 200) {
-    if (posted) return path === '/ask' ? 'ask' : '';
+    if (posted) return path === '/ask' ? 'ask' : path === MAP_SAVE ? 'change' : '';
     if ((path === '/faq' || path === '/library') && url.searchParams.get('q')?.trim()) return 'search';
     if (/^\/calendar\/\d+\.ics$/.test(path)) return 'date';
     return /^\/ask\/helper\./.test(path) ? 'helper' : '';
@@ -150,9 +155,9 @@ export interface Seen {
 
 /** What to count about an answer that was just sent, or null when it was a picture, a program or a page that wasn't there. */
 export function seen(pack: Pack, request: Request, res: Response): Seen | null {
-  if (!byPerson(request)) return null;
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
+  if (!byPerson(request, path)) return null;
   // Someone may be trying these out before the community has them. That isn't for the board's page to give away.
   if (!pack.community.neighbors && /^\/(desk\/)?neighbors(\/|$)/.test(path)) return null;
   const opened = res.status === 200 && Boolean(res.headers.get('content-type')?.startsWith('text/html')) && !res.headers.has('content-disposition');

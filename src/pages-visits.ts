@@ -203,11 +203,13 @@ export function visitsBody(pack: Pack, v: VisitsView): string {
   const staff = v.who !== 'visitor';
   const about1 = `<p class="meta">${v.groups.length > 1 ? `${e(WHO_WORDS[v.who])} ` : ''}${v.since ? (v.since > start ? `Counted since ${e(showDate(v.since))}.` : '') : 'Nothing has been counted yet. Open a page of the site, then look again.'}</p>`;
   const people = staff && v.since ? cameIn(v, counted) : '';
-  if (!visits) return `${pickers}${about1}${v.since ? '<p>No visits in this time.</p>' : ''}${people}${how(pack, v)}`;
+  const deeds = tally(rows, 'did');
+  const did = `<section aria-labelledby="h-did"><h2 id="h-did">What they did</h2>${deeds.length ? bars(deeds.map(([d, n]) => ({ name: Object.hasOwn(DEEDS, d) ? DEEDS[d as Deed] : d, n }))) : '<p>They read pages and sent nothing.</p>'}</section>`;
+  // A link in an email can bring someone a date for their calendar without opening a page here.
+  if (!visits) return `${pickers}${about1}${v.since ? '<p>Nobody opened a page in this time.</p>' : ''}${people}${deeds.length ? did : ''}${how(pack, v)}`;
 
   const pages = tally(rows, 'page');
   const opened = pages.reduce((n, [, k]) => n + k, 0);
-  const deeds = tally(rows, 'did');
   const busiest = rows.reduce((a, b) => (b.people > a.people ? b : a));
   const several = visits - sum(rows, 'one_page');
   const figures = `<ul class="figures">${staff
@@ -224,7 +226,7 @@ ${tile('Time in a visit', several ? time(sum(rows, 'seconds') / several) : 'Not 
 <section aria-labelledby="h-long"><h2 id="h-long">How long they stayed</h2>${bars(lengths)}<p class="meta">From the first page to the last one. The site can't tell how long someone read the last page, so these run short.</p></section></div>
 <div class="halves"><section aria-labelledby="h-pages"><h2 id="h-pages">What they opened</h2>${bars(list.slice(0, TOP))}
 ${list.length > TOP ? `<details><summary>${list.length - TOP} more</summary>${bars(list.slice(TOP), list[0].n)}</details>` : ''}</section>
-<section aria-labelledby="h-did"><h2 id="h-did">What they did</h2>${deeds.length ? bars(deeds.map(([d, n]) => ({ name: Object.hasOwn(DEEDS, d) ? DEEDS[d as Deed] : d, n }))) : '<p>They read pages and sent nothing.</p>'}</section></div>
+${did}</div>
 ${how(pack, v)}`;
 }
 

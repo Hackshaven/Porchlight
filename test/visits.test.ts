@@ -8,6 +8,7 @@ import { readAccess, type Area, type DeskUser } from '../src/roles.ts';
 import { closeDays, countedSince, countVisit, DAILY_MOST, DEEDS, groupOf, pageKind, seen, staffDays, visitDays } from '../src/visits.ts';
 import { COUNTER, COPY_HEADER } from '../demo/sandbox.ts';
 import { demo } from '../demo/worker.ts';
+import { lonlat } from '../viewer/geo.js';
 import { testDatabase } from './helpers/d1.ts';
 import { origin, setup, visitor } from './helpers/demo.ts';
 
@@ -193,6 +194,24 @@ test('each thing someone does counts once, going by how the site really answers'
   // Nor saved: a note with no words in it.
   assert.match((await v.go('/desk/board/feedback', { text: ' ', page: '/desk/board/calendar' })).location, /did=empty$/);
   assert.deepEqual(await done(), Object.fromEntries((['search', 'request', 'message', 'note', 'signin', 'neighbor', 'date', 'change'] as const).map((d) => [DEEDS[d], 1])));
+});
+
+test('what someone saves on the staff map counts, although no page opens', async () => {
+  const db = testDatabase();
+  const env: Env = { DB: db, ASSETS: { fetch: async () => new Response('no', { status: 404 }) }, STAFF_EMAILS: director.who };
+  const [lon, lat] = lonlat(pack.map!.manifest.areas[0], [40, 60]);
+  const save = async (fields: Record<string, string>, headers: Record<string, string> = {}) =>
+    (await handle(new Request('https://pages.example.org/desk/map/save', { method: 'POST', body: new URLSearchParams(fields), headers: { origin: 'https://pages.example.org', 'user-agent': LAPTOP, 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty', 'sec-fetch-site': 'same-origin', ...headers } }), env, pack, undefined, director)).status;
+  const pin = { do: 'pin', kind: 'problem', title: 'Loose bench', note: '', lon: String(lon), lat: String(lat) };
+  assert.equal(await save(pin), 200);
+  assert.equal(await save({ ...pin, title: '' }), 422);
+  assert.equal(await save(pin, { 'user-agent': 'curl/8.5' }), 200);
+  assert.deepEqual((await staffDays(db, '2020-01-01')).map((s) => [s.email, s.pages, s.changes]), [[director.who, 0, 1]]);
+  assert.deepEqual((await db.prepare('SELECT counts FROM visit_days').all<{ counts: string }>()).results.map((r) => JSON.parse(r.counts)), [{ 'did:change': 1 }]);
+  // The page has it too, in a time when nobody opened anything.
+  const page = await (await handle(new Request('https://pages.example.org/desk/visits?who=board'), env, pack, undefined, director)).text();
+  assert.match(page, /Nobody opened a page in this time/);
+  assert.match(page, /<h2 id="h-did">What they did<\/h2>[\s\S]*Saved something on the staff desk<\/span><b>1<\/b>/);
 });
 
 test('neighbor cards are counted only where the community has them', () => {
