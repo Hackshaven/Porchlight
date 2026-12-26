@@ -7,12 +7,14 @@ import { isMeeting, meetingHref, packetWords, type Need } from './board.ts';
 import { monthLabel } from './findings.ts';
 import type { DeskHome } from './desk-home.ts';
 import { escapeHtml as e } from './markdown.ts';
-import { BOARD_STYLE, clip, dateHref, has, longDate, projectTable, prototypeNote, shortDate, type BoardContext } from './pages-board.ts';
+import { AGENTS, BOARD_STYLE, clip, dateHref, has, longDate, projectTable, prototypeNote, shortDate, type BoardContext } from './pages-board.ts';
 import { boardOnlyBadge, deskParts, dueText, statusBadge } from './pages-requests.ts';
 import { ASKED, askedWords } from './pages-reports.ts';
+import { CONNECT } from './pages-agents.ts';
 import { layout } from './render.ts';
 import { REPORT_WORDS, type SentQuestion } from './reports.ts';
 import type { DeskRow } from './requests.ts';
+import { cookie } from './signin.ts';
 import { AREAS, type Area, type DeskUser } from './roles.ts';
 
 /** Things to do show as cards up to this many. With more, the first few do and the others are lines below, so a busy week still fits. */
@@ -39,6 +41,9 @@ const STYLE = `
 .asks li p{margin:0;font-weight:700}
 .asks small{display:block;color:var(--muted)}
 .asks .btn{min-height:44px;font-size:15px;padding:0 16px}
+.own-ai{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 32px;margin-bottom:28px}
+.own-ai>div:first-child{flex:1 1 320px;max-width:680px}.own-ai p{margin:0}
+.own-ai form button{min-height:44px;padding:0;border:0;background:none;color:var(--brand);font:inherit;font-size:15px;text-decoration:underline;cursor:pointer}
 .also{margin-bottom:28px}
 .also .rows{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr));gap:0 24px}`;
 
@@ -84,6 +89,14 @@ function reportsCard(h: DeskHome): string {
   return card('reports', 'Next reports', list ? `<ul>${list}</ul>` : '<p>No report is on the way.</p>', ['/desk/board/reports', 'All reports']);
 }
 
+/** Someone who doesn't want an AI puts the card about it away, in this browser and for a year. */
+export const hideConnect = (): string => cookie('__Host-agents', 'hide', 31_536_000);
+export const connectHidden = (request: Request): boolean => /(?:^|;\s*)__Host-agents=hide(?:;|$)/.test(request.headers.get('cookie') || '');
+
+/** Across the whole page under the cards, since it isn't one of the things a director comes to see. */
+const connectCard = (canAct: boolean) =>
+  `<section class="card own-ai" aria-labelledby="h-connect"><div><h2 id="h-connect">Bring your own AI</h2><p>If you use Claude, you can connect it to the board room. It can get you ready for a meeting, find what the board decided and draft a motion. It reads the records and can't change them.</p></div><div><a class="btn outline" href="${CONNECT}">Connect your AI</a>${canAct ? `<form method="post" action="${AGENTS}"><button type="submit" name="action" value="hide">Don't show this again</button></form>` : ''}</div></section>`;
+
 export function deskHome(pack: Pack, ctx: BoardContext & { user: DeskUser }, h: DeskHome): string {
   const { user } = ctx;
   const board = Boolean(pack.board) && has(ctx, 'board');
@@ -111,6 +124,7 @@ ${board ? prototypeNote(pack, ctx) : ''}
 ${h.questions.length ? questionsCard(h.questions, ctx.today) : ''}
 ${h.needs.length ? needsList(h.needs, whom, h.questions.length > 0) : n ? '' : '<p>When something does, it shows here, the most urgent first.</p>'}
 ${cards.length ? `<div class="boardcols">${cards.join('')}</div>` : ''}
+${h.connect ? connectCard(has(ctx, 'board', 'change')) : ''}
 ${board ? `<section aria-labelledby="h-projects"><div class="titlebar"><h2 id="h-projects">Open projects</h2><p><a href="/desk/board/projects">${h.projects.length > projects.length ? `All ${h.projects.length} open projects` : 'All projects'}</a></p></div>
 ${projectTable(pack, projects, ctx.today, 'Open projects, soonest due first')}</section>` : ''}
 ${ideas ? `<section aria-labelledby="h-coming"><h2 id="h-coming">Ideas for later</h2><p>Not built yet. Say which would help and how.</p><ul class="coming">${ideas}</ul></section>` : ''}

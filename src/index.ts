@@ -44,7 +44,7 @@ import {
 import { clearSuggestion, forReplyBox, mayRead, saveSuggestion, suggest, suggestionFor } from './request-ai.ts';
 import { menuFacts, staffMenu } from './desk-menu.ts';
 import { deskHomeFor } from './desk-home.ts';
-import { deskHome } from './pages-desk-home.ts';
+import { connectHidden, deskHome } from './pages-desk-home.ts';
 import { closedPage, desk, deskParts, deskRequest, notSetUp, reviewedElsewhere, requestForm, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
 import { getDocument, lastChecked, listDocuments, readPage, searchLibrary } from './library.ts';
 import { documentPage, libraryEmpty, libraryHome, pageView } from './pages-library.ts';
@@ -528,7 +528,7 @@ function accessSettings(env: Env, pack: Pack = builtPack): AccessSettings {
 function boardHttp(pack: Pack, env: Env): BoardHttp {
   return {
     page: (body, status = 200, reader = false) => staffHtml(pack, body, status, reader && pack.reader ? READER_HEADERS : {}),
-    redirect: (location) => redirect(location),
+    redirect,
     refused,
     readForm,
     readUpload: readUploadForm,
@@ -968,7 +968,9 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
   }
   if (!env.DB) return privateHtml(notSetUp(pack));
   if (pack.board && (path === '/desk/board' || path.startsWith('/desk/board/'))) {
-    return boardRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), new Date(), env.CALENDAR_FEEDS === 'on', { ai: boardAi(env), log }, agentAddress(env, pack));
+    const address = agentAddress(env, pack);
+    const agents = address ? { address, staff: () => everyone(accessSettings(env, pack), env.DB!) } : null;
+    return boardRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), new Date(), env.CALENDAR_FEEDS === 'on', { ai: boardAi(env), log }, agents);
   }
   if (pack.forms && (path === '/desk/forms' || path.startsWith('/desk/forms/'))) return deskFormRoutes(request, url, path, env.DB, pack, user, formHttp(pack, env));
   if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return deskAnswerRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), { ai: env.AI, model: env.AI_MODEL, log });
@@ -985,7 +987,8 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
     const day = today(timeZoneOf(pack));
     // What they can do on this page is what their role lets them do, not what they can do at this address.
     const ctx = { staff, user: signedIn, canAct: signedIn.canAct, path, thanks: url.searchParams.has('thanks'), today: day };
-    return privateHtml(deskHome(pack, ctx, await deskHomeFor(env.DB, pack, day, signedIn)));
+    const offer = Boolean(agentAddress(env, pack)) && !connectHidden(request);
+    return privateHtml(deskHome(pack, ctx, await deskHomeFor(env.DB, pack, day, signedIn, offer)));
   }
   if (path === '/desk/requests' && !isPost) {
     const asked = url.searchParams.get('show');
@@ -1349,7 +1352,8 @@ async function respond(request: Request, env: Env, pack: Pack, waitUntil?: (work
     const site = (env.SITE_URL || url.origin).replace(/\/+$/, '');
     const answers = answersAsFile(pack, await publishedAnswers(env.DB, pack));
     const day = today(timeZoneOf(pack));
-    const body = download === 'zip' ? skillZip(pack.skill, site, answers, day) : skillText(pack.skill, pack.community.assistant!.name, site, answers, day);
+    const at = { site, agents: Boolean(agentAddress(env, pack)), answers, day };
+    const body = download === 'zip' ? skillZip(pack.skill, at) : skillText(pack.skill, pack.community.assistant!.name, at);
     return new Response(body, {
       headers: {
         'content-type': download === 'zip' ? 'application/zip' : 'text/plain; charset=utf-8',
@@ -1366,13 +1370,14 @@ async function respond(request: Request, env: Env, pack: Pack, waitUntil?: (work
   if (path === '/ask') {
     const assistant = pack.community.assistant;
     if (!assistant || !pack.library) return html(notFound(pack), 404);
-    if (!env.DB || !env.AI) return privateHtml(askPage(pack, '', null, 'off'), 503);
+    const agents = Boolean(agentAddress(env, pack));
+    if (!env.DB || !env.AI) return privateHtml(askPage(pack, '', null, 'off', '', agents), 503);
     const siteKey = turnstileKey(env);
     const check = siteKey ? turnstileField(siteKey) : '';
     // A link can fill the question in, but only the button asks it.
-    if (!isPost) return html(askPage(pack, (url.searchParams.get('q') || '').trim().slice(0, QUESTION_MAX), null, undefined, check), 200, scriptHeaders({ check: Boolean(check) }));
+    if (!isPost) return html(askPage(pack, (url.searchParams.get('q') || '').trim().slice(0, QUESTION_MAX), null, undefined, check, agents), 200, scriptHeaders({ check: Boolean(check) }));
     const answer = (q: string, result: Parameters<typeof askPage>[2], problem?: Parameters<typeof askPage>[3], status = 200) =>
-      privateHtml(askPage(pack, q, result, problem, check), status, { check: Boolean(check) });
+      privateHtml(askPage(pack, q, result, problem, check, agents), status, { check: Boolean(check) });
     const form = await readForm(request);
     if (!form) return refused(400, 'That form could not be read.');
     const question = String(form.get('q') || '').replace(/\s+/g, ' ').trim();

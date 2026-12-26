@@ -3,6 +3,7 @@
 
 import type { Database } from './db.ts';
 import type { Pack } from './types.ts';
+import { lastVisits } from './agents.ts';
 import { answersWaiting } from './answers.ts';
 import { boardSummary, byUrgency, isFor, type BoardSummary, type Need } from './board.ts';
 import { dueDate, showDate } from './clocks.ts';
@@ -20,6 +21,8 @@ export interface DeskHome extends BoardSummary {
   requests: DeskRow[] | null;
   /** What the board has asked and still waits to hear, longest waiting first. Only for someone who can answer: the board has its own list. */
   questions: SentQuestion[];
+  /** Whether to say that they can connect their own AI agent: they open the board room, and none of theirs has been here. */
+  connect: boolean;
 }
 
 /** The steps of a review that wait on the reviewers, not on the owner. */
@@ -97,7 +100,8 @@ async function deskNeeds(db: Database, pack: Pack, day: string, user: DeskUser):
   return needs;
 }
 
-export async function deskHomeFor(db: Database, pack: Pack, day: string, user: DeskUser): Promise<DeskHome> {
+/** `agents` is whether this site takes people's own AI agents, and this person hasn't put the card about it away. */
+export async function deskHomeFor(db: Database, pack: Pack, day: string, user: DeskUser, agents = false): Promise<DeskHome> {
   const shared = sharedOnly(user);
   const board = await boardSummary(db, pack, day, user);
   const carded = new Set(board.needs.flatMap((n) => n.requests || []));
@@ -111,5 +115,7 @@ export async function deskHomeFor(db: Database, pack: Pack, day: string, user: D
     needs: [...board.needs, ...more].filter(there).sort(byUrgency),
     requests: opens(user, 'requests') ? await listForDesk(db, 'open', shared) : null,
     questions: pack.board?.reports && answersBoard(user) ? (await sentQuestions(db)).filter(waitsOnManager) : [],
+    // A service that checks the site signs in without an email, and has no agent of its own.
+    connect: agents && opens(user, 'board') && user.who.includes('@') && !(await lastVisits(db, user.who)).size,
   };
 }

@@ -54,7 +54,7 @@ export const SIDES = {
   deskRequest: (link: string, boardOnly: boolean) => `<p>${boardOnly ? "This is what the board sees. The manager's sign-in can't open it." : 'This is what the board and the manager see.'} Post a reply or change the status, then look at the other side.</p><a href="${e(link)}">See what the resident sees</a>`,
   tracking: (id: string) => `<p>This is the private page a resident gets for a request.</p><a href="/desk/r/${e(id)}">Open it on the staff desk</a>`,
   me: '<p>This is what an owner sees after signing in.</p>',
-  agents: '<p>The address and the list here are made up, so no agent can connect to the demo.</p>',
+  agents: '<p>The address and the lists here are made up, so no AI can connect to the demo, and "Add to Claude" leads nowhere.</p>',
   signin: '<p>On a real site this emails a code. Here you can sign in as a made-up owner, or type any address and read the code on the Emails page.</p><form method="post" action="/demo/signin"><button class="btn" type="submit">Sign in as Jordan Lee</button></form>',
   code: (code: string) => `<p>No email is really sent. The code in this one is <strong>${e(code)}</strong>.</p><a href="/demo/inbox">Read the email</a>`,
 } as const;

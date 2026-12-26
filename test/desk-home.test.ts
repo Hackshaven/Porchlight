@@ -203,7 +203,7 @@ test('a long list folds after six, and a short one shows whole', () => {
   const need = (i: number): Need => ({ tone: 'info', label: `Label ${i}`, title: `Thing ${i}`, text: '', href: '/desk/news', action: 'Open', when: day });
   const page = (n: number) =>
     deskHome(pack, { staff: BOARD, user: { ...user({}), access: EVERYTHING }, canAct: true, path: '/desk', thanks: false, today: day } as Parameters<typeof deskHome>[1], {
-      needs: Array.from({ length: n }, (_, i) => need(i + 1)), projects: [], upcoming: [], meeting: null, meetings: [], packets: [], reports: [], changes: [], requests: [], questions: [],
+      needs: Array.from({ length: n }, (_, i) => need(i + 1)), projects: [], upcoming: [], meeting: null, meetings: [], packets: [], reports: [], changes: [], requests: [], questions: [], connect: false,
     });
   assert.equal(h1(page(1)), '1 thing needs the board');
   assert.equal(cards(page(9)).length, 9);
