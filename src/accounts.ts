@@ -105,6 +105,11 @@ export async function accountsToTell(settings: AccessSettings, db: Database, req
     .map((h) => h.user.who);
 }
 
+/** Accounts here that get the email when a neighbor reports something: whoever can settle it. */
+export async function reportCheckers(settings: AccessSettings, db: Database): Promise<string[]> {
+  return (await holders(settings, db)).filter((h) => h.notices && opens(h.user, 'neighbors', 'change')).map((h) => h.user.who);
+}
+
 // ---- Accounts
 
 export async function listAccounts(db: Database): Promise<AccountRow[]> {

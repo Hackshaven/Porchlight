@@ -152,7 +152,7 @@ test('every page of the desk has the staff menu, with only what the role opens',
     'Projects', 'Calendar', 'Decisions', 'Minutes', 'Records', 'Your inbox',
     'Budget and reserves', 'Reports', 'Contracts',
     'News', 'Questions', 'Forms',
-    'Map', 'Climate',
+    'Map', 'Cards to check', 'Climate',
     'Accounts', 'AI agents', 'Feedback',
   ];
   const board = s.as(BOARD);
@@ -177,7 +177,8 @@ test('every page of the desk has the staff menu, with only what the role opens',
   assert.match(await board.text('/desk/news'), /<a href="\/desk\/news" aria-current="page">News<\/a>/);
   assert.match(await board.text('/desk/news/new'), /<a href="\/desk\/news" aria-current="true">News<\/a>/);
 
-  assert.deepEqual(menuOn(await s.as(PRIYA).text('/desk')), ['Home*', ...all.slice(1).filter((n) => n !== 'Accounts')]);
+  // What neighbors report is closed to a role until an administrator opens it, the board's included.
+  assert.deepEqual(menuOn(await s.as(PRIYA).text('/desk')), ['Home*', ...all.slice(1).filter((n) => n !== 'Accounts' && n !== 'Cards to check')]);
   assert.deepEqual(menuOn(await s.as(ELLIS).text('/desk/reviews')), ['Reviews*']);
   const manager = await withAccess(s, { requests: 'change' });
   assert.deepEqual(menuOn(await manager.text('/desk/requests')), ['Requests*'], 'someone with one page has no other to go home to');
@@ -208,7 +209,8 @@ test('the staff menu says what waits, on every page, to someone who opens it', a
   const waiting = async (who: string, path: string) => [...(await s.as(who).text(path)).matchAll(/([A-Z][a-z ]+) <span class="count" aria-label="(\d+ [a-z ]+)">/g)].map((m) => `${m[1]}: ${m[2]}`);
   const mine = (await s.db.prepare('SELECT COUNT(*) AS n FROM intake_items WHERE owner = ?').bind(BOARD).first<{ n: number }>())!.n;
   const notes = (await s.db.prepare('SELECT COUNT(*) AS n FROM feedback WHERE done_at IS NULL').first<{ n: number }>())!.n;
-  const all = [...(mine ? [`Your inbox: ${mine} waiting`] : []), `Feedback: ${notes} not done`];
+  const reported = (await s.db.prepare('SELECT COUNT(*) AS n FROM neighbor_reports WHERE settled_at IS NULL').first<{ n: number }>())!.n;
+  const all = [...(mine ? [`Your inbox: ${mine} waiting`] : []), `Cards to check: ${reported} reported`, `Feedback: ${notes} not done`];
   for (const path of ['/desk', '/desk/news', '/desk/board/projects']) assert.deepEqual(await waiting(BOARD, path), [...all, ...all], path);
   assert.deepEqual(await waiting(ELLIS, '/desk/reviews'), [], 'someone without the board room learns nothing about it');
 });
@@ -349,8 +351,10 @@ test("splitting the board room leaves each role with what it had, and opens the 
   assert.deepEqual(role('odd'), ['news:look', 2]);
   assert.deepEqual(role('broken'), ['', 1]);
   assert.deepEqual(role('review'), ['reviews:change', 1]);
-  assert.equal(role('board')[0], ROLE_AREAS.map((a) => `${a}:change`).join(' '));
-  assert.equal(role('look')[0], ROLE_AREAS.filter((a) => a !== 'private').map((a) => `${a}:look`).join(' '));
+  // An area added since stays closed until someone opens it for a role.
+  const then = ROLE_AREAS.filter((a) => a !== 'neighbors');
+  assert.equal(role('board')[0], then.map((a) => `${a}:change`).join(' '));
+  assert.equal(role('look')[0], then.filter((a) => a !== 'private').map((a) => `${a}:look`).join(' '));
   const opened = 'requests:change meetings:change reports:change money:look';
   assert.deepEqual(role('manager'), [opened, 2]);
   const has = (ended: string) => `INSERT INTO staff_accounts (email, role, added_at, added_by, ended_at) VALUES ('m@example.org', 'manager', 'x', 'x', ${ended});`;

@@ -300,6 +300,7 @@ export function deskParts(pack: Pack, user: DeskUser): Array<[href: string, name
     ['/desk/forms', 'Forms', 'forms', pack.forms],
     ['/desk/people', 'People and homes', 'people', pack.community.signIn],
     ['/desk/map', 'Map', 'map', pack.map],
+    ['/desk/neighbors', 'Cards to check', 'neighbors', pack.community.neighbors],
     ['/desk/accounts', 'Accounts and roles', 'accounts', true],
   ];
   return parts.filter(([, , area, on]) => on && opens(user, area)).map(([href, name, area]) => [href, name, area]);

@@ -19,6 +19,7 @@ The code is the same for every community. Everything that makes a site about one
 - [News and dates](docs/news.md): announcements and weather alerts on the home page, and a calendar people can follow in Apple Calendar, Google Calendar or Outlook.
 - [The weather on the home page](docs/banner.md): the reading from the nearest station, and a banner that follows the sky, the hour and the season.
 - [Sign-in by emailed code](docs/signin.md), with a page about their own home.
+- [Neighbor cards and Lend a hand](docs/neighbors.md), for people who want them: say hello, borrow a ladder and write to each other without giving out an address. Off until a community turns it on.
 
 **For the board and the manager**
 

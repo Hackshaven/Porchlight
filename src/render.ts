@@ -380,7 +380,7 @@ export function layout(pack: Pack, title: string, path: string, body: string, he
       ['/library', 'Documents', pack.library],
       ['/paint', 'Paint colors', pack.paint],
     ]],
-    ['Neighborhood', [['/calendar', 'Calendar', c.calendar], ['/map', 'Map', map], ...(c.pages || []).map((p): [string, string, boolean] => [`/p/${p.slug}`, p.title, true]), [portalUrl || '', portalName, portalUrl, true]]],
+    ['Neighborhood', [['/calendar', 'Calendar', c.calendar], ['/map', 'Map', map], ['/neighbors', 'Neighbors', c.neighbors], ...(c.pages || []).map((p): [string, string, boolean] => [`/p/${p.slug}`, p.title, true]), [portalUrl || '', portalName, portalUrl, true]]],
   ];
   const groups: MenuGroup[] = menu
     .map(([name, pages]) => ({ name, pages: pages.filter(([, , on]) => on).map(([href, label]) => ({ href, label, here: href === path ? ('page' as const) : undefined })) }))

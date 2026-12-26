@@ -3,6 +3,7 @@
 
 import { countItems } from './intake.ts';
 import { openFeedbackCount } from './board.ts';
+import { casesWaiting } from './neighbors.ts';
 import { mayOpenDesk, opens, type DeskUser } from './roles.ts';
 import type { MenuGroup } from './render.ts';
 import type { Database } from './db.ts';
@@ -12,13 +13,16 @@ import type { Pack } from './types.ts';
 export interface MenuFacts {
   inbox?: number;
   feedback?: number;
+  /** What neighbors reported and nobody has looked at. */
+  reported?: number;
   agents?: boolean;
 }
 
 export async function menuFacts(db: Database | undefined, pack: Pack, user: DeskUser, agents: boolean): Promise<MenuFacts> {
-  if (!db || !pack.board || !opens(user, 'board')) return { agents };
+  const reported = db && pack.community.neighbors && opens(user, 'neighbors') ? await casesWaiting(db) : 0;
+  if (!db || !pack.board || !opens(user, 'board')) return { reported, agents };
   const [inbox, feedback] = await Promise.all([opens(user, 'board', 'change') ? countItems(db, user.who) : 0, openFeedbackCount(db)]);
-  return { inbox, feedback, agents };
+  return { inbox, feedback, reported, agents };
 }
 
 /** An address, its name, whether this site has it, and what waits there as a number and a word. */
@@ -52,6 +56,7 @@ const groups = (pack: Pack, user: DeskUser, facts: MenuFacts): Array<[name: stri
   ]],
   ['Neighborhood', [
     ['/desk/map', 'Map', pack.map],
+    ['/desk/neighbors', 'Cards to check', pack.community.neighbors, facts.reported, 'reported'],
     ['/desk/board/climate', 'Climate', pack.board && pack.weather],
   ]],
   ['Settings', [

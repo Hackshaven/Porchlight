@@ -43,6 +43,7 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
   "assistant": { "name": "Acorn", "intro": "Ask about our rules and documents." },
   "signIn": { "intro": "Owners and residents can sign in to follow their requests." },
   "calendar": { "intro": "Owners are welcome at every board meeting." },
+  "neighbors": {},
   "porch": {
     "tagline": "A made-up neighborhood for trying Porchlight",
     "quickLinks": [{ "label": "When can bins go out?", "href": "/faq?q=bins" }]
@@ -57,6 +58,8 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 `signIn` is optional. It turns on resident sign-in by emailed code and the "Your home" page (`/me`), and adds a **Your home** link to the header. `{}` is enough; `intro` replaces the first paragraph of the sign-in page (400 characters at most). It needs the records database and an email binding; see [signin.md](signin.md).
 
 `calendar` is optional. It turns on the residents' calendar (`/calendar`), its menu item and home page tile, and the address calendar apps can follow. `{}` is enough; `intro` replaces the line under the page's heading (400 characters at most, links allowed). Staff choose the dates on the desk; see [news.md](news.md).
+
+`neighbors` is optional. It turns on neighbor cards, Lend a hand and messages between neighbors (`/neighbors`), for people signed in and linked to a home, so it needs `signIn`. `{}` is enough; `intro` replaces the line under the page's heading (200 characters at most), and `quilts` the colors of the barn quilts that stand in for photos. Decide who looks at reports first: [neighbors.md](neighbors.md#before-you-turn-it-on).
 
 `lawPack` is optional. It names a folder under `packs/law/`, which supplies legal clocks such as records-request deadlines, what owners have to get each year ([records.md](records.md#law-packs)), and what an association can't refuse ([reviews.md](reviews.md)). Leave it out if there isn't one for your state: [setup.md](setup.md#9-if-your-state-isnt-there-yet) says what works without it.
 

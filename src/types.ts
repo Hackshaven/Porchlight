@@ -34,6 +34,17 @@ export interface QuickLink {
   href: string;
 }
 
+/** One set of colors for the barn quilts on neighbor cards, each a #rrggbb color. */
+export interface QuiltColors {
+  /** What people pick, such as "Red". */
+  name: string;
+  main: string;
+  center: string;
+  accent: string;
+  /** Behind the pattern. */
+  ground: string;
+}
+
 export interface Community {
   id: string;
   name: string;
@@ -85,6 +96,16 @@ export interface Community {
   calendar?: {
     /** A sentence or two at the top of the page, such as how to join a board meeting. May hold [links](https://example.org). */
     intro?: string;
+  };
+  /**
+   * Neighbor cards, Lend a hand and messages between neighbors, for people signed in and linked to a home.
+   * Leave it out and none of it is there. Needs signIn (docs/neighbors.md).
+   */
+  neighbors?: {
+    /** The line under the page's heading. */
+    intro?: string;
+    /** Four sets of colors for the barn quilts that stand in for photos. Leave it out for the ones that come with the app. */
+    quilts?: QuiltColors[];
   };
   porch?: {
     /** Small line above the home page heading, e.g. "A lakeside neighborhood". Defaults to place. */

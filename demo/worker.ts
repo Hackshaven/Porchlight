@@ -33,7 +33,7 @@ export class Sandbox extends DemoSandbox {
 
 /** The same for every visitor. */
 const SHARED = /^\/library(\/.*)?$/;
-const RECORDS = /^\/(faq(\.md|\/.*)?|request|r\/.*|forms(\/.*)?|desk(\/.*)?|map(\/.*)?|me(\/.*)?|signin(\/.*)?|signout|demo\/(inbox|signin))$/;
+const RECORDS = /^\/(faq(\.md|\/.*)?|request|r\/.*|forms(\/.*)?|desk(\/.*)?|map(\/.*)?|neighbors(\/(?!quilts\.svg$).*)?|me(\/.*)?|signin(\/.*)?|signout|demo\/(inbox|signin))$/;
 
 export async function demo(request: Request, env: WorkerEnv, now = new Date()): Promise<Response> {
   const url = new URL(request.url);

@@ -105,7 +105,7 @@ function oneLine(text: string, max: number): string {
 type Block = string | { link: string; label: string } | { quote: string };
 
 /** Builds the plain-text and HTML versions of one email from the same blocks. */
-function compose({ site, origin }: Notices, subject: string, blocks: Block[]): { subject: string; text: string; html: string } {
+export function compose({ site, origin }: Pick<Notices, 'site' | 'origin'>, subject: string, blocks: Block[]): { subject: string; text: string; html: string } {
   const text = blocks
     .map((b) => (typeof b === 'string' ? b : 'link' in b ? `${b.label}:\n${b.link}` : messageText(b.quote, origin).split('\n').map((l) => `> ${l}`).join('\n')))
     .join('\n\n');

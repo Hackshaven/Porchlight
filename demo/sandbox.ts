@@ -298,6 +298,8 @@ export class DemoSandbox {
     if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return SIDES.deskAnswers;
     if (path === '/calendar') return SIDES.calendar;
     if (path === '/desk/news' || path.startsWith('/desk/news/')) return SIDES.deskNews;
+    if (path === '/neighbors' || path.startsWith('/neighbors/')) return SIDES.neighbors;
+    if (path === '/desk/neighbors' || path.startsWith('/desk/neighbors/')) return SIDES.deskNeighbors;
     if (path === '/signin') return SIDES.signin;
     if (path === '/me' || path.startsWith('/me/')) return SIDES.me;
     if (path === '/signin/code' && readCookie(request, SIGNIN_COOKIE)) {
