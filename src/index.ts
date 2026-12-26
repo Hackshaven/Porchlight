@@ -66,6 +66,7 @@ import { deskNeighborRoutes, isNeighborsPath, neighborRoutes, type NeighborHttp 
 import { neighborMail, type NeighborMail } from './neighbor-mail.ts';
 import { unreadFor } from './neighbors.ts';
 import { homeBox } from './pages-neighbors.ts';
+import { neighborsFor, trialPack } from './neighbor-trial.ts';
 import { QUILT_PATH, quiltPicture } from './quilts.ts';
 import {
   CODE_MINUTES,
@@ -681,7 +682,8 @@ async function accountRoutes(request: Request, url: URL, path: string, db: Datab
     const homes = await homesFor(db, person.id);
     // Someone on the board or the manager may start here. The desk still checks its own sign-in.
     const staff = Boolean(listedUser(accessSettings(env, pack), person.email) || (await accountFor(db, person.email)));
-    const neighbors = pack.community.neighbors && homes.length ? homeBox(await unreadFor(db, person.id)) : '';
+    const cards = homes.length ? await neighborsFor(pack, accessSettings(env, pack), db, person.email) : null;
+    const neighbors = cards ? homeBox(cards, await unreadFor(db, person.id)) : '';
     return privateHtml(homePage(pack, person, homes, await requestsFor(db, person.id), notice, waitingForms(await waitingFor(db, pack, person.id, homes, now)), staff, await sessionCount(db, person.id, now), neighbors));
   }
 
@@ -993,7 +995,8 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
   }
   if (pack.forms && (path === '/desk/forms' || path.startsWith('/desk/forms/'))) return deskFormRoutes(request, url, path, env.DB, pack, user, formHttp(pack, env));
   if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return deskAnswerRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), { ai: env.AI, model: env.AI_MODEL, log });
-  if (pack.community.neighbors && path === '/desk/neighbors') return deskNeighborRoutes(request, url, path, env.DB, pack, user, neighborHttp(pack), { mail: mailToNeighbors(env, env.DB, pack, url.origin), later });
+  const cards = path === '/desk/neighbors' && (pack.community.neighbors ? pack : trialPack(pack));
+  if (cards) return deskNeighborRoutes(request, url, path, env.DB, cards, user, neighborHttp(cards), { mail: mailToNeighbors(env, env.DB, cards, url.origin), later });
   if (path === '/desk/news' || path.startsWith('/desk/news/')) return deskNewsRoutes(request, url, path, env.DB, pack, user, newsHttp(pack, env), () => outsideNow(env, pack, new Date()));
   if (pack.reviews && isReviewPath(path)) return reviewRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), { ai: env.AI, model: env.AI_MODEL, notices, later, log });
   if (isAccountsPath(path)) return staffAccountRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), accessSettings(env, pack), signInList(env, log));
@@ -1231,11 +1234,16 @@ async function respond(request: Request, env: Env, pack: Pack, waitUntil?: (work
     return accountRoutes(request, url, path, env.DB!, env, pack, notices, later);
   }
 
-  // Neighbor cards, Lend a hand and messages, for people linked to a home.
-  if (pack.community.neighbors && isNeighborsPath(path)) {
-    if (path === QUILT_PATH && !isPost) return svg(quiltPicture(pack));
-    if (!signinOn) return privateHtml(signinOff(pack), 503);
-    return neighborRoutes(request, url, path, env.DB!, pack, neighborHttp(pack), { mail: mailToNeighbors(env, env.DB!, pack, url.origin), later, allowed: () => underFormLimit(env, request, 'neighbors') });
+  // Neighbor cards, Lend a hand and messages, for people linked to a home. While a site tries them out, anyone
+  // else is told there is no such page.
+  if (isNeighborsPath(path)) {
+    const tester = pack.community.neighborsTrial && signinOn ? await currentPerson(env.DB!, request) : null;
+    const cards = pack.community.neighbors ? pack : tester && (await neighborsFor(pack, accessSettings(env, pack), env.DB!, tester.email));
+    if (cards) {
+      if (path === QUILT_PATH && !isPost) return svg(quiltPicture(cards));
+      if (!signinOn) return privateHtml(signinOff(cards), 503);
+      return neighborRoutes(request, url, path, env.DB!, cards, neighborHttp(cards), { mail: mailToNeighbors(env, env.DB!, cards, url.origin), later, allowed: () => underFormLimit(env, request, 'neighbors') });
+    }
   }
 
   // Requests from owners and residents.

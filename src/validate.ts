@@ -103,16 +103,20 @@ export function validatePack(pack: Pack): string[] {
     }
   }
 
-  if (c.neighbors !== undefined) {
-    if (typeof c.neighbors !== 'object' || c.neighbors === null) errors.push('community.neighbors must be an object, such as {}');
-    else {
-      if (!c.signIn) errors.push('community.neighbors is for people linked to a home, so community.json needs signIn');
-      const { intro, quilts } = c.neighbors;
-      if (intro !== undefined && (!str(intro) || intro.length > 200)) errors.push('community.neighbors.intro must be 200 characters or fewer');
-      if (quilts !== undefined) {
-        if (!Array.isArray(quilts) || quilts.length !== QUILT_SETS) errors.push(`community.neighbors.quilts must have ${QUILT_SETS} sets of colors`);
-        else for (const q of quilts) if (!str(q?.name) || q.name.length > 20 || ![q.main, q.center, q.accent, q.ground].every((v) => HEX.test(String(v)))) errors.push('community.neighbors.quilts entries need a name of 20 characters or fewer, and main, center, accent and ground as #rrggbb colors');
-      }
+  if (c.neighbors !== undefined && c.neighborsTrial !== undefined) errors.push('community.json can have neighbors or neighborsTrial, not both');
+  for (const key of ['neighbors', 'neighborsTrial'] as const) {
+    const n = c[key];
+    if (n === undefined) continue;
+    if (typeof n !== 'object' || n === null) {
+      errors.push(`community.${key} must be an object, such as {}`);
+      continue;
+    }
+    if (!c.signIn) errors.push(`community.${key} is for people linked to a home, so community.json needs signIn`);
+    const { intro, quilts } = n;
+    if (intro !== undefined && (!str(intro) || intro.length > 200)) errors.push(`community.${key}.intro must be 200 characters or fewer`);
+    if (quilts !== undefined) {
+      if (!Array.isArray(quilts) || quilts.length !== QUILT_SETS) errors.push(`community.${key}.quilts must have ${QUILT_SETS} sets of colors`);
+      else for (const q of quilts) if (!str(q?.name) || q.name.length > 20 || ![q.main, q.center, q.accent, q.ground].every((v) => HEX.test(String(v)))) errors.push(`community.${key}.quilts entries need a name of 20 characters or fewer, and main, center, accent and ground as #rrggbb colors`);
     }
   }
 

@@ -85,6 +85,7 @@ export function neighborDesk(pack: Pack, v: DeskView): string {
   const stopped = v.stopped.map((s) => `<li><span class="w"><b>${e(s.name)}</b>since ${e(v.when(s.at))}</span>${v.canAct ? `<form class="acts" method="post" action="${DESK_NEIGHBORS}"><input type="hidden" name="person" value="${e(s.person_id)}"><button class="link" type="submit" name="action" value="let-back" aria-label="Let ${e(s.name)} share and write again">Let them share and write again</button></form>` : ''}</li>`);
   return layout(pack, 'Cards to check · Staff desk', '/desk', `<main id="content"><div class="wrap">${deskHead('Cards to check')}
 <p style="max-width:780px">For whoever looks at what neighbors report. Other neighbors never see this page. What you read here is for keeping the cards friendly, not for rules, violations or dues.</p>
+${pack.community.neighborsTrial ? `<p class="callout"><strong>This is a trial.</strong> Only people whose role opens Neighbor cards can see the cards or this page. <a href="/neighbors">Back to the cards</a></p>` : ''}
 ${v.notice ? `<p role="status" class="callout">${e(v.notice)}</p>` : ''}
 <div class="checks">
 <section aria-labelledby="h-reported"><h2 id="h-reported">Reported</h2>

@@ -80,10 +80,46 @@ test('a pack turns neighbor cards on, and without it there is no trace of them',
   assert.match((await s.desk('/desk')).body, /href="\/desk\/neighbors"/);
 });
 
+test('a trial is there for whoever checks reports, and nobody else sees a trace of it', async () => {
+  const s = site({ STAFF_EMAILS: 'chris@example.org, alex@example.org' });
+  const trial: Pack = { ...off, community: { ...off.community, neighborsTrial: { intro: 'A quiet try.' } } };
+  const [chris, alex, rosa] = [await s.person('chris@example.org'), await s.person('alex@example.org'), await s.person('rosa@example.org')];
+  await s.db.prepare("INSERT INTO staff_accounts (email, role, notices, added_at, added_by) VALUES ('rosa@example.org', 'board', 0, 'x', 'x')").run();
+  const as = (who: Person | null, path: string, fields?: Fields) => s.ask(path, who?.as ?? '', fields, trial);
+  const paths = ['/neighbors', '/neighbors/card', '/neighbors/hands', '/neighbors/messages', '/neighbors/c/1', QUILT_PATH];
+
+  // A tester finds it on their own page, and it works from there.
+  assert.match((await as(chris, '/me')).body, /your neighbors can't see it yet[\s\S]*See neighbor cards/);
+  assert.equal((await as(chris, '/neighbors/card', { name: 'Chris', ...lines(), ask: 'old maps', action: 'share' })).status, 303);
+  assert.match((await as(alex, '/neighbors')).body, /A quiet try\.[\s\S]*You're trying this out[\s\S]*Chris/);
+  assert.equal((await as(alex, QUILT_PATH)).status, 200);
+  await as(alex, '/neighbors/c/1/report', { part: 'ask:old maps', why: '0' });
+  const desk = await s.ask('/desk/neighbors', '', undefined, trial, checker);
+  assert.match(desk.body, /This is a trial[\s\S]*Old maps|This is a trial[\s\S]*old maps/);
+
+  // A director, a visitor and someone signed out get what they'd get with it off, word for word.
+  for (const who of [rosa, null]) {
+    for (const path of [...paths, '/me', '/', '/help', '/faq', '/signin']) {
+      const [now, before] = [await as(who, path), await s.ask(path, who?.as ?? '', undefined, off)];
+      assert.deepEqual([now.status, now.to, now.body], [before.status, before.to, before.body], path);
+    }
+    assert.equal((await as(who, '/neighbors/card', { name: 'Rosa', ...lines(), action: 'share' })).status, 405);
+  }
+  // Nothing an administrator has on screen gives it away either, but for their own page and the list of what a role opens.
+  for (const path of ['/', '/help', '/faq']) assert.equal((await as(chris, path)).body, (await s.ask(path, chris.as, undefined, off)).body, path);
+  for (const path of ['/desk', '/desk/help', '/desk/people']) assert.equal((await s.ask(path, '', undefined, trial, checker)).body, (await s.ask(path, '', undefined, off, checker)).body, path);
+  assert.match((await s.ask('/desk/accounts/roles/new', '', undefined, trial, checker)).body, /Neighbor cards/);
+  // Someone who may not check reports any more is out at once.
+  s.env.STAFF_EMAILS = 'alex@example.org';
+  assert.equal((await as(chris, '/neighbors')).status, 404);
+});
+
 test('the pack is checked: it needs sign-in, and its quilt colors must be whole', () => {
   const problems = (neighbors: unknown, community: Partial<Pack['community']> = {}) => validatePack({ ...pack, community: { ...pack.community, ...community, neighbors: neighbors as never } }).filter((p) => p.includes('neighbors'));
   const colors = { name: 'Red', main: '#aa0000', center: '#ffffff', accent: '#00aa00', ground: '#eeeeee' };
   assert.deepEqual(problems({}), []);
+  const both = validatePack({ ...pack, community: { ...pack.community, neighbors: {}, neighborsTrial: { intro: '' } } }).filter((p) => p.includes('neighborsTrial'));
+  assert.equal(both.length, 2, 'one or the other, and the same checks for both');
   assert.deepEqual(problems({ intro: 'Hello.', quilts: Array(4).fill(colors) }), []);
   assert.equal(problems({}, { signIn: undefined }).length, 1);
   assert.equal(problems(true).length, 1);

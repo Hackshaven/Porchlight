@@ -113,7 +113,11 @@ fieldset.why{margin:16px 0 0}fieldset.why legend{margin-bottom:8px}
 `;
 
 const page = (pack: Pack, head: PageHead, inner: string) =>
-  layout(pack, head.title, NEIGHBORS, `<main id="content"><div class="wrap">${inner}</div></main>`, head, NEIGHBORS_STYLE);
+  layout(pack, head.title, NEIGHBORS, `<main id="content"><div class="wrap">${tryingOut(pack)}${inner}</div></main>`, head, NEIGHBORS_STYLE);
+
+/** On a tester's pages, who else can see them. No menu has the page where reports are read, so this links it. */
+const tryingOut = (pack: Pack) =>
+  pack.community.neighborsTrial ? `<p class="callout"><strong>You're trying this out.</strong> Only people whose role opens Neighbor cards can see it. <a href="/desk/neighbors">See what was reported</a></p>` : '';
 
 const UP: Array<[string, string]> = [[NEIGHBORS, 'Neighbors']];
 const UP_HANDS: Array<[string, string]> = [...UP, [`${NEIGHBORS}/hands`, 'Lend a hand']];
@@ -508,6 +512,6 @@ export function noHomePage(pack: Pack, hasCard: boolean): string {
 }
 
 /** The box on "Your home". */
-export const homeBox = (unread: number): string =>
-  `<section class="card" aria-labelledby="h-neighbors"><h2 id="h-neighbors" style="font-size:24px">Neighbors</h2><p>${unread ? `You have ${unread} new ${unread === 1 ? 'message' : 'messages'} from neighbors.` : 'Say hello to the people next door, or ask for a hand. All of it is optional.'}</p><p style="margin:0"><a href="${NEIGHBORS}${unread ? '/messages' : ''}">${unread ? 'Read your messages' : 'See neighbor cards'}</a></p></section>`;
+export const homeBox = (pack: Pack, unread: number): string =>
+  `<section class="card" aria-labelledby="h-neighbors"><h2 id="h-neighbors" style="font-size:24px">Neighbors</h2><p>${unread ? `You have ${unread} new ${unread === 1 ? 'message' : 'messages'} from neighbors.` : 'Say hello to the people next door, or ask for a hand. All of it is optional.'}${pack.community.neighborsTrial ? " You're trying this out, and your neighbors can't see it yet." : ''}</p><p style="margin:0"><a href="${NEIGHBORS}${unread ? '/messages' : ''}">${unread ? 'Read your messages' : 'See neighbor cards'}</a></p></section>`;
 
