@@ -183,10 +183,10 @@ export async function listReads(db: Database, pack: Pack, now: Date, f: ReadsFil
   const wanted = Math.max(1, f.page || 1);
   // One statement counts the lines and picks the page, so the two agree even when an agent comes by meanwhile.
   // Past the last page, it picks the last one. D1 may take a number as a fraction, and this has to divide whole ones.
-  const from = wanted > 1 ? ' OFFSET (SELECT MIN(?, MAX(0, COUNT(*) - 1) / CAST(? AS INTEGER)) * ? FROM found)' : '';
+  const from = wanted > 1 ? ' OFFSET (SELECT MIN(?, MAX(0, total - 1) / CAST(? AS INTEGER)) * ? FROM counted)' : '';
   const { results } = await db
-    .prepare(`WITH found AS NOT MATERIALIZED (SELECT * FROM agent_reads${where})
-      SELECT day, who, client, tool, about, times, last_at, (SELECT COUNT(*) FROM found) AS total FROM found
+    .prepare(`WITH found AS NOT MATERIALIZED (SELECT * FROM agent_reads${where}), counted AS MATERIALIZED (SELECT COUNT(*) AS total FROM found)
+      SELECT day, who, client, tool, about, times, last_at, (SELECT total FROM counted) AS total FROM found
       ORDER BY day DESC, last_at DESC, who, client, tool, about LIMIT ?${from}`)
     .bind(...tests.flatMap(([, ...values]) => values), size, ...(from ? [wanted - 1, size, size] : []))
     .all<AgentRead & { total: number }>();
