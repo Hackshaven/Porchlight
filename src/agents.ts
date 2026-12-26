@@ -92,7 +92,9 @@ export interface AgentRead {
 /** What stands in for a tool's name when an app opens its connection. It hasn't read anything yet. */
 export const CONNECTED = 'connect';
 export const READS_KEPT_DAYS = 90;
-export const READS_SHOWN = 200;
+
+/** What the list calls a tool. One that has since been taken out keeps its name. */
+export const toolTitle = (name: string): string => (name === CONNECTED ? 'Connected' : AGENT_TOOLS.find((t) => t.name === name)?.title || name);
 
 /** Which record a tool was asked for. Words someone searched for aren't kept. */
 function aboutOf(tool: string, params: unknown): string {
@@ -134,10 +136,72 @@ export async function lastVisits(db: Database, day: string, who?: string): Promi
   return new Map(results.map((r) => [r.who, { client: r.client, last_at: r.last_at }]));
 }
 
-/** What agents read, latest first. Old lines go here too, for when no agent has come by since. */
-export async function listReads(db: Database, pack: Pack, now: Date, limit = READS_SHOWN + 1): Promise<AgentRead[]> {
-  await dropOld(db, today(timeZoneOf(pack), now)).run();
-  return (await db.prepare('SELECT day, who, client, tool, about, times, last_at FROM agent_reads ORDER BY day DESC, last_at DESC LIMIT ?').bind(limit).all<AgentRead>()).results;
+/** Which lines of the list someone asked for. An empty one asks for all of it. */
+export interface ReadsFilter {
+  /** Words that each have to be in a line: the record, what was asked, whose agent or the app. */
+  q?: string;
+  who?: string;
+  /** What the app calls itself. Empty is an app that gave no name, and left out is any app. */
+  app?: string;
+  tool?: string;
+  /** How many days back, today included. */
+  days?: number;
+  page?: number;
+}
+
+export interface ReadsFound {
+  reads: AgentRead[];
+  /** How many lines match, on every page of the list. */
+  total: number;
+  page: number;
+  pages: number;
+}
+
+export const READS_A_PAGE = 50;
+
+/** What agents read, latest first, a page at a time. Old lines go here too, for when no agent has come by since. */
+export async function listReads(db: Database, pack: Pack, now: Date, f: ReadsFilter = {}, size = READS_A_PAGE): Promise<ReadsFound> {
+  const day = today(timeZoneOf(pack), now);
+  await dropOld(db, day).run();
+  const tests: Array<[sql: string, ...values: unknown[]]> = [];
+  if (f.who) tests.push(['who = ?', f.who]);
+  if (f.app !== undefined) tests.push(['client = ?', f.app]);
+  if (f.tool) tests.push(['tool = ?', f.tool]);
+  if (f.days) tests.push(['day >= ?', dueDate(day, 1 - f.days, 'calendar')]);
+  // Punctuation is only how the page writes a line, as in "Read a project: G-1".
+  const words = (f.q || '').toLowerCase().split(/[\s:,]+/).filter(Boolean);
+  if (words.length) {
+    const known = [CONNECTED, ...AGENT_TOOLS.map((t) => t.name)];
+    const asked = words.map((word) => ({ word, tools: known.filter((name) => toolTitle(name).toLowerCase().includes(word)) }));
+    // No word is missing from the line. They go as one value, since D1 takes only so many. A tool that
+    // has been taken out shows its own name, so that counts as part of the line too.
+    tests.push([`NOT EXISTS (SELECT 1 FROM json_each(?) AS asked
+      WHERE instr(lower(about || ' ' || who || ' ' || client || iif(tool IN (SELECT value FROM json_each(?)), '', ' ' || tool)), json_extract(asked.value, '$.word')) = 0
+        AND NOT EXISTS (SELECT 1 FROM json_each(asked.value, '$.tools') AS titled WHERE titled.value = tool))`, JSON.stringify(asked), JSON.stringify(known)]);
+  }
+  const where = tests.length ? ` WHERE ${tests.map(([sql]) => sql).join(' AND ')}` : '';
+  const wanted = Math.max(1, f.page || 1);
+  // One statement counts the lines and picks the page, so the two agree even when an agent comes by meanwhile.
+  // Past the last page, it picks the last one. D1 may take a number as a fraction, and this has to divide whole ones.
+  const from = wanted > 1 ? ' OFFSET (SELECT MIN(?, MAX(0, total - 1) / CAST(? AS INTEGER)) * ? FROM counted)' : '';
+  const { results } = await db
+    .prepare(`WITH found AS NOT MATERIALIZED (SELECT * FROM agent_reads${where}), counted AS MATERIALIZED (SELECT COUNT(*) AS total FROM found)
+      SELECT day, who, client, tool, about, times, last_at, (SELECT total FROM counted) AS total FROM found
+      ORDER BY day DESC, last_at DESC, who, client, tool, about LIMIT ?${from}`)
+    .bind(...tests.flatMap(([, ...values]) => values), size, ...(from ? [wanted - 1, size, size] : []))
+    .all<AgentRead & { total: number }>();
+  const total = results[0]?.total || 0;
+  const pages = Math.max(1, Math.ceil(total / size));
+  return { reads: results, total, page: Math.min(wanted, pages), pages };
+}
+
+/** Everyone, every app and every tool in the list, for its menus. */
+export async function readsChoices(db: Database): Promise<{ people: string[]; apps: string[]; tools: string[] }> {
+  const found = await db
+    .prepare('SELECT json_group_array(DISTINCT who) AS people, json_group_array(DISTINCT client) AS apps, json_group_array(DISTINCT tool) AS tools FROM agent_reads')
+    .first<Record<'people' | 'apps' | 'tools', string>>();
+  const each = (menu: 'people' | 'apps' | 'tools') => (JSON.parse(found?.[menu] || '[]') as string[]).sort((a, b) => a.localeCompare(b));
+  return { people: each('people'), apps: each('apps'), tools: each('tools') };
 }
 
 export interface AgentHttp {
