@@ -1,4 +1,4 @@
-import { BANNER_MOVES, CLIMATE_SECTIONS, DISCLOSURE_FROM, FIELD_TYPES, LIBRARY_KINDS, SKY_WORDS, SPOTS, TEXT_FROM, type BannerWeather, type BoardPack, type DisclosureItem, type DisclosureWay, type FieldType, type FormDef, type FormField, type HoldReason, type LibraryManifest, type OnlyWhen, type Pack, type RecordsRequestRules, type WeatherPack, type Who } from './types.ts';
+import { BANNER_MOVES, CLIMATE_SECTIONS, DISCLOSURE_FROM, FIELD_TYPES, LIBRARY_KINDS, SKY_WORDS, SPOTS, TEXT_FROM, type BannerWeather, type BoardPack, type DisclosureItem, type DisclosureWay, type FieldType, type FormDef, type FormField, type HoldReason, type LibraryManifest, type OnlyWhen, type Pack, type PropertyPack, type RecordsRequestRules, type WeatherPack, type Who } from './types.ts';
 import { ABOUT_KEYS, FORM_MAX, perHome } from './forms.ts';
 import { readAnswerFile } from './answers.ts';
 import { artReferences, pagePictures } from './art.ts';
@@ -251,6 +251,10 @@ export function validatePack(pack: Pack): string[] {
     if (!pack.board) errors.push('weather.json shows in the board room, so the pack needs a board.json too');
   }
   if (pack.safety !== undefined) errors.push(...safetyProblems(pack));
+  if (pack.property) {
+    errors.push(...propertyProblems(pack.property, pack.map && pack.map.manifest.areas.flatMap((a) => a.addresses.map((h) => h.name))));
+    if (pack.property.sales && !pack.board?.reports) errors.push('property.sales shows with the money pages, so board.json needs reports too');
+  }
   if (pack.forms !== undefined) errors.push(...formProblems(pack));
 
   if (pack.reviews !== undefined) errors.push(...reviewProblems(pack));
@@ -535,6 +539,55 @@ export function safetyProblems(pack: Pack): string[] {
     words(`safety.ready: "${r.title}": link`, r.link, 60);
     if (!str(r.href) || !linkOk(r.href)) errors.push(`safety.ready: "${r.title}" needs an href: an address on this site such as /library, or https`);
   }
+  return errors;
+}
+
+const ACCOUNT = /^[A-Za-z0-9][A-Za-z0-9-]{0,29}$/;
+const COLUMN = /^[A-Za-z_][A-Za-z0-9_.]{0,63}$/;
+/** Columns about people. The app never asks the county who owns or sold a home. */
+const ABOUT_PEOPLE = /name|owner|grant|buyer|seller|taxpayer|mail|phone/i;
+
+/** Checks property.json. `homes` are the addresses on the map, when the pack has one. */
+export function propertyProblems(property: PropertyPack, homes?: string[]): string[] {
+  if (!isGroup(property)) return ['property.json must be a group of settings'];
+  const errors: string[] = [];
+  if (!str(property.county) || property.county.length > 60) errors.push('property.county must say who keeps the record, in 60 characters or fewer');
+  const pages = property.pages;
+  if (pages !== undefined && (!Array.isArray(pages) || !pages.length || pages.length > 3)) errors.push('property.pages must be a list of 1 to 3 pages');
+  for (const p of Array.isArray(pages) ? pages : []) {
+    if (!str(p?.name) || p.name.length > 40) errors.push('property.pages: each page needs a name of 40 characters or fewer');
+    if (!/^https:\/\/[^\s"<>]+$/.test(String(p?.url)) || String(p?.url).split('{account}').length !== 2) errors.push(`property.pages: "${p?.name}" needs an https url with {account} in it once`);
+  }
+  const accounts = Object.entries(isGroup(property.accounts) ? property.accounts : {});
+  if (!accounts.length) errors.push('property.accounts must list the county\'s account number for each home, by its address');
+  const seen = new Map<string, string>();
+  for (const [home, account] of accounts) {
+    if (typeof account !== 'string' || !ACCOUNT.test(account)) errors.push(`property.accounts: "${home}" needs an account number of letters, digits and dashes, in quotes`);
+    else if (seen.has(account)) errors.push(`property.accounts: "${home}" and "${seen.get(account)}" have the same account number`);
+    seen.set(account, home);
+    if (homes && !homes.includes(home)) errors.push(`property.accounts: "${home}" isn't an address on the map`);
+  }
+  const sales = property.sales;
+  if (sales === undefined) return errors;
+  if (!isGroup(sales)) return [...errors, 'property.sales must be a group of settings'];
+  if (!/^https:\/\/[^\s"<>?#]+\/\d+$/.test(String(sales.source))) errors.push('property.sales.source must be the https address of one ArcGIS layer or table, ending in its number');
+  const fields: Partial<Record<string, unknown>> = isGroup(sales.fields) ? sales.fields : {};
+  for (const [key, column] of Object.entries(fields)) {
+    if (!['account', 'day', 'price', 'paper', 'deed'].includes(key)) errors.push(`property.sales.fields: "${key}" isn't used. Take it out`);
+    if (!COLUMN.test(String(column))) errors.push(`property.sales.fields.${key} must be the name of a column`);
+    else if (ABOUT_PEOPLE.test(String(column))) errors.push(`property.sales.fields.${key}: "${column}" looks like a column about people. This never reads who owns, buys or sells a home`);
+  }
+  for (const key of ['account', 'day', 'price', 'paper']) if (fields[key] === undefined) errors.push(`property.sales.fields needs ${key}`);
+  if (!isDay(String(sales.from))) errors.push('property.sales.from must be a day, such as "2025-01-01"');
+  if (sales.deeds !== undefined && (!isGroup(sales.deeds) || !Object.values(sales.deeds).every((d) => str(d) && d.length <= 60))) errors.push('property.sales.deeds must give each code a meaning of 60 characters or fewer');
+  const fee = sales.fee;
+  if (fee === undefined) return errors;
+  if (!isGroup(fee)) return [...errors, 'property.sales.fee must be a group of settings'];
+  if (!str(fee.name) || fee.name.length > 60) errors.push('property.sales.fee needs a name of 60 characters or fewer');
+  if (!(typeof fee.percent === 'number' && fee.percent > 0 && fee.percent <= 10)) errors.push('property.sales.fee.percent must be a share of the price, such as 0.5');
+  if (!Array.isArray(fee.lines) || !fee.lines.length || !fee.lines.every(str)) errors.push('property.sales.fee.lines must list the numbers of the budget lines the fee lands on');
+  if (fee.fund !== undefined && !str(fee.fund)) errors.push('property.sales.fee.fund must be the number of a bank account in the report');
+  if (fee.source !== undefined && (!str(fee.source) || fee.source.length > 120)) errors.push('property.sales.fee.source must be 120 characters or fewer');
   return errors;
 }
 

@@ -69,7 +69,7 @@ test('a financial report is read by plain rules, and its own totals agree', () =
   const snow = data.budget.find((b) => b.code === '6200')!;
   assert.deepEqual([snow.name, snow.group, snow.part, snow.month[0], snow.year[0], snow.annual], ['Snow Removal', 'Grounds', 'expense', 54000, 194000, 390000]);
   assert.equal(data.budget.find((b) => b.code === '4000')!.part, 'income');
-  assert.equal(data.budget.length, 12, 'the net at the end is not an account');
+  assert.equal(data.budget.length, 13, 'the net at the end is not an account');
   assert.equal(reserveCash(data), 6_430_000 + 520_000 + 4_000_000);
   assert.ok(operatingCash(data) > 0);
 });

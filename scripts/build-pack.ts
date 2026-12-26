@@ -115,6 +115,7 @@ const pack: Pack = {
   board,
   weather: readJson('weather.json'),
   safety: readJson('safety.json'),
+  property: readJson('property.json'),
   forms,
   reviews: readJson('reviews.json'),
   faq: readText(packDir, 'faq.md'),

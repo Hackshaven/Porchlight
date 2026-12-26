@@ -12,8 +12,10 @@ import { yearOf } from './financial-checks.ts';
 import { lateReports, listReports, type FinancialReport } from './reports.ts';
 import { addMoney, archiveMoney, getMoney, listMoney, moneyValues, readMoney, readPercent, updateMoney, type Fund, type MoneyKind, type MoneyRows, type MoneyValues, type Work } from './money-records.ts';
 import { amountNeeded, assumptionsOf, fundBalance, leftOutOf, looseReserves, project, type Assumptions } from './reserves.ts';
-import { accountHref, accountPage, ACCOUNTS, accountsPage, accountViews, budgetPage, INSURANCE, MONEY, newMoneyPage, RESERVES, type EditOptions } from './pages-money.ts';
+import { accountHref, accountPage, ACCOUNTS, accountsPage, accountViews, budgetPage, INSURANCE, MONEY, newMoneyPage, RESERVES, SALES, type EditOptions } from './pages-money.ts';
 import { fundCsv, fundHref, fundPage, reservesPage, TRIES, workHref, workPage, type FundView, type Trial } from './pages-reserves.ts';
+import { checkSale, listSales, salesRead, uncheckSale } from './property.ts';
+import { salePage, salesPage } from './pages-sales.ts';
 import { coverHref, coverPage, insurancePage, policiesIn, policyBegan } from './pages-insurance.ts';
 
 const CSV = 'text/csv; charset=utf-8';
@@ -119,6 +121,24 @@ export async function moneyRoutes(form: FormData | null, url: URL, path: string,
     const began = policyBegan(contractViews(await listContracts(db), ctx.today));
     const show = async (fresh: typeof cover, options: EditOptions) => coverPage(pack, ctx, fresh, began, await history('cover', fresh.id), options);
     return form ? change('cover', cover, coverHref(cover.id), show) : http.page(await show(cover, seen));
+  }
+
+  // Sales the county recorded.
+  if (path === SALES || path.startsWith(`${SALES}/`)) {
+    if (!pack.property?.sales) return http.notFound();
+    const sales = await listSales(db, pack);
+    if (path === SALES) return form ? nothingToSend() : http.page(salesPage(pack, ctx, sales, await salesRead(db), reports.financials, url.searchParams.has('saved')));
+    const sale = sales.find((s) => String(s.id) === path.slice(SALES.length + 1));
+    if (!sale) return http.notFound();
+    if (!form) return http.page(salePage(pack, ctx, sale));
+    const step = String(field('form-action') || '');
+    if (step !== 'check' && step !== 'undo') return http.refused(400, 'That form could not be read.');
+    const typed = step === 'check' ? { noFee: field('no-fee') === 'yes', note: String(field('note') || '') } : undefined;
+    const seen = Number(field('form-seen'));
+    if (typed ? await checkSale(db, sale.id, seen, typed, ctx.today, ctx.staff) : await uncheckSale(db, sale.id, seen)) return http.redirect(`${SALES}?saved=1`);
+    // Someone else changed it, or the county did.
+    const fresh = (await listSales(db, pack)).find((s) => s.id === sale.id);
+    return fresh ? http.page(salePage(pack, ctx, fresh, [STALE_EDIT], typed), 409) : http.notFound();
   }
 
   // Reserves.

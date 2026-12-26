@@ -72,6 +72,10 @@ The policy decides what is paid. This page is a summary to find the right page o
 
 A CD with its date written down gets a card on the desk's front page 45 days before it comes due, so the board decides what happens to it and not the bank. The front page never reads a report's figures, so a date that is only in an account's name doesn't.
 
+## Sales
+
+With `sales` in the pack's `property.json`, `/desk/board/money/sales` lists the homes the county recorded a deed for, and sets the fee on each sale beside the manager's report. [property.md](property.md#recorded-sales) has the details.
+
 ## Records
 
 What the board writes down lives in the records database (`migrations/0021_money.sql`), never in the pack or in git: `money_funds`, `money_work`, `money_cover` and `money_accounts`. Each has the same history, archive and stop when two people save at once as projects have, with its changes in `board_changes`. Amounts are in cents and percents in hundredths, and an empty column means unknown.

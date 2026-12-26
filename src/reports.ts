@@ -12,6 +12,7 @@ import { listWords, monthLabel, type Finding } from './findings.ts';
 import { dayOf, dueDate } from './clocks.ts';
 import { timeZoneOf } from './requests.ts';
 import { stamp } from './signin.ts';
+import { saleFindings, type Sale } from './property.ts';
 
 interface ReportBase {
   id: number;
@@ -96,7 +97,7 @@ export function lateReports(pack: Pack, reports: Reports, day: string): Array<{ 
 }
 
 /** What the reports raise together, questions first: missing months, then the figures, then the manager's report. */
-export function reportFindings(pack: Pack, reports: Reports, day: string): { late: Finding[]; money: Finding[]; management: Finding[] } {
+export function reportFindings(pack: Pack, reports: Reports, day: string, sales: Sale[] = []): { late: Finding[]; money: Finding[]; management: Finding[] } {
   const financials = reports.financials.map((r) => r.data);
   return {
     late: lateReports(pack, reports, day)
@@ -112,7 +113,7 @@ export function reportFindings(pack: Pack, reports: Reports, day: string): { lat
           question: `Please send the board the ${word} for ${months}.`,
         };
       }),
-    money: checkFinancials(financials, { day, insuredLimit: pack.board?.reports?.insuredLimit ? pack.board.reports.insuredLimit * 100 : undefined }),
+    money: [...saleFindings(pack, sales, reports.financials), ...checkFinancials(financials, { day, insuredLimit: pack.board?.reports?.insuredLimit ? pack.board.reports.insuredLimit * 100 : undefined })],
     management: checkManagement(reports.management.map((r) => r.data), { day, financials }),
   };
 }

@@ -1,0 +1,29 @@
+{
+  "county": "Example County",
+  "pages": [
+    { "name": "Value", "url": "https://assessor.example.org/value?account={account}" },
+    { "name": "Past sales", "url": "https://assessor.example.org/deeds?account={account}" }
+  ],
+  "accounts": {
+    "1 Orchard Lane": "X0000101",
+    "2 Orchard Lane": "X0000102",
+    "3 Orchard Lane": "X0000103",
+    "4 Orchard Lane": "X0000104",
+    "5 Orchard Lane": "X0000105",
+    "6 Orchard Lane": "X0000106",
+    "7 Orchard Lane": "X0000107",
+    "8 Orchard Lane": "X0000108",
+    "10 Maple Court": "X0000210",
+    "12 Maple Court": "X0000212",
+    "14 Maple Court": "X0000214",
+    "16 Maple Court": "X0000216",
+    "18 Maple Court": "X0000218"
+  },
+  "sales": {
+    "source": "https://maps.example.org/arcgis/rest/services/Deeds/MapServer/1",
+    "fields": { "account": "ACCOUNT_NO", "day": "SALE_DATE", "price": "SALE_PRICE", "paper": "DEED_NO", "deed": "DEED_TYPE" },
+    "from": "2025-01-01",
+    "deeds": { "WD": "Warranty deed", "QC": "Quitclaim deed" },
+    "fee": { "name": "Garden fee", "percent": 0.25, "lines": ["4300"], "fund": "1050" }
+  }
+}

@@ -20,6 +20,7 @@
     "db:local": "wrangler d1 migrations apply DB --local",
     "library": "node scripts/build-library.ts",
     "weather": "node scripts/weather.ts",
+    "sales": "node scripts/sales.ts",
     "flood-map": "node scripts/flood-map.ts",
     "backup": "node scripts/backup.ts",
     "helper": "node scripts/helper.ts",
