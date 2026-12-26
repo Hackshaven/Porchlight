@@ -78,6 +78,10 @@ export function siteTour(pack: Pack, facts: SiteFacts = {}): Stop[] {
       id: 'request', at: '/request', title: 'Tell us what you need', ...tag('form class="stack" method="post" action="/request"'),
       text: `Use this page for a repair, a question or a problem. It goes to ${both(pack)}. You get a private link to see what happens next. You don’t need an account.`,
     },
+    pack.map?.manifest.audience === 'everyone' && {
+      id: 'map', at: '/map', title: 'Look around in 3D', ring: [/<div id="finder"[^>]*>/], hash: 'finder',
+      text: 'This map is the whole neighborhood. Drag to move, and pinch or scroll to zoom. Pick a home from the list, or tap anything to see what it is.',
+    },
     c.calendar && {
       id: 'dates', at: '/calendar', title: 'Know what’s coming up', ...section('h-follow'),
       text: 'Board meetings and other dates are on this page. You can add them all to the calendar on your phone, and they stay up to date.',
