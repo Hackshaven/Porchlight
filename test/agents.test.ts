@@ -916,8 +916,8 @@ test('staff see what agents read, without the words they searched for', async ()
 /** The lines of the list on a page, as day, whose, app and what. */
 function readsOn(page: string): string[] {
   const text = (html: string) => html.replace(/<[^>]+>/g, '').trim();
-  return [...page.matchAll(/<h3>([^<]*)<\/h3>((?:<p class="whose">[\s\S]*?<\/ul>)+)/g)].flatMap(([, on, visits]) =>
-    [...visits.matchAll(/<p class="whose">([\s\S]*?)<\/p><ul>([\s\S]*?)<\/ul>/g)].flatMap(([, whose, lines]) =>
+  return [...page.matchAll(/<h3 id="reads-\d+">([^<]*)<\/h3>((?:<p class="whose"[\s\S]*?<\/ul>)+)/g)].flatMap(([, on, visits]) =>
+    [...visits.matchAll(/<p class="whose" [^>]*>([\s\S]*?)<\/p><ul [^>]*>([\s\S]*?)<\/ul>/g)].flatMap(([, whose, lines]) =>
       [...lines.matchAll(/<li><span class="meta">[^<]*<\/span>([\s\S]*?)<\/li>/g)].map((m) => `${on} | ${text(whose)} | ${text(m[1])}`)));
 }
 
@@ -943,6 +943,10 @@ test('the whole list of what agents read can be searched, narrowed down and page
   // A person's lines in one app are together, though someone else's agent came by in between.
   assert.deepEqual((await lines()).slice(0, 3), ['board@example.org in Claude | Read a project: G-1 3 times', 'board@example.org in Claude | Connected', 'casey@example.org in ChatGPT | List projects']);
   assert.match(all, /in &lt;b&gt;App&lt;\/b&gt;/);
+  // Each list says its day, whose agent and the app to someone who goes straight to it.
+  const names = [...all.matchAll(/<ul role="list" aria-labelledby="(reads-\d+) (reads-\d+-\d+)">/g)];
+  assert.equal(names.length, 5);
+  for (const id of names.flatMap(([, on, whose]) => [on, whose])) assert.equal(all.split(` id="${id}"`).length, 2, id);
   assert.doesNotMatch(all, /<b>App/);
   assert.doesNotMatch(all, /<details open><summary>Filter|class="reads-pages"/);
 
@@ -958,16 +962,21 @@ test('the whole list of what agents read can be searched, narrowed down and page
   assert.equal((await lines('?who=casey%40example.org')).length, 2);
   assert.equal((await lines('?app=Claude')).length, 3);
   assert.deepEqual(await lines('?app=%28none%29'), ["board@example.org in an app that didn't say its name | Read a project: G-10"]);
-  assert.match(await (await open('?app=%28none%29')).text(), /<option value="\(none\)" selected>Not given</);
+  assert.match(await (await open('?app=%28none%29')).text(), /<option value="\(none\)" selected>\(not given\)</);
   // An app may call itself that, and a long name can be cut at a space.
   const cut = clientName({ clientInfo: { name: `${'A'.repeat(39)} helper` } }, null);
   assert.equal(cut, `${'A'.repeat(39)} `);
   assert.doesNotMatch(clientName({ clientInfo: { name: '(none)' } }, null), /[()]/);
   await add(50, '18:00', staff, 'Not given', 'get_minutes', '1');
   await add(51, '18:00', staff, cut, 'get_minutes', '2');
+  assert.match(await (await open()).text(), /<option value="\(none\)">\(not given\)<\/option>[\s\S]*<option value="Not given">Not given<\/option>/, 'the menu tells the two apart');
   assert.deepEqual(await lines('?app=Not+given'), ['board@example.org in Not given | Read minutes: 1']);
   assert.match(await (await open(`?app=${encodeURIComponent(cut)}`)).text(), /<option value="A{39} " selected>[\s\S]*Read minutes: 2/);
-  env.DB.exec("DELETE FROM agent_reads WHERE tool = 'get_minutes'");
+  // One that has since been taken out is listed by its own name, and found by it. The others go by their titles only.
+  await add(52, '18:00', staff, 'Claude', 'old_tool', 'X-9');
+  assert.deepEqual(await lines('?q=old_tool+x-9'), ['board@example.org in Claude | old_tool: X-9']);
+  assert.deepEqual(await lines('?q=get_minutes'), []);
+  env.DB.exec("DELETE FROM agent_reads WHERE tool IN ('get_minutes', 'old_tool')");
   assert.equal((await lines('?tool=get_project')).length, 2);
   assert.deepEqual([(await lines('?days=1')).length, (await lines('?days=7')).length, (await lines('?days=30')).length, (await lines('?days=9999')).length], [3, 4, 5, 6]);
   assert.equal((await lines('?who=board%40example.org&app=Claude&tool=get_project&days=7&q=g-1')).length, 1);
@@ -1034,7 +1043,7 @@ test('the page says whether your own AI has connected, as soon as it has', async
     const { page, connect } = await agentsAs(env, staff);
     assert.match(connect, /<span class="badge">Connected<\/span> Your AI was last here [A-Z][a-z]{2} \d+, \d+:\d\d [AP]M, in an app that calls itself Claude\./, method);
     assert.match(connect, /<details><summary>Connect again, or connect another app/);
-    assert.match(page, /<span class="meta">in Claude<\/span><\/p><ul><li><span class="meta">\d+:\d\d [AP]M<\/span><span>Connected<\/span><\/li><\/ul>/);
+    assert.match(page, /<span class="meta">in Claude<\/span><\/p><ul [^>]*><li><span class="meta">\d+:\d\d [AP]M<\/span><span>Connected<\/span><\/li><\/ul>/);
   }
   assert.match((await agentsAs(env, 'casey@example.org')).connect, /Not connected yet/, "someone else's agent doesn't count");
   assert.equal((await send(env, modern('server/discover'), { headers: modernHeaders('server/discover'), as: await token('agents', { email: 'manager@example.org' }) })).status, 403);

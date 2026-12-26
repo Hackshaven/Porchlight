@@ -171,21 +171,24 @@ export async function listReads(db: Database, pack: Pack, now: Date, f: ReadsFil
   // Punctuation is only how the page writes a line, as in "Read a project: G-1".
   const words = (f.q || '').toLowerCase().split(/[\s:,]+/).filter(Boolean);
   if (words.length) {
-    const asked = words.map((word) => ({ word, tools: [CONNECTED, ...AGENT_TOOLS.map((t) => t.name)].filter((name) => toolTitle(name).toLowerCase().includes(word)) }));
-    // No word is missing from the line. They go as one value, since D1 takes only so many.
+    const known = [CONNECTED, ...AGENT_TOOLS.map((t) => t.name)];
+    const asked = words.map((word) => ({ word, tools: known.filter((name) => toolTitle(name).toLowerCase().includes(word)) }));
+    // No word is missing from the line. They go as one value, since D1 takes only so many. A tool that
+    // has been taken out shows its own name, so that counts as part of the line too.
     tests.push([`NOT EXISTS (SELECT 1 FROM json_each(?) AS asked
-      WHERE instr(lower(about || ' ' || who || ' ' || client), json_extract(asked.value, '$.word')) = 0
-        AND NOT EXISTS (SELECT 1 FROM json_each(asked.value, '$.tools') AS titled WHERE titled.value = tool))`, JSON.stringify(asked)]);
+      WHERE instr(lower(about || ' ' || who || ' ' || client || iif(tool IN (SELECT value FROM json_each(?)), '', ' ' || tool)), json_extract(asked.value, '$.word')) = 0
+        AND NOT EXISTS (SELECT 1 FROM json_each(asked.value, '$.tools') AS titled WHERE titled.value = tool))`, JSON.stringify(asked), JSON.stringify(known)]);
   }
   const where = tests.length ? ` WHERE ${tests.map(([sql]) => sql).join(' AND ')}` : '';
   const wanted = Math.max(1, f.page || 1);
   // One statement counts the lines and picks the page, so the two agree even when an agent comes by meanwhile.
   // Past the last page, it picks the last one. D1 may take a number as a fraction, and this has to divide whole ones.
+  const from = wanted > 1 ? ' OFFSET (SELECT MIN(?, MAX(0, COUNT(*) - 1) / CAST(? AS INTEGER)) * ? FROM found)' : '';
   const { results } = await db
-    .prepare(`SELECT day, who, client, tool, about, times, last_at, total FROM (
-        SELECT *, COUNT(*) OVER () AS total, ROW_NUMBER() OVER (ORDER BY day DESC, last_at DESC, who, client, tool, about) AS place FROM agent_reads${where})
-      WHERE place > MIN(?, (total - 1) / CAST(? AS INTEGER)) * ? ORDER BY place LIMIT ?`)
-    .bind(...tests.flatMap(([, ...values]) => values), wanted - 1, size, size, size)
+    .prepare(`WITH found AS NOT MATERIALIZED (SELECT * FROM agent_reads${where})
+      SELECT day, who, client, tool, about, times, last_at, (SELECT COUNT(*) FROM found) AS total FROM found
+      ORDER BY day DESC, last_at DESC, who, client, tool, about LIMIT ?${from}`)
+    .bind(...tests.flatMap(([, ...values]) => values), size, ...(from ? [wanted - 1, size, size] : []))
     .all<AgentRead & { total: number }>();
   const total = results[0]?.total || 0;
   const pages = Math.max(1, Math.ceil(total / size));
@@ -194,9 +197,11 @@ export async function listReads(db: Database, pack: Pack, now: Date, f: ReadsFil
 
 /** Everyone, every app and every tool in the list, for its menus. */
 export async function readsChoices(db: Database): Promise<{ people: string[]; apps: string[]; tools: string[] }> {
-  const { results } = await db.prepare('SELECT DISTINCT who, client, tool FROM agent_reads').all<Pick<AgentRead, 'who' | 'client' | 'tool'>>();
-  const each = (key: 'who' | 'client' | 'tool') => [...new Set(results.map((r) => r[key]))].sort((a, b) => a.localeCompare(b));
-  return { people: each('who'), apps: each('client'), tools: each('tool') };
+  const found = await db
+    .prepare('SELECT json_group_array(DISTINCT who) AS people, json_group_array(DISTINCT client) AS apps, json_group_array(DISTINCT tool) AS tools FROM agent_reads')
+    .first<Record<'people' | 'apps' | 'tools', string>>();
+  const each = (menu: 'people' | 'apps' | 'tools') => (JSON.parse(found?.[menu] || '[]') as string[]).sort((a, b) => a.localeCompare(b));
+  return { people: each('people'), apps: each('apps'), tools: each('tools') };
 }
 
 export interface AgentHttp {

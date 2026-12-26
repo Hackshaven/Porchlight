@@ -49,12 +49,14 @@ function readsByDay(pack: Pack, reads: AgentRead[]): string {
     days.set(r.day, visits.set(key, [...(visits.get(key) || []), r]));
   }
   const line = (r: AgentRead) => `<li><span class="meta">${e(time.format(new Date(r.last_at)))}</span><span>${e(toolTitle(r.tool))}${r.about ? `: ${e(r.about)}` : ''}${r.times > 1 ? ` <span class="meta">${r.times} times</span>` : ''}</span></li>`;
-  return `<div class="reads">${[...days].map(([day, visits]) => `<h3>${e(showDate(day))}</h3>${[...visits.values()].map((lines) => `<p class="whose"><strong>${e(lines[0].who)}</strong> <span class="meta">${lines[0].client ? `in ${e(lines[0].client)}` : "in an app that didn't say its name"}</span></p><ul>${lines.map(line).join('')}</ul>`).join('')}`).join('')}</div>`;
+  // Each list is named for its day, whose agent and the app, for someone who hears the page.
+  const group = (lines: AgentRead[], day: number, n: number) => `<p class="whose" id="reads-${day}-${n}"><strong>${e(lines[0].who)}</strong> <span class="meta">${lines[0].client ? `in ${e(lines[0].client)}` : "in an app that didn't say its name"}</span></p><ul role="list" aria-labelledby="reads-${day} reads-${day}-${n}">${lines.map(line).join('')}</ul>`;
+  return `<div class="reads">${[...days].map(([on, visits], day) => `<h3 id="reads-${day}">${e(showDate(on))}</h3>${[...visits.values()].map((lines, n) => group(lines, day, n)).join('')}`).join('')}</div>`;
 }
 
-/** Stands in the address for an app that gave no name. No app's name can have a bracket in it (`clientName` in mcp.ts). */
+/** Stands in for an app that gave no name, here and in the menu. No app's name can have a bracket in it (`clientName` in mcp.ts). */
 const NO_NAME = '(none)';
-const appLabel = (app: string) => (app === NO_NAME ? 'Not given' : app);
+const appLabel = (app: string) => (app === NO_NAME ? '(not given)' : app);
 /** Far past the last page there could be. */
 const LAST_PAGE = 1_000_000;
 /** The choices for how far back to look, by days. */
