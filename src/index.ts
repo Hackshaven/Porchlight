@@ -110,7 +110,7 @@ import { eventHost, moved } from './address.ts';
 import { agentAddress, agentDoor, isAgentHost } from './agents.ts';
 import { LOOK_PATH, lookCookie, lookSwitch, packFor, pageBefore } from './look.ts';
 import { guided, seenCookie, WELCOME_PATH } from './help.ts';
-import { deskTour, homeTour, siteTour } from './help-words.ts';
+import { deskTour, homeTour, siteTour, type DeskFacts } from './help-words.ts';
 import { deskHelpPage, helpPage } from './pages-help.ts';
 import { peopleList, personPage } from './pages-people.ts';
 import { manifestFor, mayFetch, mayOpen, sameForAll, type BuiltMap, type MapAudience } from './map.ts';
@@ -944,12 +944,15 @@ async function asStaff(request: Request, res: Response, pack: Pack, user: DeskUs
   if (res.headers.has('content-disposition') || !res.headers.get('content-type')?.startsWith('text/html')) return res;
   const page = await res.text();
   const under = /<main id="content" data-under="([^"]*)"/.exec(page)?.[1];
-  const agents = Boolean(agentAddress(env, pack));
+  const facts = deskFacts(env, pack);
   const area = (under && areaOf(under)) || areaOf(path);
-  const html = withStaffMenu(page, staffMenu(pack, user, path, under, await menuFacts(env.DB, pack, user, agents)), user.who, lookSwitch(pack, page), `/desk/help${area ? `#${area}` : ''}`);
+  const html = withStaffMenu(page, staffMenu(pack, user, path, under, await menuFacts(env.DB, pack, user, Boolean(facts.agents))), user.who, lookSwitch(pack, page), `/desk/help${area ? `#${area}` : ''}`);
   const landing = deskLanding(pack, user);
-  return guided(request, new Response(seesAll(user) ? html : openLinks(html, user), res), pack, 'desk', () => deskTour(pack, user, landing, { agents }), landing);
+  return guided(request, new Response(seesAll(user) ? html : openLinks(html, user), res), pack, 'desk', () => deskTour(pack, user, landing, facts), landing);
 }
+
+/** What Help says depends on what this site has turned on. */
+const deskFacts = (env: Env, pack: Pack): DeskFacts => ({ agents: Boolean(agentAddress(env, pack)), ai: Boolean(env.AI) });
 
 /** The staff desk. Everything here is closed until a role opens it. */
 async function deskRoutes(request: Request, url: URL, path: string, env: Env, pack: Pack, signedIn: DeskUser, notices: Notices | null, later: Later): Promise<Response> {
@@ -962,7 +965,7 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
     return privateHtml(closedPage(pack, signedIn), 403);
   }
   if (path === '/desk/help' && !isPost) {
-    const facts = { agents: Boolean(agentAddress(env, pack)) };
+    const facts = deskFacts(env, pack);
     return privateHtml(deskHelpPage(pack, signedIn, deskTour(pack, signedIn, deskLanding(pack, signedIn), facts), facts));
   }
   const user = atPath(signedIn, path);

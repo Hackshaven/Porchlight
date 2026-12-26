@@ -126,6 +126,8 @@ export function homeTour(pack: Pack): Stop[] {
 export interface DeskFacts {
   /** Whether people's own AI agents can read the board room. */
   agents?: boolean;
+  /** Whether it has an AI for first drafts. */
+  ai?: boolean;
 }
 
 /**
@@ -150,31 +152,31 @@ export function deskTour(pack: Pack, user: DeskUser, landing: string, facts: Des
     }],
     [reports && answersBoard(user), true, {
       id: 'asked', at: '/desk/board/reports/asked', title: 'Answer the board', ring: [/<h1>/],
-      text: 'When the board has a question for you, it shows here and at the top of Home. Write your answer and press **Send the answer**. You can add to it later.',
+      text: `When the board has a question for you, it shows here${front ? ' and at the top of Home' : ''}. Write your answer and press **Send the answer**. You can add to it later.`,
     }],
     [true, true, {
-      id: 'requests', at: '/desk/requests', title: 'Read and answer requests', ring: [/<div class="table-wrap"[^>]*>/, /<h1>/],
+      id: 'requests', at: '/desk/requests', title: change('requests') ? 'Read and answer requests' : 'Read requests', ring: [/<div class="table-wrap"[^>]*>/, /<h1>/],
       text: change('requests') ? 'Everything residents send comes here. The nearest deadline is first. Open one to reply, leave a note for staff or say where it stands.' : 'Everything residents send comes here. The nearest deadline is first. Open one to read it and see what was said.',
     }],
     [pack.reviews, true, {
-      id: 'reviews', at: '/desk/reviews', title: 'Review changes to homes', ring: [/<div class="table-wrap"[^>]*>/, /<h1>/],
-      text: `Fences, paint and other changes to a home wait here. Each one takes you through six steps, from the rules to the letter.${days ? ` The ${days} days to decide start when the form is complete.` : ''}`,
+      id: 'reviews', at: '/desk/reviews', title: change('reviews') ? 'Review changes to homes' : 'See changes to homes', ring: [/<div class="table-wrap"[^>]*>/, /<h1>/],
+      text: `Fences, paint and other changes to a home wait here. ${change('reviews') ? 'Each one takes you through six steps, from the rules to the letter.' : 'Open one to see the rules for it and what people think.'}${days ? ` The ${days} days to decide start when the form is complete.` : ''}`,
     }],
     [pack.reviews, false, {
       id: 'past', at: '/desk/reviews/decisions', title: 'See what was decided before', ring: [/<h2>(?=Past decisions<\/h2>)/, /<h1>/],
-      text: 'Look here before you decide. Two homes that ask for the same thing should get the same answer.',
+      text: 'Look here to see how requests of the same kind went. Two homes that ask for the same thing should get the same answer.',
     }],
     [pack.board, true, {
       id: 'projects', at: '/desk/board/projects', title: 'Keep track of projects', ring: [/<h1>/],
-      text: 'Each project has a next step, a person and a date. Keep those three up to date. When the date is near, the project shows up on Home.',
+      text: change('board') ? 'Each project has a next step, a person and a date. Keep those three up to date. When the date is near, the project shows up on Home.' : 'Each project has a next step, a person and a date. Open one to see what changed.',
     }],
     [pack.board, true, {
       id: 'meetings', at: '/desk/board/meetings', title: 'Get ready for a meeting', ring: [/<ul class="dates"[^>]*>/, /<h1>/],
       text: `Open a meeting to see its packet on one page${board ? ' and the projects to talk about' : ''}. An AI writes the first draft, and a person checks it before others see it.`,
     }],
     [reports, change('reports') && !board, {
-      id: 'reports', at: '/desk/board/reports', title: 'Add the monthly reports', ring: [/<a class="btn" href="\/desk\/board\/reports\/add"[^>]*>/, /<h1>/],
-      text: 'Press **Add a report** and pick the file. The site reads the numbers, and you check them before you save. It also shows which months are missing.',
+      id: 'reports', at: '/desk/board/reports', title: change('reports') ? 'Add the monthly reports' : 'Read the monthly reports', ring: [/<a class="btn" href="\/desk\/board\/reports\/add"[^>]*>/, /<h1>/],
+      text: change('reports') ? 'Press **Add a report** and pick the file. The site reads the numbers, and you check them before you save. It also shows which months are missing.' : 'The manager’s reports are here, month by month. The page also shows which months are missing.',
     }],
     [reports, board, {
       id: 'money', at: '/desk/board/money', title: 'See where the money goes', ring: [/<ul class="figures"[^>]*>/, /<h1>/],
@@ -185,11 +187,11 @@ export function deskTour(pack: Pack, user: DeskUser, landing: string, facts: Des
       text: 'See which contracts end soon, and the last day to give notice.',
     }],
     [true, false, {
-      id: 'news', at: '/desk/news', title: 'Share news', ring: [/<h1>/],
+      id: 'news', at: '/desk/news', title: change('news') ? 'Share news' : 'See the news', ring: [/<h1>/],
       text: change('news') ? 'Press **Write an announcement** to put news on the home page. You pick the days it shows. Dates for the residents’ calendar are here too.' : 'Announcements and dates that residents can see are here.',
     }],
     [true, false, {
-      id: 'answers', at: '/desk/answers', title: 'Keep the answers right', ring: [/<h1>/],
+      id: 'answers', at: '/desk/answers', title: change('answers') ? 'Keep the answers right' : 'Read the answers', ring: [/<h1>/],
       text: change('answers') ? 'These are the questions and answers that residents read. Open one to change it, then press **Publish**.' : 'These are the questions and answers that residents read, with the ones someone should check.',
     }],
     [pack.forms, false, {
@@ -197,7 +199,7 @@ export function deskTour(pack: Pack, user: DeskUser, landing: string, facts: Des
       text: 'Each form is here with its answers. Some of them name people, so keep them to yourself.',
     }],
     [pack.community.signIn, false, {
-      id: 'people', at: '/desk/people', title: 'Link people to homes', ring: [/<h1>/],
+      id: 'people', at: '/desk/people', title: change('people') ? 'Link people to homes' : 'See who has signed in', ring: [/<h1>/],
       text: change('people') ? 'When someone new signs in, check the owner list, then link them to their home here.' : 'This page shows who has signed in, and which home is theirs.',
     }],
     [pack.map, false, {
@@ -206,7 +208,7 @@ export function deskTour(pack: Pack, user: DeskUser, landing: string, facts: Des
     }],
     [pack.community.neighbors, false, {
       id: 'neighbors', at: '/desk/neighbors', title: 'Look at what was reported', ring: [/<h1>/],
-      text: 'When a neighbor reports a card or a post, it’s hidden until you look. Take it down or put it back. No email tells you, so look in now and then.',
+      text: `When a neighbor reports a card or a post, it’s hidden until someone looks. ${change('neighbors') ? 'Take it down or put it back. Look in often, so nobody waits long.' : 'You can read what was reported, and someone else decides.'}`,
     }],
     [pack.board && facts.agents, board, {
       id: 'connect', at: '/desk/board/agents', title: 'Connect your own AI', ring: [/<section\b[^>]*id="connect"[^>]*>/, /<section\b[^>]*aria-labelledby="h-connect"[^>]*>/], hash: 'connect',
@@ -377,9 +379,9 @@ export function deskHowTos(pack: Pack, user: DeskUser, areas: Area[], facts: Des
         steps: ['Open the request.', 'Pick a status, such as “Work scheduled” or “Closed”.', 'Press **Set status**. The person who sent it can see it.'],
       },
       {
-        title: 'Get a first draft from the AI', level: change,
+        title: 'Get a first draft from the AI', level: change, on: facts.ai,
         steps: ['Open the request and press **Suggest and draft**.', 'Read what it wrote, and fix it.', 'Post it yourself. The AI never sends anything.'],
-        note: 'The site takes out the names, addresses and contact details it finds before the AI reads it.',
+        note: `The site takes out the names, addresses and contact details it finds before the AI reads it.${opens(user, 'private') ? ' The AI can’t read a request that only the board sees.' : ''}`,
       },
       {
         title: 'Clear out junk', level: change,
@@ -503,7 +505,7 @@ export function deskHowTos(pack: Pack, user: DeskUser, areas: Area[], facts: Des
       },
       {
         title: 'Show residents a date', level: change, on: c.calendar,
-        steps: ['Open [News](/desk/news).', 'For a board meeting, tick it and press **Put them on the residents’ calendar**.', 'For anything else, press **Add a date**.'],
+        steps: list<string>('Open [News](/desk/news).', pack.board && opens(user, 'board') && 'For a board meeting, tick it and press **Put them on the residents’ calendar**.', `${pack.board && opens(user, 'board') ? 'For anything else, press' : 'Press'} **Add a date**.`, 'Say what it is, the day and the place. Then press **Put it on the residents’ calendar**.'),
       },
       {
         title: 'See what residents see',
@@ -526,7 +528,7 @@ export function deskHowTos(pack: Pack, user: DeskUser, areas: Area[], facts: Des
     ],
     forms: [
       {
-        title: 'Ask everyone something', level: change,
+        title: 'Ask everyone something', level: change, on: pack.forms?.some((f) => f.template),
         steps: ['Open [Forms](/desk/forms).', 'Find the kind you want and press **Start one**.', 'Write the question and pick the last day.', 'Press **Start the form**, then share its link.'],
       },
       {

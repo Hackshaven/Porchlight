@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { loadSamples } from '../demo/samples.ts';
 import { handle, type Env } from '../src/index.ts';
 import { stopHref, WELCOME_PATH } from '../src/help.ts';
-import { deskHowTos, deskTour, homeTour, siteHowTos, siteTour, type HowToGroup, type Says, type Stop, type TourId } from '../src/help-words.ts';
+import { deskHowTos, deskTour, homeTour, siteHowTos, siteTour, type DeskFacts, type HowToGroup, type Says, type Stop, type TourId } from '../src/help-words.ts';
 import { deskLanding } from '../src/pages-requests.ts';
 import { AREA_IDS, EVERYTHING, LOOK_ONLY, readAccess, REQUESTS_ONLY, ROLE_AREAS, type Area, type DeskUser } from '../src/roles.ts';
 import { cookie, createSession, SESSION_COOKIE } from '../src/signin.ts';
@@ -17,7 +17,7 @@ const pack = JSON.parse(readFileSync(new URL('../src/generated/pack.json', impor
 const origin = 'https://app.example.org';
 const BOARD = 'board@example.org';
 const MANAGER = pack.community.contacts.manager!.email!;
-const FACTS = { agents: true };
+const FACTS: DeskFacts = { agents: true, ai: true };
 /** The Ask page says it isn't set up without one. */
 const AI = { run: async () => { throw new Error('nobody asks anything here'); } } as unknown as Env['AI'];
 
@@ -89,35 +89,55 @@ test('the check for plain words catches what it should', () => {
   assert.ok(grade(['We look after the roof. You look after the door.']) < 3);
 });
 
-test('every button a tour or how-to names is on a page', async () => {
-  const s = await site();
-  const jordan = await s.resident('jordan.lee@example.org');
-  const stranger = await s.resident('new.owner@example.org');
+/** Every button, link and heading on the pages someone can get to, each kind of page once. */
+async function labelsFor(s: Awaited<ReturnType<typeof site>>, start: string[], user?: DeskUser, cookies = ''): Promise<Set<string>> {
   const seen = new Set<string>();
   const labels = new Set<string>();
-  const next = ['/', '/desk', '/me', '/signin', '/request', '/neighbors', ...linksIn(EVERY_WORD)];
-  const look = async (path: string, cookies: string) => {
-    const res = await s.get(path, PEOPLE.administrator, cookies);
-    if (res.status !== 200 || !res.headers.get('content-type')?.startsWith('text/html')) return '';
-    const html = await res.text();
-    for (const l of labelsOn(html)) labels.add(l);
-    return html;
-  };
-  await look('/me', stranger);
-  await look('/signin', '');
-  // The board's questions are answered by the manager, not by an administrator.
-  for (const l of labelsOn(await (await s.get('/desk/board/reports/asked', PEOPLE.manager)).text())) labels.add(l);
+  const next = [...start];
   for (let path = next.shift(); path && seen.size < 700; path = next.shift()) {
-    // One of each kind of page is enough, except where what's on it depends on how far along something is.
-    const kind = path.replace(/[?#].*$/, '');
-    if (seen.has(kind)) continue;
+    const url = new URL(path, origin);
+    const bare = url.pathname;
+    // One of each kind of address: what a link fills in for someone (?from=poll) can change what's there.
+    const kind = `${bare}?${[...new Set(url.searchParams.keys())].sort()}`;
+    // Someone on the desk is there for the desk. The site's own pages are the visitor's.
+    if (seen.has(kind) || url.searchParams.has('tour') || (user && !bare.startsWith('/desk'))) continue;
     seen.add(kind);
-    const html = await look(kind, jordan);
+    const res = await s.get(bare + url.search, user, cookies);
+    if (res.status !== 200 || !res.headers.get('content-type')?.startsWith('text/html')) continue;
+    // Help itself names every button, so it proves nothing.
+    const html = await res.text();
+    if (!/\/help$/.test(bare)) for (const l of labelsOn(html)) labels.add(l);
     for (const m of html.matchAll(/href="(\/[^"]*)"/g)) next.push(m[1].replace(/&amp;/g, '&'));
   }
-  const named = [...new Set(EVERY_WORD.flatMap((t) => [...t.matchAll(/\*\*([^*]+)\*\*/g)].map((m) => plain(m[1]))))];
-  assert.ok(named.length > 40, 'the names were found');
-  assert.deepEqual(named.filter((n) => !labels.has(n)), []);
+  return labels;
+}
+const named = (texts: string[]): string[] => [...new Set(texts.flatMap((t) => [...t.matchAll(/\*\*([^*]+)\*\*/g)].map((m) => plain(m[1]))))];
+
+/** Buttons that show only once an earlier step is done, or in someone's own inbox. The made-up records don't have that step waiting for everyone. */
+const LATER = ['Send the decision to the owner', 'Record the approval', 'Save the report', 'File it'];
+
+test('every button a tour or how-to names is on a page that person can open', async () => {
+  const s = await site();
+  const [jordan, stranger] = [await s.resident('jordan.lee@example.org'), await s.resident('new.owner@example.org')];
+  const start = ['/', '/me', '/signin', '/request', ...linksIn(WORDS['the how-tos for anyone'])];
+  const anyone = new Set([...await labelsFor(s, ['/signin']), ...await labelsFor(s, start, undefined, jordan), ...await labelsFor(s, ['/me'], undefined, stranger)]);
+  const forAnyone = named([...WORDS["the visitor's tour"], ...WORDS["the resident's tour"], ...WORDS['the how-tos for anyone']]);
+  assert.ok(forAnyone.length > 12, 'the names were found');
+  assert.deepEqual(forAnyone.filter((n) => !anyone.has(n)), []);
+
+  const wrong: string[] = [];
+  for (const facts of [FACTS, { ...FACTS, ai: false }]) {
+    const desk = facts.ai ? s : { ...s, get: (path: string, staff?: DeskUser, cookies = '') => handle(new Request(origin + path, { headers: { cookie: cookies } }), { ...s.env, AI: undefined }, pack, undefined, staff) };
+    for (const [name, user] of Object.entries(PEOPLE)) {
+      const landing = deskLanding(pack, user);
+      const texts = [...deskTour(pack, user, landing, facts).flatMap(says), ...steps(deskHowTos(pack, user, AREA_IDS, facts))];
+      const labels = await labelsFor(desk, [landing, ...linksIn(texts)], user);
+      for (const n of named(texts)) if (!labels.has(n) && !LATER.includes(n)) wrong.push(`${name}${facts.ai ? '' : ', without AI'}: ${n}`);
+    }
+  }
+  assert.deepEqual(wrong, []);
+  const pages = readdirSync(new URL('../src/', import.meta.url)).filter((f) => /^pages-.*\.ts$/.test(f)).map((f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')).join('');
+  for (const n of LATER) assert.match(pages, new RegExp(`<button[^>]*>${n}</button>|, '${n}'`), n);
 });
 
 test('every link in a tour or how-to opens for the person who gets it', async () => {
@@ -211,7 +231,7 @@ test("a staff tour goes only where the person's role does", async () => {
   assert.deepEqual(ids['requests only'], ['requests', 'end']);
   assert.deepEqual(ids['changes reviews'], ['reviews', 'past', 'end']);
   // Someone who may only look isn't told to press what they don't have.
-  assert.doesNotMatch(tourOf(PEOPLE['look only']).map((t) => t.text).join(' '), /reply|pick a role|\*\*Add/);
+  for (const [name, user] of Object.entries(PEOPLE).filter(([n]) => /^look/.test(n))) assert.doesNotMatch(tourOf(user).map((t) => `${t.title}. ${t.text}`).join(' '), /reply|pick a role|take it down|keep those|link them|\*\*(?!Menu|Help)[a-z]/i, name);
 });
 
 test("a stop shows only on its own page, to someone whose tour it's on", async () => {
