@@ -58,7 +58,11 @@ export function fromGoogle(css: string): Array<FontFile & { from: string }> {
     }
     const italic = said('font-style') === 'italic';
     const range = said('unicode-range');
-    const file = `fonts/${[family.toLowerCase().replace(/[^a-z0-9]+/g, '-'), low, italic ? 'italic' : '', part ?? ''].filter(Boolean).join('-')}.woff2`;
+    const name = [family.toLowerCase().replace(/[^a-z0-9]+/g, '-'), low, italic ? 'italic' : '', part ?? ''].filter(Boolean).join('-');
+    // Some fonts come in parts with no name of their own, and each part is a file of its own.
+    const taken = new Set([...found.values()].map((f) => f.file));
+    let file = `fonts/${name}.woff2`;
+    for (let n = 2; taken.has(file); n++) file = `fonts/${name}-${n}.woff2`;
     found.set(from, { family, weight: low === high ? low : `${low} ${high}`, ...(italic ? { style: 'italic' as const } : {}), file, ...(range ? { range } : {}), from });
   }
   return [...found.values()];

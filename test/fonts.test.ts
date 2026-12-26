@@ -111,6 +111,11 @@ test("Google's stylesheet becomes a list of files, with one that holds several w
     fontCss(files.slice(2), (file) => file.slice(6)),
     '@font-face{font-family:"Sample Sans";font-style:normal;font-weight:400 700;font-display:swap;src:url(sample-sans-400-latin.woff2) format("woff2");unicode-range:U+0000-00FF, U+0131}\n',
   );
+  // Parts with no name, as in fonts with thousands of letters, still get a file each.
+  assert.deepEqual(
+    fromGoogle(rule('[0]', 'normal', '400', 'a') + rule('[1]', 'normal', '400', 'b') + rule('[2]', 'normal', '400', 'c')).map((f) => f.file),
+    ['fonts/sample-sans-400.woff2', 'fonts/sample-sans-400-2.woff2', 'fonts/sample-sans-400-3.woff2'],
+  );
   // Weights go in order as numbers: 1000 is after 400.
   assert.equal(fromGoogle(rule('latin', 'normal', '1000', 'a') + rule('latin', 'normal', '400', 'a'))[0].weight, '400 1000');
   // A file from anywhere else is left alone.
