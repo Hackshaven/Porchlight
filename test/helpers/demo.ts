@@ -59,11 +59,11 @@ export function setup(extra: DemoEnv = {}) {
   return { env, copies };
 }
 
-/** A browser: keeps cookies and follows nothing. */
-export function visitor(env: WorkerEnv) {
+/** A browser: keeps cookies and follows nothing. `more` is what else it sends with every request. */
+export function visitor(env: WorkerEnv, more: Record<string, string> = {}) {
   const jar = new Map<string, string>();
   const go = async (path: string, fields?: Record<string, string>, from = origin) => {
-    const headers: Record<string, string> = { origin: from, cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; ') };
+    const headers: Record<string, string> = { ...more, origin: from, cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; ') };
     const request = fields ? new Request(origin + path, { method: 'POST', headers, body: new URLSearchParams(fields) }) : new Request(origin + path, { headers });
     const res = await demo(request, env);
     for (const c of res.headers.getSetCookie()) {

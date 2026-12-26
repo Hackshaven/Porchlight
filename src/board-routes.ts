@@ -211,7 +211,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
       const text = String(field('text') || '').replace(/\r\n?/g, '\n').trim().slice(0, 2000);
       const page = boardPath(field('page'));
       const about = String(field('about') || '').trim().slice(0, 40) || null;
-      if (text.length < 2) return http.redirect(page);
+      if (text.length < 2) return http.redirect(`${page}?did=empty`);
       await addFeedback(db, page, about, text, staff, now);
       return http.redirect(`${page}?thanks=1`);
     }

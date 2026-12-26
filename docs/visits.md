@@ -24,7 +24,11 @@ Add this to the pack's `community.json`:
 "visits": {}
 ```
 
-It needs the records database, and nothing is counted from before that day. To stop, take it out: the page closes, and what was counted stays in the database until someone deletes it.
+It needs the records database, and nothing is counted from before that day. To stop, take it out: the page closes, and what was counted stays in the database until someone deletes it. The last day's codes stay too, because no next visitor comes to clear them. This makes them mean nothing:
+
+```sh
+npx wrangler d1 execute DB --remote --config ../wrangler.jsonc --command "DELETE FROM visit_salts"
+```
 
 **Tell people first.**
 
@@ -50,7 +54,7 @@ It needs the records database, and nothing is counted from before that day. To s
 
 **Only browsers opening a page count.** A browser says when it's opening a page (`Sec-Fetch-Mode`). Search engines, scanners and other programs rarely do, and the ones that name themselves are left out. So are browsers from before 2023, which don't say it. A program that copies a browser in every way would still be counted. A page the browser kept from a few minutes ago doesn't reach the site, so it isn't counted a second time.
 
-**A save** is anything a staff member saved, posted, published or sent from the desk.
+**A save** is anything a staff member saved, posted, published or sent from the desk. Pressing Save with nothing changed isn't one, and neither is a save that was turned away because someone else had saved first.
 
 **Staff on the public pages** are recognized by Cloudflare's sign-in, so a director who reads the calendar while signed in is with the board. In a browser that isn't signed in, they're a visitor like anyone else.
 

@@ -5,11 +5,11 @@ import type { Pack } from '../src/types.ts';
 import { handle, type Env } from '../src/index.ts';
 import { asked, spanStart } from '../src/pages-visits.ts';
 import { readAccess, type Area, type DeskUser } from '../src/roles.ts';
-import { closeDays, countedSince, countVisit, DAILY_MOST, groupOf, pageKind, seen, staffDays, visitDays } from '../src/visits.ts';
+import { closeDays, countedSince, countVisit, DAILY_MOST, DEEDS, groupOf, pageKind, seen, staffDays, visitDays } from '../src/visits.ts';
 import { COUNTER, COPY_HEADER } from '../demo/sandbox.ts';
 import { demo } from '../demo/worker.ts';
 import { testDatabase } from './helpers/d1.ts';
-import { origin, setup } from './helpers/demo.ts';
+import { origin, setup, visitor } from './helpers/demo.ts';
 
 const pack = JSON.parse(readFileSync(new URL('../src/generated/pack.json', import.meta.url), 'utf8')) as Pack;
 const PHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 Version/18.5 Mobile/15E148 Safari/604.1';
@@ -91,6 +91,40 @@ test('a phone whose long address changes in the back half is still one person', 
   await open('/', noon('2026-03-02', 1), { 'cf-connecting-ip': '2001:db8:12:35::1' });
   await open('/map', noon('2026-03-02', 1), { 'cf-connecting-ip': '2001:db8:12:35:0:0:0:2' });
   assert.equal((await visitDays(db, '2026-03-02', '2026-03-02'))[0].people, 2);
+  // Two homes whose addresses are written short, and differ just after the zeros.
+  await open('/', noon('2026-03-04'), { 'cf-connecting-ip': '2001::1:2:3:4:5' });
+  await open('/', noon('2026-03-04'), { 'cf-connecting-ip': '2001::2:2:3:4:5' });
+  assert.equal((await visitDays(db, '2026-03-04', '2026-03-04'))[0].people, 2);
+  // The first of them again, written in full.
+  await open('/', noon('2026-03-04'), { 'cf-connecting-ip': '2001:0:0:1:9:9:9:9' });
+  assert.equal((await visitDays(db, '2026-03-04', '2026-03-04'))[0].people, 2);
+});
+
+test('pages that get here late or out of order are added once', async () => {
+  const { db, open, rows } = site();
+  // The second page is counted before the first.
+  await open('/faq', noon('2026-03-02', 1));
+  await open('/', noon('2026-03-02'));
+  const [before] = await visitDays(db, '2026-03-02', '2026-03-02');
+  assert.deepEqual([before.visits, before.seconds], [1, 60]);
+  // A page has yesterday's salt when today's first visitor closes yesterday.
+  const batch = db.batch.bind(db);
+  let closed = false;
+  db.batch = (async (work: Parameters<typeof batch>[0]) => {
+    if (!closed) {
+      closed = true;
+      await open('/', noon('2026-03-03'));
+    }
+    return batch(work);
+  }) as typeof db.batch;
+  await open('/map', noon('2026-03-02', 2));
+  db.batch = batch;
+  // And one more that starts only after that.
+  await open('/map', noon('2026-03-02', 3));
+  assert.deepEqual((await rows('SELECT day FROM visits_today')).map((r) => r.day), ['2026-03-03']);
+  assert.deepEqual((await rows('SELECT day FROM visit_salts')).map((r) => r.day), ['2026-03-03']);
+  const [after] = await visitDays(db, '2026-03-02', '2026-03-04');
+  assert.deepEqual([after.people, after.visits, after.seconds, after.counts], [1, 1, 60, { 'page:faq': 1, 'page:home': 1, 'page:map': 1 }]);
 });
 
 test('only a person opening a page in a browser counts', () => {
@@ -124,10 +158,50 @@ test('what someone did is counted, and never what it was about', () => {
   assert.equal(did('/r/abcdefghijklmnopqrstuvwx', movedTo('/r/abcdefghijklmnopqrstuvwx?added=1#latest')), 'message');
   assert.equal(did('/signin/code', movedTo('/me')), 'signin');
   assert.equal(did('/desk/r/M-0001', movedTo('/desk/r/M-0001')), 'change');
-  assert.equal(did('/desk/board/projects/G-1', movedTo('/desk/board/projects/G-1?did=stale')), undefined, 'someone else saved first, so nothing was saved');
+  for (const [path, to] of [
+    ['/desk/news/3', '/desk/news/3?did=stale'], ['/desk/answers/fences', '/desk/answers/fences?did=same'], ['/desk/answers/fences', '/desk/answers'],
+    ['/desk/neighbors', '/desk/neighbors?did=gone'], ['/desk/accounts/new', '/desk/accounts/4?did=already'], ['/desk/board/feedback', '/desk?did=empty'], ['/desk/board/recording/new', '/desk/board/meeting/D-2?recording=big#h-recording'],
+  ]) assert.equal(did(path, movedTo(to)), undefined, `${to}: nothing was saved`);
+  for (const to of ['/desk/news?did=saved', '/desk/answers?did=done#notes', '/desk/board/meeting/D-2?recording=added#h-recording']) assert.equal(did('/desk/news', movedTo(to)), 'change', to);
   assert.equal(did('/request', new Response('<p>Please add a title</p>', { status: 422, headers: { 'content-type': 'text/html' } })), undefined, 'a form with something missing');
   assert.doesNotMatch(JSON.stringify(seen(pack, opening('/faq?q=my+neighbor+is+loud'), html())), /neighbor/);
   assert.doesNotMatch(JSON.stringify(seen(pack, opening('/r/abcdefghijklmnopqrstuvwx'), html())), /abcdef/);
+});
+
+test('each thing someone does counts once, going by how the site really answers', async () => {
+  const { env } = setup();
+  const v = visitor(env, { ...OPENING, 'user-agent': PHONE, 'cf-connecting-ip': '203.0.113.5' });
+  const done = async () => {
+    const page = (await v.go('/demo/visits')).body;
+    const list = /<h2 id="h-did">[\s\S]*?<\/section>/.exec(page)![0];
+    return Object.fromEntries([...list.matchAll(/<span class="bar-name">([^<]+)<\/span><b>(\d+)<\/b>/g)].map((m) => [m[1], Number(m[2])]));
+  };
+  await v.go('/faq?q=fence');
+  assert.deepEqual(await done(), { [DEEDS.search]: 1 });
+  const { location } = await v.go('/request', { kind: 'maintenance', title: 'Loose gutter', body: 'It is loose.', urgency: 'routine', email: 'pat@example.org' });
+  await v.go(location);
+  await v.go(location.replace(/\?.*/, ''), { message: 'It fell off.' });
+  await v.go('/faq/suggest', { text: 'Which days is the pool open?' });
+  await v.go('/signin', { email: 'someone@example.org' });
+  await v.go('/signin/code', { code: /The code in this one is <strong>(\d{6})/.exec((await v.go('/signin/code')).body)![1] });
+  await v.go('/demo/signin', {});
+  await v.go('/neighbors/card', { action: 'share', name: 'Jordan', 'show-hello': 'on', hello: 'Hello from Orchard Lane.' });
+  await v.go('/calendar/1.ics');
+  await v.go('/desk/r/M-0002', { action: 'note', text: 'Called the roofer.' });
+  // Nothing was sent: the form says what's missing.
+  await v.go('/request', { kind: 'maintenance', title: '' });
+  // Nor saved: a note with no words in it.
+  assert.match((await v.go('/desk/board/feedback', { text: ' ', page: '/desk/board/calendar' })).location, /did=empty$/);
+  assert.deepEqual(await done(), Object.fromEntries((['search', 'request', 'message', 'note', 'signin', 'neighbor', 'date', 'change'] as const).map((d) => [DEEDS[d], 1])));
+});
+
+test('neighbor cards are counted only where the community has them', () => {
+  const without = { ...pack, community: { ...pack.community, neighbors: undefined } } as Pack;
+  const shared = () => movedTo('/neighbors?did=shared');
+  assert.equal(seen(pack, opening('/neighbors/hands'), html())?.page, 'neighbors');
+  assert.equal(seen(pack, opening('/neighbors/card', {}, { method: 'POST' }), shared())?.deed, 'neighbor');
+  for (const path of ['/neighbors', '/neighbors/hands', '/desk/neighbors']) assert.equal(seen(without, opening(path), html()), null, path);
+  assert.equal(seen(without, opening('/neighbors/card', {}, { method: 'POST' }), shared()), null);
 });
 
 test('staff are counted apart from residents, by person', async () => {

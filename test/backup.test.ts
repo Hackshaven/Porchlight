@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { loadSamples } from '../demo/samples.ts';
 import { backup, rowSql, type Query } from '../scripts/backup.ts';
 import type { Pack } from '../src/types.ts';
+import { closeDays } from '../src/visits.ts';
 import { testDatabase } from './helpers/d1.ts';
 
 const pack = JSON.parse(readFileSync(new URL('../src/generated/pack.json', import.meta.url), 'utf8')) as Pack;
@@ -78,13 +79,25 @@ test('a backup keeps every table, except what fills itself again', async () => {
 
 test('a copy has the count of every day that is over, and leaves out the one that is still changing', async () => {
   const db = testDatabase();
-  db.exec(`INSERT INTO visit_days (day, who, people) VALUES ('2026-03-01', 'visitor', 7), ('2026-03-02', 'visitor', 0);
+  // Nobody has come since the 2nd ended, so the site hasn't added that day up. Two people came, one for a single page.
+  db.exec(`INSERT INTO visit_days (day, who, people, visits, seconds, counts) VALUES ('2026-03-01', 'visitor', 7, 9, 600, '{"page:faq":9}'), ('2026-03-02', 'visitor', 0, 0, 0, '{"page:faq":4}');
+    INSERT INTO visits_today (day, code, nth, who, pages, first_at, last_at) VALUES ('2026-03-02', 'a', 1, 'visitor', 3, 1000, 1090), ('2026-03-02', 'b', 1, 'visitor', 1, 1000, 1000);
     INSERT INTO staff_days (day, email, who, pages) VALUES ('2026-03-01', 'board@example.org', 'board', 3), ('2026-03-02', 'board@example.org', 'board', 1);
     INSERT INTO visit_salts (day, salt, counted) VALUES ('2026-03-02', 'x', 4)`);
-  assert.deepEqual([(await backup(ask(db))).rows.visit_days, (await backup(ask(db))).rows.staff_days], [1, 1]);
-  // A site where nobody has come yet today, or that has stopped counting, keeps them all.
-  db.exec('DELETE FROM visit_salts');
-  assert.equal((await backup(ask(db))).rows.visit_days, 2);
+  const kept = async (now: string) => {
+    const copy = await backup(ask(db), new Date(now), 'America/Denver');
+    const empty = testDatabase();
+    empty.exec(`BEGIN;${copy.sql}COMMIT;`);
+    return { days: (await empty.prepare('SELECT day, people, visits, seconds, one_page, under_5, counts FROM visit_days ORDER BY day').all()).results.map((r) => Object.values(r as object)), staff: copy.rows.staff_days, codes: copy.sql.includes('visits_today') || copy.sql.includes('visit_salts') };
+  };
+  const first = ['2026-03-01', 7, 9, 600, 0, 0, '{"page:faq":9}'];
+  // Past midnight in London, and still the 2nd where the community is.
+  assert.deepEqual(await kept('2026-03-03T05:00:00Z'), { days: [first], staff: 1, codes: false });
+  const both = { days: [first, ['2026-03-02', 2, 2, 90, 1, 1, '{"page:faq":4}']], staff: 2, codes: false };
+  assert.deepEqual(await kept('2026-03-03T08:00:00Z'), both);
+  // Once the site has added the day up, the copy is the same.
+  await closeDays(db, '2026-03-03');
+  assert.deepEqual(await kept('2026-03-03T08:00:00Z'), both);
 });
 
 test('a table longer than one page is read to its end', async () => {

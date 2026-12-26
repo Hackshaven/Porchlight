@@ -10,13 +10,17 @@
 // virtual table. What a deploy or a daily job puts back by itself is left out (see SKIP).
 
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { today } from '../src/clocks.ts';
 import { fileKey } from '../src/files.ts';
 import { questionFileKey } from '../src/question-files.ts';
 import { recordingKey } from '../src/recordings.ts';
+import { timeZoneOf } from '../src/requests.ts';
+import type { Pack } from '../src/types.ts';
+import { ADDED, SUMS } from '../src/visits.ts';
 
 type Row = Record<string, string | number | null>;
 /** Runs some statements at once and gives back the rows of each. */
@@ -25,7 +29,7 @@ export type Query = (statements: string[]) => Promise<Row[][]>;
 /** Tables that fill themselves again: the documents, the weather, sign-ins that would have run out, and today's visits. */
 const SKIP = /^(sqlite_|_cf_|d1_migrations$|library_|weather_days$|weather_facts$|sessions$|signin_attempts$|visits_today$|visit_salts$)/;
 
-/** Counts that change with every page someone opens. A copy has only the days that are over, or two reads would seldom agree. */
+/** Counts that change with every page someone opens. A copy has only the days that are over, or two reads would never agree. */
 const COUNTED = /^(visit_days|staff_days)$/;
 
 /** Tables a new database comes with rows in. A copy's own rows take their place, so a role someone deleted stays deleted. */
@@ -84,18 +88,18 @@ export interface Backup {
 // counts only once the next one is the same, so it's how the records stood at one moment.
 const TRIES = 5;
 
-/** Reads every record, until two reads in a row agree. `now` goes in the first line of the file. */
-export async function backup(query: Query, now = new Date()): Promise<Backup> {
-  let before = await readAll(query, now);
+/** Reads every record, until two reads in a row agree. `now` goes in the first line of the file, and says with `zone` which day isn't over yet. */
+export async function backup(query: Query, now = new Date(), zone = 'UTC'): Promise<Backup> {
+  let before = await readAll(query, now, zone);
   for (let i = 1; i < TRIES; i++) {
-    const again = await readAll(query, now);
+    const again = await readAll(query, now, zone);
     if (again.sql === before.sql) return again;
     before = again;
   }
   throw new Error("The records kept changing while they were being copied, so nothing was saved. Try again when the site is quieter.");
 }
 
-async function readAll(query: Query, now: Date): Promise<Backup> {
+async function readAll(query: Query, now: Date, zone: string): Promise<Backup> {
   const [tables, applied] = await query([
     "SELECT name FROM sqlite_master WHERE type = 'table' AND sql NOT LIKE 'CREATE VIRTUAL%' ORDER BY rowid",
     "SELECT name FROM sqlite_master WHERE name = 'd1_migrations'",
@@ -103,8 +107,9 @@ async function readAll(query: Query, now: Date): Promise<Backup> {
   const last = applied.length ? (await query(['SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1']))[0][0]?.name : undefined;
   const names = tables.map((t) => String(t.name)).filter((t) => !SKIP.test(t));
 
+  const day = today(zone, now);
   const sizes = await query(names.map((t) => `SELECT MAX(rowid) AS top FROM ${name(t)}`));
-  const page = (t: string, after: number, top: number) => `SELECT rowid AS rowid, * FROM ${name(t)} WHERE rowid > ${after} AND rowid <= ${top}${COUNTED.test(t) ? " AND day < COALESCE((SELECT MAX(day) FROM visit_salts), '9999')" : ''} ORDER BY rowid LIMIT ${PAGE}`;
+  const page = (t: string, after: number, top: number) => `SELECT rowid AS rowid, * FROM ${name(t)} WHERE rowid > ${after} AND rowid <= ${top}${COUNTED.test(t) ? ` AND day < ${literal(day)}` : ''} ORDER BY rowid LIMIT ${PAGE}`;
   const found = new Map<string, Row[]>(names.map((t) => [t, []]));
   let left = names.map((t, i) => ({ t, after: -1, top: Number(sizes[i][0].top ?? -1) })).filter((x) => x.top >= 0);
   while (left.length) {
@@ -118,6 +123,15 @@ async function readAll(query: Query, now: Date): Promise<Backup> {
       return true;
     });
     left = [...more, ...left.slice(8)];
+  }
+
+  // The site adds up a day when the next one's first visitor comes. Until then, the copy does it.
+  if (found.has('visit_days')) {
+    const [open] = await query([`SELECT day, who, ${ADDED} FROM visits_today WHERE day < ${literal(day)} GROUP BY day, who`]);
+    for (const sums of open) {
+      const row = found.get('visit_days')!.find((r) => r.day === sums.day && r.who === sums.who);
+      if (row) for (const c of SUMS) row[c] = Number(row[c]) + Number(sums[c]);
+    }
   }
 
   // The last number each table gave out. Without it, a new row could take the number of one deleted
@@ -171,7 +185,10 @@ async function main(args: string[]): Promise<void> {
     return answer.map((a) => a.results);
   };
 
-  const copy = await backup(query);
+  // The preview leaves the pack here. Without it a day ends by London's clock, and the copy has that much less of the last one.
+  const built = join(root, 'src', 'generated', 'pack.json');
+  const zone = existsSync(built) ? timeZoneOf(JSON.parse(readFileSync(built, 'utf8')) as Pack) : undefined;
+  const copy = await backup(query, new Date(), zone);
   mkdirSync(dirname(resolve(out)), { recursive: true });
   writeFileSync(out, copy.sql, { mode: 0o600, flag: 'wx' });
   const total = Object.values(copy.rows).reduce((a, b) => a + b, 0);

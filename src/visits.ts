@@ -63,6 +63,9 @@ export function pageKind(path: string, pack: Pack): string {
   return PAGES.includes(first) ? first : 'other';
 }
 
+/** Where the desk sends someone when there was nothing to save, or when someone else had saved first. */
+const UNSAVED = /[?&](?:did=(?:stale|same|already|gone|empty)|recording=(?!added|removed|cleared)\w+)\b|^\/desk\/answers$/;
+
 /** What someone did, going by what they sent and how the site answered. Never what it was about. */
 function deedOf(path: string, url: URL, posted: boolean, res: Response): Deed | '' {
   if (res.status === 200) {
@@ -74,13 +77,13 @@ function deedOf(path: string, url: URL, posted: boolean, res: Response): Deed | 
   const to = res.headers.get('location');
   if (!posted || res.status !== 303 || !to) return '';
   // Leaving a form with nothing saved leads somewhere too, so each of these looks at where.
-  if (path.startsWith('/desk')) return /[?&]did=stale\b/.test(to) || path === '/desk/board/agents/hide' ? '' : 'change';
+  if (path.startsWith('/desk')) return UNSAVED.test(to) || path === '/desk/board/agents/hide' ? '' : 'change';
   if (/^\/r\/[^?]+\?new=1/.test(to)) return 'request';
   if (/^\/(me\/)?r\/[^?]+\?added=1/.test(to)) return 'message';
   if (/^\/forms\/[^?]+\?sent=1/.test(to)) return 'form';
   if (/^\/faq\/suggest\?sent=1/.test(to)) return 'note';
   if (/^\/signin\//.test(path) && to === '/me') return 'signin';
-  return /^\/neighbors[/?].*[?&]did=(shared|posted|sent)\b/.test(to) ? 'neighbor' : '';
+  return /^\/neighbors\b.*[?&]did=(shared|posted|sent)\b/.test(to) ? 'neighbor' : '';
 }
 
 /** Which group someone on the desk is counted with. */
@@ -94,9 +97,10 @@ function addressOf(request: Request): string {
   const address = visitorKey(request);
   if (!address.includes(':')) return address;
   const [front, back] = address.split('::');
-  const parts = front.split(':').filter(Boolean);
-  const missing = back === undefined ? 0 : 8 - parts.length - back.split(':').filter(Boolean).length;
-  return [...parts, ...Array.from({ length: Math.max(0, missing) }, () => '0')].slice(0, 4).join(':');
+  const [first, last] = [front, back || ''].map((half) => half.split(':').filter(Boolean));
+  // The double colon stands for as many zeros as it takes to make eight parts.
+  const zeros = Array.from({ length: Math.max(0, 8 - first.length - last.length) }, () => '0');
+  return [...first, ...zeros, ...last].slice(0, 4).join(':');
 }
 
 async function codeFor(salt: string, browser: string): Promise<string> {
@@ -104,10 +108,14 @@ async function codeFor(salt: string, browser: string): Promise<string> {
   return base64url(new Uint8Array(digest).slice(0, 12));
 }
 
-/** Today's salt, or null once the day's share is used up. The first visit of a day closes the days before it. */
+/**
+ * Today's salt, or null once the day's share is used up. The first visit of a day closes the days before
+ * it, and a page from just before midnight that gets here after that doesn't open its day again.
+ */
 async function open(db: Database, day: string): Promise<string | null> {
   const row = await db
-    .prepare('INSERT INTO visit_salts (day, salt, counted) VALUES (?, ?, 1) ON CONFLICT (day) DO UPDATE SET counted = counted + 1 WHERE counted < ? RETURNING salt, counted')
+    .prepare(`INSERT INTO visit_salts (day, salt, counted) SELECT ?1, ?2, 1 WHERE NOT EXISTS (SELECT 1 FROM visit_salts WHERE day > ?1)
+      ON CONFLICT (day) DO UPDATE SET counted = counted + 1 WHERE counted < ?3 RETURNING salt, counted`)
     .bind(day, base64url(crypto.getRandomValues(new Uint8Array(16))), DAILY_MOST)
     .first<{ salt: string; counted: number }>();
   if (row?.counted === 1) await closeDays(db, day);
@@ -115,9 +123,9 @@ async function open(db: Database, day: string): Promise<string | null> {
 }
 
 /** What a day's visits add up to. */
-const SUMS = ['people', 'visits', 'seconds', 'one_page', 'under_1', 'under_5', 'under_15', 'longer'] as const;
+export const SUMS = ['people', 'visits', 'seconds', 'one_page', 'under_1', 'under_5', 'under_15', 'longer'] as const;
 const LENGTH = 'last_at - first_at';
-const ADDED = `COUNT(DISTINCT code) AS people, COUNT(*) AS visits, SUM(${LENGTH}) AS seconds, SUM(pages = 1) AS one_page, SUM(pages > 1 AND ${LENGTH} < 60) AS under_1,
+export const ADDED = `COUNT(DISTINCT code) AS people, COUNT(*) AS visits, SUM(${LENGTH}) AS seconds, SUM(pages = 1) AS one_page, SUM(pages > 1 AND ${LENGTH} < 60) AS under_1,
   SUM(pages > 1 AND ${LENGTH} >= 60 AND ${LENGTH} < 300) AS under_5, SUM(pages > 1 AND ${LENGTH} >= 300 AND ${LENGTH} < 900) AS under_15, SUM(pages > 1 AND ${LENGTH} >= 900) AS longer`;
 
 /** Adds up the days before this one and forgets who was who. */
@@ -145,6 +153,8 @@ export function seen(pack: Pack, request: Request, res: Response): Seen | null {
   if (!byPerson(request)) return null;
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
+  // Someone may be trying these out before the community has them. That isn't for the board's page to give away.
+  if (!pack.community.neighbors && /^\/(desk\/)?neighbors(\/|$)/.test(path)) return null;
   const opened = res.status === 200 && Boolean(res.headers.get('content-type')?.startsWith('text/html')) && !res.headers.has('content-disposition');
   const page = opened ? pageKind(path, pack) : '';
   const deed = deedOf(path, url, request.method === 'POST', res);
@@ -168,10 +178,13 @@ export async function countVisit(db: Database, pack: Pack, { page, deed, browser
   if (page) {
     const code = await codeFor(salt, user ? user.who : browser);
     const at = Math.floor(now.getTime() / 1000);
+    // Pages can get here out of order. One whose day was closed while it was on its way adds no visit,
+    // because that day's visits are added up already.
     work.push(
       db.prepare(`INSERT INTO visits_today (day, code, nth, who, pages, first_at, last_at)
         SELECT ?1, ?2, COALESCE(MAX(nth) + (MAX(last_at) <= ?4 - ${AWAY}), 1), ?3, 1, ?4, ?4 FROM visits_today WHERE day = ?1 AND code = ?2
-        ON CONFLICT (day, code, nth) DO UPDATE SET pages = pages + 1, last_at = MAX(last_at, excluded.last_at)`).bind(day, code, who, at),
+        HAVING EXISTS (SELECT 1 FROM visit_salts WHERE day = ?1)
+        ON CONFLICT (day, code, nth) DO UPDATE SET pages = pages + 1, first_at = MIN(first_at, excluded.first_at), last_at = MAX(last_at, excluded.last_at)`).bind(day, code, who, at),
       count(`page:${page}`),
     );
   }
