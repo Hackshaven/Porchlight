@@ -5,6 +5,7 @@
 
 import type { Database, Statement } from './db.ts';
 import type { Pack } from './types.ts';
+import { isQuestion } from './ask.ts';
 import { dueDate, today } from './clocks.ts';
 import { visitorKey } from './guard.ts';
 import { base64url, timeZoneOf } from './requests.ts';
@@ -45,15 +46,16 @@ export type Deed = keyof typeof DEEDS;
 /** Programs that say what they are. */
 const PROGRAM = /bot|crawl|spider|slurp|preview|headless|lighthouse|monitor|scan|http|curl|wget|python/i;
 
-/** Where the staff map's own script saves. Everything else on the desk is a form that opens the next page. */
+/** Where the site's own scripts send something: the staff map saves, and the Ask page asks the helper. Everything else is a form that opens the next page. */
 const MAP_SAVE = '/desk/map/save';
+const ASK = '/ask';
 
-/** Whether a person did this in a browser. A browser says when it's opening a page, and programs that fetch pages seldom do. */
-function byPerson(request: Request, path: string): boolean {
+/** How a person did this in a browser: by opening a page, or through one of the site's scripts. Null for anything else. A browser says which, and programs that fetch pages seldom do. */
+function byPerson(request: Request, path: string): 'page' | 'script' | null {
   const said = (name: string) => request.headers.get(name) || '';
-  const opening = said('sec-fetch-mode') === 'navigate' && said('sec-fetch-dest') === 'document' && !/prefetch|prerender/.test(`${said('sec-purpose')} ${said('purpose')}`);
-  const onMap = path === MAP_SAVE && said('sec-fetch-site') === 'same-origin';
-  return (opening || onMap) && Boolean(said('user-agent')) && !PROGRAM.test(said('user-agent'));
+  if (!said('user-agent') || PROGRAM.test(said('user-agent'))) return null;
+  if (said('sec-fetch-mode') === 'navigate') return said('sec-fetch-dest') === 'document' && !/prefetch|prerender/.test(`${said('sec-purpose')} ${said('purpose')}`) ? 'page' : null;
+  return request.method === 'POST' && (path === MAP_SAVE || path === ASK) && said('sec-fetch-site') === 'same-origin' ? 'script' : null;
 }
 
 /** The kind of page at an address, such as "faq/fences" or "desk/requests". A private link is only "r". */
@@ -74,8 +76,10 @@ const UNSAVED = /[?&](?:did=(?:stale|same|already|gone|empty)|recording=(?!added
 /** What someone did, going by what they sent and how the site answered. Never what it was about. */
 function deedOf(path: string, url: URL, posted: boolean, res: Response): Deed | '' {
   if (res.status === 200) {
-    if (posted) return path === '/ask' ? 'ask' : path === MAP_SAVE ? 'change' : '';
-    if ((path === '/faq' || path === '/library') && url.searchParams.get('q')?.trim()) return 'search';
+    if (posted) return path === ASK ? 'ask' : path === MAP_SAVE ? 'change' : '';
+    const words = url.searchParams.get('q')?.trim();
+    // The Ask page searches for a word or two. A question counts when it's sent to the helper.
+    if (words && (path === '/faq' || path === '/library' || (path === ASK && !isQuestion(words) && !url.searchParams.has('ask')))) return 'search';
     if (/^\/calendar\/\d+\.ics$/.test(path)) return 'date';
     return /^\/ask\/helper\./.test(path) ? 'helper' : '';
   }
@@ -157,10 +161,12 @@ export interface Seen {
 export function seen(pack: Pack, request: Request, res: Response): Seen | null {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
-  if (!byPerson(request, path)) return null;
+  const how = byPerson(request, path);
+  if (!how) return null;
   // Someone may be trying these out before the community has them. That isn't for the board's page to give away.
   if (!pack.community.neighbors && /^\/(desk\/)?neighbors(\/|$)/.test(path)) return null;
-  const opened = res.status === 200 && Boolean(res.headers.get('content-type')?.startsWith('text/html')) && !res.headers.has('content-disposition');
+  // What a script gets is part of the page someone has open, and that one is counted already.
+  const opened = how === 'page' && res.status === 200 && Boolean(res.headers.get('content-type')?.startsWith('text/html')) && !res.headers.has('content-disposition');
   const page = opened ? pageKind(path, pack) : '';
   const deed = deedOf(path, url, request.method === 'POST', res);
   return page || deed ? { page, deed, browser: `${addressOf(request)} ${request.headers.get('user-agent')}` } : null;

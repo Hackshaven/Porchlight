@@ -54,6 +54,8 @@ npx wrangler d1 execute DB --remote --config ../wrangler.jsonc --command "DELETE
 
 **Only browsers opening a page count.** A browser says when it's opening a page (`Sec-Fetch-Mode`). Search engines, scanners and other programs rarely do, and the ones that name themselves are left out. So are browsers from before 2023, which don't say it. A program that copies a browser in every way would still be counted. A page the browser kept from a few minutes ago doesn't reach the site, so it isn't counted a second time.
 
+**On the Ask page**, a word or two is a search. A question counts once, when it's sent to the helper, and the answer that comes in is part of the page that's already open.
+
 **A save** is anything a staff member saved, posted, published or sent from the desk. Pressing Save with nothing changed isn't one, and neither is a save that was turned away because someone else had saved first.
 
 **Staff on the public pages** are recognized by Cloudflare's sign-in, so a director who reads the calendar while signed in is with the board. In a browser that isn't signed in, they're a visitor like anyone else.
