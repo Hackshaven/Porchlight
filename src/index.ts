@@ -1445,8 +1445,11 @@ async function respond(request: Request, env: Env, pack: Pack, waitUntil?: (work
     const assistant = pack.community.assistant;
     if (!assistant || !pack.library) return html(notFound(pack), 404);
     const agents = Boolean(agentAddress(env, pack));
-    const typed = String((isPost ? null : url.searchParams.get('q')) || '').replace(/\s+/g, ' ').trim().slice(0, QUESTION_MAX);
-    if (!env.DB || (!env.AI && !isPost && !typed)) return privateHtml(askPage(pack, { question: typed, problem: 'off', agents }), 503);
+    const form = isPost ? await readForm(request) : null;
+    if (isPost && !form) return refused(400, 'That form could not be read.');
+    const question = String((form ? form.get('q') : url.searchParams.get('q')) || '').replace(/\s+/g, ' ').trim();
+    const typed = question.slice(0, QUESTION_MAX);
+    if (!env.DB || (!env.AI && !typed)) return privateHtml(askPage(pack, { question: typed, problem: 'off', agents }), 503);
     if (!isPost && !typed) return html(askPage(pack, { question: '', agents }));
     const known = { answers: await publishedAnswers(env.DB, pack), homeTypes: pack.community.homeTypes, maintenance: pack.maintenance };
     const siteKey = turnstileKey(env);
@@ -1462,13 +1465,10 @@ async function respond(request: Request, env: Env, pack: Pack, waitUntil?: (work
       // Someone who came from a page of this site pressed Ask there. From anywhere else, they press it here.
       return page({ question: typed, asking: request.headers.get('sec-fetch-site') === 'same-origin' ? 'now' : 'press' });
     }
-    const form = await readForm(request);
-    if (!form) return refused(400, 'That form could not be read.');
-    const question = String(form.get('q') || '').replace(/\s+/g, ' ').trim();
-    if (question.length > QUESTION_MAX) return page({ question: question.slice(0, QUESTION_MAX), problem: 'long' }, 422);
+    if (question.length > QUESTION_MAX) return page({ question: typed, problem: 'long' }, 422);
     if (!askable(question)) return page({ question, problem: 'short' }, 422);
     if (!(await underLimit(env.ASK_LIMIT, visitorKey(request)))) return page({ question, problem: 'busy' }, 429);
-    if (!(await passesTurnstile(env, request, form))) return page({ question, problem: 'check' }, 422);
+    if (!(await passesTurnstile(env, request, form!))) return page({ question, problem: 'check' }, 422);
     const result = await askLibrary({ db: env.DB, ai: env.AI, model: env.AI_MODEL, assistantName: assistant.name, communityName: pack.community.name, ...known }, question);
     // Counts only, for watching the free allowance. Never the question.
     console.log(JSON.stringify({ event: 'ask', status: result.status, sources: result.sources.length, cited: result.cited.length, neurons: Math.round(result.neurons * 10) / 10 }));

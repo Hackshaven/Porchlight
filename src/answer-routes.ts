@@ -136,7 +136,7 @@ const LINK_NOTICES: Record<string, string> = {
 
 /** /desk/answers/suggested: the suggested questions on the home page. */
 async function suggestedRoutes(form: FormData | null, url: URL, db: Database, pack: Pack, user: DeskUser, http: AnswerHttp, by: { actor: string; at: string; today: string }): Promise<Response> {
-  const links = await homeLinks(db, pack);
+  let links = await homeLinks(db, pack);
   const choices = linkChoices(pack, await publishedAnswers(db, pack));
   const page = async (problems: string[] = [], typed?: LinksDesk['typed'], notice = '') =>
     http.page(homeLinksPage(pack, { links: await linkStates(db, pack, links, Number(by.today.slice(5, 7))), choices, canAct: user.canAct, problems, notice, typed }), problems.length ? 422 : 200);
@@ -164,12 +164,16 @@ async function suggestedRoutes(form: FormData | null, url: URL, db: Database, pa
   };
   const adding = action === 'add';
   const problems = linkProblems(typed, [...choices.map((c) => c.href), ...(old && !adding ? [old.href] : [])]);
-  const same = links.find((l) => l.href === typed.href && (adding || l.id !== old!.id));
+  const same = adding || typed.href !== old!.href ? links.find((l) => l.href === typed.href) : undefined;
   if (same) problems.push(`“${same.label}” already opens that. Change it instead.`);
   if (adding && links.length >= LINKS_MAX) problems.push('The list is full. Take one off first.');
-  if (problems.length) return page(problems, { ...typed, id: adding ? null : old!.id });
-  if (!adding) return saveLink(db, pack, old!.id, typed, by).then(() => back('saved', old!.id));
-  await addLink(db, pack, typed, by);
+  const again = { ...typed, id: adding ? null : old!.id };
+  if (problems.length) return page(problems, again);
+  if (!(await (adding ? addLink(db, pack, typed, by) : saveLink(db, pack, old!.id, typed, by)))) {
+    links = await homeLinks(db, pack);
+    return page(['Someone else changed the list just now, so this wasn’t saved. Look at how it is, then try again.'], again);
+  }
+  if (!adding) return back('saved', old!.id);
   return answer ? http.redirect(`/desk/answers/${answer}?did=suggested`) : back('added');
 }
 

@@ -241,7 +241,12 @@ test('with no AI the search still works, and says the helper is off', async () =
   assert.match(body, /Acorn isn't turned on for this site yet/);
   assert.ok(hits.length > 1);
   assert.doesNotMatch(body, /<script|ask=1/);
-  assert.equal((await ask({ DB: demoLibrary() }, 'How tall can a fence be?')).status, 503);
+  // Turned off while someone had the page open: what they asked stays, with what the search finds.
+  const late = await ask({ DB: demoLibrary() }, 'How tall can a fence be?');
+  assert.equal(late.status, 503);
+  const page = await late.text();
+  assert.match(page, /<input id="q" name="q"[^>]* value="How tall can a fence be\?"/);
+  assert.match(page, /Acorn isn't turned on for this site yet[\s\S]*Closest matches[\s\S]*id="source-1"/);
 });
 
 test('the home page has one box: for questions with a helper, for the questions page without one', async () => {
@@ -275,6 +280,11 @@ test('a search reads the parts of a home, the answers and the documents, and fix
   assert.deepEqual(door.sources.map((s) => s.n), door.sources.map((_, i) => i + 1));
   const slip = await findMatches(db, 'Guters', known);
   assert.deepEqual([slip.terms, slip.corrected.map((c) => c.to)], ['gutters', ['gutters']]);
+  // Nor is a part of a home: with bins in the answers, "garage" could look like a slip for "garbage".
+  const bins = { ...doors, answers: [{ ...known.answers[0], id: 'garbage', question: 'When does the garbage go out?', words: [], tags: [], body: 'On Tuesday.' }] };
+  assert.equal(searchAnswers(bins.answers, 'garage', 1).corrected[0].to, 'garbage');
+  const garage = await findMatches(testDatabase(), 'garage', bins);
+  assert.deepEqual([garage.terms, garage.corrected, garage.sources.map((s) => s.fixes ?? s.answer?.id)], ['garage', [], ['garage-door']]);
   // A word only the documents have isn't a slip for one the answers have: a party wall isn't "parts".
   assert.equal(searchAnswers(known.answers, 'party', 1).corrected[0].to, 'parts');
   const party = await findMatches(db, 'party', known);

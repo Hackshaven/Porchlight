@@ -160,6 +160,9 @@ const LOOKS_AFTER: Record<PartRule['who'], string> = {
   ask: 'ask the manager who looks after it',
 };
 
+/** What a part of a home is called, as the stems of each name: its label, or either half of one, and its other names. */
+const namesOf = (part: Part): string[][] => [...part.label.split(/,|&|\band\b|\bor\b/), ...(part.words || [])].map(stemsOf).filter((name) => name.length);
+
 /**
  * The parts of a home the question names. The maintenance chart is a wide table that reads badly as plain
  * text ("All, except the painting…"), and a model that has only the chart can contradict itself. These
@@ -172,7 +175,7 @@ function partSources(maintenance: Maintenance | undefined, question: string, wor
   const has = (name: string[]) => asked.length > 0 && asked.every((w) => name.some((n) => n === w || (w.length > 2 && n.startsWith(w))));
   return (maintenance?.parts || [])
     .flatMap((part) => {
-      const all = [...part.label.split(/,|&|\band\b|\bor\b/), ...(part.words || [])].map(stemsOf).filter((name) => name.length);
+      const all = namesOf(part);
       const names = all.filter((name) => name.every((w) => asked.includes(w)));
       if (names.length) return [{ part, words: Math.max(...names.map((n) => n.length)), at: Math.min(...names.map((n) => asked.indexOf(n[0]))) }];
       return few && all.some(has) ? [{ part, words: 0, at: 0 }] : [];
@@ -243,11 +246,13 @@ export interface Matches {
 }
 
 export async function findMatches(db: Database, text: string, known: Known = {}): Promise<Matches> {
-  // The answers put a misspelled word right by themselves. The documents may know it, though: "easement" isn't a slip for "basement".
+  // The answers put a misspelled word right by themselves. The documents or a part of a home may know it, though:
+  // "easement" isn't a slip for "basement", or "garage" for "garbage".
   const slips = searchAnswers(known.answers ?? [], text, 1).corrected;
-  const inDocuments = await Promise.all(slips.map(async ({ from }) => (await searchLibrary(db, from, { limit: 1 })).hits.length > 0));
-  const corrected = slips.filter((_, i) => !inDocuments[i]);
-  const right = slips.filter((_, i) => inDocuments[i]).map((s) => s.from);
+  const parts = new Set((known.maintenance?.parts ?? []).flatMap(namesOf).flat());
+  const isWord = await Promise.all(slips.map(async ({ from }) => stemsOf(from).some((w) => parts.has(w)) || (await searchLibrary(db, from, { limit: 1 })).hits.length > 0));
+  const corrected = slips.filter((_, i) => !isWord[i]);
+  const right = slips.filter((_, i) => isWord[i]).map((s) => s.from);
   const terms = text.replace(/[\p{L}\p{N}\p{M}'’]+/gu, (word) => corrected.find((c) => c.from === plainLetters(word))?.to ?? word);
   return { sources: await gatherSources(db, terms, '', known, { few: !isQuestion(text), right }), terms, corrected };
 }

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { handle, type Env } from '../src/index.ts';
 import type { Pack } from '../src/types.ts';
 import { actOn, deskAnswer, packAnswers, saveVersions } from '../src/answers.ts';
-import { addLink, homeLinks, inSeason, LINKS_MAX, LINKS_SHOWN, linkChoices, linkStates, linksNow } from '../src/home-links.ts';
+import { addLink, homeLinks, inSeason, LINKS_MAX, LINKS_SHOWN, linkChoices, linkStates, linksNow, removeLink, saveLink } from '../src/home-links.ts';
 import { season } from '../src/pages-home-links.ts';
 import { testDatabase } from './helpers/d1.ts';
 
@@ -119,6 +119,23 @@ test('what staff type is checked, and kept in the form', async () => {
   assert.match(await bad({ label: '<b>x</b>', href: '' }, /Choose what it opens/), /value="&lt;b&gt;x&lt;\/b&gt;"/);
   assert.equal((await s.post({ action: 'toss', id: '1' })).status, 400);
   assert.deepEqual(await s.shown(), own, 'none of that was saved');
+});
+
+test('two people changing the list at once never leave two buttons for one thing', async () => {
+  const s = await site();
+  const snow = { action: 'add', label: 'Who shovels the snow?', href: `/faq/${SNOW}` };
+  const both = await Promise.all([s.post(snow), s.post({ ...snow, label: 'Snow' })]);
+  assert.deepEqual(both.map((r) => r.status).sort(), [303, 422]);
+  assert.equal((await homeLinks(s.db, pack)).filter((l) => l.href === `/faq/${SNOW}`).length, 1);
+  // The database says no even to someone whose page was right when they opened it.
+  const link = { label: 'Snow again', href: `/faq/${SNOW}`, from_month: null, to_month: null };
+  assert.equal(await addLink(s.db, pack, link, by), false);
+  const [first] = await homeLinks(s.db, pack);
+  assert.equal(await saveLink(s.db, pack, first.id, link, by), false);
+  assert.equal(await saveLink(s.db, pack, first.id, { ...link, label: 'New words', href: first.href }, by), true, 'its own address is no clash');
+  await removeLink(s.db, pack, first.id, by);
+  assert.equal(await saveLink(s.db, pack, first.id, { ...link, href: first.href }, by), false, 'one that was taken off stays off');
+  assert.equal(await addLink(s.db, pack, { ...link, href: first.href }, by), true, 'and can be added again');
 });
 
 test("an answer's own page can put it on the home page", async () => {

@@ -118,17 +118,26 @@ async function start(db: Database, pack: Pack, by: By): Promise<void> {
   if (links.length) await db.batch(links.map((l) => db.prepare('INSERT OR IGNORE INTO home_links (id, label, href, sort, changed_at, changed_by) VALUES (?, ?, ?, ?, ?, ?)').bind(l.id, l.label, l.href, l.id, by.at, by.actor)));
 }
 
-export async function addLink(db: Database, pack: Pack, t: LinkText, by: By): Promise<void> {
+/** Adds a link at the end. Two people can press the button at once, so the insert itself checks the list. Returns whether it happened. */
+export async function addLink(db: Database, pack: Pack, t: LinkText, by: By): Promise<boolean> {
   await start(db, pack, by);
-  await db
-    .prepare('INSERT INTO home_links (label, href, from_month, to_month, sort, changed_at, changed_by) SELECT ?, ?, ?, ?, coalesce(max(sort), 0) + 1, ?, ? FROM home_links')
-    .bind(t.label, t.href, t.from_month, t.to_month, by.at, by.actor)
-    .run();
+  const added = await db
+    .prepare(`INSERT INTO home_links (label, href, from_month, to_month, sort, changed_at, changed_by) SELECT ?, ?, ?, ?, (SELECT coalesce(max(sort), 0) + 1 FROM home_links), ?, ?
+      WHERE NOT EXISTS (SELECT 1 FROM home_links WHERE href = ? AND removed = 0) AND (SELECT count(*) FROM home_links WHERE removed = 0) < ? RETURNING id`)
+    .bind(t.label, t.href, t.from_month, t.to_month, by.at, by.actor, t.href, LINKS_MAX)
+    .first();
+  return Boolean(added);
 }
 
-export async function saveLink(db: Database, pack: Pack, id: number, t: LinkText, by: By): Promise<void> {
+/** Changes a link that's still on the list, unless another one opens the same thing by now. Returns whether it happened. */
+export async function saveLink(db: Database, pack: Pack, id: number, t: LinkText, by: By): Promise<boolean> {
   await start(db, pack, by);
-  await db.prepare('UPDATE home_links SET label = ?, href = ?, from_month = ?, to_month = ?, changed_at = ?, changed_by = ? WHERE id = ? AND removed = 0').bind(t.label, t.href, t.from_month, t.to_month, by.at, by.actor, id).run();
+  const saved = await db
+    .prepare(`UPDATE home_links SET label = ?, href = ?, from_month = ?, to_month = ?, changed_at = ?, changed_by = ?
+      WHERE id = ? AND removed = 0 AND (href = ? OR NOT EXISTS (SELECT 1 FROM home_links o WHERE o.href = ? AND o.removed = 0)) RETURNING id`)
+    .bind(t.label, t.href, t.from_month, t.to_month, by.at, by.actor, id, t.href, t.href)
+    .first();
+  return Boolean(saved);
 }
 
 export async function removeLink(db: Database, pack: Pack, id: number, by: By): Promise<void> {

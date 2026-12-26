@@ -11,7 +11,7 @@ const pack = JSON.parse(readFileSync(new URL('../src/generated/pack.json', impor
 interface Page {
   how?: 'now' | 'press';
   /** What the site answers: the part of the page to show, or a card that says why there is none. */
-  reply?: () => Promise<{ html?: string; card?: [heading: string, line: string] }>;
+  reply?: () => Promise<{ html?: string; card?: [heading: string, line: string]; ok?: boolean }>;
   /** Whether the card is still in view when the answer comes. */
   inView?: boolean;
   /** The answer the browser kept for someone who comes back. */
@@ -58,8 +58,8 @@ async function open(t: TestContext, { how = 'now', reply = async () => ({ html: 
     fetch: async (url: string, init: { method: string; body: URLSearchParams }) => {
       state.sent += 1;
       assert.deepEqual([url, init.method, init.body.get('q')], [form.action, 'POST', 'How tall can a fence be?']);
-      const answer = JSON.stringify(await reply());
-      return { text: async () => answer };
+      const answer = await reply();
+      return { ok: answer.ok ?? true, text: async () => JSON.stringify(answer) };
     },
   };
   for (const [name, value] of Object.entries(page)) {
@@ -123,11 +123,12 @@ test('when there is no answer the card says why, and a button tries again', asyn
       if (tries === 1) return { card: ["Acorn can't answer right now", 'Wait a moment.'] };
       if (tries === 2) throw new Error('offline');
       if (tries === 3) return {};
+      if (tries === 4) return { html: '<p>Only what the search finds.</p>', ok: false };
       return { html: '<p>There it is.</p>' };
     },
   });
   assert.deepEqual([p.title.textContent, p.line.textContent, p.button.textContent, p.button.style.display], ["Acorn can't answer right now", 'Wait a moment.', 'Try again', '']);
-  for (const why of ['no connection', 'a page that is something else']) {
+  for (const why of ['no connection', 'a page that is something else', 'a helper that was just turned off']) {
     await p.press();
     assert.deepEqual([p.title.textContent, p.button.style.display, p.found.innerHTML], ["Acorn can't answer right now", '', ''], why);
     assert.match(p.line.textContent, /Search still works/, why);

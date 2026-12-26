@@ -82,9 +82,9 @@ async function ask() {
     slow = setTimeout(() => tell(`${name} is still reading`, 'This is taking longer than usual. What the search found is ready below.', true), SLOW);
     const answer = await fetch(form.action, { method: 'POST', body: new URLSearchParams(new FormData(form)), signal: AbortSignal.timeout(GIVE_UP) });
     const page = new DOMParser().parseFromString(await answer.text(), 'text/html').getElementById('found');
-    // A card like this one means there's no answer yet, and says why.
+    // A card like this one means there's no answer yet, and says why. A page with neither is from a site whose helper was just turned off.
     const again = page?.querySelector('[data-answer]');
-    if (page && !again) show(page.innerHTML);
+    if (answer.ok && page && !again) show(page.innerHTML);
     else tell(again?.querySelector('h2').textContent ?? cant, again?.querySelector('.sub').textContent ?? "Search still works, and here's what it found.");
   } catch {
     tell(cant, "Search still works, and here's what it found.");
