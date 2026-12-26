@@ -38,8 +38,8 @@ export interface NeighborWork {
   later: (work: Promise<unknown>) => Promise<void>;
   /** Whether this visitor may send another form now. */
   allowed: () => Promise<boolean>;
-  /** The emails of the people trying it out, or null when it's there for everyone. */
-  testers: string[] | null;
+  /** The emails of the people trying it out now, or null when it's there for everyone. */
+  testers: () => Promise<string[] | null>;
 }
 
 export const isNeighborsPath = (path: string): boolean => path === NEIGHBORS || path.startsWith(`${NEIGHBORS}/`);
@@ -82,6 +82,9 @@ export async function neighborRoutes(request: Request, url: URL, path: string, d
   const isPost = request.method === 'POST';
   const form = isPost ? await http.readForm(request) : null;
   if (isPost && !form) return http.refused(400, 'That form could not be read.');
+  // Asked once the form is in, so what is saved goes by who is in a trial now.
+  const testers = await work.testers();
+  if (testers && !testers.includes(person.email)) return http.notFound();
   const action = String(form?.get('action') || '');
   const line = (k: string, max: number) => String((form ?? url.searchParams).get(k) || '').slice(0, max * 4).replace(/\s+/g, ' ').trim().slice(0, max);
   const text = (k: string, max: number) => String(form?.get(k) || '').slice(0, max * 2).replace(/\r\n?/g, '\n').trim().slice(0, max);
@@ -99,7 +102,7 @@ export async function neighborRoutes(request: Request, url: URL, path: string, d
   }
 
   const day = today(timeZoneOf(pack), now);
-  const c = await circle(db, pack, me, work.testers);
+  const c = await circle(db, pack, me, testers);
   if (isPost) await work.later(tidy(db, day, now));
 
   if (path === NEIGHBORS) {
@@ -385,7 +388,7 @@ const DESK_NOTICES: Record<string, string> = {
 const WORD_ACTIONS = { list: 'listed', leave: 'left', block: 'blocked', allow: null } as const;
 
 /** /desk/neighbors: what was reported, and the words people added. */
-export async function deskNeighborRoutes(request: Request, url: URL, path: string, db: Database, pack: Pack, user: DeskUser, http: NeighborHttp, work: Pick<NeighborWork, 'mail' | 'later'>, now = new Date()): Promise<Response> {
+export async function deskNeighborRoutes(request: Request, url: URL, path: string, db: Database, pack: Pack, user: DeskUser, http: NeighborHttp, work: Pick<NeighborWork, 'mail' | 'later' | 'testers'>, now = new Date()): Promise<Response> {
   if (path !== DESK_NEIGHBORS) return http.notFound();
   const by = { actor: user.who, at: stamp(now) };
   const cases = await openCases(db);
@@ -428,7 +431,7 @@ export async function deskNeighborRoutes(request: Request, url: URL, path: strin
   const known = await words(db);
   const did = url.searchParams.get('did') || '';
   return http.page(neighborDesk(pack, {
-    cases, fresh: newWords(await circle(db, pack, ''), known), words: known, stopped: await stoppedPeople(db), me, canAct: user.canAct, when: whenIn(pack),
+    cases, fresh: newWords(await circle(db, pack, '', await work.testers()), known), words: known, stopped: await stoppedPeople(db), me, canAct: user.canAct, when: whenIn(pack),
     notice: Object.hasOwn(DESK_NOTICES, did) ? DESK_NOTICES[did] : '',
     someoneHears: Boolean(work.mail && (await work.mail.checkers()).length),
   }));

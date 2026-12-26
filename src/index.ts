@@ -996,7 +996,7 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
   if (pack.forms && (path === '/desk/forms' || path.startsWith('/desk/forms/'))) return deskFormRoutes(request, url, path, env.DB, pack, user, formHttp(pack, env));
   if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return deskAnswerRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), { ai: env.AI, model: env.AI_MODEL, log });
   const cards = path === '/desk/neighbors' && (pack.community.neighbors ? pack : trialPack(pack));
-  if (cards) return deskNeighborRoutes(request, url, path, env.DB, cards, user, neighborHttp(cards), { mail: mailToNeighbors(env, env.DB, cards, url.origin), later });
+  if (cards) return deskNeighborRoutes(request, url, path, env.DB, cards, user, neighborHttp(cards), { mail: mailToNeighbors(env, env.DB, cards, url.origin), later, testers: () => testers(pack, accessSettings(env, pack), env.DB!) });
   if (path === '/desk/news' || path.startsWith('/desk/news/')) return deskNewsRoutes(request, url, path, env.DB, pack, user, newsHttp(pack, env), () => outsideNow(env, pack, new Date()));
   if (pack.reviews && isReviewPath(path)) return reviewRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), { ai: env.AI, model: env.AI_MODEL, notices, later, log });
   if (isAccountsPath(path)) return staffAccountRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), accessSettings(env, pack), signInList(env, log));
@@ -1237,13 +1237,14 @@ async function respond(request: Request, env: Env, pack: Pack, waitUntil?: (work
   // Neighbor cards, Lend a hand and messages, for people linked to a home. While a site tries them out, anyone
   // else is told there is no such page.
   if (isNeighborsPath(path)) {
-    const trying = signinOn ? await testers(pack, accessSettings(env, pack), env.DB!) : null;
+    const whoTries = async () => (signinOn ? testers(pack, accessSettings(env, pack), env.DB!) : null);
+    const trying = await whoTries();
     const tester = trying && (await currentPerson(env.DB!, request));
     const cards = pack.community.neighbors ? pack : tester && trying.includes(tester.email) ? trialPack(pack) : null;
     if (cards) {
       if (path === QUILT_PATH && !isPost) return svg(quiltPicture(cards), trying ? PRIVATE_HEADERS : {});
       if (!signinOn) return privateHtml(signinOff(cards), 503);
-      return neighborRoutes(request, url, path, env.DB!, cards, neighborHttp(cards), { mail: mailToNeighbors(env, env.DB!, cards, url.origin), later, allowed: () => underFormLimit(env, request, 'neighbors'), testers: trying });
+      return neighborRoutes(request, url, path, env.DB!, cards, neighborHttp(cards), { mail: mailToNeighbors(env, env.DB!, cards, url.origin), later, allowed: () => underFormLimit(env, request, 'neighbors'), testers: whoTries });
     }
     // A browser that kept this answer would still show it once a tester has signed in.
     if (pack.community.neighborsTrial && !isPost) return html(notFound(pack), 404, { 'cache-control': 'no-store' });

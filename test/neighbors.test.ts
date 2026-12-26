@@ -121,7 +121,8 @@ test('someone who leaves a trial is out at once, and so is what they shared', as
   const trial: Pack = { ...off, community: { ...off.community, neighborsTrial: {} } };
   const [chris, alex] = [await s.person('chris@example.org'), await s.person('alex@example.org')];
   const as = (who: Person, path: string, fields?: Fields) => s.ask(path, who.as, fields, trial);
-  for (const [who, name] of [[chris, 'Chris'], [alex, 'Alex']] as const) await as(who, '/neighbors/card', { name, ...lines(), action: 'share' });
+  for (const [who, name] of [[chris, 'Chris'], [alex, 'Alex']] as const) await as(who, '/neighbors/card', { name, ...lines(), own: name === 'Chris' ? 'Kite building' : '', action: 'share' });
+  assert.match((await s.ask('/desk/neighbors', '', undefined, trial, checker)).body, /Kite building/);
   await as(chris, '/neighbors/hands/new', { kind: 'offer', title: 'A tall ladder', span: '14', action: 'post' });
   const { id } = (await s.db.prepare('SELECT id FROM neighbor_cards WHERE person_id = ?').bind(chris.id).first<{ id: number }>())!;
   assert.match((await as(alex, '/neighbors')).body, /Chris/);
@@ -134,6 +135,7 @@ test('someone who leaves a trial is out at once, and so is what they shared', as
   s.env.STAFF_EMAILS = 'alex@example.org';
   assert.equal((await as(chris, '/neighbors')).status, 404);
   assert.doesNotMatch(main(await as(alex, '/neighbors')), /Chris/);
+  assert.doesNotMatch(main(await s.ask('/desk/neighbors', '', undefined, trial, checker)), /Chris|Kite building/);
   assert.doesNotMatch((await as(alex, '/neighbors/hands')).body, /A tall ladder/);
   assert.equal((await as(alex, `/neighbors/c/${id}`, { action: 'send', text: 'Still there?' })).status, 404);
   assert.equal((await as(alex, talk, { action: 'send', text: 'Still there?' })).status, 409);
@@ -145,6 +147,21 @@ test('someone who leaves a trial is out at once, and so is what they shared', as
   await s.ask('/desk/neighbors', '', { report: '1', action: 'off' }, trial, checker);
   assert.equal((await s.db.prepare('SELECT COUNT(*) AS n FROM neighbor_reports WHERE settled_at IS NOT NULL').first<{ n: number }>())!.n, 1);
   assert.equal(s.sent.length, 1);
+
+  // A form still on its way when its sender leaves saves nothing.
+  const { id: alexs } = (await s.db.prepare('SELECT id FROM neighbor_cards WHERE person_id = ?').bind(alex.id).first<{ id: number }>())!;
+  s.env.STAFF_EMAILS = 'chris@example.org, alex@example.org';
+  const slow = new ReadableStream({
+    pull(c) {
+      s.env.STAFF_EMAILS = 'alex@example.org';
+      c.enqueue(new TextEncoder().encode('action=send&text=One+more'));
+      c.close();
+    },
+  }, { highWaterMark: 0 });
+  const headers = { origin, cookie: chris.as, 'content-type': 'application/x-www-form-urlencoded' };
+  const late = await handle(new Request(`${origin}/neighbors/c/${alexs}`, { method: 'POST', headers, body: slow, duplex: 'half' } as RequestInit), s.env, trial);
+  assert.equal(late.status, 404);
+  assert.equal((await s.db.prepare('SELECT COUNT(*) AS n FROM neighbor_messages').first<{ n: number }>())!.n, 1);
 });
 
 test('the pack is checked: it needs sign-in, and its quilt colors must be whole', () => {
