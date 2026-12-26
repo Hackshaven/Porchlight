@@ -59,7 +59,9 @@ import { weatherAlerts, type Fetcher } from './alerts.ts';
 import { CALENDAR_PATH, calendarRoutes, deskNewsRoutes, newsNow, type NewsHttp } from './news-routes.ts';
 import { dayHere, liveBanner, type LiveBanner } from './banner.ts';
 import { previewScene, sceneAt, weatherNow } from './weather-now.ts';
-import { homeNews, NEWS_STYLE, type HomeNews } from './pages-news.ts';
+import { homeNews, NEWS_STYLE, type HomeNews, type Outside } from './pages-news.ts';
+import { emergencyPage } from './pages-safety.ts';
+import { officialPosts } from './safety.ts';
 import { deskNeighborRoutes, isNeighborsPath, neighborRoutes, type NeighborHttp } from './neighbor-routes.ts';
 import { neighborMail, type NeighborMail } from './neighbor-mail.ts';
 import { unreadFor } from './neighbors.ts';
@@ -226,7 +228,7 @@ export interface Env {
   SITE_URL?: string;
   /** Comma-separated hostnames the site had before, such as app.example.org. They forward to SITE_URL (docs/running.md). */
   OLD_HOSTS?: string;
-  /** Answers in place of api.weather.gov: the demo's made-up weather, or a test's. No setting turns it on. */
+  /** Answers in place of api.weather.gov and the pack's emergency feed: the demo's made-up ones, or a test's. No setting turns it on. */
   WEATHER_SERVICE?: Fetcher;
 }
 
@@ -798,6 +800,12 @@ function mailToNeighbors(env: Env, db: Database, pack: Pack, origin: string): Ne
   return neighborMail(env, pack, origin, async () => (staff ? reportCheckers(accessSettings(env, pack), db) : []));
 }
 
+/** What the Weather Service and the emergency office say now. Neither holds up the other. */
+async function outsideNow(env: Env, pack: Pack, now: Date): Promise<Outside> {
+  const [alerts, official] = await Promise.all([weatherAlerts(pack, now, env.WEATHER_SERVICE, log), officialPosts(pack, now, env.WEATHER_SERVICE, log)]);
+  return { alerts, official };
+}
+
 /**
  * The home page, with what is new and the weather. It still opens when the news can't be read, and without
  * a reading its banner is the pack's picture as it is.
@@ -806,16 +814,16 @@ async function home(env: Env, pack: Pack, url: URL, waitUntil?: (work: Promise<u
   const now = new Date();
   const day = dayHere(pack, now);
   const preview = pack.theme.art?.homeBanner?.weather ? previewScene(url.searchParams, day.slice(0, 4)) : null;
-  const [alerts, reading] = await Promise.all([
-    weatherAlerts(pack, now, env.WEATHER_SERVICE, log),
+  const [outside, reading] = await Promise.all([
+    outsideNow(env, pack, now),
     preview ? null : weatherNow(pack, { now, fetcher: env.WEATHER_SERVICE, log, later: waitUntil }),
   ]);
   const scene = preview ?? (reading && sceneAt(pack.weather!.at, reading.sky, day, now));
   // A warning that's on now counts in a preview too.
-  const live: LiveBanner | undefined = scene ? liveBanner(pack, { scene, reading, alerts }) : undefined;
-  let news: HomeNews = { alerts, announcements: [], dates: [], now };
+  const live: LiveBanner | undefined = scene ? liveBanner(pack, { scene, reading, alerts: outside.alerts }) : undefined;
+  let news: HomeNews = { ...outside, announcements: [], dates: [], now };
   try {
-    if (env.DB) news = await newsNow(env.DB, pack, alerts, now);
+    if (env.DB) news = await newsNow(env.DB, pack, outside, now);
   } catch (err) {
     log({ event: 'news', step: 'failed', reason: errorCode(err) });
   }
@@ -963,7 +971,7 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
   if (pack.forms && (path === '/desk/forms' || path.startsWith('/desk/forms/'))) return deskFormRoutes(request, url, path, env.DB, pack, user, formHttp(pack, env));
   if (path === '/desk/answers' || path.startsWith('/desk/answers/')) return deskAnswerRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), { ai: env.AI, model: env.AI_MODEL, log });
   if (pack.community.neighbors && path === '/desk/neighbors') return deskNeighborRoutes(request, url, path, env.DB, pack, user, neighborHttp(pack), { mail: mailToNeighbors(env, env.DB, pack, url.origin), later });
-  if (path === '/desk/news' || path.startsWith('/desk/news/')) return deskNewsRoutes(request, url, path, env.DB, pack, user, newsHttp(pack, env), () => weatherAlerts(pack, new Date(), env.WEATHER_SERVICE, log));
+  if (path === '/desk/news' || path.startsWith('/desk/news/')) return deskNewsRoutes(request, url, path, env.DB, pack, user, newsHttp(pack, env), () => outsideNow(env, pack, new Date()));
   if (pack.reviews && isReviewPath(path)) return reviewRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), { ai: env.AI, model: env.AI_MODEL, notices, later, log });
   if (isAccountsPath(path)) return staffAccountRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), accessSettings(env, pack), signInList(env, log));
   if (path === '/desk' && !isPost) {
@@ -1409,6 +1417,11 @@ async function respond(request: Request, env: Env, pack: Pack, waitUntil?: (work
   switch (path) {
     case '/':
       return home(env, pack, url, waitUntil);
+    case '/emergency': {
+      if (!pack.safety) return html(notFound(pack), 404);
+      const now = new Date();
+      return html(emergencyPage(pack, await outsideNow(env, pack, now), now), 200, { 'cache-control': 'public, no-cache' });
+    }
     case '/explorer': {
       const page = explorer(pack, url);
       return page ? html(page) : html(notFound(pack), 404);

@@ -20,6 +20,8 @@ Sam Rivera at Example Property Management: manager@example.org or 555-0100. To h
 - **Water pouring in, or a building that isn't safe:** call the after-hours line, 555-0199, any time.
 - **Anything that can wait until morning:** [send a request](/request).
 
+The [emergencies page](/emergency) has more numbers, and how to get the county's alerts on your phone.
+
 ### How do I see my balance or pay my dues?
 
 - Tags: dues, contacts

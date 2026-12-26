@@ -250,6 +250,7 @@ export function validatePack(pack: Pack): string[] {
     errors.push(...weatherProblems(pack.weather));
     if (!pack.board) errors.push('weather.json shows in the board room, so the pack needs a board.json too');
   }
+  if (pack.safety !== undefined) errors.push(...safetyProblems(pack));
   if (pack.forms !== undefined) errors.push(...formProblems(pack));
 
   if (pack.reviews !== undefined) errors.push(...reviewProblems(pack));
@@ -493,6 +494,46 @@ export function weatherProblems(weather: WeatherPack): string[] {
       if (s?.points !== undefined && (!Array.isArray(s.points) || s.points.length > 8 || !s.points.every((p) => str(p) && p.length <= 700))) errors.push(`weather.notes.${id}: points must be a list of up to 8, each 700 characters or fewer`);
       for (const p of Array.isArray(s?.points) ? s.points : []) for (const [, href] of String(p).matchAll(LINKS)) if (!/^(https:\/\/|\/)/.test(href)) errors.push(`weather.notes.${id}: "${href}" must be an https link or a page here`);
     }
+  }
+  return errors;
+}
+
+/** Checks safety.json. */
+export function safetyProblems(pack: Pack): string[] {
+  const s = pack.safety!;
+  if (!isGroup(s)) return ['safety.json must be a group of settings'];
+  const errors: string[] = [];
+  const words = (name: string, value: unknown, max: number) => {
+    if (!str(value) || value.length > max) return void errors.push(`${name} must be text of ${max} characters or fewer`);
+    for (const [, href] of value.matchAll(LINKS)) if (!linkOk(href) && !/^(mailto|tel):/.test(href)) errors.push(`${name} links to "${href}"; use an address on this site such as /library, or https`);
+  };
+  const known = ['official', 'alertLines', 'intro', 'call', 'ready'];
+  for (const key of Object.keys(s)) if (!known.includes(key)) errors.push(`safety.json: "${key}" isn't a setting. Use ${known.join(', ')}`);
+  const o = s.official;
+  if (o !== undefined && !isGroup(o)) errors.push('safety.official must be a group of settings');
+  else if (o !== undefined) {
+    words('safety.official.name', o.name, 60);
+    words('safety.official.covers', o.covers, 60);
+    for (const key of ['feed', 'page'] as const) if (!str(o[key]) || !o[key].startsWith('https://') || !URL.canParse(o[key])) errors.push(`safety.official.${key} must be an https address`);
+    if (o.hours !== undefined && !(Number.isInteger(o.hours) && o.hours >= 1 && o.hours <= 72)) errors.push('safety.official.hours must be a whole number from 1 to 72');
+  }
+  if (s.alertLines !== undefined && !isGroup(s.alertLines)) errors.push('safety.alertLines must be a group, with a line for each alert name');
+  else if (s.alertLines !== undefined) {
+    for (const [event, line] of Object.entries(s.alertLines)) words(`safety.alertLines: "${event}"`, line, 240);
+    if (!pack.weather?.alerts) errors.push('safety.alertLines go under weather alerts, so weather.json needs "alerts": true');
+  }
+  if (s.intro !== undefined) words('safety.intro', s.intro, 300);
+  for (const [name, list] of [['call', s.call], ['ready', s.ready]] as const) if (list !== undefined && (!Array.isArray(list) || list.length > 10 || !list.every(isGroup))) return [...errors, `safety.${name} must be a list of up to 10`];
+  for (const c of s.call || []) {
+    words('safety.call: each name', c.name, 80);
+    words(`safety.call: "${c.name}": when`, c.when, 200);
+    if (!str(c.phone) || !/^[\d() .+-]{3,24}$/.test(c.phone) || c.phone.replace(/\D/g, '').length < 3) errors.push(`safety.call: "${c.name}" needs a phone number such as 555-0100`);
+  }
+  for (const r of s.ready || []) {
+    words('safety.ready: each title', r.title, 80);
+    words(`safety.ready: "${r.title}": text`, r.text, 400);
+    words(`safety.ready: "${r.title}": link`, r.link, 60);
+    if (!str(r.href) || !linkOk(r.href)) errors.push(`safety.ready: "${r.title}" needs an href: an address on this site such as /library, or https`);
   }
   return errors;
 }

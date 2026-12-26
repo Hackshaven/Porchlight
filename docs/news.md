@@ -54,6 +54,8 @@ Add `"alerts": true` to the pack's `weather.json` ([climate.md](climate.md)). Th
 
 The site asks `api.weather.gov` at most every five minutes, only sends it the community's location, and waits two seconds at most. If there is no answer it uses the last one for up to half an hour, then shows none. The home page is never the way to find out about danger: phones get the most serious warnings on their own.
 
+A pack can add a line of its own under an alert, put the county's emergency posts beside them, and have a page that says who to call: [safety.md](safety.md).
+
 The home page can show the weather now as well, in words and in its banner: [banner.md](banner.md).
 
 ## Where it is kept
