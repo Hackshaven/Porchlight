@@ -16,7 +16,7 @@ import { buildMap } from '../src/map-build.ts';
 import { buildBoardGuide, buildSkill } from '../src/skill-build.ts';
 import { svgProblems, validateLibrary, validatePack } from '../src/validate.ts';
 import { markdownIn } from './helper.ts';
-import { FONT_MAX_BYTES, fontCss, fontProblems, isWoff2 } from '../src/fonts.ts';
+import { fontCss, fontFileProblem, fontProblems } from '../src/fonts.ts';
 import { ART_HEADERS, ART_MAX_BYTES, artPathProblem, artReferences, extension, flatReferences, imageSize } from '../src/art.ts';
 
 /** Cloudflare sends these files itself, without the app and its headers. */
@@ -194,9 +194,8 @@ if (fontFiles && !fontProblems(fontFiles).length) {
   for (const file of new Set(fontFiles.map((f) => f.file))) {
     const path = join(packDir, file);
     const bytes = existsSync(path) ? readFileSync(path) : undefined;
-    if (!bytes) fontErrors.push(`theme.fonts.files: ${file} is missing`);
-    else if (!isWoff2(bytes)) fontErrors.push(`theme.fonts.files: ${file} isn't a WOFF2 font`);
-    else if (bytes.length > FONT_MAX_BYTES) fontErrors.push(`theme.fonts.files: ${file} is over ${FONT_MAX_BYTES / 1000} KB; use one with fewer letters in it`);
+    const problem = bytes ? fontFileProblem(bytes) : 'is missing';
+    if (!bytes || problem) fontErrors.push(`theme.fonts.files: ${file} ${problem}`);
     else {
       const name = `${basename(file, '.woff2').toLowerCase()}-${createHash('sha256').update(bytes).digest('hex').slice(0, 10)}.woff2`;
       writeFileSync(join(dir, name), bytes);

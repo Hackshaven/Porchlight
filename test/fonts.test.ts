@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { handle } from '../src/index.ts';
-import { fontCss, fontProblems, fromGoogle, isWoff2 } from '../src/fonts.ts';
+import { FONT_MAX_BYTES, fontCss, fontFileProblem, fontProblems, fromGoogle, isWoff2 } from '../src/fonts.ts';
 import { validatePack } from '../src/validate.ts';
 import type { FontFile, Pack } from '../src/types.ts';
 
@@ -43,7 +47,14 @@ test('a pack can still name a Google stylesheet, or no fonts at all', async () =
   delete google.fonts;
   delete google.theme.fonts.files;
   google.theme.fonts.googleFontsCss = 'https://fonts.googleapis.com/css2?family=Lato&display=swap';
-  assert.match(await (await get('/', google)).text(), /<link rel="stylesheet" href="https:\/\/fonts\.googleapis\.com\/css2\?family=Lato&amp;display=swap">/);
+  for (const path of ['/', '/calendar']) {
+    const res = await get(path, google);
+    assert.match(await res.text(), /<link rel="stylesheet" href="https:\/\/fonts\.googleapis\.com\/css2\?family=Lato&amp;display=swap">/, path);
+    // The browser may load them, and a page that runs a script keeps the rest of its rules.
+    const policy = res.headers.get('content-security-policy')!;
+    assert.match(policy, /style-src 'self' 'unsafe-inline' https:\/\/fonts\.googleapis\.com; font-src 'self' https:\/\/fonts\.gstatic\.com;/, path);
+    assert.match(policy, path === '/calendar' ? /script-src 'self';/ : /script-src 'none';/, path);
+  }
   assert.deepEqual(validatePack(google), []);
   delete google.theme.fonts.googleFontsCss;
   assert.doesNotMatch(await (await get('/', google)).text(), /<link rel="stylesheet"/);
@@ -55,7 +66,7 @@ test('a pack can still name a Google stylesheet, or no fonts at all', async () =
 
 test('a font that could break the stylesheet is refused', () => {
   const good: FontFile = { family: 'Sansita', weight: '700', file: 'fonts/sansita.woff2', range: 'U+0000-00FF, U+4??' };
-  assert.deepEqual(fontProblems([good, { ...good, weight: '400 700', style: 'italic', range: undefined }]), []);
+  assert.deepEqual(fontProblems([good, { ...good, weight: '400 700', style: 'italic', range: undefined }, { ...good, weight: '1 1000' }]), []);
   const wrong: Array<[Partial<Record<keyof FontFile, unknown>>, RegExp]> = [
     [{ family: 'A"; } body { display: none' }, /needs a family/],
     [{ family: undefined }, /needs a family/],
@@ -65,6 +76,8 @@ test('a font that could break the stylesheet is refused', () => {
     [{ file: 'fonts/a).woff2' }, /needs a file/],
     [{ weight: 'bold' }, /needs a weight/],
     [{ weight: 700 }, /needs a weight/],
+    [{ weight: '0' }, /needs a weight/],
+    [{ weight: '1001' }, /needs a weight/],
     [{ style: 'oblique' }, /must be "italic"/],
     [{ range: 'U+0;}' }, /must be the letters/],
   ];
@@ -98,6 +111,36 @@ test("Google's stylesheet becomes a list of files, with one that holds several w
     fontCss(files.slice(2), (file) => file.slice(6)),
     '@font-face{font-family:"Sample Sans";font-style:normal;font-weight:400 700;font-display:swap;src:url(sample-sans-400-latin.woff2) format("woff2");unicode-range:U+0000-00FF, U+0131}\n',
   );
+  // Weights go in order as numbers: 1000 is after 400.
+  assert.equal(fromGoogle(rule('latin', 'normal', '1000', 'a') + rule('latin', 'normal', '400', 'a'))[0].weight, '400 1000');
   // A file from anywhere else is left alone.
   assert.deepEqual(fromGoogle(rule('latin', 'normal', '400', 'a').replace('fonts.gstatic.com', 'fonts.example.org')), []);
+});
+
+test('a file the build would refuse is refused before it goes into the pack', () => {
+  const font = (size: number) => Buffer.concat([Buffer.from('wOF2'), Buffer.alloc(size - 4)]);
+  assert.equal(fontFileProblem(font(FONT_MAX_BYTES)), '');
+  assert.match(fontFileProblem(font(FONT_MAX_BYTES + 1)), /is over 300 KB/);
+  assert.match(fontFileProblem(Buffer.from('<html>')), /isn't a WOFF2 font/);
+});
+
+test('bringing fonts in never takes away a file outside the pack', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fonts-'));
+  try {
+    const pack = join(dir, 'pack');
+    cpSync(at('packs/demo/theme.json'), join(pack, 'theme.json'));
+    const theme = JSON.parse(readFileSync(join(pack, 'theme.json'), 'utf8')) as Pack['theme'];
+    theme.fonts.files![0].file = '../other.json';
+    const before = JSON.stringify(theme);
+    writeFileSync(join(pack, 'theme.json'), before);
+    writeFileSync(join(dir, 'other.json'), '{}');
+    // It stops at the list, before it asks Google for anything.
+    const run = spawnSync(process.execPath, [fileURLToPath(at('scripts/fonts.ts')), 'https://fonts.googleapis.com/css2?family=Lato'], { env: { ...process.env, PACK_DIR: pack }, encoding: 'utf8' });
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /Fix the fonts in theme\.json first:\ntheme\.fonts\.files\[0\] needs a file/);
+    assert.ok(existsSync(join(dir, 'other.json')));
+    assert.equal(readFileSync(join(pack, 'theme.json'), 'utf8'), before);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

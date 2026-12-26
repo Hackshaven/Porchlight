@@ -13,7 +13,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import type { Pack } from '../src/types.ts';
-import { fontProblems, fromGoogle, isWoff2 } from '../src/fonts.ts';
+import { fontFileProblem, fontProblems, fromGoogle } from '../src/fonts.ts';
 import { download } from './download.ts';
 
 /** Google answers an unknown browser with bigger, older files, so this asks as a current one. */
@@ -40,6 +40,11 @@ if (!address?.startsWith('https://fonts.googleapis.com/')) {
   process.exit(1);
 }
 
+// The files listed now are taken away below, so a list with a path that leads out of the pack stops here.
+const before = theme.fonts.files ?? [];
+const wrong = before.length ? fontProblems(before) : [];
+if (wrong.length) throw new Error(`Fix the fonts in theme.json first:\n${wrong.join('\n')}`);
+
 const res = await fetch(address, { headers: { 'user-agent': BROWSER }, signal: AbortSignal.timeout(60_000) });
 if (!res.ok) throw new Error(`Google Fonts answered ${res.status} for ${address}`);
 const found = fromGoogle(await res.text());
@@ -50,14 +55,15 @@ if (problems.length) throw new Error(`Google's stylesheet isn't one this can rea
 const fonts = await Promise.all(
   found.map(async ({ file, from }) => {
     const bytes = await download(from);
-    if (!bytes || !isWoff2(bytes)) throw new Error(`${from} isn't a WOFF2 font`);
+    const problem = bytes ? fontFileProblem(bytes) : 'is missing';
+    if (!bytes || problem) throw new Error(`${from} ${problem}. Nothing in the pack has changed`);
     return { file, bytes };
   }),
 );
 
 mkdirSync(join(packDir, 'fonts'), { recursive: true });
 // Only the ones the last run listed: a file someone put there by hand stays.
-for (const { file } of theme.fonts.files ?? []) if (existsSync(join(packDir, file))) rmSync(join(packDir, file));
+for (const { file } of before) if (existsSync(join(packDir, file))) rmSync(join(packDir, file));
 for (const { file, bytes } of fonts) writeFileSync(join(packDir, file), bytes);
 const { googleFontsCss: _, ...rest } = theme.fonts;
 writeFileSync(themeFile, withFonts(themeText, { ...rest, files }));

@@ -6,6 +6,9 @@ import type { FontFile } from './types.ts';
 /** Fonts bigger than this are refused: every visitor downloads them. */
 export const FONT_MAX_BYTES = 300_000;
 
+/** A weight is a whole number from 1 to 1000. A font that holds every weight between two names both. */
+const WEIGHT = /^(?:[1-9]\d{0,2}|1000)(?: (?:[1-9]\d{0,2}|1000))?$/;
+
 const is = (value: unknown, like: RegExp) => typeof value === 'string' && like.test(value);
 
 /** What's wrong with theme.fonts.files, one line each. */
@@ -17,7 +20,7 @@ export function fontProblems(files: unknown): string[] {
     return [
       is(f?.family, /^[A-Za-z0-9][A-Za-z0-9 -]{0,59}$/) ? '' : `${name} needs a family, such as "Lato"`,
       is(f?.file, /^(?!.*\.\.)fonts\/[A-Za-z0-9._-]+\.woff2$/) ? '' : `${name} needs a file in the pack's fonts folder that ends in .woff2`,
-      is(f?.weight, /^[1-9]\d{2}( [1-9]\d{2})?$/) ? '' : `${name} needs a weight, such as "400", or "400 700" for a font that holds every weight between`,
+      is(f?.weight, WEIGHT) ? '' : `${name} needs a weight, such as "400", or "400 700" for a font that holds every weight between`,
       f?.style === undefined || f.style === 'italic' ? '' : `${name}.style must be "italic" or left out`,
       f?.range === undefined || is(f?.range, /^U\+[0-9A-F?]{1,6}(-[0-9A-F]{1,6})?(, ?U\+[0-9A-F?]{1,6}(-[0-9A-F]{1,6})?)*$/i) ? '' : `${name}.range must be the letters it holds, such as "U+0000-00FF, U+20AC"`,
     ].filter(Boolean);
@@ -26,6 +29,10 @@ export function fontProblems(files: unknown): string[] {
 
 /** Whether these bytes are a WOFF2 font, by their first four. */
 export const isWoff2 = (bytes: Uint8Array): boolean => String.fromCharCode(...bytes.subarray(0, 4)) === 'wOF2';
+
+/** Why the site can't use this file as a font, or ''. */
+export const fontFileProblem = (bytes: Uint8Array): string =>
+  !isWoff2(bytes) ? "isn't a WOFF2 font" : bytes.length > FONT_MAX_BYTES ? `is over ${FONT_MAX_BYTES / 1000} KB; use one with fewer letters in it` : '';
 
 /** The stylesheet that names each font. `nameOf` gives a file's name beside the stylesheet. */
 export const fontCss = (files: FontFile[], nameOf: (file: string) => string): string =>
@@ -45,8 +52,8 @@ export function fromGoogle(css: string): Array<FontFile & { from: string }> {
     const same = found.get(from);
     if (same) {
       // One file for several weights: it holds all of them.
-      const weights = [...same.weight.split(' '), low, high].sort();
-      same.weight = `${weights[0]} ${weights.at(-1)}`;
+      const weights = [...same.weight.split(' '), low, high].map(Number);
+      same.weight = `${Math.min(...weights)} ${Math.max(...weights)}`;
       continue;
     }
     const italic = said('font-style') === 'italic';
