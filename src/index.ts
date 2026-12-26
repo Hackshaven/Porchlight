@@ -15,7 +15,7 @@ import { areaOf, atPath, deskPart, mayOpenDesk, openLinks, opens, seesAll, share
 import { signInList } from './signin-list.ts';
 import { FEED_PATH, feedFor } from './feeds.ts';
 import { deskFormRoutes, FORM_PATH, formRoutes, type FormHttp, type Sending } from './form-routes.ts';
-import { fieldOf, formForKind, generalSpot, SPOT_PROBLEM, waitingFor } from './forms.ts';
+import { fieldOf, formForKind, generalSpot, hasAnswerForms, SPOT_PROBLEM, waitingFor } from './forms.ts';
 import { receiveEmail, type InboundMessage } from './intake-email.ts';
 import { boardCalendarFile, boardRoutes, ICS_TYPE, type BoardHttp } from './board-routes.ts';
 import { isReviewPath, reviewRoutes } from './review-routes.ts';
@@ -960,6 +960,7 @@ async function privacyFacts(env: Env, pack: Pack, signIn: boolean, notices: Noti
   const { DB: db, AI: ai } = env;
   return {
     requests: Boolean(db),
+    answers: Boolean(db) && (await hasAnswerForms(db!, pack)),
     boardOnly: Boolean(db) && canKeepToBoard(await everyone(accessSettings(env, pack), db!), pack.community.contacts.manager?.email),
     emailsStaff: Boolean(notices && (notices.staff.length || notices.board.length || notices.accounts)),
     emailsSender: Boolean(notices?.requester),

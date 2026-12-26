@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { startForm } from '../src/forms.ts';
 import { handle, type Env } from '../src/index.ts';
 import { aboutThisSite, COOKIES, privacyText, type PrivacyFacts } from '../src/privacy.ts';
 import { validatePack } from '../src/validate.ts';
@@ -22,7 +23,7 @@ function packWith(privacy: Privacy | undefined, change: (p: Pack) => void = () =
   return pack;
 }
 
-const EVERY = ['requests', 'boardOnly', 'emailsStaff', 'emailsSender', 'files', 'signIn', 'ask', 'aiOnRequests', 'cloudflareAi', 'check'] as const;
+const EVERY = ['requests', 'answers', 'boardOnly', 'emailsStaff', 'emailsSender', 'files', 'signIn', 'ask', 'aiOnRequests', 'cloudflareAi', 'check'] as const;
 const ALL: PrivacyFacts = Object.fromEntries(EVERY.map((k) => [k, true]));
 /** What the page says with everything on but one thing. */
 const without = (...off: Array<(typeof EVERY)[number]>) => aboutThisSite(built, { ...ALL, ...Object.fromEntries(off.map((k) => [k, false])) });
@@ -31,9 +32,10 @@ test('the page says only what this site has turned on', () => {
   const all = aboutThisSite(built, ALL);
   const only: Array<[off: (typeof EVERY)[number], gone: RegExp]> = [
     ['requests', /## When you send a request|private storage|Your request goes to/],
+    ['answers', /poll or an RSVP/],
     ['boardOnly', /\*Only the board\*|only the board can see/],
-    ['emailsStaff', /also get an email/],
-    ['emailsSender', /We use your email/],
+    ['emailsStaff', /may also get an email/],
+    ['emailsSender', /We use your email|it can also show your email/],
     ['files', /photo|PDF/i],
     ['signIn', /## When you sign in|signed in|neighbor card/],
     ['ask', /Acorn/],
@@ -52,7 +54,6 @@ test('the page says only what this site has turned on', () => {
   assert.match(aboutThisSite(built, ALL), /if you like light or dark/);
   assert.doesNotMatch(aboutThisSite(packWith({}, (p) => { delete p.theme.dark; }), ALL), /light or dark/);
   assert.doesNotMatch(aboutThisSite(packWith({}, (p) => { delete p.community.neighbors; }), ALL), /neighbor card/);
-  assert.doesNotMatch(aboutThisSite(packWith({}, (p) => { delete p.forms; }), ALL), /poll or an RSVP/);
   assert.doesNotMatch(all, /Google/);
   const google = packWith({}, (p) => { delete p.fonts; p.theme.fonts.googleFontsCss = 'https://fonts.googleapis.com/css2?family=Lato'; });
   assert.match(aboutThisSite(google, ALL), /So can Google/);
@@ -103,7 +104,13 @@ test('the page follows the settings the site runs with', async () => {
   assert.equal(status, 200);
   // The page says the same as the words made with everything on.
   for (const heading of aboutThisSite(built, ALL).match(/(?<=## ).+/g)!) assert.ok(body.includes(`>${heading}</h2>`), heading);
-  for (const says of [/pick <strong>Only the board<\/strong>/, /also get an email/, /We use your email/, /Your photos\./, /doesn’t train AI/, /that you’re a person/]) assert.match(body, says);
+  for (const says of [/pick <strong>Only the board<\/strong>/, /may also get an email/, /We use your email/, /poll or an RSVP/, /Your photos\./, /doesn’t train AI/, /that you’re a person/]) assert.match(body, says);
+  // A poll that staff started takes answers after its template has left the pack.
+  const noForms = packWith(built.community.privacy, (p) => { delete p.forms; });
+  assert.doesNotMatch((await get('/privacy', env, noForms)).body, /poll or an RSVP/);
+  const poll = built.forms!.find((f) => f.template && f.becomes === 'answers')!;
+  assert.ok('key' in (await startForm(env.DB!, built, poll, 'board@example.org', { title: ['Paint the gazebo?'], details: [''], closes_on: [''] })));
+  assert.match((await get('/privacy', env, noForms)).body, /poll or an RSVP/);
   // An AI that isn't Cloudflare's own gets no promise from Cloudflare's page.
   assert.doesNotMatch((await get('/privacy', { ...env, AI_MODEL: 'somebody/else' })).body, /doesn’t train AI/);
   // When the manager can open every request, the form doesn't offer "Only the board", and neither does this.

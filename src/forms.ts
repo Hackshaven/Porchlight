@@ -289,6 +289,13 @@ export async function closedForms(db: Database, pack: Pack, limit: number, now =
   return { forms: rows.slice(0, limit).map((r) => fromRow(r, day)), more: rows.length > limit };
 }
 
+/** Whether anyone can have sent an answer that isn't a request. Started forms stay after their template leaves the pack. */
+export async function hasAnswerForms(db: Database, pack: Pack): Promise<boolean> {
+  if (pack.forms?.some((f) => f.becomes === 'answers')) return true;
+  const started = "SELECT 1 AS yes FROM form_starts WHERE json_extract(form, '$.becomes') = 'answers'";
+  return Boolean(await db.prepare(`${started} UNION ALL SELECT 1 FROM form_answers LIMIT 1`).first());
+}
+
 export async function findForm(db: Database, pack: Pack, key: string, now = new Date()): Promise<LiveForm | null> {
   if (!key.includes('/')) {
     const def = (pack.forms || []).find((f) => f.id === key && !f.template);

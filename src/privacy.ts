@@ -20,7 +20,9 @@ export interface PrivacyFacts {
   requests?: boolean;
   /** The form offers "Only the board". */
   boardOnly?: boolean;
-  /** People who answer requests get an email about each one. */
+  /** People take answers that aren't requests, such as an RSVP, or did once. */
+  answers?: boolean;
+  /** People who answer requests can get an email about each one. */
   emailsStaff?: boolean;
   /** The person who sent a request gets emails about it. */
   emailsSender?: boolean;
@@ -81,11 +83,11 @@ export function aboutThisSite(pack: Pack, facts: PrivacyFacts): string {
   const ask = mine.ask || (m && reach(m) ? `Ask ${plain([m.name, m.org].filter(Boolean).join(' at ') || 'our manager')}: ${reach(m)}.` : facts.requests ? '[Send us a question](/request).' : '');
   const sections: Array<[on: unknown, title: string, text: string]> = [
     [facts.requests, 'When you send a request', lines(
-      said(`- **Who sees it.** ${upper(readers(pack))}.`, facts.boardOnly && 'If it’s about the manager, you can pick **Only the board**.', facts.emailsStaff && 'The people who see it also get an email with its title and place.'),
+      said(`- **Who sees it.** ${upper(readers(pack))}.`, facts.boardOnly && 'If it’s about the manager, you can pick **Only the board**.', facts.emailsStaff && 'The people who see it may also get an email with its title and place.'),
       `- **Who else could.** ${mine.caretaker ? `${upper(plain(mine.caretaker))} looks after the site, and` : 'Whoever looks after the site'} can open its records to fix a problem.`,
-      said('- **Your name, email and phone.** Only the people your request goes to see them.', facts.emailsSender && 'We use your email to send you your link and any news about your request.'),
-      '- **Your private link.** You get a link to follow your request. Anyone who has it can open the request, so keep it to yourself.',
-      pack.forms?.some((f) => f.becomes === 'answers') && '- **Your answer to a poll or an RSVP.** It goes to the same people. Neighbors don’t see who sent it.',
+      said('- **Your name, email and phone.** The people your request goes to see them.', facts.emailsSender && 'We use your email to send you your link and any news about your request.'),
+      said('- **Your private link.** You get a link to follow your request. Anyone who has it can open the request, so keep it to yourself.', facts.emailsSender && 'For the first ten minutes, it can also show your email.'),
+      facts.answers && '- **Your answer to a poll or an RSVP.** It goes to the same people. Neighbors don’t see who sent it.',
       facts.files && '- **Your photos.** Phones add hidden details, such as the camera and the place. We take them out before we save a photo. If a photo says where you took it, the people who see your request can see the spot.',
       facts.files && '- **Your PDFs.** We save a PDF the way you send it. Look it over first for things you don’t want to share.',
     )],
@@ -97,7 +99,7 @@ export function aboutThisSite(pack: Pack, facts: PrivacyFacts): string {
     [neighbors, 'If you make a neighbor card', lines(
       '- **Your card.** Nobody has one until they write it. Neighbors who are signed in see only what you choose to show.',
       '- **Your messages.** You and the person you write to can read them. The site shows them to the people who check reports only if one of you reports them.',
-      '- **How long.** You can delete your card at any time. A conversation is deleted once nobody has written in it for a year.',
+      '- **How long.** You can delete your card at any time. The site deletes a conversation that has had no new message for a year. It does that the next time any neighbor saves or sends something on these pages.',
     )],
     [helper || facts.aiOnRequests, 'What AI gets to read', paragraphs(lines(
       helper && `- **${plain(helper)}.** It gets the questions you ask it. We don’t save them. Please still leave out names and addresses.`,

@@ -82,7 +82,7 @@ Leave out the title, because the page is always called "Your privacy". Without t
 | **Only the board** | The form offers it ([requests.md](requests.md#only-the-board)) |
 | Emails to staff or to the sender | `NOTICES` turns them on ([requests.md](requests.md#emails)) |
 | Photos and PDFs | There is a private bucket (`FILES`) |
-| Polls and RSVPs | A form in `forms.json` takes answers |
+| Polls and RSVPs | A form in `forms.json` takes answers, or staff started one, or there are answers on file |
 | Signing in | `signIn` is in the pack and email is set up |
 | Neighbor cards and messages | `neighbors` is in the pack |
 | The AI helper, and AI on requests | There is an AI binding. Cloudflare's promise not to train on it is there only for Cloudflare's own models |

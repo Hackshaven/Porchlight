@@ -347,9 +347,13 @@ async function photograph(browser: Browser, url: string, check = false): Promise
           for (let i = 0; i < times; i++) await page.keyboard.press(key);
         }
       }
+      // Taking the picture can leave the page further down, where the map covers part of the list under it.
+      const top = await page.evaluate(() => window.scrollY);
+      const png = await page.screenshot({ fullPage: true, animations: 'disabled' });
+      await page.evaluate((y) => window.scrollTo(0, y), top);
       const shot: Shot = {
         status: response?.status() ?? 0,
-        png: await page.screenshot({ fullPage: true, animations: 'disabled' }),
+        png,
         tooWide: [],
         barriers: check ? await barriers(page) : [],
       };
