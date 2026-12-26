@@ -54,6 +54,11 @@
   "calendar": {
     "intro": "Board meetings and other dates for everyone in Maple Commons. Owners are welcome at every board meeting. For the link to an online one, [email Sam](mailto:manager@example.org)."
   },
+  "privacy": {
+    "caretaker": "a volunteer on the board",
+    "kept": "We keep a request for seven years after it's closed. That way, a new board can see what was done.",
+    "adopted": "2026-11-10"
+  },
   "neighbors": {},
   "porch": {
     "tagline": "A made-up neighborhood for trying Porchlight",

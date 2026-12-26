@@ -120,6 +120,10 @@ test("Google's stylesheet becomes a list of files, with one that holds several w
   assert.equal(fromGoogle(rule('latin', 'normal', '1000', 'a') + rule('latin', 'normal', '400', 'a'))[0].weight, '400 1000');
   // A file from anywhere else is left alone.
   assert.deepEqual(fromGoogle(rule('latin', 'normal', '400', 'a').replace('fonts.gstatic.com', 'fonts.example.org')), []);
+  // Asked for with text=, a font's address has no ending. Other formats are left out.
+  const some = rule('', 'normal', '400', 'a').replace(/https:[^)]+/, 'https://fonts.gstatic.com/l/font?kit=abc&skey=1&v=v1');
+  assert.deepEqual(fromGoogle(some).map((f) => f.from), ['https://fonts.gstatic.com/l/font?kit=abc&skey=1&v=v1']);
+  assert.deepEqual(fromGoogle(some.replace('woff2', 'truetype')), []);
 });
 
 test('a file the build would refuse is refused before it goes into the pack', () => {

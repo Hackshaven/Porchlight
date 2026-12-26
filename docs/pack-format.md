@@ -47,6 +47,7 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
   "assistant": { "name": "Acorn", "intro": "Ask about our rules and documents." },
   "signIn": { "intro": "Owners and residents can sign in to follow their requests." },
   "calendar": { "intro": "Owners are welcome at every board meeting." },
+  "privacy": { "caretaker": "a volunteer on the board" },
   "neighbors": {},
   "porch": {
     "tagline": "A made-up neighborhood for trying Porchlight",
@@ -62,6 +63,10 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 `signIn` is optional. It turns on resident sign-in by emailed code and the "Your home" page (`/me`), and adds a **Your home** link to the header. `{}` is enough; `intro` replaces the first paragraph of the sign-in page (400 characters at most). It needs the records database and an email binding; see [signin.md](signin.md).
 
 `calendar` is optional. It turns on the residents' calendar (`/calendar`), its menu item and home page tile, and the address calendar apps can follow. `{}` is enough; `intro` replaces the line under the page's heading (400 characters at most, links allowed). Staff choose the dates on the desk; see [news.md](news.md).
+
+`pages` are pages of your own, such as a history. Each needs a `slug` for its address (`/p/our-story`), a `title` and a Markdown `file`; `intro` is the line under the title. They go in the menu and on the home page. With `"footer": true`, a page is linked at the foot of every page instead, which suits one that people look for now and then, such as "About this site".
+
+`privacy` is optional. It turns on the "Your privacy" page (`/privacy`), which says what the site does with what people send. The site writes that part from what is turned on. `{}` is enough; the fields say who reads requests, who looks after the site, how long things are kept, who to ask and when the board adopted the page. `file` puts your own words there. Read [privacy.md](privacy.md#before-you-publish-it) before owners see it.
 
 `neighbors` is optional. It turns on neighbor cards, Lend a hand and messages between neighbors (`/neighbors`), for people signed in and linked to a home, so it needs `signIn`. `{}` is enough; `intro` replaces the line under the page's heading (200 characters at most), and `quilts` the colors of the barn quilts that stand in for photos. Decide who looks at reports first: [neighbors.md](neighbors.md#before-you-turn-it-on).
 

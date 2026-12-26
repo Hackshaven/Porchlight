@@ -97,7 +97,7 @@ For a new community, follow [setup.md](setup.md), which has these steps in order
 
 ## Privacy
 
-Requests hold personal details, so they live only in the database, never in files or logs. Staff see contact details; the tracking page doesn't, except that for a few minutes after sending it shows the address the link is being emailed to, so a typo can be caught. A signed-in person's requests are tied to them and, once staff link them to a home, to that home ([signin.md](signin.md)). Photos and PDFs are kept in a private bucket and follow the rules below.
+[The "Your privacy" page](privacy.md) tells people most of this. Requests hold personal details, so they live only in the database, never in files or logs. Staff see contact details; the tracking page doesn't, except that for a few minutes after sending it shows the address the link is being emailed to, so a typo can be caught. A signed-in person's requests are tied to them and, once staff link them to a home, to that home ([signin.md](signin.md)). Photos and PDFs are kept in a private bucket and follow the rules below.
 
 ## Photos and PDFs
 
