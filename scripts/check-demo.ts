@@ -47,6 +47,7 @@ async function round(): Promise<void> {
     ['/explorer', 'Who fixes this?'],
     ['/help', 'How do I'],
     ['/explorer?tour=site.fixes', 'Step 2 of'],
+    ['/map?tour=site.map', 'Look around in 3D'],
     ['/desk?tour=desk.home', 'Step 1 of'],
     ['/faq?q=fense', 'how tall can it be'],
     ['/desk/answers', 'Bring in a file'],
