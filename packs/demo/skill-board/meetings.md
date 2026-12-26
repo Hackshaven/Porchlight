@@ -1,0 +1,2 @@
+- The board meets four times a year, and owners speak in the first ten minutes. Put that first on every agenda.
+- Sam posts the agenda, so a draft goes to Sam.

@@ -2,7 +2,7 @@
 // reads, and each names the few records it reads: nothing here opens an inbox, a filed email, a
 // transcript, a recording, a draft, a request, a resident's details, a vendor
 // contract or the manager's reports. A new kind of record stays closed to agents until someone adds
-// it here.
+// it here. The guide to board work is the one thing here that isn't a record.
 
 import type { Database } from './db.ts';
 import type { Pack } from './types.ts';
@@ -15,6 +15,7 @@ import { countDrafts, getMinutes, listMinutes, meetingFor, type MinutesRow } fro
 import { packetsFor } from './packets.ts';
 import { soundsPrivate, withoutContacts } from './private-text.ts';
 import { timeZoneOf } from './requests.ts';
+import type { BoardGuide, SkillFile } from './skill.ts';
 
 export interface AgentContext {
   db: Database;
@@ -100,6 +101,15 @@ function minutesLine(c: AgentContext, m: Open, dates: BoardItem[]): Out {
   return { id: m.id, meeting: meeting?.title ? shown(meeting.title) : null, date: meeting?.on_date ?? null, state: MINUTES_STATE[m.status], approved_on: m.approved_on, ...link(c, minutesPath(m.id)) };
 }
 
+/** The guide to board work, for apps that can't load it as a skill. */
+export const GUIDE_TOOL = 'board_guide';
+
+/** The guide's files with this site's address in them. Without one the pages are given by path. */
+export const guideFiles = (guide: BoardGuide, site: string | null): SkillFile[] => guide.files.map((f) => ({ path: f.path, text: f.text.replaceAll('{{site}}', site ?? '') }));
+
+/** What a file of the guide is called when an agent asks for it: "meetings" for references/meetings.md, and "start" for SKILL.md. */
+export const partOf = (path: string): string => (path.split('/').at(-1) || '').replace(/\.md$/, '').replace(/^SKILL$/, 'start');
+
 const SHOW = ['open', 'active', 'waiting', 'done', 'all'];
 const CALENDAR_DAYS = 120;
 const MOST_DATES = 150;
@@ -109,6 +119,20 @@ const MOST_TEXT = 60_000;
 
 /** Every tool, in the order agents see them. */
 export const AGENT_TOOLS: Tool<AgentContext>[] = [
+  {
+    name: GUIDE_TOOL,
+    title: 'Read the guide to board work',
+    description: 'How to help with board work here: what to rely on, what stays with the board, and the steps for meetings, looking things up, projects and drafting. Read it before you prepare a meeting, draft something or say what the board may do, unless you have loaded it as this connection\'s skill. Without a part it is the start, which names the others.',
+    input: { part: { type: 'string', maxLength: 60, description: 'One of the guides the start names, such as "meetings".' } },
+    async run(args, c) {
+      const files = c.pack.boardGuide ? guideFiles(c.pack.boardGuide, c.site) : [];
+      // A file's whole name works too, since that's how the start writes them.
+      const part = partOf(String(args.part || 'start'));
+      const file = files.find((f) => partOf(f.path) === part);
+      if (!file) throw new ToolProblem(files.length ? `The guide has no part called that. It has: ${files.map((f) => partOf(f.path)).join(', ')}.` : 'This site has no guide.');
+      return file.text;
+    },
+  },
   {
     name: 'board_overview',
     title: 'What needs the board',

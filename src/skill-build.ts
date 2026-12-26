@@ -1,18 +1,20 @@
 // Puts the AI helper's download together from three things: the guides every community shares
 // (skill/ in this repo), what the community's pack already says (its name, contacts, chart, paint
-// colors and forms), and the community's own notes (skill/ in its pack). Runs only in scripts/.
+// colors and forms), and the community's own notes (skill/ in its pack). The board's guide, which
+// only an agent someone signed in can read, is made the same way from skill-board/ in both places.
+// Runs only in scripts/.
 
 import { FILE_LIMITS } from './files.ts';
-import type { Skill, SkillFile } from './skill.ts';
+import type { BoardGuide, Skill, SkillFile } from './skill.ts';
 import type { Pack, Who } from './types.ts';
 
-/** Notes for the helper whatever the question. They go into SKILL.md. */
+/** Notes for whatever the question. They go into SKILL.md. */
 export const GENERAL_NOTES = 'general.md';
 
 /** Filled in when someone downloads the helper, not when the pack is built. */
 const LATER = ['site', 'version'];
 
-export type SkillPack = Pick<Pack, 'community' | 'maintenance' | 'paint' | 'forms' | 'library'>;
+export type SkillPack = Pick<Pack, 'community' | 'maintenance' | 'paint' | 'forms' | 'library' | 'board'>;
 
 const WHO: Record<Who, string> = { association: 'the association', owner: 'the owner', shared: 'shared', ask: 'ask' };
 const list = (words: string[]) => (words.length < 3 ? words.join(' or ') : `${words.slice(0, -1).join(', ')} or ${words.at(-1)}`);
@@ -75,6 +77,8 @@ function words(pack: SkillPack, name: string): Record<string, string> {
     signIn: c.signIn ? 'yes' : '',
     library: pack.library ? 'yes' : '',
     calendar: c.calendar ? 'yes' : '',
+    board: pack.board ? 'yes' : '',
+    reports: pack.board?.reports ? 'yes' : '',
     changeForm: own ? `/forms/${own.id}` : '',
     changeFormTitle: own ? `"${own.title}"` : '',
     changeFormNote: own?.note ?? '',
@@ -105,16 +109,16 @@ function fill(text: string, values: Record<string, string>): string {
 const yaml = (text: string) => (/: | #|^[^\p{L}\p{N}]/u.test(text) ? JSON.stringify(text) : text);
 
 /**
- * `shared` is this repo's skill/ folder and `notes` the pack's: a file for each guide that needs
- * something said about this community, by the guide's name, and general.md for everything else.
+ * `shared` is a folder of guides in this repo and `notes` the pack's folder of the same name: a file
+ * for each guide that needs something said about this community, by the guide's name, and general.md
+ * for everything else.
  */
-export function buildSkill(pack: SkillPack, shared: SkillFile[], notes: SkillFile[]): { skill: Skill; problems: string[] } {
+function buildGuides(pack: SkillPack, folder: string, name: string, shared: SkillFile[], notes: SkillFile[]): { files: SkillFile[]; problems: string[] } {
   const c = pack.community;
-  const set = c.assistant?.skill;
-  const values = words(pack, set?.name ?? `${c.id}-helper`);
+  const values = words(pack, name);
   const noteFor = (path: string) => (path === 'SKILL.md' ? GENERAL_NOTES : path.replace(/^references\//, ''));
   const guides = shared.filter((f) => f.text.includes('{{notes}}')).map((f) => noteFor(f.path));
-  const problems = notes.filter((n) => !guides.includes(n.path)).map((n) => `skill/${n.path} isn't the name of a guide; use one of ${guides.sort().join(', ')}`);
+  const problems = notes.filter((n) => !guides.includes(n.path)).map((n) => `${folder}/${n.path} isn't the name of a guide; use one of ${guides.sort().join(', ')}`);
 
   const files = shared
     .filter((f) => f.path !== 'references/paint-colors.md' || pack.paint)
@@ -127,7 +131,22 @@ export function buildSkill(pack: SkillPack, shared: SkillFile[], notes: SkillFil
     })
     .sort((a, b) => Number(b.path === 'SKILL.md') - Number(a.path === 'SKILL.md') || a.path.localeCompare(b.path));
   for (const f of files) {
-    for (const [mark, word] of f.text.matchAll(/\{\{([^}]*)\}\}/g)) if (!LATER.includes(word)) problems.push(`skill: ${mark} in ${f.path} isn't a word the helper knows (docs/ask.md lists them)`);
+    for (const [mark, word] of f.text.matchAll(/\{\{([^}]*)\}\}/g)) if (!LATER.includes(word)) problems.push(`${folder}: ${mark} in ${f.path} isn't a word the helper knows (docs/ask.md lists them)`);
   }
-  return { skill: { name: values.skill, version: String(set?.version ?? ''), files }, problems: [...new Set(problems)] };
+  return { files, problems: [...new Set(problems)] };
+}
+
+/** The helper residents download, from skill/. */
+export function buildSkill(pack: SkillPack, shared: SkillFile[], notes: SkillFile[]): { skill: Skill; problems: string[] } {
+  const set = pack.community.assistant?.skill;
+  const name = set?.name ?? `${pack.community.id}-helper`;
+  const { files, problems } = buildGuides(pack, 'skill', name, shared, notes);
+  return { skill: { name, version: String(set?.version ?? ''), files }, problems };
+}
+
+/** The guide to board work, from skill-board/. */
+export function buildBoardGuide(pack: SkillPack, shared: SkillFile[], notes: SkillFile[]): { skill: BoardGuide; problems: string[] } {
+  const name = `${pack.community.id}-board-guide`;
+  const { files, problems } = buildGuides(pack, 'skill-board', name, shared, notes);
+  return { skill: { name, files }, problems };
 }

@@ -223,6 +223,7 @@ test("a fee that isn't in the report or never reached its account is a question 
   const sales = [sale('2027-02-01', 40_000_000), sale('2027-01-15', 20_000_000)];
   const reports = (booked: number, grew: number) => [financial('2026-12', (d) => garden(d, 100_000)), financial('2027-05', (d) => (line(d, booked), garden(d, 100_000 + grew)))];
   assert.deepEqual(saleFindings(pack, sales, reports(150_000, 150_000)), []);
+  assert.deepEqual(saleFindings(pack, [], reports(-50_000, 0)), [], 'a refund in a year with no sales');
   const [short] = saleFindings(pack, sales, reports(50_000, 150_000));
   assert.equal(short.level, 'ask');
   assert.match(short.question!, /the 2 homes sold from January 2027 to February 2027 should have brought \$1,500\.00, and the May 2027 report shows \$500\.00/);

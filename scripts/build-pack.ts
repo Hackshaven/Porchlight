@@ -13,7 +13,7 @@ import { buildSync } from 'esbuild';
 import type { FormsPack, LawLimit, LibraryManifest, Pack } from '../src/types.ts';
 import { MAP_HEADERS, type MapManifest } from '../src/map.ts';
 import { buildMap } from '../src/map-build.ts';
-import { buildSkill } from '../src/skill-build.ts';
+import { buildBoardGuide, buildSkill } from '../src/skill-build.ts';
 import { svgProblems, validateLibrary, validatePack } from '../src/validate.ts';
 import { markdownIn } from './helper.ts';
 import { ART_HEADERS, ART_MAX_BYTES, artPathProblem, artReferences, extension, flatReferences, imageSize } from '../src/art.ts';
@@ -132,6 +132,12 @@ const skillErrors: string[] = [];
 if (community.assistant?.skill) {
   const { skill, problems } = buildSkill(pack, markdownIn(join(root, 'skill')), markdownIn(join(packDir, 'skill')));
   pack.skill = skill;
+  skillErrors.push(...problems);
+}
+// The guide to board work, for an agent someone signs in to the board room (docs/agents.md).
+if (board) {
+  const { skill, problems } = buildBoardGuide(pack, markdownIn(join(root, 'skill-board')), markdownIn(join(packDir, 'skill-board')));
+  pack.boardGuide = skill;
   skillErrors.push(...problems);
 }
 

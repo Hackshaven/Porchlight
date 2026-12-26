@@ -3,7 +3,7 @@
 // docs/pack-format.md explains each field.
 
 import type { BuiltMap } from './map.ts';
-import type { Skill } from './skill.ts';
+import type { BoardGuide, Skill } from './skill.ts';
 
 export type Who = 'association' | 'owner' | 'shared' | 'ask';
 
@@ -824,6 +824,8 @@ export interface Pack {
   map?: BuiltMap;
   /** The AI helper's files for people's own AI apps, when community.assistant.skill is set (skill.ts). */
   skill?: Skill;
+  /** How an AI agent helps with board work, when there is a board room. Only an agent someone signed in can read it (agents.ts). */
+  boardGuide?: BoardGuide;
 }
 
 export interface ArtFile {

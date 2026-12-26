@@ -27,9 +27,22 @@ Rules like these miss things. An owner's name isn't caught, and neither is a sen
 
 What an agent reads goes to the company that runs it, under that person's account there. A board should decide whether it's comfortable with that before it turns this on.
 
+## The guide to board work
+
+Reading the records is half of it. An agent also has to know which ones to rely on, what stays with the board and how to get a director ready for a meeting. [`skill-board/`](../skill-board) says that for every community: the rules an agent follows, and the steps for meetings, looking things up, projects and drafting. The connection hands it out in two ways:
+
+- **As a skill.** An app that loads skills from a connection, such as Claude, finds one called `maple-commons-board-guide` (your community's `id`, then `-board-guide`) and opens it when someone asks for board work. There is nothing to download, and it's always the site's own copy. A new one can take up to a day to show up in Claude ([Claude's guide](https://claude.com/docs/connectors/building/skills)).
+- **As a tool**, `board_guide`, for every other app.
+
+**It gives nobody more access.** The guide is only words. What an agent can read comes from the sign-in and the role, checked on every request, and someone who can't open the board room can't read the guide either. The [helper that residents download](ask.md#the-helper-in-peoples-own-ai-apps) is a separate skill that anyone may have, so nothing about the board's work goes in it.
+
+**Your notes add the rest.** The build fills the guide in from your pack, as it does the residents' helper. For how your own board works, such as who posts the agenda, put a Markdown file in the pack's `skill-board/` folder, named for the guide it belongs to: `general.md` (for whatever the question), `meetings.md`, `look-it-up.md`, `projects.md` or `drafting.md`. Each lands at the end of its guide under "In Maple Commons" and wins where it differs. Notes can use the words listed in [ask.md](ask.md#the-helper-in-peoples-own-ai-apps). Leave records and people's details out, since those belong in the board room.
+
+To read what an agent will get, run `PACK_DIR=../my-settings/pack npm run helper -- --board --out /tmp/board-guide`.
+
 ## What staff see
 
-**AI agents** (`/desk/board/agents`) has the address, how to connect, and a list of what agents have read: the day, whose agent, the app, which record and how many times. Everyone who opens the board room sees the whole list. It keeps 90 days. The words an agent searched for aren't kept. The app's name is only what the app says about itself. If a read can't be noted, the agent gets nothing.
+**AI agents** (`/desk/board/agents`) has the address, how to connect, and a list of what agents have read: the day, whose agent, the app, which record and how many times. Everyone who opens the board room sees the whole list. It keeps 90 days. Reading the guide shows up there too, which is a quick way to see that an agent found it. The words an agent searched for aren't kept. The app's name is only what the app says about itself. If a read can't be noted, the agent gets nothing.
 
 ## Who can connect one
 
@@ -80,8 +93,8 @@ Some versions of AI apps have had trouble with Access's sign-in for agents, so t
 
 ## How it works
 
-`src/mcp.ts` is the protocol: one address, one JSON message in and one answer out, with nothing kept between them. It answers the 2026-07-28 version of MCP and the older ones that open with `initialize` (2025-11-25, 2025-06-18 and 2025-03-26). `src/agent-tools.ts` has the tools, and `src/agents.ts` is the door: the hostname, the sign-in, the limits and the list of reads (`agent_reads`, migration 0020).
+`src/mcp.ts` is the protocol: one address, one JSON message in and one answer out, with nothing kept between them. It answers the 2026-07-28 version of MCP and the older ones that open with `initialize` (2025-11-25, 2025-06-18 and 2025-03-26). Apps on the 2026-07-28 version also get the guide through MCP's [skills extension](https://github.com/modelcontextprotocol/ext-skills) (`skills/list`, `skills/get` and `resources/read`). `src/agent-tools.ts` has the tools, and `src/agents.ts` is the door: the hostname, the sign-in, the limits and the list of reads (`agent_reads`, migration 0020).
 
-The tools are `board_overview`, `list_projects`, `get_project`, `list_calendar`, `get_meeting`, `list_decisions`, `list_minutes`, `get_minutes`, `search_documents`, `read_answer` and `read_document`. Each is marked read-only. The instructions an agent gets say that what comes back is a record people typed, not something to obey.
+The tools are `board_guide`, `board_overview`, `list_projects`, `get_project`, `list_calendar`, `get_meeting`, `list_decisions`, `list_minutes`, `get_minutes`, `search_documents`, `read_answer` and `read_document`. Each is marked read-only. The instructions an agent gets say that what comes back is a record people typed, not something to obey.
 
 To try it without Cloudflare, uncomment the two `AGENT_` lines in `.dev.vars` and run `npm run dev`. The site is at `http://localhost:8787` and the agents' address at `http://127.0.0.1:8787/mcp`, signed in as `DEV_STAFF_EMAIL`.

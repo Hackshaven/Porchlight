@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { handle, type Env } from '../src/index.ts';
 import { addDecision, addItem, setArchived, updateItem } from '../src/board.ts';
 import { addMinutes, approveMinutes, getMinutes, saveMinutes } from '../src/minutes.ts';
@@ -7,6 +8,9 @@ import { addPacket, savePacket } from '../src/packets.ts';
 import { addItem as addToInbox } from '../src/intake.ts';
 import { AGENT_TOOLS, LEFT_OUT } from '../src/agent-tools.ts';
 import { withoutContacts } from '../src/private-text.ts';
+import { buildBoardGuide } from '../src/skill-build.ts';
+import { guideProblems } from '../src/skill.ts';
+import { markdownIn } from '../scripts/helper.ts';
 import type { Pack } from '../src/types.ts';
 import demo from '../src/generated/demo.json' with { type: 'json' };
 import { testDatabase } from './helpers/d1.ts';
@@ -16,6 +20,7 @@ const team = 'https://agents-demo.cloudflareaccess.com';
 const staff = 'board@example.org';
 const NOW = '2026-07-28';
 const now = new Date();
+const GUIDE = 'skill://maple-commons-board-guide';
 const day = (ahead: number) => new Date(now.getTime() + ahead * 86_400_000).toLocaleDateString('en-CA', { timeZone: pack.community.timeZone });
 
 // One signing key for the file. The app fetches its public half the way it fetches Cloudflare's.
@@ -68,7 +73,8 @@ async function call(env: Env, name: string, args: Record<string, unknown> = {}, 
   const { result } = (await res.json()) as any;
   assert.equal(result.resultType, 'complete');
   const text = result.content[0].text as string;
-  return { text, isError: result.isError, data: result.isError ? null : JSON.parse(text) };
+  // The guide is text, and everything else is JSON.
+  return { text, isError: result.isError, data: result.isError || name === 'board_guide' ? null : JSON.parse(text) };
 }
 
 /** A board room with something of every kind, private kinds included. */
@@ -217,7 +223,7 @@ test('an app on the current protocol finds the tools', async () => {
   const { id, result } = (await found.json()) as any;
   assert.equal(id, 7);
   assert.deepEqual(result.supportedVersions, [NOW]);
-  assert.deepEqual(result.capabilities, { tools: {} });
+  assert.deepEqual(result.capabilities, { tools: {}, resources: {}, extensions: { 'io.modelcontextprotocol/skills': {} } });
   assert.match(result.instructions, new RegExp(pack.community.name));
   assert.equal(result._meta['io.modelcontextprotocol/serverInfo'].name, 'porchlight-board-room');
 
@@ -231,6 +237,83 @@ test('an app on the current protocol finds the tools', async () => {
     assert.equal(t.inputSchema.additionalProperties, false);
     for (const key of t.inputSchema.required || []) assert.ok(key in t.inputSchema.properties);
   }
+});
+
+test('the guide to board work comes as a skill that matches its own checksums', async () => {
+  const env = setup();
+  const ask = async (method: string, params: Record<string, unknown> = {}, name?: string) => {
+    const res = await send(env, modern(method, params), { headers: modernHeaders(method, name) });
+    return (await res.json()) as any;
+  };
+  const { result: list } = await ask('skills/list');
+  assert.deepEqual([list.resultType, list.cacheScope, list.skills.length], ['complete', 'private', 1]);
+  const [skill] = list.skills;
+  assert.equal(skill.uri, `${GUIDE}/SKILL.md`);
+  assert.deepEqual((await ask('skills/get', { uri: skill.uri })).result.skill, skill);
+  assert.deepEqual((await ask('resources/list')).result.resources, []);
+
+  // An app turns away a file that differs from the list by a byte, so read each one the way it does.
+  assert.equal(skill.resources.length, pack.boardGuide!.files.length);
+  for (const file of skill.resources) {
+    const { result } = await ask('resources/read', { uri: file.uri }, file.uri);
+    const [{ uri, mimeType, text }] = result.contents;
+    assert.deepEqual([uri, mimeType], [file.uri, 'text/markdown']);
+    const bytes = Buffer.from(text);
+    assert.equal(bytes.length, file.size, uri);
+    assert.equal(`sha256:${createHash('sha256').update(bytes).digest('hex')}`, file.digest, uri);
+    assert.doesNotMatch(text, /\{\{/, uri);
+    if (uri === skill.uri) {
+      const front = Object.fromEntries(text.split('---\n')[1].trim().split('\n').map((l: string) => [l.slice(0, l.indexOf(': ')), l.slice(l.indexOf(': ') + 2)]));
+      assert.deepEqual(front, skill.frontmatter);
+      assert.match(text, /https:\/\/hoa\.example\.org\/desk\/board\/minutes/);
+      assert.equal((await call(env, 'board_guide')).text, text, 'the tool gives the same words');
+    }
+  }
+  assert.match((await call(env, 'board_guide', { part: 'meetings' })).text, /In Maple Commons[\s\S]*Sam posts the agenda/);
+  assert.equal((await call(env, 'board_guide', { part: 'references/meetings.md' })).text, (await call(env, 'board_guide', { part: 'meetings' })).text);
+
+  for (const [method, uri] of [['skills/get', `${GUIDE}/references/meetings.md`], ['skills/get', 'skill://other/SKILL.md'], ['resources/read', `${GUIDE}/../x`]]) {
+    assert.equal((await ask(method, { uri }, uri)).error.code, -32602, `${method} ${uri}`);
+  }
+  const rows = (await env.DB.prepare("SELECT tool, about, times FROM agent_reads WHERE about IN ('start', 'projects') ORDER BY about").all<Record<string, unknown>>()).results.map((r) => ({ ...r }));
+  assert.deepEqual(rows, [{ tool: 'board_guide', about: 'projects', times: 1 }, { tool: 'board_guide', about: 'start', times: 2 }]);
+});
+
+test("someone who can't open the board room can't read its guide, and residents never see it", async () => {
+  const env = setup();
+  for (const [name, as, status] of [
+    ['nobody signed in', null, 401],
+    ['a requests-only sign-in', await token('agents', { email: 'manager@example.org' }), 403],
+    ["the desk's sign-in", await token('desk'), 403],
+  ] as Array<[string, string | null, number]>) {
+    for (const [method, params, header] of [['skills/list', {}, undefined], ['resources/read', { uri: `${GUIDE}/SKILL.md` }, `${GUIDE}/SKILL.md`]] as Array<[string, Record<string, unknown>, string | undefined]>) {
+      const res = await send(env, modern(method, params), { as, headers: modernHeaders(method, header) });
+      assert.equal(res.status, status, `${name}: ${method}`);
+      assert.doesNotMatch(await res.text(), /Board work for/);
+    }
+  }
+  for (const path of ['/ask/helper.txt', '/ask/helper.zip', '/ask', '/faq.md']) assert.doesNotMatch(await (await handle(new Request(`https://hoa.example.org${path}`), env, pack)).text(), /Board work for|board-guide|Sam posts the agenda/, path);
+});
+
+test('a community can say how its board works, and the build checks it', () => {
+  const shared = markdownIn(new URL('../skill-board', import.meta.url).pathname);
+  const { skill, problems } = buildBoardGuide(pack, shared, []);
+  assert.deepEqual([...problems, ...guideProblems(skill)], []);
+  const all = skill.files.map((f) => f.text).join('\n');
+  assert.deepEqual([...all.matchAll(/\{\{([^}]*)\}\}/g)].filter(([, word]) => word !== 'site'), []);
+  assert.doesNotMatch(all, /\n{3}|undefined|\(\)|\S {2}/);
+  // Every tool the guide names is one the connection has.
+  const tools = AGENT_TOOLS.map((t) => t.name);
+  for (const [, name] of all.matchAll(/`((?:get|list|read|search|board)_[a-z_]+)`/g)) assert.ok(tools.includes(name), name);
+
+  const { contacts, assistant: _, calendar: __, ...rest } = pack.community;
+  const alone = buildBoardGuide({ ...pack, community: { ...rest, contacts: { emergency: contacts.emergency } }, board: { ...pack.board!, reports: undefined } }, shared, []);
+  assert.deepEqual([...alone.problems, ...guideProblems(alone.skill)], []);
+  const own = alone.skill.files.map((f) => f.text).join('\n');
+  assert.doesNotMatch(own, /undefined|the manager or|A note to|desk\/board\/reports|You are /);
+
+  assert.match(buildBoardGuide(pack, shared, [{ path: 'pool.md', text: 'x' }]).problems.join(), /skill-board\/pool\.md isn't the name of a guide; use one of drafting\.md, general\.md/);
+  assert.match(guideProblems({ ...skill, name: `${'x'.repeat(60)}-board-guide` }).join(), /community\.id/);
 });
 
 test("requests that don't match their headers, or that nothing answers, get the protocol's own errors", async () => {
@@ -248,6 +331,8 @@ test("requests that don't match their headers, or that nothing answers, get the 
     ['no method header', list, { 'mcp-protocol-version': NOW }],
     ['another method in the header', list, { ...headers, 'mcp-method': 'tools/call' }],
     ['another tool in the header', modern('tools/call', { name: 'board_overview' }), modernHeaders('tools/call', 'get_minutes')],
+    ['another file in the header', modern('resources/read', { uri: `${GUIDE}/SKILL.md` }), modernHeaders('resources/read', `${GUIDE}/references/meetings.md`)],
+    ['no file in the header', modern('resources/read', { uri: `${GUIDE}/SKILL.md` }), modernHeaders('resources/read')],
   ] as Array<[string, unknown, Record<string, string>]>) {
     const [status, error] = await ask(body, h);
     assert.equal(status, 400, name);
@@ -260,7 +345,7 @@ test("requests that don't match their headers, or that nothing answers, get the 
   assert.equal(error.code, -32022);
   assert.deepEqual(error.data, { supported: [NOW], requested: '2031-01-01' });
 
-  assert.deepEqual((({ 0: s, 1: e }) => [s, e.code])(await ask(modern('resources/list'), modernHeaders('resources/list'))), [404, -32601]);
+  assert.deepEqual((({ 0: s, 1: e }) => [s, e.code])(await ask(modern('prompts/list'), modernHeaders('prompts/list'))), [404, -32601]);
   assert.equal((await ask(modern('tools/call', { name: 'delete_project' }), modernHeaders('tools/call', 'delete_project')))[1].code, -32602);
   assert.equal((await ask('{', {}))[1].code, -32700);
   assert.equal((await ask([list], headers))[1].code, -32600);
@@ -359,6 +444,7 @@ test('nothing private comes back from any tool', async () => {
   const env = await filled();
   const ids = (await env.DB.prepare('SELECT id FROM board_minutes').all<{ id: number }>()).results.map((r) => r.id);
   const calls: Array<[string, Record<string, unknown>]> = [
+    ...pack.boardGuide!.files.map((f): [string, Record<string, unknown>] => ['board_guide', { part: f.path }]),
     ['board_overview', {}],
     ['list_projects', { show: 'all' }],
     ...['G-1', 'L-1', 'X-1', 'P-1'].map((id): [string, Record<string, unknown>] => ['get_project', { id }]),
@@ -419,6 +505,7 @@ test('old decisions and minutes are found however many came after', async () => 
 test('a wrong question gets words the agent can use', async () => {
   const env = await filled();
   for (const [name, args, want] of [
+    ['board_guide', { part: 'pool' }, /no part called that\. It has: start, drafting, look-it-up, meetings, projects\./],
     ['get_project', {}, /needs "id"/],
     ['get_project', { id: 'NOPE' }, /list_projects/],
     ['get_project', { id: 5 }, /must be text/],
@@ -466,6 +553,7 @@ test('staff see what agents read, without the words they searched for', async ()
   assert.match(page, /value="https:\/\/agents\.example\.org\/mcp"/);
   assert.match(page, /Read a project: G-1<\/td><td>2</);
   assert.match(page, /Read a document page: declaration page 2/);
+  assert.match(page, /a skill called <strong>maple-commons-board-guide<\/strong>/);
   assert.doesNotMatch(page, /someone private|<script>alert|old@example/);
   assert.match(await (await open('/desk')).text(), /href="\/desk\/board\/agents"/);
 

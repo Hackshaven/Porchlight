@@ -28,18 +28,39 @@ export interface Skill {
   files: SkillFile[];
 }
 
+/** The guides an AI agent gets when a director signs it in to the board room (docs/agents.md). It's always the site's own copy, so it has no version. */
+export type BoardGuide = Pick<Skill, 'name' | 'files'>;
+
 const FRONT = /^---\n([\s\S]*?)\n---\n+/;
+const NAME = /^(?=.{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** The description in SKILL.md, without the quotes a colon in it calls for. */
+export function describedAs(files: SkillFile[]): string {
+  const line = /^description: (.+)$/m.exec(FRONT.exec(files.find((f) => f.path === 'SKILL.md')?.text ?? '')?.[1] ?? '')?.[1] ?? '';
+  return line.startsWith('"') ? (JSON.parse(line) as string) : line;
+}
+
+/** What's wrong with the files themselves. `what` is whose they are, and `more` a file that joins them later. */
+function fileProblems(files: SkillFile[], what: string, more: string[] = []): string[] {
+  const problems: string[] = [];
+  const description = describedAs(files);
+  if (!description || description.length > 1024) problems.push(`${what} description, which an AI app reads to know when to use it, must be 1,024 characters or fewer; shorten community.name or community.place`);
+  const have = new Set([...more, ...files.map((f) => f.path)]);
+  for (const f of files) for (const [path] of f.text.matchAll(/\breferences\/[\w.-]+\.\w+/g)) if (!have.has(path)) problems.push(`${what} ${f.path} mentions ${path}, which isn't there`);
+  return [...new Set(problems)];
+}
 
 /** What would keep an AI app from taking the skill, or a copy from working once it's in. */
 export function skillProblems(skill: Skill): string[] {
   const problems: string[] = [];
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(skill.name) || skill.name.length > 64) problems.push('community.assistant.skill.name must be lower case letters, digits and dashes, 64 characters or fewer');
+  if (!NAME.test(skill.name)) problems.push('community.assistant.skill.name must be lower case letters, digits and dashes, 64 characters or fewer');
   if (!SKILL_VERSION.test(skill.version)) problems.push('community.assistant.skill.version must be a date such as 2027-01-15, with a letter after it for a second version that day');
-  const description = /^description: (.+)$/m.exec(FRONT.exec(skill.files.find((f) => f.path === 'SKILL.md')?.text ?? '')?.[1] ?? '')?.[1] ?? '';
-  if (!description || description.length > 1024) problems.push('the helper\'s description, which an AI app reads to know when to use it, must be 1,024 characters or fewer; shorten community.name or community.place');
-  const have = new Set([SKILL_ANSWERS, ...skill.files.map((f) => f.path)]);
-  for (const f of skill.files) for (const [path] of f.text.matchAll(/\breferences\/[\w.-]+\.\w+/g)) if (!have.has(path)) problems.push(`the helper's ${f.path} mentions ${path}, which isn't there`);
-  return [...new Set(problems)];
+  return [...problems, ...fileProblems(skill.files, "the helper's", [SKILL_ANSWERS])];
+}
+
+/** The same for the board's guide. */
+export function guideProblems(guide: BoardGuide): string[] {
+  return [...(NAME.test(guide.name) ? [] : ["community.id names the board's guide, so it must be 52 characters or fewer with single dashes inside it"]), ...fileProblems(guide.files, "the board guide's")];
 }
 
 /** The line in /faq.md that tells a copy in someone's AI app whether there is a newer one. */
