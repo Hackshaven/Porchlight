@@ -6,7 +6,7 @@ A short tour for each kind of person, and a Help page with the steps for what pe
 
 | Tour | Who it's for | Where it starts | What it shows |
 | --- | --- | --- | --- |
-| Around the site | Anyone, with no sign-in | The home page | Finding an answer, who fixes what, asking the AI helper, asking before a change to a home, sending a request, and the calendar |
+| Around the site | Anyone, with no sign-in | The home page | Finding an answer, who fixes what, asking the AI helper, asking before a change to a home, sending a request, the 3D map when anyone can open it, and the calendar |
 | Your home | Someone who has signed in | `/me` | Their home, or how to link one, then their requests, neighbor cards, details, dues and signing out |
 | The staff desk | Anyone with access to the desk | The page they land on | Only the parts their role opens. A director sees the board's work, a manager sees the board's questions first, and someone with one part gets that part |
 
@@ -30,7 +30,9 @@ A tour runs on the site's real pages, with no script. The step is in the address
 
 The panel comes before the page in the HTML, so the Tab key and a screen reader get to it first, and it's shown along the bottom of the window. In a very short window it sits above the page instead.
 
-One cookie, `__Host-toured`, keeps the names of the tours a browser has started or turned down, for a year. It holds nothing about the person, and it's set only when they start a tour or press **Not now**.
+**Doing what a step says doesn't end the tour.** Tapping a part of the picture, asking the helper or sending a form leaves the panel where it was. On any other page, such as the answers to a search, a slim panel says to look around, with **Next** to go on and **Back** to the step. The staff tour waits only on the staff desk, and the others only outside it. **End the tour** goes to the same page with `?tour=off`, which forgets the tour and leads back to the plain address.
+
+Two cookies do this, and neither holds anything about the person. `__Host-tour` holds the step someone is at, such as `site.fixes`, for half an hour. It's gone once they finish or end the tour. `__Host-toured` keeps the names of the tours a browser has started or turned down, for a year, so the welcome doesn't come back. It's set only when they start a tour or press **Not now**.
 
 ## Changing the words
 

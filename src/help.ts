@@ -1,6 +1,7 @@
 // The walkthroughs, and the welcome that offers one on a first visit. A tour runs on the site's real
 // pages: its stop is in the address (?tour=site.fixes), and the server adds a panel that says what the
-// page is for and puts a ring around the thing it's about. It takes no script. docs/help.md explains it.
+// page is for and puts a ring around the thing it's about. It takes no script. A cookie remembers the stop
+// for a while, so doing what a stop says doesn't lose the tour. docs/help.md explains it.
 
 import { escapeHtml as e, inline } from './markdown.ts';
 import { picture } from './render.ts';
@@ -14,6 +15,13 @@ export const WELCOME_PATH = '/help/welcome';
 const SEEN_COOKIE = '__Host-toured';
 const SEEN = new RegExp(`(?:^|;)\\s*${SEEN_COOKIE}=([a-z.]{1,40})\\s*(?:;|$)`);
 const YEAR = 365 * 86_400;
+/** The stop someone is at, such as "site.fixes". */
+const AT_COOKIE = '__Host-tour';
+const AT = new RegExp(`(?:^|;)\\s*${AT_COOKIE}=([a-z]{1,20}\\.[a-z]{1,20})\\s*(?:;|$)`);
+/** How long a tour waits for someone who went to look at something. */
+const WAITS = 30 * 60;
+/** In the address in place of a stop, it ends the tour. */
+const OFF = 'off';
 /** The id of the thing a stop is about, when it has none of its own. */
 const HERE = 'tour-here';
 
@@ -28,6 +36,17 @@ export function seenCookie(request: Request, tour: unknown): string | null {
   if (!TOURS.includes(tour as TourId)) return null;
   const before = toursSeen(request);
   return cookie(SEEN_COOKIE, TOURS.filter((t) => t === tour || before.includes(t)).join('.'), YEAR);
+}
+
+const tourOf = (at: string | null | undefined) => at?.split('.')[0];
+const idOf = (at: string | null | undefined) => at?.split('.')[1];
+/** Where the address says this visitor's tour is, and where it was the last time they were at a stop. */
+const asked = (request: Request) => new URL(request.url).searchParams.get('tour');
+const kept = (request: Request) => AT.exec(request.headers.get('cookie') || '')?.[1];
+
+/** The tour a visitor is on, if any. */
+export function onTour(request: Request): TourId | undefined {
+  return [tourOf(asked(request)), tourOf(kept(request))].find((t): t is TourId => TOURS.includes(t as TourId));
 }
 
 const pathOf = (at: string) => at.replace(/\?.*$/, '');
@@ -83,10 +102,13 @@ html{scroll-padding:24px 0 240px}
 :where(.pill,.btn,.card)[data-tour]{outline-offset:4px;box-shadow:0 0 0 4px var(--surface),0 0 0 10px var(--header)}
 nav.side[data-tour]{outline-offset:-8px;box-shadow:inset 0 0 0 2px var(--header)}
 [data-tour] .stage-wrap{margin:0}
+#finder[data-tour]{scroll-margin-top:24px}
 :target{scroll-margin-top:96px}
 @media (min-width:1000px){.desk .page .tour .wrap{padding:14px 32px}}
+.tour.waits .tour-guide{width:48px;height:48px}
 @media (max-width:1100px){.tour .wrap{grid-template-columns:auto minmax(0,1fr)}.tour .tour-go{grid-column:2;justify-content:flex-start;max-width:none}}
 @media (max-width:820px){.tour .wrap,.desk .tour .wrap{padding:10px 20px}.tour .tour-guide{width:48px;height:48px;align-self:start}.tour h2{font-size:19px}.tour p{font-size:16px;line-height:1.4}.tour .tour-go{grid-column:1/-1}.tour .btn{min-height:44px}}
+@media (max-width:820px) and (min-height:521px){.page:has(.tour) #stage{height:calc(100svh - 385px)}}
 @media (max-height:520px){.tour{order:0;position:static}html{scroll-padding:0}}
 @media print{.tour{display:none}[data-tour]{outline:0;box-shadow:none}}`;
 
@@ -103,7 +125,23 @@ const WELCOME_STYLE = `
 const PAGE = '<div class="page">';
 const put = (page: string, style: string, html: string): string => page.replace('</style>', () => `${style}</style>`).replace(PAGE, () => PAGE + html);
 
-/** A page with a stop's panel on it. `here` is the page's address without the tour, where "End the tour" leads. */
+/** Next, Back and the way out. `here` is the page's address without the tour, where the way out leads. */
+function ways(tour: TourId, stops: Stop[], back: Stop | undefined, next: Stop | undefined, here: string): string {
+  const end = `${here}${here.includes('?') ? '&' : '?'}tour=${OFF}`;
+  return `<div class="tour-go">${next ? `<a class="btn light" href="${e(stopHref(tour, next))}">Next<span class="sr">: ${e(next.title)}</span></a>` : `<a class="btn light" href="${e(here)}">Done</a>`}${back ? `<a href="${e(stopHref(tour, back))}">Back<span class="sr">: ${e(back.title)}</span></a>` : ''}${next ? `<a href="${e(end)}">End the tour</a>` : ''}</div>`;
+}
+
+const stepOf = (pack: Pack, stops: Stop[], n: number): string => `<p class="tour-step"><span>Step ${n + 1} of ${stops.length}</span>${trail(pack, n, stops.length)}</p>`;
+
+/** Another page, for someone who left stop `n` to do what it said: a slim panel that leads on, or back to the stop. */
+export function withWaiting(page: string, pack: Pack, tour: TourId, stops: Stop[], n: number, here: string): string {
+  return put(page, TOUR_STYLE, `<section class="tour waits" aria-label="The tour"><div class="wrap">${guidePicture(pack)}
+<div class="tour-say">${stepOf(pack, stops, n)}<p>${inline('Look around as long as you like. Press **Next** to go on with the tour.')}</p></div>
+${ways(tour, stops, stops[n], stops[n + 1], here)}
+</div></section>`);
+}
+
+/** A page with a stop's panel on it. */
 export function withStop(page: string, pack: Pack, tour: TourId, stops: Stop[], n: number, here: string): string {
   const stop = stops[n];
   let says: Says = stop;
@@ -113,11 +151,9 @@ export function withStop(page: string, pack: Pack, tour: TourId, stops: Stop[], 
     shown = ringed(page, says);
   }
   const at = `Step ${n + 1} of ${stops.length}`;
-  const next = stops[n + 1];
-  const back = stops[n - 1];
   const panel = `<section class="tour" aria-labelledby="h-tour"><div class="wrap">${guidePicture(pack)}
-<div class="tour-say"><p class="tour-step"><span>${at}</span>${trail(pack, n, stops.length)}</p><h2 id="h-tour">${e(says.title)}</h2><p id="tour-says">${inline(says.text)}</p></div>
-<div class="tour-go">${next ? `<a class="btn light" href="${e(stopHref(tour, next))}">Next<span class="sr">: ${e(next.title)}</span></a>` : `<a class="btn light" href="${e(here)}">Done</a>`}${back ? `<a href="${e(stopHref(tour, back))}">Back</a>` : ''}${next ? `<a href="${e(here)}">End the tour</a>` : ''}</div>
+<div class="tour-say">${stepOf(pack, stops, n)}<h2 id="h-tour">${e(says.title)}</h2><p id="tour-says">${inline(says.text)}</p></div>
+${ways(tour, stops, stops[n - 1], stops[n + 1], here)}
 </div></section>`;
   return put((shown ?? page).replace('<title>', () => `<title>${at}: ${e(says.title)} · `), TOUR_STYLE, panel);
 }
@@ -141,26 +177,40 @@ export function withWelcome(page: string, pack: Pack, tour: TourId, stops: Stop[
 
 /**
  * An answer with this visitor's stop or welcome on it, when it has one. `landing` is the page that offers
- * the tour. A stop that isn't on this person's tour, or is on another page, is ignored.
+ * the tour. A stop that isn't on this person's tour, or is on another page, is ignored. Someone who went
+ * from a stop to look at something keeps the tour: on the stop's own page it's as it was, such as after
+ * picking a part of the picture, and on any other page a slim panel leads on.
  */
 export async function guided(request: Request, res: Response, pack: Pack, tour: TourId, stops: () => Stop[], landing: string): Promise<Response> {
-  if (request.method !== 'GET' || res.headers.has('content-disposition') || !res.headers.get('content-type')?.startsWith('text/html')) return res;
+  const reading = request.method === 'GET';
   const url = new URL(request.url);
-  const path = url.pathname.replace(/\/+$/, '') || '/';
-  const [asked, id] = (url.searchParams.get('tour') || '').split('.');
-  const list = asked === tour || path === landing ? stops() : [];
-  const n = asked === tour ? list.findIndex((s) => s.id === id && pathOf(s.at) === path) : -1;
-  // A page that says something is switched off can still have the stop that is about it. Someone's own page has to be there.
-  if (n >= 0 && (res.status === 200 || tour === 'site')) {
-    url.searchParams.delete('tour');
-    const out = new Response(withStop(await res.text(), pack, tour, list, n, path + url.search), res);
+  const at = reading ? asked(request) : null;
+  url.searchParams.delete('tour');
+  if (at === OFF) return new Response(null, { status: 303, headers: { location: url.href, 'cache-control': 'no-store', 'set-cookie': cookie(AT_COOKIE, '', 0) } });
+  if ((!reading && request.method !== 'POST') || res.headers.has('content-disposition') || !res.headers.get('content-type')?.startsWith('text/html')) return res;
+  const path = url.pathname.replace(/\/+$/, '').replace(/^\/+/, '/') || '/';
+  const list = tourOf(at) === tour || tourOf(kept(request)) === tour || path === landing ? stops() : [];
+  const find = (stop: string | null | undefined) => (tourOf(stop) === tour ? list.findIndex((s) => s.id === idOf(stop)) : -1);
+  const here = (n: number) => n >= 0 && pathOf(list[n].at) === path;
+  const asks = find(at);
+  const arrived = here(asks);
+  const n = arrived ? asks : find(kept(request));
+  const last = n === list.length - 1;
+  // A page that says something is switched off can still have the stop that is about it, and so can a form
+  // with something left to fix. Someone's own page and the staff desk have to be there.
+  if (n >= 0 && (here(n) || !last) && (res.status === 200 || tour === 'site' || (!reading && res.status !== 403))) {
+    const show = here(n) ? withStop : withWaiting;
+    const out = new Response(show(await res.text(), pack, tour, list, n, path + url.search), res);
     out.headers.set('cache-control', 'no-store');
     out.headers.set('x-robots-tag', 'noindex');
-    out.headers.append('set-cookie', seenCookie(request, tour)!);
+    if (arrived) {
+      out.headers.append('set-cookie', seenCookie(request, tour)!);
+      out.headers.append('set-cookie', last ? cookie(AT_COOKIE, '', 0) : cookie(AT_COOKIE, `${tour}.${list[n].id}`, WAITS));
+    }
     return out;
   }
   const seen = toursSeen(request);
   // Someone who has seen their own page or the staff desk isn't new to the site.
-  if (path !== landing || res.status !== 200 || !list.length || seen.includes(tour) || (tour === 'site' && seen.length)) return res;
+  if (!reading || path !== landing || res.status !== 200 || !list.length || seen.includes(tour) || (tour === 'site' && seen.length)) return res;
   return new Response(withWelcome(await res.text(), pack, tour, list), res);
 }

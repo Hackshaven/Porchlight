@@ -109,7 +109,7 @@ import { waitingForms } from './pages-forms.ts';
 import { eventHost, moved } from './address.ts';
 import { agentAddress, agentDoor, isAgentHost } from './agents.ts';
 import { LOOK_PATH, lookCookie, lookSwitch, packFor, pageBefore } from './look.ts';
-import { guided, seenCookie, WELCOME_PATH } from './help.ts';
+import { guided, onTour, seenCookie, WELCOME_PATH } from './help.ts';
 import { deskTour, homeTour, siteTour, type DeskFacts } from './help-words.ts';
 import { deskHelpPage, helpPage } from './pages-help.ts';
 import { peopleList, personPage } from './pages-people.ts';
@@ -1160,7 +1160,8 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
 function withPublicHelp(request: Request, res: Response, pack: Pack, env: Env): Promise<Response> | Response {
   const { pathname } = new URL(request.url);
   if (/^\/desk(\/|$)/.test(pathname)) return res;
-  if (/^\/me\/?$/.test(pathname)) return guided(request, res, pack, 'home', () => homeTour(pack), '/me');
+  // Someone on the tour of their own page keeps it when they go to look at something from there.
+  if (/^\/me\/?$/.test(pathname) || onTour(request) === 'home') return guided(request, res, pack, 'home', () => homeTour(pack), '/me');
   return guided(request, res, pack, 'site', () => siteTour(pack, { ai: Boolean(env.AI) }), '/');
 }
 

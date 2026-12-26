@@ -182,7 +182,7 @@ async function walk(get: (path: string) => Promise<Response>, tour: TourId, stop
       assert.ok(ringed.length, `${at}: a ring around something`);
       assert.ok(ringed.some((t) => t.includes('aria-describedby="tour-says"')), at);
     }
-    assert.equal(/>Back<\/a>/.test(panel), i > 0, at);
+    assert.equal(/>Back</.test(panel), i > 0, at);
     href = /<a class="btn light" href="([^"]*)">Next/.exec(panel)?.[1].replace(/&amp;/g, '&');
     if (!href) assert.match(panel, />Done<\/a>/, at);
   }
@@ -204,7 +204,7 @@ test("a tour's panel and welcome look the same on every page", async () => {
 test('a visitor can take the tour with no sign-in', async () => {
   const s = await site();
   const titles = await walk((path) => s.get(path), 'site', siteTour(pack, FACTS), 'a visitor');
-  assert.deepEqual(titles, ['Start with a question', 'See who fixes what', 'Ask Acorn', 'Ask before you change your home', 'Tell us what you need', 'Know what’s coming up', 'You know your way around'].map((t) => t.replace(/’/g, "'")));
+  assert.deepEqual(titles, ['Start with a question', 'See who fixes what', 'Ask Acorn', 'Ask before you change your home', 'Tell us what you need', 'Look around in 3D', 'Know what’s coming up', 'You know your way around'].map((t) => t.replace(/’/g, "'")));
 });
 
 test("a resident's tour fits whether or not their home is linked", async () => {
@@ -247,7 +247,69 @@ test("a stop shows only on its own page, to someone whose tour it's on", async (
   }
   // The page's own address stays as it was, without the tour.
   const html = await (await s.get('/explorer?part=gutters&tour=site.fixes')).text();
-  assert.match(html, /<a href="\/explorer\?part=gutters">End the tour<\/a>/);
+  assert.match(html, /<a href="\/explorer\?part=gutters&amp;tour=off">End the tour<\/a>/);
+});
+
+test('doing what a stop says keeps the tour', async () => {
+  const { env } = setup({ AI });
+  const v = visitor(env);
+  const panelOn = (html: string) => /<section class="tour( waits)?"[\s\S]*?<\/section>/.exec(html);
+  /** A page someone gets to from a stop: the stop's own page keeps its panel, and any other gets the slim one. */
+  const still = async (path: string, step: string, waits: boolean, fields?: Record<string, string>) => {
+    const res = await v.go(path, fields);
+    const panel = panelOn(res.body);
+    assert.ok(panel, `${path}: the tour is still there`);
+    assert.equal(Boolean(panel[1]), waits, path);
+    assert.match(panel[0], new RegExp(`<span>Step ${step}</span>`), path);
+    if (waits) assert.deepEqual(notPlain(plain(/<p>[\s\S]*?<\/p>/.exec(panel[0])![0])), [], path);
+    return res.body;
+  };
+  const stops = siteTour(pack, FACTS);
+  const go = (tour: TourId, list: Stop[], id: string) => v.go(stopHref(tour, list.find((t) => t.id === id)!).replace(/#.*$/, ''));
+
+  await go('site', stops, 'find');
+  const found = await still('/faq?q=fence', '1 of 8', true);
+  assert.ok(found.includes(`href="${stopHref('site', stops[1])}">Next`) && found.includes(`href="${stopHref('site', stops[0])}">Back`), 'on to the next stop, or back to this one');
+
+  // Every number on the picture, and every other way to pick a part, leaves the panel and its ring where they were.
+  const picks = [...(await go('site', stops, 'fixes')).body.matchAll(/href="(\/explorer\?[^"#]*)/g)].map((m) => m[1].replace(/&amp;/g, '&')).filter((h) => !h.includes('tour='));
+  assert.ok(picks.length > 8);
+  for (const path of new Set(picks)) assert.match(await still(path, '2 of 8', false), / data-tour/, path);
+
+  await go('site', stops, 'ask');
+  await still('/ask', '3 of 8', false, { question: 'Can I build a fence?' });
+  await go('site', stops, 'change');
+  await still('/forms/exterior-change', '4 of 8', true);
+  await go('site', stops, 'request');
+  await still('/request', '5 of 8', false, { name: '' });
+
+  // The way out leads back to the same page without the tour, and it stays gone.
+  const out = await v.go('/explorer?part=gutters&tour=off');
+  assert.equal(out.status, 303);
+  assert.equal(new URL(out.headers.get('location')!).pathname + new URL(out.headers.get('location')!).search, '/explorer?part=gutters');
+  for (const path of ['/explorer?part=gutters', '/faq', '/']) assert.equal(panelOn((await v.go(path)).body), null, path);
+  // So does a tour someone finished.
+  await go('site', stops, 'find');
+  await go('site', stops, 'end');
+  assert.equal(panelOn((await v.go('/faq')).body), null);
+
+  await v.go('/demo/desk');
+  await v.go('/desk/requests?tour=desk.requests');
+  await still('/desk/r/D-0001', '3 of 10', true);
+  assert.equal(panelOn((await v.go('/faq')).body), null, "the staff tour stays on the desk");
+  await v.go('/demo/signin', {});
+  await v.go('/me?tour=home.neighbors');
+  await still('/neighbors', '3 of 6', true);
+  await still('/me', '3 of 6', false);
+});
+
+test('a made-up tour cookie does nothing', async () => {
+  const s = await site();
+  for (const value of ['site.nothing', 'site.end', 'desk.home', 'nonsense', 'site.find<script>']) assert.doesNotMatch(await (await s.get('/faq', undefined, `__Host-tour=${value}`)).text(), /<section class="tour/, value);
+  // The way out never leads to another site.
+  const res = await s.get('//example.com/?tour=off');
+  assert.equal(new URL(res.headers.get('location')!).origin, origin);
+  assert.doesNotMatch(await (await s.get('//example.com/', undefined, '__Host-tour=site.find')).text(), /href="\/\/example\.com/);
 });
 
 // ---- The welcome
@@ -335,7 +397,7 @@ test('a small site, with none of the extras, has a tour and Help too', async () 
 });
 
 test('the demo has the tours for each side of it', async () => {
-  const { env, copies } = setup({ AI });
+  const { env, copies } = setup({ AI, ASSETS: { fetch: async () => new Response('no', { status: 404 }) } });
   const v = visitor(env);
   assert.match((await v.go('/')).body, WELCOME);
   await walk(async (path) => { const r = await v.go(path); return new Response(r.body, r); }, 'site', siteTour(pack, FACTS), 'a visitor to the demo');

@@ -19,15 +19,19 @@ import { chromium, type Browser, type Page } from 'playwright-core';
 /**
  * The pages to photograph. `signedIn` pages use the demo's made-up owner. `as` pages use the
  * desk as someone with less access: the manager, the review committee, or someone who only looks.
+ * `touring` goes there from the stop of the tour before it.
  * `status` is the answer to expect, if not 200. `dark` takes a second picture in the dark.
  */
-const PAGES: Array<{ name: string; title: string; path: string; dark?: boolean; signedIn?: boolean; as?: 'requests' | 'manager' | 'review' | 'look'; status?: number }> = [
+const PAGES: Array<{ name: string; title: string; path: string; dark?: boolean; touring?: boolean; signedIn?: boolean; as?: 'requests' | 'manager' | 'review' | 'look'; status?: number }> = [
   // A set hour and a set sky, so two runs at different times of day are the same. The first page is as
   // someone new sees it. After a step of a tour, its welcome is gone, here and on the pages below.
   { name: 'welcome', title: 'Home on a first visit', path: '/?weather=partly', dark: true },
   { name: 'tour-start', title: 'The first step of the tour', path: '/?tour=site.find&weather=partly', dark: true },
+  { name: 'tour-away', title: 'Looking something up on the tour', path: '/faq?q=fence', touring: true, dark: true },
   { name: 'tour-fixes', title: 'A step of the tour on a picture', path: '/explorer?tour=site.fixes' },
+  { name: 'tour-picked', title: 'After a tap on that picture', path: '/explorer?view=rowhome-front&part=gutters#answer', touring: true },
   { name: 'tour-change', title: 'A step of the tour on a card', path: '/forms?tour=site.change' },
+  { name: 'tour-map', title: 'A step of the tour on the map', path: '/map?tour=site.map' },
   { name: 'tour-end', title: 'The last step of the tour', path: '/?tour=site.end&weather=partly' },
   { name: 'help', title: 'Help', path: '/help', dark: true },
   { name: 'home', title: 'Home', path: '/?weather=partly', dark: true },
@@ -308,6 +312,7 @@ async function photograph(browser: Browser, url: string, check = false): Promise
         await page.waitForURL(`${url}/me`);
         signedIn = true;
       }
+      if (!p.touring) await context.clearCookies({ name: '__Host-tour' });
       const response = await page.goto(url + p.path, { waitUntil: 'load' });
       // Pictures further down load only when they are near the screen.
       await page.evaluate(() => Promise.all([...document.images].map((img) => ((img.loading = 'eager'), img.decode().catch(() => undefined)))));

@@ -35,7 +35,7 @@ const STYLE = `
 .topics ul a{display:flex;align-items:center;min-height:44px;padding:6px 0;line-height:1.35}
 .topics .all{margin:auto 0 0;padding-top:8px;font-weight:700}.topics .all a{display:inline-flex;align-items:center;min-height:44px}
 .found{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:12px}
-.found .card{margin:0}.found h2,.found h3{font-size:20px;margin:0 0 6px}
+.found .card{margin:0;min-width:0;overflow-wrap:anywhere}.found h2,.found h3{font-size:20px;margin:0 0 6px}
 .found p{margin:0 0 6px}
 .tag{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:999px;background:var(--tint);color:var(--brand);font-weight:700;font-size:15px;text-decoration:none}
 .tag:hover{text-decoration:underline}.tag small{font-weight:400;margin-left:6px}
