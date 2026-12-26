@@ -26,7 +26,12 @@ let copies = 0;
 /** Runs the script on a made-up page, with a clock the test moves. */
 async function open(t: TestContext, { how = 'now', reply = async () => ({ html: '<p>Up to five feet.</p>' }), inView = true, kept, token, turnstile = false }: Page = {}) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const [title, line, said] = [{ textContent: 'Ask Acorn', dots: false, insertAdjacentHTML() { this.dots = true; } }, { textContent: '' }, { textContent: '' }];
+  const [title, line, said] = [{
+    firstChild: { data: 'Ask Acorn' }, dots: false, added: 0,
+    get textContent() { return this.firstChild.data; },
+    insertAdjacentHTML() { this.dots = true; this.added += 1; },
+    querySelector() { return this.dots ? { remove: () => { this.dots = false; } } : null; },
+  }, { textContent: '' }, { textContent: '' }];
   const button = { textContent: 'Ask Acorn', style: { display: '' } };
   let submit = (_: { preventDefault: () => void }): void => {};
   const form = {
@@ -90,6 +95,7 @@ test('a question asked on this site is sent once, and its answer takes the place
   assert.equal(p.state.sent, 1, 'a second press while it reads does nothing');
   await p.pass(10_000);
   assert.equal(p.title.textContent, 'Acorn is still reading');
+  assert.deepEqual([p.title.dots, p.title.added], [true, 1], "new words don't start the dots moving again");
   done({ html: '<p>Up to five feet.</p>' });
   await p.settle();
   assert.deepEqual([p.found.innerHTML, p.state.kept, p.said.textContent], ['<p>Up to five feet.</p>', '<p>Up to five feet.</p>', 'Acorn has an answer.']);
@@ -128,6 +134,7 @@ test('when there is no answer the card says why, and a button tries again', asyn
     },
   });
   assert.deepEqual([p.title.textContent, p.line.textContent, p.button.textContent, p.button.style.display], ["Acorn can't answer right now", 'Wait a moment.', 'Try again', '']);
+  assert.equal(p.title.dots, false);
   for (const why of ['no connection', 'a page that is something else', 'a helper that was just turned off']) {
     await p.press();
     assert.deepEqual([p.title.textContent, p.button.style.display, p.found.innerHTML], ["Acorn can't answer right now", '', ''], why);

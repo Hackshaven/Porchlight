@@ -34,7 +34,7 @@ The home page has a few buttons under its box, such as "Who fixes the gutters?".
 - **Add one** in either place: on the answer's own page, under **On the home page**, or at `/desk/answers/suggested`. That page also lets a button open a part of a home in "Who fixes this?", a form or another page of the site.
 - **Months.** One that fits a season can have a first and a last month. November to March goes over the new year. It leaves and comes back by itself, every year.
 - **Order.** The home page shows the first six that fit the month. The list holds twenty.
-- **An answer that leaves the site** takes its button with it, and brings it back when it's published again.
+- **An answer that leaves the site** takes its button with it, and brings it back when it's published again. So does a page or a form that leaves the pack.
 
 Changing them takes the same role as changing answers. Migration `0037_home_links.sql` adds the table, `home_links`.
 

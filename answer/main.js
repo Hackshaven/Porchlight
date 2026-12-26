@@ -19,10 +19,12 @@ const cant = `${name} can't answer right now`;
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 let asking = false;
 
-/** What the card says while there is no answer in it. */
+/** What the card says while there is no answer in it. The dots move for four seconds, then stand still, so new words leave them in place. */
 function tell(heading, text, busy = false) {
-  title.textContent = heading;
-  if (busy) title.insertAdjacentHTML('beforeend', '<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>');
+  title.firstChild.data = heading;
+  const dots = title.querySelector('.dots');
+  if (!busy) dots?.remove();
+  else if (!dots) title.insertAdjacentHTML('beforeend', '<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>');
   line.textContent = text;
   button.style.display = busy ? 'none' : '';
   said.textContent = `${heading}. ${text}`;

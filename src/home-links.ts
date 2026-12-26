@@ -48,16 +48,36 @@ export function inSeason({ from_month: from, to_month: to }: Pick<LinkText, 'fro
 const answerOf = (href: string): string | undefined => /^\/faq\/([a-z0-9-]+)$/.exec(href)?.[1];
 const partOf = (href: string): string | undefined => (href.startsWith('/explorer?') ? (new URLSearchParams(href.slice(href.indexOf('?'))).get('part') ?? undefined) : undefined);
 
+/** The site's own pages a suggested question can open. What a pack doesn't have isn't here. */
+function sitePages(pack: Pack): Array<[href: string, name: string]> {
+  const c = pack.community;
+  const pages: Array<[on: unknown, href: string, name: string]> = [
+    [true, '/request', 'Send a request'],
+    ...(pack.forms || []).filter((f) => f.who !== 'staff' && !f.template).map((f): [boolean, string, string] => [true, `/forms/${f.id}`, f.title]),
+    [pack.paint, '/paint', 'Paint colors'],
+    [c.calendar, '/calendar', 'Calendar'],
+    [pack.map && pack.map.manifest.audience !== 'board', '/map', 'Map'],
+    [pack.library, '/library', 'Documents'],
+    [pack.safety, '/emergency', 'Emergencies'],
+    ...(c.pages || []).map((p): [boolean, string, string] => [true, `/p/${p.slug}`, p.title]),
+  ];
+  return pages.filter(([on]) => on).map(([, href, name]) => [href, name]);
+}
+
+/** The addresses above, whether or not this pack has them. */
+const SITE_PAGE = /^\/(?:request|paint|calendar|map|library|emergency|(?:forms|p)\/[a-z0-9-]+)$/;
+
 /** Where a link stands: on the home page, or why it isn't. */
 export type LinkState = 'shown' | 'season' | 'gone' | 'full';
 
-/** Each link with where it stands in this month. One whose answer is off the site drops off by itself, and comes back with it. */
+/** Each link with where it stands in this month. One whose answer or page is off the site drops off by itself, and comes back with it. */
 export async function linkStates(db: Database, pack: Pack, links: HomeLink[], month: number): Promise<Array<{ link: HomeLink; state: LinkState }>> {
   const live = links.some((l) => answerOf(l.href)) ? await publishedIds(db, pack) : new Set<string>();
+  const pages = new Set(sitePages(pack).map(([href]) => href));
   let shown = 0;
   return links.map((link) => {
-    const [answer, part] = [answerOf(link.href), partOf(link.href)];
-    if ((answer && !live.has(answer)) || (part && !pack.maintenance?.parts.some((p) => p.id === part))) return { link, state: 'gone' };
+    const [answer, part, [path]] = [answerOf(link.href), partOf(link.href), link.href.split(/[?#]/)];
+    if ((answer && !live.has(answer)) || (part && !pack.maintenance?.parts.some((p) => p.id === part)) || (SITE_PAGE.test(path) && !pages.has(path))) return { link, state: 'gone' };
     if (!inSeason(link, month)) return { link, state: 'season' };
     if (shown >= LINKS_SHOWN) return { link, state: 'full' };
     shown += 1;
@@ -78,21 +98,10 @@ export interface LinkChoice {
 
 /** Everything a suggested question can open: a published answer, a part of a home, or a page of the site. */
 export function linkChoices(pack: Pack, answers: Array<{ id: string; question: string }>): LinkChoice[] {
-  const c = pack.community;
-  const pages: Array<[on: unknown, href: string, name: string]> = [
-    [true, '/request', 'Send a request'],
-    ...(pack.forms || []).filter((f) => f.who !== 'staff' && !f.template).map((f): [boolean, string, string] => [true, `/forms/${f.id}`, f.title]),
-    [pack.paint, '/paint', 'Paint colors'],
-    [c.calendar, '/calendar', 'Calendar'],
-    [pack.map?.manifest.audience === 'everyone', '/map', 'Map'],
-    [pack.library, '/library', 'Documents'],
-    [pack.safety, '/emergency', 'Emergencies'],
-    ...(c.pages || []).map((p): [boolean, string, string] => [true, `/p/${p.slug}`, p.title]),
-  ];
   return [
     ...answers.map((a) => ({ group: 'Questions and answers', href: `/faq/${a.id}`, name: a.question })),
     ...(hasFixes(pack) ? pack.maintenance!.parts.map((p) => ({ group: 'Who fixes this?', href: `/explorer?part=${p.id}`, name: p.label })) : []),
-    ...pages.filter(([on]) => on).map(([, href, name]) => ({ group: 'Pages', href, name })),
+    ...sitePages(pack).map(([href, name]) => ({ group: 'Pages', href, name })),
   ];
 }
 

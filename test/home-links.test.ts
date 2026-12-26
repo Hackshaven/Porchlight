@@ -89,6 +89,22 @@ test('one whose answer leaves the site drops off, and comes back with it', async
   assert.ok((await s.shown()).includes('Snow'));
 });
 
+test('one whose page leaves the site drops off, and leaves its place to the next', async () => {
+  const { db } = await site();
+  const pages = linkChoices(pack, []).filter((c) => c.group === 'Pages').map((c) => c.href);
+  for (const page of ['/p/our-story', '/paint', '/calendar', '/map']) assert.ok(pages.includes(page), page);
+  const without = (change: (p: Pack) => void): Pack => { const p = structuredClone(pack); change(p); return p; };
+  const state = async (p: Pack, href: string) => (await linkStates(db, p, [{ id: 1, label: 'One', href, from_month: null, to_month: null, changed_at: '', changed_by: '' }], 1))[0].state;
+  for (const href of [...pages, '/p/our-story#top', '/library?q=fence', '/faq?q=bins', '/help', 'https://example.org/']) assert.equal(await state(pack, href), 'shown', href);
+  assert.equal(await state(without((p) => { p.community.pages = []; }), '/p/our-story'), 'gone');
+  assert.equal(await state(without((p) => { p.forms = []; }), pages.find((h) => h.startsWith('/forms/'))!), 'gone');
+  assert.equal(await state(without((p) => { delete p.paint; }), '/paint'), 'gone');
+  assert.equal(await state(without((p) => { delete p.community.calendar; }), '/calendar'), 'gone');
+  // Residents can still open a map that's only for them.
+  assert.equal(await state(without((p) => { p.map!.manifest.audience = 'residents'; }), '/map'), 'shown');
+  assert.equal(await state(without((p) => { p.map!.manifest.audience = 'board'; }), '/map'), 'gone');
+});
+
 test('the home page shows a few, and the list has an end', async () => {
   const s = await site();
   const choices = linkChoices(pack, packAnswers(pack).answers.filter((a) => a.id !== SNOW)).filter((c) => !pack.community.porch!.quickLinks!.some((l) => l.href === c.href));

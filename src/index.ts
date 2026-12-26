@@ -48,7 +48,7 @@ import { connectHidden, deskHome, HIDE_CONNECT, hideConnect } from './pages-desk
 import { closedPage, desk, deskLanding, deskRequest, notSetUp, reviewedElsewhere, requestForm, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
 import { getDocument, lastChecked, listDocuments, readPage, searchLibrary } from './library.ts';
 import { documentPage, libraryEmpty, libraryHome, pageView } from './pages-library.ts';
-import { askLibrary, DEFAULT_MODEL, findMatches, isQuestion, QUESTION_MAX, type AiBinding } from './ask.ts';
+import { askable, askLibrary, DEFAULT_MODEL, findMatches, isQuestion, QUESTION_MAX, type AiBinding } from './ask.ts';
 import { boardAi } from './drafting.ts';
 import { skillText, skillZip } from './skill.ts';
 import { askPage, type AskView } from './pages-ask.ts';
@@ -326,9 +326,6 @@ function privateHtml(body: string, status = 200, needs: PageNeeds = {}): Respons
 /** The Ask page. With a question on it, it may run the site's own script and the check that someone is a person. */
 const askHtml = (pack: Pack, body: string, status: number): Response =>
   scriptedHtml(pack, body, status, PRIVATE_HEADERS, body.includes('class="cf-turnstile"') ? scriptHeaders({ check: true, own: true }) : {});
-
-/** Whether the helper can make anything of it. */
-const askable = (question: string): boolean => question.length >= 3 && /\p{L}/u.test(question);
 
 function redirect(location: string, cookies: string[] = []): Response {
   const headers = new Headers({ location, ...SECURITY_HEADERS, ...PRIVATE_HEADERS });

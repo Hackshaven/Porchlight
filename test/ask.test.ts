@@ -233,6 +233,10 @@ test('a word or two is a search, with a button to ask instead', async () => {
   assert.match(none.body, /href="\/request\?kind=question&amp;title=/);
   assert.doesNotMatch(none.body, /<b>zzqx/);
   assert.equal((await look('/ask?q=%3F%3F', {}, 'same-origin')).how, undefined, 'nothing to ask');
+  // The button is only there for words the helper takes.
+  assert.match((await look('/ask?q=AC')).body, /href="\/ask\?q=AC&amp;ask=1"/);
+  assert.equal((await look('/ask?q=AC&ask=1', {}, 'same-origin')).how, 'now');
+  for (const q of ['123', 'x', '%3F%3F']) assert.doesNotMatch((await look(`/ask?q=${q}`)).body, /ask=1/, q);
 });
 
 test('with no AI the search still works, and says the helper is off', async () => {

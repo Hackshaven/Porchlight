@@ -228,6 +228,9 @@ export async function gatherSources(db: Database, question: string, words: strin
   return found.map(({ set: _, ...h }, i) => ({ ...h, n: i + 1 }));
 }
 
+/** Whether the helper can make anything of it. Two letters can be a word, such as AC or TV. */
+export const askable = (text: string): boolean => text.length >= 2 && /\p{L}/u.test(text);
+
 /** Whether someone typed a question for the helper, not a word or two to look up. */
 export function isQuestion(text: string): boolean {
   if (/[?？¿؟]/.test(text)) return true;

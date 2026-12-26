@@ -8,7 +8,7 @@ import { icon } from './icons.ts';
 import { askBox, ASK_STYLE, hasFixes, layout, picture } from './render.ts';
 import { CONNECT } from './pages-agents.ts';
 import { pageHref } from './pages-library.ts';
-import { QUESTION_MAX, type AskResult, type Matches, type Source } from './ask.ts';
+import { askable, QUESTION_MAX, type AskResult, type Matches, type Source } from './ask.ts';
 
 /** Why there is no answer to show: the helper is off, the question can't be used, or it can't be asked just now. */
 export type AskProblem = 'off' | 'short' | 'long' | 'busy' | 'check';
@@ -35,7 +35,7 @@ const STYLE = `${ASK_STYLE}main .one{max-width:780px;margin-top:0}
 .say h2{margin:0;font-size:21px}.say>.full{grid-column:1/-1}.say .sub{margin:2px 0 0;color:var(--muted);font-size:16px}.say form .btn{margin-top:10px}
 .m>.say{margin-top:14px}.say .sub .btn{margin:6px 0 2px}.say.slim{background:var(--warm);border-color:transparent}.say.slim .sub{color:var(--ink)}
 .dots{display:inline-flex;gap:5px;margin-left:8px;vertical-align:middle}.dots i{width:8px;height:8px;border-radius:50%;background:var(--brand)}.dots i:nth-child(2){opacity:.6}.dots i:nth-child(3){opacity:.3}
-@media (prefers-reduced-motion:no-preference){.dots i{animation:dot 1.2s infinite}.dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}@keyframes dot{0%,60%,100%{opacity:.25}30%{opacity:1}}}
+@media (prefers-reduced-motion:no-preference){.dots i{animation:dot 1.2s 3}.dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}@keyframes dot{0%,60%,100%{opacity:.25}30%{opacity:1}}}
 .m{max-width:780px;margin:28px 0 0}.m>h2{font-size:23px;margin:0 0 2px}.m>p{margin:0;color:var(--muted);font-size:16px}
 .m .hits{margin-top:12px}.m .hits .card{padding:16px 18px}.m h3{font-size:19px;margin:0 0 6px;overflow-wrap:anywhere}.m li p{margin:0 0 6px}.m li p:last-child{margin:0}
 .kind{font-size:12px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:var(--muted)}
@@ -133,6 +133,7 @@ function results(pack: Pack, v: AskView): string {
   if (v.asking) return askCard(pack, v, v.asking, `Ask ${name}`, `${name} is an AI helper. It reads the rules and answers, then writes you a short answer.`, `Ask ${name}`) + found(v, matches);
   if (problem) return found(v, matches);
   const { terms } = matches;
+  if (!askable(terms)) return found(v, matches);
   return found(v, matches, say(pack, matches.sources.length ? 'Want it in a few sentences?' : 'Want some help?', `<a class="btn" href="${askHref(terms)}" rel="nofollow">Ask ${name} about ${terms.length > 40 ? 'this' : e(terms)}</a>`, '', ' slim'));
 }
 
