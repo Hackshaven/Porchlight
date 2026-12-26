@@ -322,6 +322,15 @@ test('the About page explains each kind of file in the package', async () => {
   for (const p of PACKAGE) assert.ok(build.packFiles.some((f) => p.match.test(f)), `${p.name} is no longer in packs/demo`);
 });
 
+test('the privacy page says what a real site would, with the made-up association filled in', async () => {
+  const { env } = setup();
+  const { status, body } = await visitor(env).go('/privacy');
+  assert.equal(status, 200);
+  assert.match(body, /What Maple Commons decided here is made up/);
+  for (const heading of ['When you send a request', 'When you sign in', 'If you make a neighbor card']) assert.ok(body.includes(`>${heading}</h2>`), heading);
+  assert.match(body, /We keep a request for seven years/);
+});
+
 test('the About page starts by saying the demo comes as it is', async () => {
   const { env } = setup();
   const { body } = await visitor(env).go('/demo');

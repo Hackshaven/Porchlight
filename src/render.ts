@@ -403,7 +403,7 @@ export function layout(pack: Pack, title: string, path: string, body: string, he
       ['/paint', 'Paint colors', pack.paint],
       ['/emergency', 'Emergencies', pack.safety],
     ]],
-    ['Neighborhood', [['/calendar', 'Calendar', c.calendar], ['/map', 'Map', map], ['/neighbors', 'Neighbors', c.neighbors], ...(c.pages || []).map((p): [string, string, boolean] => [`/p/${p.slug}`, p.title, true]), [portalUrl || '', portalName, portalUrl, true]]],
+    ['Neighborhood', [['/calendar', 'Calendar', c.calendar], ['/map', 'Map', map], ['/neighbors', 'Neighbors', c.neighbors], ...(c.pages || []).map((p): [string, string, boolean] => [`/p/${p.slug}`, p.title, !p.footer]), [portalUrl || '', portalName, portalUrl, true]]],
   ];
   const groups: MenuGroup[] = menu
     .map(([name, pages]) => ({ name, pages: pages.filter(([, , on]) => on).map(([href, label]) => ({ href, label, here: href === path ? ('page' as const) : undefined })) }))
@@ -443,10 +443,13 @@ ${icons}${fonts}
 <a class="skip" href="#content">Skip to content</a>
 <header class="site"><div class="wrap"><a class="brandname" href="/">${logo}<span>${e(c.name)}</span></a><nav class="main" aria-label="Main"><div class="row">${row}</div>${foldedMenu(groups, `<div class="foot">${help()}${door}${look}</div>`)}</nav>${portalPill}${homePill}${help('pill')}${look}</div></header>
 <div class="frame"><div class="page">${head ? pageHead(pack, head) : ''}${scrollableTables(body)}</div></div>
-${pack.theme.art?.footer ? picture(pack, pack.theme.art.footer.file, '', 'class="footer-sky" loading="lazy"') : ''}<footer class="site"><div class="wrap"><p>${e(c.disclaimer)}${portal}</p>${contact}<p>Runs on <a href="${SOURCE_URL}">Porchlight</a>${path.startsWith('/desk') && pack.version ? ` ${e(pack.version)}` : ''}, open-source software for neighborhood associations.</p>${path.startsWith('/desk') ? '' : `<p class="doors"><a class="door" href="/help">Help</a>${door}</p>`}</div></footer>
+${pack.theme.art?.footer ? picture(pack, pack.theme.art.footer.file, '', 'class="footer-sky" loading="lazy"') : ''}<footer class="site"><div class="wrap"><p>${e(c.disclaimer)}${portal}</p>${contact}<p>Runs on <a href="${SOURCE_URL}">Porchlight</a>${path.startsWith('/desk') && pack.version ? ` ${e(pack.version)}` : ''}, open-source software for neighborhood associations.</p>${path.startsWith('/desk') ? '' : `<p class="doors"><a class="door" href="/help">Help</a>${c.privacy ? '<a class="door" href="/privacy">Your privacy</a>' : ''}${(c.pages || []).filter((p) => p.footer).map((p) => `<a class="door" href="/p/${e(p.slug)}">${e(p.title)}</a>`).join('')}${door}</p>`}</div></footer>
 </body>
 </html>`;
 }
+
+/** At the top of a form, before anyone has typed: a link to what happens with it. '' without the page. */
+export const privacyLink = (pack: Pack): string => (pack.community.privacy ? ' <a class="noprint" href="/privacy">See who can read it and what we keep</a>.' : '');
 
 /** What to do in an emergency, first. `more` goes after it, as HTML. */
 export function emergencySection(pack: Pack, more = ''): string {
@@ -553,7 +556,7 @@ export function porch(pack: Pack, news = '', newsStyle = '', live?: LiveBanner, 
   }
   if (pack.map?.manifest.audience === 'everyone') tiles.push(['/map', 'Neighborhood map', pack.map.manifest.layers.some((l) => l.places && l.audience === 'everyone') ? 'Find a home or a place, get directions, and see what is going on.' : 'A 3D map of the homes, trees, walks and more.', 'map']);
   if (pack.safety) tiles.push(['/emergency', 'Emergencies', 'Who to call, and how to hear about trouble nearby.', 'bell']);
-  for (const p of c.pages || []) tiles.push([`/p/${p.slug}`, p.title, p.intro || 'More about the neighborhood.', 'book']);
+  for (const p of c.pages || []) if (!p.footer) tiles.push([`/p/${p.slug}`, p.title, p.intro || 'More about the neighborhood.', 'book']);
   const portal = c.contacts.portal;
   if (portal?.url) tiles.push([portal.url, portal.name || 'Owner portal', portal.note || 'Dues, statements and official notices.', 'key']);
   const tileHtml = tiles

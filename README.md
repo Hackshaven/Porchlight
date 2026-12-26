@@ -21,6 +21,7 @@ The code is the same for every community. Everything that makes a site about one
 - [The weather on the home page](docs/banner.md): the reading from the nearest station, and a banner that follows the sky, the hour and the season.
 - [Sign-in by emailed code](docs/signin.md), with a page about their own home.
 - [A tour and a Help page](docs/help.md) for a first visit, in plain words: one for anyone, one for someone's own page, and one for the staff desk that follows each person's role.
+- [A page about their privacy](docs/privacy.md), in plain words: who reads a request, what AI gets to see and how long things are kept. The site writes it from what is turned on, and each association fills in what it decides.
 - [Neighbor cards and Lend a hand](docs/neighbors.md), for people who want them: say hello, borrow a ladder and write to each other without giving out an address. Off until a community turns it on.
 
 **For the board and the manager**

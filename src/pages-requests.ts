@@ -4,7 +4,7 @@
 
 import type { Pack } from './types.ts';
 import { escapeHtml as e, inline, messageHtml, phoneLinks } from './markdown.ts';
-import { layout } from './render.ts';
+import { layout, privacyLink } from './render.ts';
 import { dayOf, daysBetween, showDate, today } from './clocks.ts';
 import {
   KINDS,
@@ -120,7 +120,7 @@ ${aiHelps ? `<p class="noprint" style="margin:0"><small>${AI_HELPS}${offerBoardO
 </form>${spot && spotScript(pack)}` : ''}`);
   return layout(pack, 'Send a request', '/request', body, {
     title: 'Send a request',
-    intro: `Your request goes to the board and the manager${offerBoardOnly ? ', or only to the board if you choose that' : ''}. You'll get a private link to follow it and add details. Keep that link: anyone who has it can read the request.`,
+    intro: `Your request goes to the board and the manager${offerBoardOnly ? ', or only to the board if you choose that' : ''}. You'll get a private link to follow it and add details. Keep that link: anyone who has it can read the request.${privacyLink(pack)}`,
   }, spot && SPOT_STYLE);
 }
 
