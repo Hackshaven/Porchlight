@@ -21,7 +21,7 @@ The instructions are in `answerPrompt()` in `src/ask.ts`. They tell the model to
 - Questions aren't stored. The log line for each question holds counts only: status, passages found, passages cited and Workers AI usage.
 - A link such as `/ask?q=...` fills the question in, but only the button asks it.
 - The model sees the question, published answers, "Who fixes this?" rules and public library passages, nothing else: no drafts, records, names or accounts.
-- The helper drafts; people decide. The page says it can be wrong, that the documents control, and links to a request for anything that needs a decision.
+- The helper drafts; people decide. The page says it can be wrong, that the documents have the last word, and links to a request for anything that needs a decision.
 
 ## The helper in people's own AI apps
 

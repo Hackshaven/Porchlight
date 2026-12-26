@@ -63,7 +63,8 @@ export async function demo(request: Request, env: WorkerEnv, now = new Date()): 
   }
   if (!RECORDS.test(path)) {
     if (path === '/demo' && reading) return withBar(new Response(aboutPage(build.pack, build.packFiles), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300', ...PAGE_HEADERS } }));
-    return withBar(await handle(request, {}, build.pack));
+    // Nothing here asks the AI. Help and the tours only say whether the site has one.
+    return withBar(await handle(request, { AI: env.AI }, build.pack));
   }
 
   if (!reading) {

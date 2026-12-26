@@ -44,7 +44,7 @@ test('a page follows the device until someone chooses, and paper is always light
 
 test('the header, headings and footer keep the colors their pictures are drawn for', async () => {
   const html = await (await open('/faq')).text();
-  const bands = rule(html, '\nheader.site,.hero,.pagehead,footer.site');
+  const bands = rule(html, '\nheader.site,.hero,.pagehead,footer.site,.tour');
   assert.equal(bands['--header'], built.theme.colors.header);
   assert.equal(bands['--on-brand'], built.theme.colors.onBrand);
   assert.equal(bands['--raised'], built.theme.colors.raised);

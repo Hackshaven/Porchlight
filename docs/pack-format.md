@@ -235,7 +235,7 @@ A line holding only `{{timeline}}` inserts the timeline block. It is the only bl
 Pictures live in the pack folder, usually under `art/`, and can be PNG, JPEG, WebP or SVG, up to 1.5 MB each. Besides `theme.art` and maintenance `views`:
 
 - `theme.art.icon`: the picture for a browser tab, a bookmark and a phone's home screen. It must be a square PNG at least 180 pixels wide, with a background of its own, because phones cut its corners round. Without it, browsers that can use `logo.svg` in the tab still do.
-- `community.assistant.avatar`: a picture of the AI helper, shown on its home page card.
+- `community.assistant.avatar`: a picture of the AI helper, shown on its home page card and beside each step of the [tours](help.md).
 - `timeline.picture` (`file`, `alt`, `caption`): shown beside the timeline on the home page.
 - `timeline.panorama`: a wide picture under the timeline, such as a labeled view. It scrolls sideways on phones.
 
