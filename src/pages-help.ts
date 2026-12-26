@@ -5,7 +5,7 @@ import { escapeHtml as e, inline } from './markdown.ts';
 import { divider, emergencySection, layout, managerSection, staffDoor } from './render.ts';
 import { icon, type IconName } from './icons.ts';
 import { guidePicture, tourLength, tourStart } from './help.ts';
-import { deskHowTos, homeTour, siteHowTos, siteTour, type DeskFacts, type HowToGroup, type Stop, type TourId } from './help-words.ts';
+import { deskHowTos, homeTour, siteHowTos, siteTour, type DeskFacts, type HowToGroup, type SiteFacts, type Stop, type TourId } from './help-words.ts';
 import { deskParts } from './pages-requests.ts';
 import { opens, type DeskUser } from './roles.ts';
 import type { Pack } from './types.ts';
@@ -40,9 +40,9 @@ const howTos = (groups: HowToGroup[]): string => `<div class="howtos">${groups
   .join('')}</div>`;
 
 /** Help for anyone, with no sign-in. */
-export function helpPage(pack: Pack): string {
+export function helpPage(pack: Pack, facts: SiteFacts): string {
   const c = pack.community;
-  const site = siteTour(pack);
+  const site = siteTour(pack, facts);
   const home = homeTour(pack);
   const name = pack.library ? c.assistant?.name : undefined;
   const tours = [
@@ -52,9 +52,9 @@ export function helpPage(pack: Pack): string {
   const body = `<main id="content"><div class="wrap">
 <section aria-labelledby="h-tours"><h2 id="h-tours">${name ? `Let ${e(name)} show you around` : 'Take a tour'}</h2><ul class="tours">${tours}</ul></section>
 ${divider(pack)}
-<section aria-labelledby="h-howto"><h2 id="h-howto">How do I…</h2><p>Pick one to see the steps.</p>${howTos(siteHowTos(pack))}</section>
+<section aria-labelledby="h-howto"><h2 id="h-howto">How do I…</h2><p>Pick one to see the steps.</p>${howTos(siteHowTos(pack, facts))}</section>
 ${divider(pack)}
-<section aria-labelledby="h-stuck"><h2 id="h-stuck">Still stuck?</h2><p>That’s all right. <a href="/request">Send us a question</a>${name ? `, or <a href="/ask">ask ${e(name)}</a>` : ''}. You don’t need an account.</p>
+<section aria-labelledby="h-stuck"><h2 id="h-stuck">Still stuck?</h2><p>That’s all right. <a href="/request">Send us a question</a>${name && facts.ai ? `, or <a href="/ask">ask ${e(name)}</a>` : ''}. You don’t need an account.</p>
 <div class="below" style="margin-top:20px">${emergencySection(pack)}${managerSection(pack)}</div></section>
 <p style="margin-top:32px">${staffDoor(pack)}: <a href="/desk/help">the staff desk has its own help</a>.</p>
 </div></main>`;

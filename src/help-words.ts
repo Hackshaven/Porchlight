@@ -40,17 +40,22 @@ const tag = (start: string): Pick<Says, 'ring'> => ({ ring: [new RegExp(`<${star
 const MENU = /<summary class="menu-button"[^>]*>/;
 
 const both = (pack: Pack) => (pack.community.contacts.manager ? 'the board and the manager' : 'the board');
-const helper = (pack: Pack) => (pack.library ? pack.community.assistant?.name : undefined);
+/** What the site has turned on that the pack doesn't say. */
+export interface SiteFacts {
+  /** Whether it has an AI, for the helper on the Ask page and for first drafts on the staff desk. */
+  ai?: boolean;
+}
+const helper = (pack: Pack, facts: SiteFacts) => (pack.library && facts.ai ? pack.community.assistant?.name : undefined);
 const portalOf = (pack: Pack) => (pack.community.contacts.portal?.url ? pack.community.contacts.portal.name || 'owner portal' : '');
 const list = <T>(...items: Array<T | false | undefined | '' | null>): T[] => items.filter(Boolean) as T[];
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** For anyone, with no sign-in: where to look, how to ask, and what to do before changing a home. */
-export function siteTour(pack: Pack): Stop[] {
+export function siteTour(pack: Pack, facts: SiteFacts = {}): Stop[] {
   const c = pack.community;
   const change = formForKind(pack, 'architectural');
   const days = c.clocks?.architecturalDecisionDays;
-  const name = helper(pack);
+  const name = helper(pack, facts);
   const pictures = Boolean(pack.maintenance?.views?.length);
   return list<Stop>(
     {
@@ -122,12 +127,9 @@ export function homeTour(pack: Pack): Stop[] {
   );
 }
 
-/** What the site has turned on that the pack doesn't say. */
-export interface DeskFacts {
+export interface DeskFacts extends SiteFacts {
   /** Whether people's own AI agents can read the board room. */
   agents?: boolean;
-  /** Whether it has an AI for first drafts. */
-  ai?: boolean;
 }
 
 /**
@@ -172,7 +174,7 @@ export function deskTour(pack: Pack, user: DeskUser, landing: string, facts: Des
     }],
     [pack.board, true, {
       id: 'meetings', at: '/desk/board/meetings', title: 'Get ready for a meeting', ring: [/<ul class="dates"[^>]*>/, /<h1>/],
-      text: `Open a meeting to see its packet on one page${board ? ' and the projects to talk about' : ''}. An AI writes the first draft, and a person checks it before others see it.`,
+      text: `Open a meeting to see its packet on one page${board ? ' and the projects to talk about' : ''}.${facts.ai ? ' An AI writes the first draft, and a person checks it before others see it.' : ' A person checks each page before others see it.'}`,
     }],
     [reports, change('reports') && !board, {
       id: 'reports', at: '/desk/board/reports', title: change('reports') ? 'Add the monthly reports' : 'Read the monthly reports', ring: [/<a class="btn" href="\/desk\/board\/reports\/add"[^>]*>/, /<h1>/],
@@ -249,9 +251,9 @@ export interface HowToGroup {
 const nonEmpty = (groups: HowToGroup[]): HowToGroup[] => groups.filter((g) => g.items.length);
 
 /** The how-tos on /help, for anyone. */
-export function siteHowTos(pack: Pack): HowToGroup[] {
+export function siteHowTos(pack: Pack, facts: SiteFacts = {}): HowToGroup[] {
   const c = pack.community;
-  const name = helper(pack);
+  const name = helper(pack, facts);
   const portal = portalOf(pack);
   const repair = formForKind(pack, 'maintenance');
   const change = formForKind(pack, 'architectural');
@@ -430,7 +432,12 @@ export function deskHowTos(pack: Pack, user: DeskUser, areas: Area[], facts: Des
       },
       {
         title: 'Draft the minutes', level: change,
-        steps: ['Add the meeting’s transcript to [your inbox](/desk/board/inbox), then file it with the meeting.', 'Open [Minutes](/desk/board/minutes) and press **Draft the minutes**.', 'Check each line the page asks about.', 'Once the board says yes to them, press **Record the approval**.'],
+        steps: [
+          ...(facts.ai
+            ? ['Add the meeting’s transcript to [your inbox](/desk/board/inbox), then file it with the meeting.', 'Open [Minutes](/desk/board/minutes) and press **Draft the minutes**.', 'Check each line the page asks about.']
+            : ['Open [Minutes](/desk/board/minutes) and press **Draft the minutes**.', 'Press **Write the minutes yourself**.', 'Say what was decided and who does what, then press **Save the draft**.']),
+          'Once the board says yes to them, press **Record the approval**.',
+        ],
         note: 'They stay a draft until the board approves them.',
       },
       {
@@ -451,7 +458,14 @@ export function deskHowTos(pack: Pack, user: DeskUser, areas: Area[], facts: Des
     meetings: [
       {
         title: 'Sum up a packet on one page', level: change,
-        steps: ['Open [Meetings](/desk/board/meetings) and pick one.', 'Press **Summarize the packet** and pick the file.', 'Check each line of the draft, and fix what’s off.', 'Press **I’ve checked it**. Then it shows on the meeting’s page.'],
+        steps: [
+          'Open [Meetings](/desk/board/meetings) and pick one.',
+          ...(facts.ai
+            ? ['Press **Summarize the packet** and pick the file.', 'Pick the pages for the AI to read.']
+            : ['Press **Summarize the packet**.', 'Write the main points and the page each one is from. Then press **Save the draft**.']),
+          'Check each line of the draft, and fix what’s off.',
+          'Press **I’ve checked it**. Then it shows on the meeting’s page.',
+        ],
       },
       {
         title: 'Get ready for a meeting',

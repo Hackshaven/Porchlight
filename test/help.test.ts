@@ -51,9 +51,9 @@ const steps = (groups: HowToGroup[]): string[] => groups.flatMap((g) => [g.name,
 const tourOf = (user: DeskUser): Stop[] => deskTour(pack, user, deskLanding(pack, user), FACTS);
 const howTosFor = (user: DeskUser): HowToGroup[] => deskHowTos(pack, user, AREA_IDS, FACTS);
 const WORDS: Record<string, string[]> = {
-  "the visitor's tour": siteTour(pack).flatMap(says),
+  "the visitor's tour": siteTour(pack, FACTS).flatMap(says),
   "the resident's tour": homeTour(pack).flatMap(says),
-  'the how-tos for anyone': steps(siteHowTos(pack)),
+  'the how-tos for anyone': steps(siteHowTos(pack, FACTS)),
   ...Object.fromEntries(Object.entries(PEOPLE).flatMap(([name, user]) => [[`the staff tour: ${name}`, tourOf(user).flatMap(says)], [`the staff how-tos: ${name}`, steps(howTosFor(user))]])),
 };
 const EVERY_WORD = [...new Set(Object.values(WORDS).flat())];
@@ -74,7 +74,7 @@ test('every word of the tours and how-tos is plain', () => {
     // Grade 5 is a ten-year-old. Many people here read English as a second language, on a phone, in a hurry.
     assert.ok(grade(texts) < 5, `${name} takes grade ${grade(texts).toFixed(1)} to read`);
   }
-  for (const [name, stops] of [["the visitor's tour", siteTour(pack)], ["the resident's tour", homeTour(pack)], ...Object.entries(PEOPLE).map(([n, u]) => [n, tourOf(u)] as const)] as const) {
+  for (const [name, stops] of [["the visitor's tour", siteTour(pack, FACTS)], ["the resident's tour", homeTour(pack)], ...Object.entries(PEOPLE).map(([n, u]) => [n, tourOf(u)] as const)] as const) {
     assert.ok(stops.length >= 2 && stops.length <= 10, `${name} has ${stops.length} stops`);
     assert.equal(new Set(stops.map((s) => s.id)).size, stops.length, `${name} has two stops with one name`);
     for (const s of stops) assert.ok(spoken(s.text).length <= 240, `${name}, ${s.id}: too long for a phone`);
@@ -193,7 +193,7 @@ async function walk(get: (path: string) => Promise<Response>, tour: TourId, stop
 test("a tour's panel and welcome look the same on every page", async () => {
   const s = await site();
   const jordan = await s.resident('jordan.lee@example.org');
-  const every = [...siteTour(pack), ...homeTour(pack), ...Object.values(PEOPLE).flatMap(tourOf)];
+  const every = [...siteTour(pack, FACTS), ...homeTour(pack), ...Object.values(PEOPLE).flatMap(tourOf)];
   for (const path of new Set(every.map((t) => t.at))) {
     const style = /<style>([\s\S]*?)<\/style>/.exec(await (await s.get(path, PEOPLE.administrator, `${jordan}; __Host-toured=site.home.desk`)).text())![1];
     // The panel is one of the bands that keep their colors in the dark, and that's in every page's style.
@@ -203,7 +203,7 @@ test("a tour's panel and welcome look the same on every page", async () => {
 
 test('a visitor can take the tour with no sign-in', async () => {
   const s = await site();
-  const titles = await walk((path) => s.get(path), 'site', siteTour(pack), 'a visitor');
+  const titles = await walk((path) => s.get(path), 'site', siteTour(pack, FACTS), 'a visitor');
   assert.deepEqual(titles, ['Start with a question', 'See who fixes what', 'Ask Acorn', 'Ask before you change your home', 'Tell us what you need', 'Know what’s coming up', 'You know your way around'].map((t) => t.replace(/’/g, "'")));
 });
 
@@ -295,7 +295,7 @@ test('each Help page has steps for every part someone can open, and pages lead t
   const s = await site();
   const site1 = await (await s.get('/help')).text();
   assert.match(site1, /<h1>Help<\/h1>/);
-  for (const g of siteHowTos(pack)) assert.match(site1, new RegExp(`<section id="${g.id}"`));
+  for (const g of siteHowTos(pack, FACTS)) assert.match(site1, new RegExp(`<section id="${g.id}"`));
   for (const path of ['/', '/faq', '/request', '/signin']) assert.match(await (await s.get(path)).text(), /<a [^>]*href="\/help"/, path);
 
   for (const [name, user] of Object.entries(PEOPLE)) {
@@ -309,6 +309,17 @@ test('each Help page has steps for every part someone can open, and pages lead t
     if (link[1]) assert.ok(groups.includes(link[1]), `${name}: Help has a place for ${link[1]}`);
   }
   assert.equal((await handle(new Request(`${origin}/desk/help`), s.env, pack)).status, 403, 'and it takes a sign-in');
+  // A page kept under another one in the menu still leads to its own steps.
+  const list = await (await s.get('/desk/board/meetings', PEOPLE.board)).text();
+  const meeting = /href="(\/desk\/board\/meeting\/[^"?#]+)"/.exec(list)![1];
+  for (const [path, part] of [[meeting, 'meetings'], ['/desk/board/calendar', 'board'], ['/desk/board/reports', 'reports'], ['/desk/reviews', 'reviews']]) assert.match(await (await s.get(path, PEOPLE.board)).text(), new RegExp(`href="/desk/help#${part}">`), path);
+});
+
+test('a site with no AI has Help that never mentions one', () => {
+  const off: DeskFacts = { agents: false, ai: false };
+  const texts = [siteTour(pack, off).flatMap(says), steps(siteHowTos(pack, off)), ...Object.values(PEOPLE).flatMap((u) => [deskTour(pack, u, deskLanding(pack, u), off).flatMap(says), steps(deskHowTos(pack, u, AREA_IDS, off))])].flat();
+  assert.deepEqual(texts.filter((t) => /\bAI\b|\/ask\b/.test(t) || t.includes(pack.community.assistant!.name)), []);
+  for (const text of new Set(texts)) assert.deepEqual(notPlain(text), [], text);
 });
 
 test('a small site, with none of the extras, has a tour and Help too', async () => {
@@ -327,7 +338,7 @@ test('the demo has the tours for each side of it', async () => {
   const { env, copies } = setup({ AI });
   const v = visitor(env);
   assert.match((await v.go('/')).body, WELCOME);
-  await walk(async (path) => { const r = await v.go(path); return new Response(r.body, r); }, 'site', siteTour(pack), 'a visitor to the demo');
+  await walk(async (path) => { const r = await v.go(path); return new Response(r.body, r); }, 'site', siteTour(pack, FACTS), 'a visitor to the demo');
   assert.doesNotMatch((await v.go('/')).body, WELCOME);
   for (const seat of ['', 'manager', 'review', 'look', 'requests']) {
     await v.go(`/demo/desk${seat ? `?as=${seat}` : ''}`);

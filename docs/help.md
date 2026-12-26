@@ -10,7 +10,7 @@ A short tour for each kind of person, and a Help page with the steps for what pe
 | Your home | Someone who has signed in | `/me` | Their home, or how to link one, then their requests, neighbor cards, details, dues and signing out |
 | The staff desk | Anyone with access to the desk | The page they land on | Only the parts their role opens. A director sees the board's work, a manager sees the board's questions first, and someone with one part gets that part |
 
-A tour shows only what the community has turned on: with no map or calendar, there is nothing about them. Someone whose role can only look is told what they can read, and not to press buttons they don't have.
+A tour shows only what the community has turned on: with no map or calendar, there is nothing about them. With no AI, the steps for minutes and packets are the ones for writing them by hand. Someone whose role can only look is told what they can read, and not to press buttons they don't have.
 
 **The welcome** is a band at the top of the page where a tour starts. It shows on a first visit, and goes away once the person starts the tour or presses **Not now**. A browser that has been to the staff desk or to someone's own page isn't new, so it doesn't get the welcome on the home page.
 

@@ -945,7 +945,7 @@ async function asStaff(request: Request, res: Response, pack: Pack, user: DeskUs
   const page = await res.text();
   const under = /<main id="content" data-under="([^"]*)"/.exec(page)?.[1];
   const facts = deskFacts(env, pack);
-  const area = (under && areaOf(under)) || areaOf(path);
+  const area = areaOf(path);
   const html = withStaffMenu(page, staffMenu(pack, user, path, under, await menuFacts(env.DB, pack, user, Boolean(facts.agents))), user.who, lookSwitch(pack, page), `/desk/help${area ? `#${area}` : ''}`);
   const landing = deskLanding(pack, user);
   return guided(request, new Response(seesAll(user) ? html : openLinks(html, user), res), pack, 'desk', () => deskTour(pack, user, landing, facts), landing);
@@ -1149,7 +1149,7 @@ const onThisComputer = (hostname: string) => /^(?:localhost|[\d.]+|\[.+\])$/.tes
  */
 export async function handle(request: Request, env: Env = {}, pack: Pack = builtPack, waitUntil?: (work: Promise<unknown>) => void, demoStaff?: DeskUser): Promise<Response> {
   const looked = packFor(request, pack);
-  const res = await withPublicHelp(request, await respond(request, env, looked, waitUntil, demoStaff), looked);
+  const res = await withPublicHelp(request, await respond(request, env, looked, waitUntil, demoStaff), looked, env);
   // A page kept from before someone chose light or dark is no longer the right one, and the Back button
   // shows a kept page without asking, whatever `vary` says.
   if (pack.theme.dark && res.headers.get('content-type')?.startsWith('text/html')) res.headers.set('cache-control', 'no-store');
@@ -1157,11 +1157,11 @@ export async function handle(request: Request, env: Env = {}, pack: Pack = built
 }
 
 /** The tours outside the staff desk: one for anyone, and one for someone on their own page. */
-function withPublicHelp(request: Request, res: Response, pack: Pack): Promise<Response> | Response {
+function withPublicHelp(request: Request, res: Response, pack: Pack, env: Env): Promise<Response> | Response {
   const { pathname } = new URL(request.url);
   if (/^\/desk(\/|$)/.test(pathname)) return res;
   if (/^\/me\/?$/.test(pathname)) return guided(request, res, pack, 'home', () => homeTour(pack), '/me');
-  return guided(request, res, pack, 'site', () => siteTour(pack), '/');
+  return guided(request, res, pack, 'site', () => siteTour(pack, { ai: Boolean(env.AI) }), '/');
 }
 
 async function respond(request: Request, env: Env, pack: Pack, waitUntil?: (work: Promise<unknown>) => void, demoStaff?: DeskUser): Promise<Response> {
@@ -1457,7 +1457,7 @@ async function respond(request: Request, env: Env, pack: Pack, waitUntil?: (work
       return page ? html(page) : html(notFound(pack), 404);
     }
     case '/help':
-      return html(helpPage(pack));
+      return html(helpPage(pack, { ai: Boolean(env.AI) }));
     case '/paint': {
       const page = paint(pack);
       return page ? html(page) : html(notFound(pack), 404);
