@@ -79,6 +79,8 @@ export function aboutThisSite(pack: Pack, facts: PrivacyFacts): string {
   const portal = c.contacts.portal;
   const helper = facts.ask && c.assistant?.name;
   const neighbors = c.neighbors && facts.signIn;
+  // Counted in the same database that requests are in.
+  const counted = c.visits && facts.requests;
   const cookies = Object.keys(COOKIES).filter((k) => (k === '__Host-look' ? pack.theme.dark : /session|signin/.test(k) ? facts.signIn : true));
   const ask = mine.ask || (m && reach(m) ? `Ask ${plain([m.name, m.org].filter(Boolean).join(' at ') || 'our manager')}: ${reach(m)}.` : facts.requests ? '[Send us a question](/request).' : '');
   const sections: Array<[on: unknown, title: string, text: string]> = [
@@ -112,6 +114,11 @@ export function aboutThisSite(pack: Pack, facts: PrivacyFacts): string {
     [facts.requests, 'Where it’s kept, and how long', said(
       'What you send is in private storage at Cloudflare, the company that hosts this site.',
       mine.kept || 'The board hasn’t set how long to keep it.',
+    )],
+    [counted, 'How we count visits', lines(
+      '- **What we count.** How many people come, and how long they stay. We also count which pages they open, and things they do, such as sending a request.',
+      '- **What we leave out.** Your name, the words you search for, and which private link is yours. Only the people who run the site are counted by name.',
+      '- **How it works.** Each day, the site makes a code from your internet address and your browser’s name. It deletes the codes when the next day’s visits start, and keeps only the totals. There is no cookie for this.',
     )],
     [true, 'In your browser', paragraphs(said(
       `The site saves small notes there, called cookies. They remember ${joined([...new Set(cookies.map((k) => COOKIES[k]))])}. They don’t follow you to other sites.`,

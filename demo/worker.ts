@@ -11,8 +11,9 @@ import { PRIVACY_PATH } from '../src/privacy.ts';
 import { base64url } from '../src/requests.ts';
 import { cookie, readCookie } from '../src/signin.ts';
 import { underLimit, visitorKey, type RateLimiter } from '../src/guard.ts';
-import { COPY_HEADER, COPY_HOURS, DemoSandbox, DESK_COOKIE, DESK_PATH, GONE_HEADER, PAGE_HEADERS, SEATS, seatNamed, sharedCopy, type Copy, type DemoBuild, type DemoEnv, type SandboxStorage } from './sandbox.ts';
-import { aboutPage, withDemoBar } from './pages.ts';
+import { COPY_HEADER, COPY_HOURS, COUNTER, DemoSandbox, DESK_COOKIE, DESK_PATH, GONE_HEADER, PAGE_HEADERS, SEATS, seatNamed, sharedCopy, type Copy, type DemoBuild, type DemoEnv, type SandboxStorage } from './sandbox.ts';
+import { seen } from '../src/visits.ts';
+import { aboutPage, VISITS_PATH, withDemoBar } from './pages.ts';
 
 const build = buildJson as unknown as DemoBuild;
 const COPY_COOKIE = '__Host-demo';
@@ -36,7 +37,24 @@ export class Sandbox extends DemoSandbox {
 const SHARED = /^\/library(\/.*)?$/;
 const RECORDS = /^\/(faq(\.md|\/.*)?|request|r\/.*|forms(\/.*)?|desk(\/.*)?|map(\/.*)?|neighbors(\/(?!quilts\.svg$).*)?|me(\/.*)?|signin(\/.*)?|signout|demo\/(inbox|signin))$/;
 
-export async function demo(request: Request, env: WorkerEnv, now = new Date()): Promise<Response> {
+/** The demo's answer. Who came is counted once it's on its way. */
+export async function demo(request: Request, env: WorkerEnv, now = new Date(), waitUntil?: (work: Promise<unknown>) => void): Promise<Response> {
+  const response = await answer(request, env, now);
+  const visit = seen(build.pack, request, response);
+  if (visit) {
+    const counted = counter(env, new Request(`https://demo.invalid${VISITS_PATH}`, { method: 'POST', body: JSON.stringify(visit) })).catch(() => undefined);
+    if (waitUntil) waitUntil(counted);
+    else await counted;
+  }
+  return response;
+}
+
+function counter(env: WorkerEnv, request: Request): Promise<Response> {
+  request.headers.set(COPY_HEADER, 'counter');
+  return env.SANDBOX.get(env.SANDBOX.idFromName(COUNTER)).fetch(request);
+}
+
+async function answer(request: Request, env: WorkerEnv, now: Date): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const reading = request.method === 'GET' || request.method === 'HEAD';
@@ -65,6 +83,7 @@ export async function demo(request: Request, env: WorkerEnv, now = new Date()): 
   }
   if (!RECORDS.test(path)) {
     if (path === '/demo' && reading) return withBar(new Response(aboutPage(build.pack, build.packFiles), { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=300', ...PAGE_HEADERS } }));
+    if (path === VISITS_PATH && reading) return counter(env, new Request(request.url));
     // Nothing here asks the AI. Help and the tours only say whether the site has one.
     return withBar(await handle(request, { AI: env.AI }, build.pack));
   }
@@ -95,4 +114,4 @@ function plain(status: number, text: string): Response {
   return new Response(text, { status, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
 }
 
-export default { fetch: (request: Request, env: WorkerEnv) => demo(request, env) };
+export default { fetch: (request: Request, env: WorkerEnv, ctx: { waitUntil(work: Promise<unknown>): void }) => demo(request, env, new Date(), (work) => ctx.waitUntil(work)) };

@@ -5,6 +5,10 @@ import type { Pack } from '../src/types.ts';
 import { escapeHtml as e } from '../src/markdown.ts';
 import { layout, SOURCE_URL } from '../src/render.ts';
 import { stampText } from '../src/pages-requests.ts';
+import { VISITS_STYLE, visitsBody, type VisitsView } from '../src/pages-visits.ts';
+
+/** The demo's own visits, counted for real. */
+export const VISITS_PATH = '/demo/visits';
 
 /** What the About page says first (docs/demo.md). */
 export const AS_IS = 'The demo comes as it is, with no warranty. Its AI helper can be wrong, and nothing here is advice about a real association. Please don\'t type anything real about yourself or anyone else.';
@@ -44,6 +48,7 @@ export const SIDES = {
   privacy: '<p>What Maple Commons decided here is made up. The site wrote the rest from what it has turned on. What you type in this demo is erased after a day.</p>',
   emergency: '<p>The county, its post and the phone numbers are made up. A real community puts its own in one file, and a county post goes up by itself.</p><a href="/desk/news">See what staff can do with it</a>',
   deskNews: '<p>This is what staff see. Publish an announcement or add a date, then look at the home page.</p><a href="/">See what residents see</a>',
+  visits: '<p>These visits are made up, apart from today\'s. The demo counts its own visitors the same way.</p><a href="/demo/visits">See the real ones</a>',
   neighbors: '<p>Only residents who have signed in see this. The neighbors are made up, and nobody gets your messages.</p><a href="/desk/neighbors">See what the person checking reports sees</a>',
   deskNeighbors: '<p>This is what the person checking reports sees. Take something down or put it back, then look at the cards.</p><a href="/neighbors">See what residents see</a>',
   desk: '<p>This is what staff see. On a real site, only people the board lets in can open it.</p>',
@@ -83,6 +88,14 @@ export function inboxPage(pack: Pack, rows: OutboxRow[]): string {
   });
 }
 
+/** How many people really use the demo. Everyone is a visitor here, whichever side they look at. */
+export function visitorsPage(pack: Pack, view: VisitsView): string {
+  return layout(pack, 'Visits to this demo', VISITS_PATH, main(`<div class="visits">${visitsBody(pack, view)}</div>`), {
+    title: 'Visits to this demo',
+    intro: 'How many people try the demo, what they open and how long they stay. These numbers are real, and nobody is named.',
+  }, VISITS_STYLE);
+}
+
 interface PackageFile {
   /** Matches the start of a path in the pack folder. */
   match: RegExp;
@@ -98,7 +111,7 @@ interface PackageFile {
 
 /** What each file in a community pack does. docs/pack-format.md has every field. */
 export const PACKAGE: PackageFile[] = [
-  { match: /^community\.json$/, name: 'community.json', required: true, does: 'The name, home types, contacts, emergency line, deadlines, disclaimer and home page links. It also turns on the residents\' calendar, the neighbor cards and the page about privacy.', gather: 'Legal name, the manager\'s contact details, the after-hours number and the days the board has to decide an application.', see: [['Home', '/'], ['Calendar', '/calendar'], ['Your privacy', '/privacy'], ['Deadlines on the desk', '/desk/requests']] },
+  { match: /^community\.json$/, name: 'community.json', required: true, does: 'The name, home types, contacts, emergency line, deadlines, disclaimer and home page links. It also turns on the residents\' calendar, the neighbor cards, the page about privacy and the count of visits.', gather: 'Legal name, the manager\'s contact details, the after-hours number and the days the board has to decide an application.', see: [['Home', '/'], ['Calendar', '/calendar'], ['Your privacy', '/privacy'], ['Deadlines on the desk', '/desk/requests'], ['Visits', '/desk/visits']] },
   { match: /^theme\.json$/, name: 'theme.json', required: true, does: 'Colors, fonts and where the artwork goes.', gather: 'A brand sheet, or a handful of colors that read well together.', see: [['Any page', '/']] },
   { match: /^logo\.svg$/, name: 'logo.svg', does: 'The mark beside the name at the top of every page.', gather: 'A simple logo that still reads at the size of a fingertip.', see: [['Home', '/']] },
   { match: /^maintenance\.json$/, name: 'maintenance.json', does: 'Who looks after each part of a home, whether a change needs approval, and where that rule is written.', gather: 'The maintenance chart in the governing documents, with a section number for every rule and a column for each kind of home.', see: [['Who fixes this?', '/explorer'], ['An owner\'s page', '/me']] },
@@ -149,6 +162,7 @@ ${pack.forms ? '<li>Fill in <a href="/forms/exterior-change">an exterior change 
 <li>Open <a href="/demo/desk?as=requests">the desk with requests only</a>, for a manager who shouldn't read the board's own work.</li>
 <li>Send <a href="/request?kind=concern&amp;to=board">a concern only the board sees</a>. It shows on the whole desk, and not on <a href="/demo/desk?as=requests">the manager's</a>.</li>
 <li>Open <a href="/demo/desk?as=manager">the desk as the management company</a>, who answer the board's questions and add the monthly reports and the meeting packets. The board's draft questions and contracts stay closed to them.</li>
+${pack.community.visits ? '<li>See <a href="/desk/visits">how many people use the site</a>, what they open, and which days the board and the manager came in. The visits there are made up. <a href="/demo/visits">The demo\'s own</a> are real.</li>' : ''}
 <li>Choose <a href="/desk/accounts">who gets in and what they can do</a>. Change the Review committee role, then <a href="/demo/desk?as=review">open the desk as one of them</a>.</li>
 <li><a href="/desk/people">Link a new owner to their home</a>, the way a manager would after checking the owner list.</li>
 ${pack.faq ? '<li>Search <a href="/faq?q=fense">the questions and answers</a>, misspelled on purpose. Then <a href="/desk/answers">edit one as staff</a>, publish it and see it change.</li>' : ''}

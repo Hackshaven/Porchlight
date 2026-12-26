@@ -459,6 +459,11 @@ export function deskHowTos(pack: Pack, user: DeskUser, areas: Area[], facts: Des
         steps: ['Open [Projects](/desk/board/projects) and pick one.', 'Its page has the next step, the date and what changed.'],
       },
       {
+        title: 'See how many people use the site', on: c.visits,
+        steps: ['Open [Visits](/desk/visits).', 'Pick **Residents**, **Board** or **Manager**, then how far back to look.', 'The page shows what they opened, what they did and how long they stayed.'],
+        note: `Residents are only counted, never named.${opens(user, 'accounts') ? ' You can see which days each person on the staff side came in.' : ''}`,
+      },
+      {
         title: 'Connect your own AI', on: facts.agents,
         steps: ['Open [AI agents](/desk/board/agents#connect).', 'Press **Add to Claude** and sign in there. For ChatGPT, open **Use ChatGPT**.', 'Come back to that page. It says Connected when it worked.'],
         note: 'Your AI can read the board room. It can’t change anything.',

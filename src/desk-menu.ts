@@ -53,6 +53,7 @@ const groups = (pack: Pack, user: DeskUser, facts: MenuFacts): Array<[name: stri
     ['/desk/news', 'News', true],
     ['/desk/answers', 'Questions', true],
     ['/desk/forms', 'Forms', pack.forms],
+    ['/desk/visits', 'Visits', pack.community.visits],
   ]],
   ['Neighborhood', [
     ['/desk/map', 'Map', pack.map],

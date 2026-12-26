@@ -49,6 +49,7 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
   "calendar": { "intro": "Owners are welcome at every board meeting." },
   "privacy": { "caretaker": "a volunteer on the board" },
   "neighbors": {},
+  "visits": {},
   "porch": {
     "tagline": "A made-up neighborhood for trying Porchlight",
     "quickLinks": [{ "label": "When can bins go out?", "href": "/faq?q=bins" }]
@@ -69,6 +70,8 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 `privacy` is optional. It turns on the "Your privacy" page (`/privacy`), which says what the site does with what people send. The site writes that part from what is turned on. `{}` is enough; the fields say who reads requests, who looks after the site, how long things are kept, who to ask and when the board adopted the page. `file` puts your own words there. Read [privacy.md](privacy.md#before-you-publish-it) before owners see it.
 
 `neighbors` is optional. It turns on neighbor cards, Lend a hand and messages between neighbors (`/neighbors`), for people signed in and linked to a home, so it needs `signIn`. `{}` is enough; `intro` replaces the line under the page's heading (200 characters at most), and `quilts` the colors of the barn quilts that stand in for photos. Decide who looks at reports first: [neighbors.md](neighbors.md#before-you-turn-it-on). `neighborsTrial`, in its place, shows it only to people whose role opens Neighbor cards ([trying it first](neighbors.md#trying-it-first)).
+
+`visits` is optional. It counts how many people use the site and what they open, for a page on the staff desk (`/desk/visits`), with no cookies and no scripts. Staff are counted by name, so tell them first: [visits.md](visits.md#turning-it-on). `{}` is all there is to it.
 
 `lawPack` is optional. It names a folder under `packs/law/`, which supplies legal clocks such as records-request deadlines, what owners have to get each year ([records.md](records.md#law-packs)), and what an association can't refuse ([reviews.md](reviews.md)). Leave it out if there isn't one for your state: [setup.md](setup.md#9-if-your-state-isnt-there-yet) says what works without it.
 
