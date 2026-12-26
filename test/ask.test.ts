@@ -391,6 +391,12 @@ test('the numbers on the emergency page are found by name, with or without the A
   assert.deepEqual(await said('There is a gas leak in my kitchen'), ['555-0120']);
   assert.deepEqual(await said('Who do I call about a power outage?'), ['555-0130']);
   assert.deepEqual(await said('How tall can a fence be?'), []);
+  // A number doesn't push out a passage when all the places are taken.
+  const asked = 'Does the gas company need approval from the board before it digs near a fence or a home?';
+  const passages = async (known: object) => (await gatherSources(demoLibrary(), asked, 'gas company fence home board approval', known)).filter((s) => !s.call).map((s) => s.passageId);
+  const without = await passages({});
+  assert.equal(without.length, 8);
+  assert.deepEqual(await passages({ calls }), without);
   const page = await (await handle(new Request(`${origin}/ask?q=gas`), { DB: demoLibrary(), AI: fakeAi('', '').ai }, pack)).text();
   assert.match(page, /<p class="kind">Who to call<\/p><h3><a href="\/emergency">Gas company<\/a><\/h3><p><a href="tel:5550120">555-0120<\/a>/);
   const words = (list: unknown) => validatePack({ ...pack, safety: { call: [{ name: 'Gas company', phone: '555-0120', when: 'A gas smell.', words: list }] } } as Pack);

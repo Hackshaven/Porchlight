@@ -279,14 +279,16 @@ interface Typed {
  * closest passages: for the search words, then for the question as typed. Repeated copies count once.
  */
 export async function gatherSources(db: Database, question: string, words: string, { answers = [], homeTypes = [], maintenance, calls }: Known = {}, { few = false, right = [] }: Typed = {}): Promise<Source[]> {
+  const numbers = callSources(calls, question, words, few);
   const found: Array<Omit<Source, 'n'> & { set: Set<string> }> = [
     ...partSources(maintenance, question, words, homeTypes, few),
     ...answerSources(answers, question, words, homeTypes, right),
-    ...callSources(calls, question, words, few),
+    ...numbers,
   ].map((s) => ({ ...s, set: new Set() }));
   const add = (hits: LibraryHit[]) => {
     for (const h of hits) {
-      if (found.length >= MAX_SOURCES) return;
+      // The numbers are short, so they don't take a passage's place.
+      if (found.length >= MAX_SOURCES + numbers.length) return;
       const set = wordSet(h.text);
       if (found.some((f) => f.passageId === h.passageId || (f.documentId === h.documentId && similar(f.set, set)))) continue;
       found.push({ ...h, set });
