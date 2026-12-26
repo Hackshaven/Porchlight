@@ -18,7 +18,7 @@ export interface OfficialPost {
 export const OFFICIAL_HOURS = 24;
 /** The most posts shown at once, newest first. */
 const MOST = 3;
-/** The most of a feed that is read: its newest posts are at the start. */
+/** The most of a feed that is read, in bytes: its newest posts are at the start. */
 const FEED_MAX = 600_000;
 const ITEMS_MAX = 20;
 const TITLE_MAX = 200;
@@ -32,9 +32,29 @@ function partOf(item: string, name: string): string {
   return htmlText(inner.startsWith('<![CDATA[') && inner.endsWith(']]>') ? inner.slice(9, -3) : inner).replace(/\s+/g, ' ').trim();
 }
 
-/** The posts in an RSS feed. One without a title or a time is left out. */
+/** The start of an answer, up to `max` bytes. The rest is never downloaded. */
+async function startOf(answer: Response, max: number): Promise<string> {
+  if (!answer.body) return '';
+  const reader = answer.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  for (let left = max; left > 0; ) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    text += decoder.decode(value.subarray(0, left), { stream: true });
+    left -= value.byteLength;
+  }
+  await reader.cancel();
+  return text;
+}
+
+/**
+ * The posts in an RSS feed. One without a title or a time is left out. Anything that isn't a feed, such as a
+ * "back soon" page, is an error, so it doesn't pass for a feed with no posts.
+ */
 export function readFeed(xml: string, page: string): OfficialPost[] {
-  return xml.slice(0, FEED_MAX).split(/<item[\s>]/).slice(1, ITEMS_MAX + 1).flatMap((piece) => {
+  if (!/<rss[\s>]/.test(xml) || !/<channel[\s>]/.test(xml)) throw new Error('not an RSS feed');
+  return xml.split(/<item[\s>]/).slice(1, ITEMS_MAX + 1).flatMap((piece) => {
     const item = piece.split('</item>', 1)[0];
     const title = partOf(item, 'title').slice(0, TITLE_MAX);
     const at = Date.parse(partOf(item, 'pubDate'));
@@ -47,8 +67,9 @@ export function readFeed(xml: string, page: string): OfficialPost[] {
 export async function officialPosts(pack: Pack, now: Date, fetcher: Fetcher | undefined, log: Asking['log']): Promise<OfficialPost[]> {
   const office = pack.safety?.official;
   if (!office) return [];
-  const posts = (await askOutside(office.feed, 'application/rss+xml, application/xml;q=0.9', async (answer) => readFeed(await answer.text(), office.page), { now, fetcher, log, event: 'official-posts' })) as OfficialPost[] | null;
-  // A feed keeps its old posts, for a year when little happens, so the time is checked here.
+  const posts = (await askOutside(office.feed, 'application/rss+xml, application/xml;q=0.9', async (answer) => readFeed(await startOf(answer, FEED_MAX), office.page), { now, fetcher, log, event: 'official-posts' })) as OfficialPost[] | null;
+  // A feed keeps its old posts, for a year when little happens, so the time is checked here. A post
+  // with a time still to come, most likely a typing mistake, waits for it instead of staying on top until then.
   const since = new Date(now.getTime() - (office.hours ?? OFFICIAL_HOURS) * 3_600_000).toISOString();
-  return (posts || []).filter((p) => p.at > since).sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, MOST);
+  return (posts || []).filter((p) => p.at > since && p.at <= now.toISOString()).sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, MOST);
 }

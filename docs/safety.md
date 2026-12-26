@@ -51,7 +51,8 @@ Have the board read the numbers and the wording before they go up, and call each
 - **Finding the feed.** Many county and city emergency offices have a news page with an RSS feed. On a WordPress site it's often the page's address with `/feed/` at the end. The app reads RSS 2.0, over `https` only. Pick a feed that is quiet on most days: everything in it goes on the home page. Check the office's terms, and don't use a list of single crimes or calls, which can name people and addresses.
 - **What shows.** One card, with the headline in the office's own words, when it was posted, a line that says the post is for the whole area, and a link. Up to two earlier posts are under it. The app copies none of the post's text, and shows its headline as plain text whatever is in it.
 - **When it leaves.** By itself, after `hours`. A post isn't updated here, so an "all clear" shows as the next post, above the first one.
-- **When the feed doesn't answer.** The site asks at most every five minutes and waits two seconds at most. Without an answer it uses the last one for up to half an hour, and then shows no card. It never says that all is well. The log has `official-posts` with `failed` and the reason.
+- **When the feed doesn't answer.** The site asks at most every five minutes and waits two seconds at most. Without an answer it uses the last one for up to half an hour, and then shows no card. It never says that all is well. The log has `official-posts` with `failed` and the reason. A page that isn't a feed, such as a "back soon" page, counts as no answer.
+- **A post dated in the future** waits until its time comes.
 - **Saying more.** Staff see the posts at **Staff desk, News and dates**. **Write an announcement** beside one opens the form with the headline and the link filled in, for a person to add what it means here and publish. Nothing is published by itself.
 
 ## The line under an alert

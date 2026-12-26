@@ -44,10 +44,11 @@ test('a feed is read for its headlines, times and safe links', () => {
     ['An old address', office.page],
   ]);
   assert.equal(posts[0].at, '2027-01-05T18:00:00.000Z');
-  for (const bad of ['', 'not a feed', '<html><title>Busy</title></html>']) assert.deepEqual(readFeed(bad, office.page), []);
+  assert.deepEqual(readFeed(feed(), office.page), []);
+  for (const bad of ['', 'not a feed', '<html><title>Busy</title></html>']) assert.throws(() => readFeed(bad, office.page), /not an RSS feed/);
   // A damaged or hostile feed takes no longer than a tidy one.
   const started = Date.now();
-  readFeed('<item><title><![CDATA['.repeat(100_000), office.page);
+  readFeed(feed('<item><title><![CDATA['.repeat(100_000)), office.page);
   assert.ok(Date.now() - started < 1000);
 });
 
@@ -64,9 +65,26 @@ test('only recent posts show, newest first, and trouble with the feed shows none
   assert.deepEqual(await officialPosts(pack, NOW, async () => new Response('busy', { status: 503 }), log), []);
   assert.deepEqual(await officialPosts(pack, NOW, async () => { throw new Error('timed out'); }, log), []);
   assert.deepEqual(logged.map((l) => (l as { event: string }).event), ['official-posts', 'official-posts']);
+  // A "back soon" page that says 200 is trouble too, not a feed with no posts.
+  assert.deepEqual(await titles('<html><title>Back soon</title></html>'), []);
+  assert.match(JSON.stringify(logged[2]), /not an RSS feed/);
+  assert.deepEqual(await titles(feed(item('Next month', hoursAgo(-720)), item('Newest', hoursAgo(1)))), ['Newest'], 'a time still to come waits');
   let asked = 0;
   assert.deepEqual(await officialPosts(without, NOW, async () => { asked += 1; return new Response(five); }, log), []);
   assert.equal(asked, 0, 'a pack without a feed asks nobody');
+});
+
+test('only the start of a very long feed is read', async () => {
+  const parts = [feed(item('Newest', hoursAgo(1))).replace('</channel></rss>', ''), ...Array.from({ length: 50 }, () => ' '.repeat(100_000))].map((s) => new TextEncoder().encode(s));
+  let sent = 0;
+  let stopped = false;
+  const body = new ReadableStream<Uint8Array>({
+    pull(c) { if (sent < parts.length) c.enqueue(parts[sent++]); else c.close(); },
+    cancel() { stopped = true; },
+  });
+  const posts = await officialPosts(pack, NOW, async () => new Response(body), () => assert.fail('nothing went wrong'));
+  assert.deepEqual(posts.map((p) => p.title), ['Newest']);
+  assert.ok(stopped && sent < 12, `${sent} of ${parts.length} parts were read`);
 });
 
 test('the home page shows the newest post as one card, after dangerous weather and before the rest', async () => {
