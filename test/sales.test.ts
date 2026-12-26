@@ -40,7 +40,7 @@ const role = (access: Partial<Access>): DeskUser => ({ who: 'x', canAct: true, a
 
 const addSale = (db: Database, home: string, on: string, cents: number | null, paper = on) =>
   db.prepare("INSERT INTO property_sales (account, paper, day, deed, price_cents, added_at) VALUES (?, ?, ?, 'WD', ?, '2027-01-01T00:00:00Z')").bind(property.accounts[home], paper, on, cents).run();
-const sale = (on: string, cents: number | null, more: Partial<Sale> = {}): Sale => ({ id: 1, home: LANE, account: 'X', day: on, paper: on, deed: 'WD', price_cents: cents, no_fee: 0, note: '', checked_on: null, checked_by: null, ...more });
+const sale = (on: string, cents: number | null, more: Partial<Sale> = {}): Sale => ({ id: 1, home: LANE, account: 'X', day: on, paper: on, deed: 'WD', price_cents: cents, no_fee: 0, note: '', checked_on: null, checked_by: null, revision: 1, ...more });
 
 // Links to the county's record.
 
@@ -76,6 +76,8 @@ test('the pack says what is wrong with property.json', () => {
   assert.match(problems((p) => (p.sales!.source = 'http://maps.example.org/x/1')), /must be the https address of one ArcGIS layer/);
   assert.match(problems((p) => (p.sales!.fields.deed = 'GRANTEE')), /looks like a column about people/);
   assert.match(problems((p) => (p.sales!.fields.price = 'OwnerName')), /looks like a column about people/);
+  for (const column of ['NAME', 'FIRST_NAME', 'Surname', 'TAXPAYER']) assert.match(problems((p) => (p.sales!.fields.paper = column)), /looks like a column about people/, column);
+  assert.match(problems((p) => Object.assign(p.accounts, { [LANE]: 104 })), /in quotes/, 'a bare number would never match what the database holds');
   assert.match(problems((p) => Object.assign(p.sales!.fields, { buyer: 'B' })), /"buyer" isn't used/);
   assert.match(problems((p) => (p.sales!.fee!.percent = 0)), /must be a share of the price/);
   assert.match(problems((p) => (p.sales!.from = '2025')), /must be a day/);
@@ -123,7 +125,7 @@ test("the script brings in the county's deeds, follows its corrections, and asks
     if (existsSync(file('out.sql'))) db.exec(readFileSync(file('out.sql'), 'utf8'));
     return out;
   };
-  const rows = async () => (await db.prepare('SELECT paper, day, price_cents, gone_at IS NOT NULL AS gone, checked_on, note FROM property_sales ORDER BY paper').all()).results.map((r) => ({ ...r }));
+  const rows = async () => (await db.prepare('SELECT paper, day, price_cents, gone_at IS NOT NULL AS gone, checked_on, note, revision FROM property_sales ORDER BY paper').all()).results.map((r) => ({ ...r }));
 
   const first = [deed(LANE, '2026-04-03', 400000, 'D1'), deed(LANE, '2010-04-03', 200000, 'D0'), deed('1 Orchard Lane', '2026-05-01', 0, 'D2'), deed('18 Maple Court', '2026-06-01', 300000, 'D3'), deed('18 Maple Court', '2009-06-01', 100000, 'D9')];
   const one = await run(first, { BUSY: '1' });
@@ -143,10 +145,10 @@ test("the script brings in the county's deeds, follows its corrections, and asks
   const two = await run(second);
   assert.match(two.stdout, /1 new, 1 changed, 1 no longer listed/);
   assert.deepEqual(await rows(), [
-    { paper: 'D1', day: '2026-04-03', price_cents: 41_000_000, gone: 0, checked_on: null, note: 'kept' },
-    { paper: 'D2', day: '2026-05-01', price_cents: null, gone: 0, checked_on: '2026-06-10', note: 'kept' },
-    { paper: 'D3', day: '2026-06-01', price_cents: 30_000_000, gone: 1, checked_on: '2026-06-10', note: 'kept' },
-    { paper: 'D4', day: '2026-07-01', price_cents: 35_000_000, gone: 0, checked_on: null, note: '' },
+    { paper: 'D1', day: '2026-04-03', price_cents: 41_000_000, gone: 0, checked_on: null, note: 'kept', revision: 2 },
+    { paper: 'D2', day: '2026-05-01', price_cents: null, gone: 0, checked_on: '2026-06-10', note: 'kept', revision: 1 },
+    { paper: 'D3', day: '2026-06-01', price_cents: 30_000_000, gone: 1, checked_on: '2026-06-10', note: 'kept', revision: 2 },
+    { paper: 'D4', day: '2026-07-01', price_cents: 35_000_000, gone: 0, checked_on: null, note: '', revision: 1 },
   ]);
   assert.match((await run([...second, first[3]])).stdout, /0 new, 1 changed, 0 no longer listed/, 'it came back');
   assert.equal((await listSales(db, pack)).length, 4);
@@ -166,7 +168,8 @@ test("the script brings in the county's deeds, follows its corrections, and asks
   const look = await run(second, {}, ['--try']);
   assert.equal(look.status, 0);
   assert.match(look.stdout, /^Read 3 deeds for 3 of 13 homes/);
-  assert.ok(!existsSync(file('out.sql')), 'a try writes nothing');
+  assert.equal((await run(second, {}, ['--try', '--have', file('have.json'), '--out', file('out.sql')])).status, 0);
+  assert.ok(!existsSync(file('out.sql')), 'a try writes nothing, whatever else it was given');
 });
 
 // The fee.
@@ -194,6 +197,28 @@ test("a year's fees are set beside its last report, and a sale just before it ca
   assert.deepEqual(feeYears(sales, fee, reports, '2027-01-01').map((y) => y.year), ['2027'], 'a year before the first deed read here has nothing to compare');
 });
 
+test("a fee from the last weeks of a year counts in the next one, unless the old year's lines had it", () => {
+  const sales = [sale('2027-01-10', 10_000_000), sale('2026-12-20', 40_000_000), sale('2026-11-05', 20_000_000)];
+  const years = (december: number, march: number, last = '2026-12') =>
+    feeYears(sales.filter((s) => s.day <= `${last}-31` || s.day > '2027'), fee, [financial(last, (d) => line(d, december)), financial('2027-03', (d) => line(d, march))], '2025-01-01').map((y) => [y.year, y.due, y.booked, y.later]);
+  // $500 of the older sale is in, and the December sale's $1,000 came after New Year's, or never.
+  assert.deepEqual(years(50_000, 125_000), [['2027', 125_000, 125_000, 0], ['2026', 50_000, 50_000, 100_000]]);
+  assert.deepEqual(years(50_000, 25_000), [['2027', 125_000, 25_000, 0], ['2026', 50_000, 50_000, 100_000]]);
+  // Both were in by December, so the new year owes only its own.
+  assert.deepEqual(years(150_000, 25_000), [['2027', 25_000, 25_000, 0], ['2026', 50_000, 150_000, 100_000]]);
+  // The year's last report here is from November. The fee may have come in December, which nobody read.
+  assert.deepEqual(years(0, 25_000, '2026-11'), [['2027', 25_000, 25_000, 0], ['2026', 0, 0, 50_000]]);
+});
+
+test("a year's missing fee stays a question when the next year's reports begin", () => {
+  const sales = [sale('2027-01-10', 10_000_000), sale('2026-11-05', 20_000_000)];
+  const reports = [financial('2026-12', (d) => (line(d, 0), garden(d, 0))), financial('2027-01', (d) => (line(d, 25_000), garden(d, 100_000)))];
+  const found = saleFindings(pack, sales, reports);
+  assert.deepEqual(found.map((f) => f.key), ['sale-fees:2026:50000']);
+  assert.match(found[0].question!, /sold in November 2026 should have brought \$500\.00, and the December 2026 report shows \$0\.00 for the year/);
+  assert.deepEqual(saleFindings(pack, sales, reports.slice(0, 1)).map((f) => f.key), ['sale-fees:2026:50000'], 'the same question as before New Year');
+});
+
 test("a fee that isn't in the report or never reached its account is a question that names no home", () => {
   const sales = [sale('2027-02-01', 40_000_000), sale('2027-01-15', 20_000_000)];
   const reports = (booked: number, grew: number) => [financial('2026-12', (d) => garden(d, 100_000)), financial('2027-05', (d) => (line(d, booked), garden(d, 100_000 + grew)))];
@@ -208,6 +233,10 @@ test("a fee that isn't in the report or never reached its account is a question 
   // A month later, with no new sale, it's the same question.
   const later = saleFindings(pack, sales, [...reports(150_000, 40), financial('2027-06', (d) => (line(d, 150_000), garden(d, 100_080)))]);
   assert.equal(later[0].key, apart.key);
+  // When the county corrects a price, the question has another amount in it, so it's a new one.
+  const [corrected] = saleFindings(pack, [sales[0], { ...sales[1], price_cents: 30_000_000 }], reports(175_000, 40));
+  assert.match(corrected.question!, /\$1,750\.00/);
+  assert.notEqual(corrected.key, apart.key);
   assert.equal(fundCheck(sales, { ...fee, fund: undefined }, reports(0, 0), '2025-01-01'), null);
   assert.equal(fundCheck(sales, fee, [financial('2027-05')], '2025-01-01'), null, 'one report has nothing to compare');
   assert.deepEqual(saleFindings({ ...pack, property: { ...property, sales: { ...property.sales!, fee: undefined } } }, sales, reports(0, 0)), []);
@@ -235,14 +264,15 @@ test('a recorded sale waits until somebody looks at it, with what they found out
   assert.equal(await home(role({ requests: 'change', reports: 'change' })), undefined);
 
   const [first] = await listSales(env.DB, pack);
-  assert.equal((await post(env, `${PAGE}/${first.id}`, { 'form-action': 'check', 'no-fee': 'yes', note: ' Exempt <b> ' })).status, 303);
+  assert.match(html, /name="form-seen" value="1"/);
+  assert.equal((await post(env, `${PAGE}/${first.id}`, { 'form-action': 'check', 'form-seen': '1', 'no-fee': 'yes', note: ' Exempt <b> ' })).status, 303);
   html = await text(env, PAGE);
   assert.doesNotMatch(html, /<h3>4 Orchard Lane/);
   assert.match(html, /4 Orchard Lane<\/a><small>Exempt &lt;b&gt;<\/small>/);
   assert.match(html, /None due/);
   const one = await text(env, `${PAGE}/${first.id}`);
   assert.match(one, new RegExp(`by ${staff}`));
-  await post(env, `${PAGE}/${first.id}`, { 'form-action': 'undo' });
+  await post(env, `${PAGE}/${first.id}`, { 'form-action': 'undo', 'form-seen': '2' });
   assert.match(await text(env, PAGE), /<h3>4 Orchard Lane/);
 
   assert.equal((await post(env, `${PAGE}/${first.id}`, { 'form-action': 'other' })).status, 400);
@@ -250,6 +280,24 @@ test('a recorded sale waits until somebody looks at it, with what they found out
   assert.equal((await get(env, `${PAGE}/999`)).status, 404);
   assert.equal((await get(env, PAGE, undefined, { ...pack, property: undefined })).status, 404);
   assert.doesNotMatch(await text(env, '/desk/board/money', undefined, { ...pack, property: undefined }), /money\/sales/);
+});
+
+test("a form that was open while someone else saved, or the county corrected the deed, doesn't write over it", async () => {
+  const env = site();
+  await addSale(env.DB, LANE, day(20), 40_000_000);
+  const check = (seen: string, note: string, more = {}) => post(env, `${PAGE}/1`, { 'form-action': 'check', 'form-seen': seen, note, ...more });
+  assert.equal((await check('1', 'New owner', { 'no-fee': 'yes' })).status, 303);
+  const late = await check('1', 'Same owner');
+  assert.equal(late.status, 409);
+  const html = await late.text();
+  assert.match(html, /Someone saved a change to this while you had it open/);
+  assert.match(html, /<dt>Found out<\/dt><dd>New owner/, 'what was saved');
+  assert.match(html, /name="note"[^>]*value="Same owner"/, 'and what was typed');
+  assert.match(html, /name="form-seen" value="2"/);
+  assert.equal((await post(env, `${PAGE}/1`, { 'form-action': 'undo', 'form-seen': '1' })).status, 409);
+  assert.equal((await post(env, `${PAGE}/1`, { 'form-action': 'check', note: 'No revision' })).status, 409);
+  const [kept] = await listSales(env.DB, pack);
+  assert.deepEqual([kept.note, kept.no_fee, kept.checked_on, kept.revision], ['New owner', 1, now, 2]);
 });
 
 test('only a role that opens money sees the sales, and only one that changes it can say it looked', async () => {
@@ -277,4 +325,9 @@ test('an old reading says so, and a missing fee is on the list of questions', as
   assert.match(html, /Did the fees come in\?/);
   assert.match(html, /Garden Fund 0158 doesn(?:'|&#39;)t show \$1,000\.00 in fees from sales/);
   assert.match(await text(env, '/desk/board/reports/questions'), /Garden fee: the home sold in \w+ \d{4} should have brought \$1,000\.00/);
+  const noMoney = role({ reports: 'change', contracts: 'change', board: 'change' });
+  const list = await get(env, '/desk/board/reports/questions', noMoney);
+  assert.equal(list.status, 200);
+  assert.doesNotMatch(await list.text(), /Garden fee/, "a role that can't open the money pages doesn't get their figures here");
+  assert.doesNotMatch(await text(env, '/desk/board/reports', noMoney), /Garden Fund 0158 doesn/);
 });

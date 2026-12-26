@@ -6,9 +6,9 @@ import type { Pack } from './types.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { dayOf, daysBetween } from './clocks.ts';
 import { dayLabel, dollars, listWords, money } from './findings.ts';
-import { has, type BoardContext } from './pages-board.ts';
+import { has, problemsBox, type BoardContext } from './pages-board.ts';
 import { homeKey } from '../viewer/places.js';
-import { countyPages, feeOn, feeYears, fundCheck, NOTE_MAX, saleFindings, SETTLE_DAYS, toLookAt, type Sale } from './property.ts';
+import { countyPages, feeOn, feeYears, fundCheck, NOTE_MAX, saleFindings, SETTLE_DAYS, toLookAt, type Sale, type SaleCheck } from './property.ts';
 import type { FinancialReport } from './reports.ts';
 import { reportHref } from './pages-reports.ts';
 import { timeZoneOf } from './requests.ts';
@@ -38,11 +38,13 @@ function homeLinks(pack: Pack, ctx: BoardContext, s: Sale): string {
   return [...map, ...countyPages(pack.property, s.home).map((p) => `<a href="${e(p.href)}" rel="noreferrer">${e(p.name)}</a>`)].join('');
 }
 
-function checkForm(pack: Pack, s: Sale): string {
+const seenField = (s: Sale) => `<input type="hidden" name="form-seen" value="${s.revision}">`;
+
+function checkForm(pack: Pack, s: Sale, typed: SaleCheck = { noFee: Boolean(s.no_fee), note: s.note }): string {
   const fee = settingsOf(pack).fee;
-  const none = fee && s.price_cents !== null ? `<label class="radio"><input type="checkbox" name="no-fee" value="yes"${s.no_fee ? ' checked' : ''}> <span>No fee was due on this one</span></label>` : '';
-  return `<form method="post" action="${saleHref(s.id)}" class="stack"><input type="hidden" name="form-action" value="check">${none}
-<div><label for="note-${s.id}">What you found out <span class="hint">Optional. Leave out names.</span></label><input id="note-${s.id}" name="note" type="text" maxlength="${NOTE_MAX}" value="${e(s.note)}"></div>
+  const none = fee && s.price_cents !== null ? `<label class="radio"><input type="checkbox" name="no-fee" value="yes"${typed.noFee ? ' checked' : ''}> <span>No fee was due on this one</span></label>` : '';
+  return `<form method="post" action="${saleHref(s.id)}" class="stack"><input type="hidden" name="form-action" value="check">${seenField(s)}${none}
+<div><label for="note-${s.id}">What you found out <span class="hint">Optional. Leave out names.</span></label><input id="note-${s.id}" name="note" type="text" maxlength="${NOTE_MAX}" value="${e(typed.note)}"></div>
 <div><button class="btn" type="submit">${s.checked_on ? 'Save' : 'I looked at it'}<span class="sr">: ${e(s.home)}</span></button></div></form>`;
 }
 
@@ -72,9 +74,9 @@ function feeSection(pack: Pack, ctx: BoardContext, sales: Sale[], reports: Finan
   const fund = fundCheck(sales, fee, reports, from);
   const head = `<h2 id="h-fee">Did the fees come in?</h2><p>${e(fee.name)} is ${percent(fee.percent)} of the price of a home${fee.source ? ` (${e(fee.source)})` : ''}. This sets the fees on recorded sales beside ${e(lines)} of the manager's reports.</p>`;
   if (!years.length) return `<section aria-labelledby="h-fee">${head}<p>There is no financial report to compare with yet.</p></section>`;
-  const rows = years.map((y) => {
+  const rows = years.map((y, i) => {
     const short = y.due - y.booked;
-    return `<tr><th scope="row">${y.year}</th><td><a href="${reportHref(y.report.id)}">${e(dayLabel(y.report.as_of))}</a></td><td class="amount">${e(money(y.due))}${under(saidOf(y.sales.length, 'sale', 'sales'))}${y.later ? under(`${money(y.later)} more is too new to count`) : ''}</td><td class="amount">${e(money(y.booked))}</td><td class="amount${short > 0 ? ' over' : ''}">${short > 0 ? e(money(short)) : 'None'}</td></tr>`;
+    return `<tr><th scope="row">${y.year}</th><td><a href="${reportHref(y.report.id)}">${e(dayLabel(y.report.as_of))}</a></td><td class="amount">${e(money(y.due))}${under(saidOf(y.sales.length, 'sale', 'sales'))}${y.later ? under(`${money(y.later)} more ${i ? 'was too late in the year to count here' : 'is too new to count'}`) : ''}</td><td class="amount">${e(money(y.booked))}</td><td class="amount${short > 0 ? ' over' : ''}">${short > 0 ? e(money(short)) : 'None'}</td></tr>`;
   }).join('');
   const found = saleFindings(pack, sales, reports);
   const ask = found.length
@@ -114,7 +116,7 @@ ${feeSection(pack, ctx, sales, reports)}
   return moneyShell(pack, ctx, 'sales', 'Recorded sales', inner);
 }
 
-export function salePage(pack: Pack, ctx: BoardContext, s: Sale): string {
+export function salePage(pack: Pack, ctx: BoardContext, s: Sale, problems: string[] = [], typed?: SaleCheck): string {
   const fee = settingsOf(pack).fee;
   const facts = [
     fact('Recorded', e(dayLabel(s.day))),
@@ -126,9 +128,9 @@ export function salePage(pack: Pack, ctx: BoardContext, s: Sale): string {
     fact('Found out', e(s.note)),
     fact('See', `<span class="go">${homeLinks(pack, ctx, s)}</span>`),
   ].join('');
-  const undo = s.checked_on ? `<form method="post" action="${saleHref(s.id)}"><input type="hidden" name="form-action" value="undo"><button class="btn outline" type="submit">Put it back on the list to look at</button></form>` : '';
-  const inner = `<p class="label"><a href="${SALES}">Recorded sales</a></p><h1>${e(s.home)}</h1>
+  const undo = s.checked_on ? `<form method="post" action="${saleHref(s.id)}"><input type="hidden" name="form-action" value="undo">${seenField(s)}<button class="btn outline" type="submit">Put it back on the list to look at</button></form>` : '';
+  const inner = `<p class="label"><a href="${SALES}">Recorded sales</a></p><h1>${e(s.home)}</h1>${problemsBox(problems)}
 <section class="card"><dl class="facts">${facts}</dl></section>
-${ctx.canAct ? `<h2>${s.checked_on ? 'Change what you found out' : 'Look at it'}</h2>${s.checked_on ? '' : whatToDo(pack, ctx)}${checkForm(pack, s)}${undo ? `<div class="actions">${undo}</div>` : ''}` : ''}`;
+${ctx.canAct ? `<h2>${s.checked_on ? 'Change what you found out' : 'Look at it'}</h2>${s.checked_on ? '' : whatToDo(pack, ctx)}${checkForm(pack, s, typed)}${undo ? `<div class="actions">${undo}</div>` : ''}` : ''}`;
   return moneyShell(pack, ctx, 'sales', s.home, inner);
 }
