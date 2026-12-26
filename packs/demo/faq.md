@@ -1,6 +1,6 @@
 # Maple Commons questions and answers
 
-*Demo content for a made-up neighborhood.* The rules and documents control; these answers are a plain-language guide to them.
+*Demo content for a made-up neighborhood.* These answers explain the rules and documents in plain words. The documents have the last word.
 
 ## Getting help
 

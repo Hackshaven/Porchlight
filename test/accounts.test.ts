@@ -26,6 +26,9 @@ const PAGES = [
   '/desk/forms/rsvp/potluck-on-the-green.csv', '/desk/people/p_sample-jordan', '/desk/accounts/roles/new',
 ];
 
+/** The pages that everyone with a way in has, whatever their role. */
+const FOR_ALL = ['/desk', '/desk/help'];
+
 type Db = ReturnType<typeof testDatabase>;
 
 async function site(extra: Partial<Env> = {}, samples = false) {
@@ -74,9 +77,9 @@ afterEach(() => mock.restoreAll());
 
 test('every page of the desk belongs to an area, and an address that belongs to none is closed', () => {
   assert.ok(LISTED.length > 60, 'the list was found');
-  // The front page is in none, because everyone with a way in has it.
-  assert.equal(areaOf('/desk'), null);
-  for (const path of PAGES.filter((p) => p !== '/desk')) assert.ok(areaOf(path.replace(/\?.*$/, '')), path);
+  // The front page and Help are in none, because everyone with a way in has them.
+  for (const path of FOR_ALL) assert.equal(areaOf(path), null);
+  for (const path of PAGES.map((p) => p.replace(/\?.*$/, '')).filter((p) => !FOR_ALL.includes(p))) assert.ok(areaOf(path), path);
   for (const path of ['/desk/new-page', '/desk/board/new-page', '/desk/boardroom', '/desk/r/nothing', '/desk/constructor', '/desk/board/constructor', '/desk/__proto__', '/elsewhere']) {
     assert.equal(areaOf(path), null, path);
     const almost: DeskUser = { who: 'x', canAct: true, access: { ...EVERYTHING, forms: 'none' } };
@@ -99,7 +102,7 @@ test('a role opens its own part of the desk and no other, and no page leads to a
     const name = JSON.stringify(access);
     for (const path of PAGES) {
       const bare = path.replace(/\?.*$/, '');
-      if (bare === '/desk') continue;
+      if (FOR_ALL.includes(bare)) continue;
       const res = await me.get(path);
       const area = areaOf(bare)!;
       if (!access[area]) {
@@ -148,6 +151,7 @@ test('every page of the desk has the staff menu, with only what the role opens',
   const s = await site({}, true);
   const all = [
     'Home',
+    'Help',
     'Requests', 'Reviews', 'People',
     'Projects', 'Calendar', 'Decisions', 'Minutes', 'Records', 'Your inbox',
     'Budget and reserves', 'Reports', 'Contracts',
@@ -165,7 +169,7 @@ test('every page of the desk has the staff menu, with only what the role opens',
     assert.equal(html.match(/<nav class="(main|side|board-nav)"/g)!.length, 2, `${path} has another menu`);
     assert.doesNotMatch(html, /aria-label="Main"/, `${path} has the residents' menu too`);
     assert.doesNotMatch(html, /class="door"/, path);
-    assert.match(html, /Signed in as <span>board@example\.org<\/span><\/p><a href="\/desk\/sign-out">Sign out<\/a><a class="away" href="\/">Main site<\/a>/, path);
+    assert.match(html, /Signed in as <span>board@example\.org<\/span><\/p><a href="\/desk\/sign-out">Sign out<\/a><a class="away" href="\/desk\/help(#[a-z]+)?">Help with this page<\/a><a class="away" href="\/">Main site<\/a>/, path);
   }
   const marked = async (path: string) => menuOn(await board.text(path)).find((n) => n.endsWith('*'));
   assert.equal(await marked('/desk'), 'Home*');
@@ -179,15 +183,15 @@ test('every page of the desk has the staff menu, with only what the role opens',
 
   // What neighbors report is closed to a role until an administrator opens it, the board's included.
   assert.deepEqual(menuOn(await s.as(PRIYA).text('/desk')), ['Home*', ...all.slice(1).filter((n) => n !== 'Accounts' && n !== 'Cards to check')]);
-  assert.deepEqual(menuOn(await s.as(ELLIS).text('/desk/reviews')), ['Reviews*']);
+  assert.deepEqual(menuOn(await s.as(ELLIS).text('/desk/reviews')), ['Reviews*', 'Help']);
   const manager = await withAccess(s, { requests: 'change' });
-  assert.deepEqual(menuOn(await manager.text('/desk/requests')), ['Requests*'], 'someone with one page has no other to go home to');
+  assert.deepEqual(menuOn(await manager.text('/desk/requests')), ['Requests*', 'Help'], 'someone with one page has no other to go home to');
   // Someone at a page that's closed to them still gets a way on.
-  assert.deepEqual(menuOn(await manager.text('/desk/board/projects')), ['Requests']);
-  assert.deepEqual(menuOn(await (await handle(new Request(`${origin}/desk/requests`), { ...s.env, STAFF_EMAILS: '', REQUEST_STAFF_EMAILS: MANAGER, DEV_STAFF_EMAIL: MANAGER }, pack)).text()), ['Requests*']);
+  assert.deepEqual(menuOn(await manager.text('/desk/board/projects')), ['Requests', 'Help']);
+  assert.deepEqual(menuOn(await (await handle(new Request(`${origin}/desk/requests`), { ...s.env, STAFF_EMAILS: '', REQUEST_STAFF_EMAILS: MANAGER, DEV_STAFF_EMAIL: MANAGER }, pack)).text()), ['Requests*', 'Help']);
 });
 
-test("no page's own styles reach into the menu", async () => {
+test("no page's own styles reach into the menu or the header", async () => {
   const s = await site({}, true);
   const styleOf = (html: string) => /<style>([\s\S]*?)<\/style>/.exec(html)![1];
   const shared = styleOf(layout(pack, 'A page with no styles of its own', '', ''));
@@ -195,9 +199,10 @@ test("no page's own styles reach into the menu", async () => {
     const html = await s.as(BOARD).text(path);
     const style = styleOf(html);
     assert.ok(style.startsWith(shared), path);
-    const menu = [...html.matchAll(/<nav class="(?:side|main)"[\s\S]*?<\/nav>/g)].join('');
+    const menu = [...html.matchAll(/<nav class="side"[\s\S]*?<\/nav>|<header class="site">[\s\S]*?<\/header>/g)].join('');
+    assert.match(menu, /<header/, path);
     const classes = new Set([...menu.matchAll(/ class="([^"]+)"/g)].flatMap((m) => m[1].split(' ')).filter((c) => c !== 'icon'));
-    // A selector that starts with one of the menu's class names would change the menu on this page alone.
+    // A selector that starts with one of these class names would change the menu on this page alone.
     for (const name of classes) assert.doesNotMatch(style.slice(shared.length), new RegExp(`(?:^|[{},])\\s*\\.${name}(?![\\w-])`), `.${name} on ${path}`);
   }
 });
@@ -275,7 +280,7 @@ test('money stays out of the board room for a role without it', async () => {
 test("the manager opens the packets, the reports and the money, and nothing of the board's own on those pages", async () => {
   const s = await site({}, true);
   const [me, board] = [s.as('jamie.cole@example.org'), s.as(BOARD)];
-  assert.deepEqual(menuOn(await me.text('/desk')), ['Home*', 'Requests', 'Meetings', 'Budget and reserves', 'Reports']);
+  assert.deepEqual(menuOn(await me.text('/desk')), ['Home*', 'Help', 'Requests', 'Meetings', 'Budget and reserves', 'Reports']);
   assert.match(await me.text('/desk/board/projects'), /It opens Requests, Meetings and packets, The manager(&#39;|')s reports and Money\./);
   for (const path of ['/desk/board', '/desk/board/calendar', '/desk/board/projects', '/desk/board/minutes', '/desk/board/contracts', '/desk/board/contracts.csv', '/desk/board/reports/questions', '/desk/board/reports/questions/1/f/x']) {
     assert.equal((await me.get(path)).status, 403, path);

@@ -96,8 +96,8 @@ export const seesAll = (user: DeskUser): boolean => AREA_IDS.every((a) => a === 
 
 /** Whether this person may open an address on the staff desk. */
 export function mayOpenDesk(user: DeskUser, path: string): boolean {
-  // The desk's front page shows each person what their own role opens.
-  if (path === '/desk') return true;
+  // The desk's front page and its help show each person what their own role opens.
+  if (path === '/desk' || path === '/desk/help') return true;
   const area = areaOf(path);
   if (!area) return seesAll(user);
   // An application's drawings are part of its review. The page checks that the request is one.
