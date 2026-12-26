@@ -13,7 +13,7 @@ import { stampText } from './pages-requests.ts';
 import { SOURCE_URL } from './render.ts';
 import { timeZoneOf } from './requests.ts';
 
-const STYLE = '#connect{margin-bottom:32px}.agents-steps>li+li{margin-top:14px}.agents-steps p{margin:0 0 8px}.agents-steps .btn{margin-top:4px}.agents-help li+li{margin-top:10px}#connect details h3{margin:20px 0 8px}.agents-cols li+li{margin-top:6px}.agents-ask li+li{margin-top:6px}.agents-parts{list-style:none;margin:0 0 16px;padding:0}.agents-parts li{border-top:1px solid var(--line);padding:14px 0;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}.agents-parts h3{margin:0}.agents-parts p{margin:4px 0 0}.agents-parts li>div{flex:1 1 300px;max-width:640px}.agents-code{display:block;max-width:640px;margin-top:6px;padding:12px;background:var(--tint);border-radius:6px;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}';
+const STYLE = '#connect{margin-bottom:32px}.agents-steps>li+li{margin-top:14px}.agents-steps p{margin:0 0 8px}.agents-steps .btn{margin-top:4px}.agents-help li+li{margin-top:10px}#connect details h3{margin:20px 0 8px}.agents-cols li+li{margin-top:6px}.agents-ask li+li{margin-top:6px}.agents-parts{list-style:none;margin:0 0 16px;padding:0}.agents-parts li{border-top:1px solid var(--line);padding:14px 0;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}.agents-parts h3{margin:0}.agents-parts p{margin:4px 0 0}.agents-parts li>div{flex:1 1 300px;max-width:640px}.agents-copy{max-width:640px;margin:16px 0}.agents-copy label{display:block;font-weight:700;margin-bottom:6px}';
 
 /** The part of the page about connecting. Other pages link to it, so the steps are in one place. */
 export const CONNECT = `${AGENTS}#connect`;
@@ -75,6 +75,9 @@ function partsSection(pack: Pack, v: PartsView): string {
 <ul class="agents-parts">${rows}</ul></section>`;
 }
 
+/** Words to copy into another app, in a field so that the keyboard reaches them too. */
+const toCopy = (id: string, label: string, value: string) => `<div class="agents-copy"><label for="${id}">${label}</label><input id="${id}" type="text" readonly value="${e(value)}"></div>`;
+
 /** Whether the reader's own agent has been here, and the steps to connect one. */
 function connectSection(pack: Pack, ctx: BoardContext, address: string, visit: AgentVisit | undefined): string {
   // A service that checks the site signs in without an email, and has no agent of its own.
@@ -94,14 +97,15 @@ function connectSection(pack: Pack, ctx: BoardContext, address: string, visit: A
 <li><strong>Check that it worked.</strong> Come back and <a href="${AGENTS}">load this page again</a>. It says "Connected" when your AI has signed in.</li>
 <li><strong>Ask it something</strong> in a new chat, such as "What needs the board right now?"</li></ol>
 <p>A computer is easiest for this. After that it works in Claude on your phone too.</p>
+${toCopy('agents-address', "The board room's address, for an app that asks for it", address)}
 <details><summary>If something doesn't work</summary><ul class="agents-help">
 <li><strong>Claude asked you to sign in to Claude first.</strong> Do that, then come back here and press the button again.</li>
-<li><strong>Nothing was filled in.</strong> In Claude, open ${outside(CLAUDE_CONNECTORS, 'Connectors')}, choose Add, then "Add custom connector". Paste this address. One click picks all of it. <code class="agents-code">${e(address)}</code></li>
+<li><strong>Nothing was filled in.</strong> In Claude, open ${outside(CLAUDE_CONNECTORS, 'Connectors')}, choose Add, then "Add custom connector". Paste the address from the box above.</li>
 <li><strong>Claude won't let you add one.</strong> The free plan takes one that you add yourself. An account from work may leave it to whoever runs that account, so use your own.</li>
 <li><strong>You can't sign in, or it says you don't have access.</strong> The people who may connect an AI are on a list of their own. Ask whoever looks after accounts here to add your email.</li>
 <li><strong>It worked before and stopped.</strong> The sign-in runs out every so often, on purpose. ${again}</li></ul></details>
 <details><summary>Use ChatGPT</summary>
-<p>This takes ChatGPT Plus or a bigger plan, and a computer to set it up. Both ways ask for this address. One click picks all of it. <code class="agents-code">${e(address)}</code></p>
+<p>This takes ChatGPT Plus or a bigger plan, and a computer to set it up. Both ways ask for the address in the box above.</p>
 <h3>In the ChatGPT app on your computer</h3><ol class="agents-steps">
 <li>Open <strong>Settings</strong>, then <strong>MCP servers</strong>, then <strong>Add server</strong>. In some versions it's under <strong>Plugins</strong>, on the <strong>MCPs</strong> tab.</li>
 <li>Name it "Board room", choose <strong>Streamable HTTP</strong>, and paste the address. Then save, and restart the app if it asks.</li>
@@ -112,8 +116,8 @@ function connectSection(pack: Pack, ctx: BoardContext, address: string, visit: A
 <li>Name it "Board room", paste the address and choose <strong>OAuth</strong>. Accept the warning, then press <strong>Create as a plugin</strong>.</li>
 <li>Sign in with the email you use here. In a new chat, type @ and pick it. After that it works in ChatGPT on your phone too.</li></ol></details>
 <details><summary>Use Claude Code or another app</summary><ul class="agents-help">
-<li><strong>Claude Code:</strong> run this, then type <code>/mcp</code> and sign in. <code class="agents-code">claude mcp add --transport http board-room ${e(address)}</code></li>
-<li><strong>Another app:</strong> it has to take remote MCP servers that ask for a sign-in, and this site has to allow it first. Ask whoever looks after the site, and give the app this address. <code class="agents-code">${e(address)}</code></li></ul></details>`;
+<li><strong>Claude Code:</strong> run the command below, then type <code>/mcp</code> and sign in. ${toCopy('agents-command', 'Command for Claude Code', `claude mcp add --transport http board-room ${address}`)}</li>
+<li><strong>Another app:</strong> it has to take remote MCP servers that ask for a sign-in, and this site has to allow it first. Ask whoever looks after the site, and give the app the address in the box above.</li></ul></details>`;
   return `<section class="card" id="connect" aria-labelledby="h-connect"><h2 id="h-connect">Connect your AI</h2>
 ${state}
 ${visit ? `<details><summary>Connect again, or connect another app</summary>${steps}</details>`

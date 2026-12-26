@@ -44,7 +44,7 @@ import {
 import { clearSuggestion, forReplyBox, mayRead, saveSuggestion, suggest, suggestionFor } from './request-ai.ts';
 import { menuFacts, staffMenu } from './desk-menu.ts';
 import { deskHomeFor } from './desk-home.ts';
-import { connectHidden, deskHome } from './pages-desk-home.ts';
+import { connectHidden, deskHome, HIDE_CONNECT, hideConnect } from './pages-desk-home.ts';
 import { closedPage, desk, deskLanding, deskRequest, notSetUp, reviewedElsewhere, requestForm, staffOnly, trackingMissing, trackingPage } from './pages-requests.ts';
 import { getDocument, lastChecked, listDocuments, readPage, searchLibrary } from './library.ts';
 import { documentPage, libraryEmpty, libraryHome, pageView } from './pages-library.ts';
@@ -968,6 +968,8 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
     const facts = deskFacts(env, pack);
     return privateHtml(deskHelpPage(pack, signedIn, deskTour(pack, signedIn, deskLanding(pack, signedIn), facts), facts));
   }
+  // This changes the person's own browser and no record, so it's open to a role that only looks.
+  if (isPost && path === HIDE_CONNECT) return redirect('/desk', [hideConnect()]);
   const user = atPath(signedIn, path);
   if (isPost && !user.canAct) log({ event: 'desk', step: 'refused', reason: 'read-only', part: deskPart(path) });
   if (isPost && !user.canAct) return refused(403, user.canAct === signedIn.canAct ? 'This sign-in can look at the desk but not change anything.' : 'Your role can look at this part of the desk but not change anything in it.');

@@ -39,7 +39,6 @@ import { AGENT_PARTS, openParts, partsFor, partsOf, setPart } from './agent-part
 import { lastVisits, listReads } from './agents.ts';
 import { filledBy, filledNote, fullNote, nextWith } from './fill-in.ts';
 import { agentsPage } from './pages-agents.ts';
-import { hideConnect } from './pages-desk-home.ts';
 import { createFeed, feedPath, listFeeds, turnOffFeed } from './feeds.ts';
 import {
   AGENTS, calendarPage, datePage, DECISION_BOXES, decisionsPage, feedbackPage, feedsPage, forPart, has, importPage, meetingPage, meetingsPage, newItemPage, newMeetingPage, projectPage, projectsPage,
@@ -183,7 +182,6 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     if (!agents) return http.notFound();
     // Who may let people in may also say what their agents get. Everyone else sees what's on.
     const keeper = user.canAct && opens(user, 'accounts', 'change');
-    if (isPost && action === 'hide') return http.redirect('/desk', [hideConnect()]);
     if (isPost) {
       const part = partsOf(pack).find((p) => p === field('part'));
       if (!keeper) return http.refused(403, 'Only an administrator can open a part of the board room to AI agents.');
@@ -193,7 +191,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     }
     const did = (['on', 'off'] as const).flatMap((d) => partsOf(pack).filter((p) => url.searchParams.get(d) === p).map((p) => `${AGENT_PARTS[p].name}: ${d === 'on' ? 'agents can use this now.' : "agents can't use this any more."}`))[0] || '';
     const reads = await listReads(db, pack, now);
-    const visits = await lastVisits(db);
+    const visits = await lastVisits(db, ctx.today);
     const readers = keeper ? (await agents.staff()).filter((u) => opens(u, 'board')).map((u) => ({ who: u.who, visit: visits.get(u.who) })) : null;
     return http.page(agentsPage(pack, ctx, { address: agents.address, reads, parts: { open: await openParts(db, pack), yours: await partsFor(db, pack, user), keeper, did }, visit: visits.get(staff), readers }));
   }

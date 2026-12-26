@@ -895,9 +895,11 @@ test('staff see what agents read, without the words they searched for', async ()
   assert.equal(odd.status, 200);
   const open = (path: string, e: Env = env) => handle(new Request(`https://hoa.example.org${path}`), e, pack, undefined, { who: staff, canAct: true });
   const page = await (await open('/desk/board/agents')).text();
-  assert.match(page, /<code class="agents-code">https:\/\/agents\.example\.org\/mcp<\/code>/);
+  // Fields, so that the keyboard reaches them to copy.
+  assert.match(page, /<label for="agents-address">[^<]+<\/label><input id="agents-address" type="text" readonly value="https:\/\/agents\.example\.org\/mcp">/);
+  assert.match(page, /<label for="agents-command">[^<]+<\/label><input id="agents-command" type="text" readonly value="claude mcp add [^"]*https:\/\/agents\.example\.org\/mcp">/);
   // ChatGPT has no link that fills in its form, so its steps come with the address.
-  assert.match(page, /<summary>Use ChatGPT<\/summary>[\s\S]*?agents\.example\.org\/mcp[\s\S]*?href="https:\/\/chatgpt\.com\/plugins"/);
+  assert.match(page, /id="agents-address"[\s\S]*?<summary>Use ChatGPT<\/summary>[\s\S]*?href="https:\/\/chatgpt\.com\/plugins"/);
   assert.match(page, /Read a project: G-1<\/td><td>2</);
   assert.match(page, /Read a document page: declaration page 2/);
   assert.match(page, /a skill called <strong>maple-commons-board-guide<\/strong>/);
@@ -965,13 +967,14 @@ test('whoever looks after accounts sees who has connected, and nobody else does'
 test('the front page offers to connect until someone has, or puts the card away', async () => {
   const env = setup();
   await env.DB.prepare("INSERT INTO staff_accounts (email, role, added_at, added_by) VALUES ('jamie@example.org', 'manager', '2026-12-01T00:00:00Z', ?)").bind(staff).run();
+  env.DB.exec(`INSERT INTO staff_roles (id, name, access) VALUES ('test', 'Test', '{"board":"look"}'); INSERT INTO staff_accounts (email, role, added_at, added_by) VALUES ('robin@example.org', 'test', '2026-12-01T00:00:00Z', '${staff}')`);
   const visit = async (path: string, email = staff, init: RequestInit = {}, on: Env = env) => handle(new Request(`https://hoa.example.org${path}`, { ...init, headers: { 'cf-access-jwt-assertion': await token('desk', { email }), origin: 'https://hoa.example.org', ...(init.headers as Record<string, string>) } }), on, pack);
   const offers = async (...args: Parameters<typeof visit>) => /<h2 id="h-connect">/.test(await (await visit(...args)).text());
   assert.ok(await offers('/desk'));
   assert.equal(await offers('/desk', 'jamie@example.org'), false, 'their role leaves out the board room');
   assert.equal(await offers('/desk', staff, {}, { ...env, AGENT_HOST: undefined }), false);
 
-  const away = await visit('/desk/board/agents', staff, { method: 'POST', body: new URLSearchParams({ action: 'hide' }) });
+  const away = await visit('/desk/board/agents/hide', staff, { method: 'POST' });
   assert.equal(away.status, 303);
   assert.equal(away.headers.get('location'), '/desk');
   const kept = away.headers.get('set-cookie')!;
@@ -979,8 +982,17 @@ test('the front page offers to connect until someone has, or puts the card away'
   assert.equal(await offers('/desk', staff, { headers: { cookie: `__Host-look=dark; ${kept.split(';')[0]}` } }), false);
   assert.ok(await offers('/desk', 'casey@example.org'));
 
+  // It's only their own browser, so a role that looks and can't change puts it away too, and still changes nothing.
+  assert.match(await (await visit('/desk', 'robin@example.org')).text(), /<form method="post" action="\/desk\/board\/agents\/hide">/);
+  assert.equal((await visit('/desk/board/agents/hide', 'robin@example.org', { method: 'POST' })).headers.get('set-cookie'), kept);
+  assert.equal((await visit('/desk/board/agents', 'robin@example.org', { method: 'POST', body: new URLSearchParams({ part: 'money', action: 'on' }) })).status, 403);
+  assert.equal((await visit('/desk/board/agents/hide', 'jamie@example.org', { method: 'POST' })).status, 403, 'closed to a role without the board room');
+
   await send(env, modern('server/discover'), { headers: modernHeaders('server/discover'), as: await token('agents', { email: 'casey@example.org' }) });
   assert.equal(await offers('/desk', 'casey@example.org'), false, 'connected');
+  // A visit older than the list keeps doesn't count, whether or not something has dropped it yet.
+  env.DB.exec("UPDATE agent_reads SET day = '2020-01-01', last_at = '2020-01-01T00:00:00Z'");
+  assert.ok(await offers('/desk', 'casey@example.org'));
   assert.ok(await offers('/desk'));
 });
 

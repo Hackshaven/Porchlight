@@ -89,13 +89,15 @@ function reportsCard(h: DeskHome): string {
   return card('reports', 'Next reports', list ? `<ul>${list}</ul>` : '<p>No report is on the way.</p>', ['/desk/board/reports', 'All reports']);
 }
 
+/** Where the card about connecting an AI is put away. */
+export const HIDE_CONNECT = `${AGENTS}/hide`;
 /** Someone who doesn't want an AI puts the card about it away, in this browser and for a year. */
 export const hideConnect = (): string => cookie('__Host-agents', 'hide', 31_536_000);
 export const connectHidden = (request: Request): boolean => /(?:^|;\s*)__Host-agents=hide(?:;|$)/.test(request.headers.get('cookie') || '');
 
 /** Across the whole page under the cards, since it isn't one of the things a director comes to see. */
-const connectCard = (canAct: boolean) =>
-  `<section class="card own-ai" aria-labelledby="h-connect"><div><h2 id="h-connect">Bring your own AI</h2><p>If you use Claude, you can connect it to the board room. It can get you ready for a meeting, find what the board decided and draft a motion. It reads the records and can't change them.</p></div><div><a class="btn outline" href="${CONNECT}">Connect your AI</a>${canAct ? `<form method="post" action="${AGENTS}"><button type="submit" name="action" value="hide">Don't show this again</button></form>` : ''}</div></section>`;
+const connectCard = () =>
+  `<section class="card own-ai" aria-labelledby="h-connect"><div><h2 id="h-connect">Bring your own AI</h2><p>If you use Claude or ChatGPT, you can connect it to the board room. It can get you ready for a meeting, find what the board decided and draft a motion. It reads the records and can't change them.</p></div><div><a class="btn outline" href="${CONNECT}">Connect your AI</a><form method="post" action="${HIDE_CONNECT}"><button type="submit">Don't show this again</button></form></div></section>`;
 
 export function deskHome(pack: Pack, ctx: BoardContext & { user: DeskUser }, h: DeskHome): string {
   const { user } = ctx;
@@ -124,7 +126,7 @@ ${board ? prototypeNote(pack, ctx) : ''}
 ${h.questions.length ? questionsCard(h.questions, ctx.today) : ''}
 ${h.needs.length ? needsList(h.needs, whom, h.questions.length > 0) : n ? '' : '<p>When something does, it shows here, the most urgent first.</p>'}
 ${cards.length ? `<div class="boardcols">${cards.join('')}</div>` : ''}
-${h.connect ? connectCard(has(ctx, 'board', 'change')) : ''}
+${h.connect ? connectCard() : ''}
 ${board ? `<section aria-labelledby="h-projects"><div class="titlebar"><h2 id="h-projects">Open projects</h2><p><a href="/desk/board/projects">${h.projects.length > projects.length ? `All ${h.projects.length} open projects` : 'All projects'}</a></p></div>
 ${projectTable(pack, projects, ctx.today, 'Open projects, soonest due first')}</section>` : ''}
 ${ideas ? `<section aria-labelledby="h-coming"><h2 id="h-coming">Ideas for later</h2><p>Not built yet. Say which would help and how.</p><ul class="coming">${ideas}</ul></section>` : ''}

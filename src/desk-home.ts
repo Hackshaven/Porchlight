@@ -116,6 +116,6 @@ export async function deskHomeFor(db: Database, pack: Pack, day: string, user: D
     requests: opens(user, 'requests') ? await listForDesk(db, 'open', shared) : null,
     questions: pack.board?.reports && answersBoard(user) ? (await sentQuestions(db)).filter(waitsOnManager) : [],
     // A service that checks the site signs in without an email, and has no agent of its own.
-    connect: agents && opens(user, 'board') && user.who.includes('@') && !(await lastVisits(db, user.who)).size,
+    connect: agents && opens(user, 'board') && user.who.includes('@') && !(await lastVisits(db, day, user.who)).size,
   };
 }

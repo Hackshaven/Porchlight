@@ -110,7 +110,8 @@ function aboutOf(tool: string, params: unknown): string {
   return found.filter(Boolean).join(' ').replace(/[^\w .,-]+/g, ' ').slice(0, 100);
 }
 
-const dropOld = (db: Database, day: string) => db.prepare('DELETE FROM agent_reads WHERE day < ?').bind(dueDate(day, -READS_KEPT_DAYS, 'calendar'));
+const oldestKept = (day: string) => dueDate(day, -READS_KEPT_DAYS, 'calendar');
+const dropOld = (db: Database, day: string) => db.prepare('DELETE FROM agent_reads WHERE day < ?').bind(oldestKept(day));
 
 async function noteRead(db: Database, pack: Pack, r: Pick<AgentRead, 'who' | 'client' | 'tool' | 'about'>, now: Date): Promise<void> {
   const day = today(timeZoneOf(pack), now);
@@ -123,11 +124,12 @@ async function noteRead(db: Database, pack: Pack, r: Pick<AgentRead, 'who' | 'cl
 }
 
 /** The latest time each person's agent was here, by email, going back as far as the list does. */
-export async function lastVisits(db: Database, who?: string): Promise<Map<string, AgentVisit>> {
+export async function lastVisits(db: Database, day: string, who?: string): Promise<Map<string, AgentVisit>> {
+  // Lines past their 90 days don't count, even before something drops them.
   // With one MAX in it, SQLite takes the other columns from the row that has the latest time.
   const { results } = await db
-    .prepare(`SELECT who, client, MAX(last_at) AS last_at FROM agent_reads ${who === undefined ? '' : 'WHERE who = ? '}GROUP BY who`)
-    .bind(...(who === undefined ? [] : [who]))
+    .prepare(`SELECT who, client, MAX(last_at) AS last_at FROM agent_reads WHERE day >= ?${who === undefined ? '' : ' AND who = ?'} GROUP BY who`)
+    .bind(oldestKept(day), ...(who === undefined ? [] : [who]))
     .all<AgentVisit & { who: string }>();
   return new Map(results.map((r) => [r.who, { client: r.client, last_at: r.last_at }]));
 }
