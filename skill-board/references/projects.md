@@ -14,8 +14,10 @@ Look for these, since they are easy to miss in a long list:
 - Nothing changed in two months on something that isn't waiting or done
 - Two records that tell it differently, such as a project that is done and a calendar date that still asks for it
 
-For each, offer the new words for the next step and the project's `page` link. Don't say why something is late unless a record says so, and don't blame anyone.
+For each, offer the new words for the next step and the project's `page` link, or a link from `fill_in_project` if you have it. What it adds goes under the next step that's there now, so write only the new part and start it with the date. Don't say why something is late unless a record says so, and don't blame anyone.
 
 **For a weekly or monthly update,** group it: done since last time, moving, waiting on someone (and on whom), and needs a decision. One line each. It's for the directors. For anyone else, start again with `references/drafting.md`.
+
+**For something new,** look for it in `list_projects` first. Then `fill_in_project` without an ID makes a form for a new project, and `fill_in_date` makes one for the calendar.
 
 {{notes}}

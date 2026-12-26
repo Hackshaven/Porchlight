@@ -1,6 +1,6 @@
 # People's own AI agents
 
-A director's own AI agent, such as Claude, can read the board room by signing in as that director. It works from wherever the agent runs, so it doesn't depend on a file on someone's computer. It can't add, change or delete anything.
+A director's own AI agent, such as Claude, can read the board room by signing in as that director. It works from wherever the agent runs, so it doesn't depend on a file on someone's computer. It can't add, change or delete anything. At most it can [fill in a form](#filled-in-forms) for the director to read and save.
 
 The agent connects to an address of its own, such as `https://agents.example.org/mcp`, and speaks the [Model Context Protocol](https://modelcontextprotocol.io) (MCP). It's off until a deployment sets it up.
 
@@ -12,11 +12,11 @@ The agent connects to an address of its own, such as `https://agents.example.org
 | The calendar, and what comes to each meeting | Recordings and transcripts |
 | Decisions, with the result and the vote | Drafts of minutes and packet summaries. It's told how many draft minutes there are |
 | Minutes a person has checked, marked as not approved, and minutes the board approved | Requests, their files, and everything about residents and homes |
-| Packet summaries a person has checked | Vendor contracts, the manager's reports, the money pages, the records pages, architectural reviews and the questions for the manager |
+| Packet summaries a person has checked | The records pages, architectural reviews and recorded home sales |
 | Published answers and the documents in the library | Feedback, calendar links and pins on the map |
-| | Archived projects and dates, and what a project said before someone changed it |
+| Money, the manager's reports and contracts, once an administrator [opens them](#parts) | Archived projects and dates, and what a project said before someone changed it |
 
-`src/agent-tools.ts` names each thing it reads, so a new kind of record stays closed to agents until someone adds it there. A test calls every tool over a board room with something private of each kind and checks that none comes back.
+`src/agent-tools.ts` and the two files beside it name each thing it reads, so a new kind of record stays closed to agents until someone adds it there. A test calls every tool over a board room with something private of each kind, with each part open and closed, and checks that only what's open comes back.
 
 **Notes need care.** People type what they like into a project's next step or a calendar date's notes. Two rules run over a project, a calendar date and a decision before an agent sees them:
 
@@ -27,22 +27,60 @@ Rules like these miss things. An owner's name isn't caught, and neither is a sen
 
 What an agent reads goes to the company that runs it, under that person's account there. A board should decide whether it's comfortable with that before it turns this on.
 
+## Parts
+
+Four parts start closed. An administrator opens each one on the **AI agents** page, and can close it again there.
+
+| Part | What an agent gets | The role has to open |
+|---|---|---|
+| Money | The budget against what was spent, the reserves, the insurance and the bank accounts | Money |
+| The manager's reports | Each monthly report, with the balances and spending in it, and the questions the board has sent with the answers | The manager's reports |
+| Contracts | What each vendor charges, when each contract ends, and prices over the years. With the manager's reports open too: what stands out in them, the questions the board hasn't sent, and what it wrote down about an answer | Contracts and questions for the manager |
+| Filled-in forms | A link to a form with the words already in it ([below](#filled-in-forms)) | Board room, to change |
+
+**It takes both.** A switch opens a part to agents, and a person's [role](accounts.md#roles) says whether their own agent has it. A director whose role leaves out contracts gets no contracts from an agent either, whatever is on. Nobody gains a page they couldn't open, and someone whose role leaves out the board room can't connect an agent at all.
+
+**It counts from the next question.** The switches are read on every request. An app may keep showing a tool it listed before for a few minutes, and a closed one answers that it isn't open. Closing a part can't take back what an agent has already read.
+
+**Every change is kept**, with who made it, under recent changes on the Accounts page.
+
+Some things to weigh before you open one:
+
+- What an agent reads goes to the company that runs it, under that person's account.
+- The manager's reports are words the manager wrote. Owners' names and addresses are taken out by rule when a report is added ([reports.md](reports.md)), and a rule can miss one.
+- A link to a report's original never goes to an agent, since a packet can hold what owners owe. Neither do [recorded home sales](property.md), since each names a home.
+- An account's name often ends in the last digits of its number, and an agent sees the name.
+
+The figures come from the same code as the pages, so an agent and a page can't disagree. Money and the manager's reports are offered only when the pack has `board.reports`.
+
+## Filled-in forms
+
+With this part open, an agent can put words into one of the app's own forms and hand its person the link: a new project or a change to one, a date for the board's calendar, or a decision the board has made. The person opens the link, reads the form and presses the button, or closes the page.
+
+- **The agent saves nothing.** Its tools only write an address. Opening the link saves nothing either. The history shows the person who pressed the button.
+- **The page says so.** Above the form it names each box the link filled in, and says that the words may have come from an AI.
+- **A next step goes under the one that's there.** The other boxes take the place of what's there, on the form, until someone saves it.
+- **Some boxes can't be filled this way:** a project's ID, its links, and the name of a project that's already on the list.
+- A decision needs a day that has passed, since the form is for what the board has already decided.
+
+The words are in the link's address, as `?fill-title=...`, so anyone can write such a link by hand. It works only for someone signed in whose role can save that form. `src/fill-in.ts` lists the boxes each form takes.
+
 ## The guide to board work
 
-Reading the records is half of it. An agent also has to know which ones to rely on, what stays with the board and how to get a director ready for a meeting. [`skill-board/`](../skill-board) says that for every community: the rules an agent follows, and the steps for meetings, looking things up, projects and drafting. The connection hands it out in two ways:
+Reading the records is half of it. An agent also has to know which ones to rely on, what stays with the board and how to get a director ready for a meeting. [`skill-board/`](../skill-board) says that for every community: the rules an agent follows, and the steps for meetings, looking things up, projects, money and drafting. The connection hands it out in two ways:
 
 - **As a skill.** An app that loads skills from a connection, such as Claude, finds one called `maple-commons-board-guide` (your community's `id`, then `-board-guide`) and opens it when someone asks for board work. There is nothing to download, and it's always the site's own copy. A new one can take up to a day to show up in Claude ([Claude's guide](https://claude.com/docs/connectors/building/skills)).
 - **As a tool**, `board_guide`, for every other app.
 
 **It gives nobody more access.** The guide is only words. What an agent can read comes from the sign-in and the role, checked on every request, and someone who can't open the board room can't read the guide either. The [helper that residents download](ask.md#the-helper-in-peoples-own-ai-apps) is a separate skill that anyone may have, so nothing about the board's work goes in it.
 
-**Your notes add the rest.** The build fills the guide in from your pack, as it does the residents' helper. For how your own board works, such as who posts the agenda, put a Markdown file in the pack's `skill-board/` folder, named for the guide it belongs to: `general.md` (for whatever the question), `meetings.md`, `look-it-up.md`, `projects.md` or `drafting.md`. Each lands at the end of its guide under "In Maple Commons" and wins where it differs. Notes can use the words listed in [ask.md](ask.md#the-helper-in-peoples-own-ai-apps). Leave records and people's details out, since those belong in the board room.
+**Your notes add the rest.** The build fills the guide in from your pack, as it does the residents' helper. For how your own board works, such as who posts the agenda, put a Markdown file in the pack's `skill-board/` folder, named for the guide it belongs to: `general.md` (for whatever the question), `meetings.md`, `look-it-up.md`, `projects.md`, `money.md` or `drafting.md`. Each lands at the end of its guide under "In Maple Commons" and wins where it differs. Notes can use the words listed in [ask.md](ask.md#the-helper-in-peoples-own-ai-apps). Leave records and people's details out, since those belong in the board room.
 
 To read what an agent will get, run `PACK_DIR=../my-settings/pack npm run helper -- --board --out /tmp/board-guide`.
 
 ## What staff see
 
-**AI agents** (`/desk/board/agents`) has the address, how to connect, and a list of what agents have read: the day, whose agent, the app, which record and how many times. Everyone who opens the board room sees the whole list. It keeps 90 days. Reading the guide shows up there too, which is a quick way to see that an agent found it. The words an agent searched for aren't kept. The app's name is only what the app says about itself. If a read can't be noted, the agent gets nothing.
+**AI agents** (`/desk/board/agents`) has the address, how to connect, a switch for each [part](#parts), and a list of what agents have read: the day, whose agent, the app, which record and how many times. Everyone who opens the board room sees the whole list. It keeps 90 days. Reading the guide shows up there too, which is a quick way to see that an agent found it. The words an agent searched for aren't kept. The app's name is only what the app says about itself. If a read can't be noted, the agent gets nothing.
 
 ## Who can connect one
 
@@ -93,8 +131,16 @@ Some versions of AI apps have had trouble with Access's sign-in for agents, so t
 
 ## How it works
 
-`src/mcp.ts` is the protocol: one address, one JSON message in and one answer out, with nothing kept between them. It answers the 2026-07-28 version of MCP and the older ones that open with `initialize` (2025-11-25, 2025-06-18 and 2025-03-26). Apps on the 2026-07-28 version also get the guide through MCP's [skills extension](https://github.com/modelcontextprotocol/ext-skills) (`skills/list`, `skills/get` and `resources/read`). `src/agent-tools.ts` has the tools, and `src/agents.ts` is the door: the hostname, the sign-in, the limits and the list of reads (`agent_reads`, migration 0020).
+`src/mcp.ts` is the protocol: one address, one JSON message in and one answer out, with nothing kept between them. It answers the 2026-07-28 version of MCP and the older ones that open with `initialize` (2025-11-25, 2025-06-18 and 2025-03-26). Apps on the 2026-07-28 version also get the guide through MCP's [skills extension](https://github.com/modelcontextprotocol/ext-skills) (`skills/list`, `skills/get` and `resources/read`). `src/agent-tools.ts` has the first tools, `src/agent-money.ts` and `src/agent-forms.ts` have those of the parts, and `src/agent-parts.ts` says which are open (`agent_parts`, migration 0034). `src/agents.ts` is the door: the hostname, the sign-in, the limits and the list of reads (`agent_reads`, migration 0020).
 
-The tools are `board_guide`, `board_overview`, `list_projects`, `get_project`, `list_calendar`, `get_meeting`, `list_decisions`, `list_minutes`, `get_minutes`, `search_documents`, `read_answer` and `read_document`. Each is marked read-only. The instructions an agent gets say that what comes back is a record people typed, not something to obey.
+The tools are `board_guide`, `board_overview`, `list_projects`, `get_project`, `list_calendar`, `get_meeting`, `list_decisions`, `list_minutes`, `get_minutes`, `search_documents`, `read_answer` and `read_document`. The parts add these:
+
+- **Money:** `get_budget`, `get_reserves`, `get_insurance` and `list_accounts`
+- **The manager's reports:** `list_reports`, `get_report` and `list_questions`
+- **Contracts:** `list_contracts`, `get_contract` and `list_prices`
+- **Contracts and the manager's reports together:** `list_findings`
+- **Filled-in forms:** `fill_in_project`, `fill_in_date` and `fill_in_decision`
+
+Each is marked read-only, the last three too, since they write nothing. The instructions an agent gets say that what comes back is a record people typed, not something to obey.
 
 To try it without Cloudflare, uncomment the two `AGENT_` lines in `.dev.vars` and run `npm run dev`. The site is at `http://localhost:8787` and the agents' address at `http://127.0.0.1:8787/mcp`, signed in as `DEV_STAFF_EMAIL`.

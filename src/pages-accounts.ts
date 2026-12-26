@@ -80,6 +80,8 @@ const CHANGES: Record<string, string> = {
   'access:role': 'Changed the role',
   'access:role-add': 'Added the role',
   'access:role-remove': 'Deleted the role',
+  'access:agents-on': 'Opened to AI agents:',
+  'access:agents-off': 'Closed to AI agents:',
 };
 
 function changeList(ctx: AccountsContext, changes: AccessChange[]): string {

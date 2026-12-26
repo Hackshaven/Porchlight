@@ -25,7 +25,7 @@ export const policyBegan = (views: ContractView[]): string | null =>
   policiesIn(views).filter((v) => v.phase === 'current').map((v) => startOf(v.contract)).filter((day) => day !== null).sort().pop() || null;
 
 /** What was last looked at before the policy now running began may be about the one before it. What nobody knows is still to be asked either way. */
-const isOld = (pack: Pack, c: Cover, began: string | null) => Boolean(began && c.state !== 'unknown' && (c.checked_on || dayOf(timeZoneOf(pack), c.updated_at)) < began);
+export const isOld = (pack: Pack, c: Cover, began: string | null) => Boolean(began && c.state !== 'unknown' && (c.checked_on || dayOf(timeZoneOf(pack), c.updated_at)) < began);
 
 function limitWords(c: Cover): string {
   if (c.limit_cents !== null) return `${e(dollars(c.limit_cents))}${under(c.limit_note || '')}`;

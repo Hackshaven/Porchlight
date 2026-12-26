@@ -33,11 +33,13 @@ import { RECORDING_STYLE, recordingSection } from './pages-recordings.ts';
 import { recordingRoutes } from './recording-routes.ts';
 import { recordingLeft, recordingOf, type RecordingRow } from './recordings.ts';
 import { capital, MINUTES, minutesHref, minutesSection } from './pages-minutes.ts';
+import { AGENT_PARTS, openParts, partsFor, partsOf, setPart } from './agent-parts.ts';
 import { listReads } from './agents.ts';
+import { filledBy, filledNote } from './fill-in.ts';
 import { agentsPage } from './pages-agents.ts';
 import { createFeed, feedPath, listFeeds, turnOffFeed } from './feeds.ts';
 import {
-  AGENTS, calendarPage, datePage, decisionsPage, feedbackPage, feedsPage, forPart, has, importPage, meetingPage, meetingsPage, newItemPage, newMeetingPage, projectPage, projectsPage,
+  AGENTS, calendarPage, datePage, DECISION_BOXES, decisionsPage, feedbackPage, feedsPage, forPart, has, importPage, meetingPage, meetingsPage, newItemPage, newMeetingPage, projectPage, projectsPage,
   type BoardContext, type MeetingParts, type ProjectFilter,
 } from './pages-board.ts';
 
@@ -122,6 +124,13 @@ async function meetingParts(db: Database, pack: Pack, ctx: BoardContext, http: B
   };
 }
 
+/** What a link filled in on a project's or a date's form, for the columns this community has. */
+function fromLink(pack: Pack, kind: ItemKind, query: URLSearchParams): Record<string, string> | null {
+  const has = new Set(editableColumns(pack, kind).map((c) => c.key));
+  const found = Object.entries(filledBy(query, kind) || {}).filter(([k]) => has.has(k));
+  return found.length ? Object.fromEntries(found) : null;
+}
+
 export async function boardRoutes(request: Request, url: URL, path: string, db: Database, pack: Pack, user: DeskUser, http: BoardHttp, now = new Date(), feeds = false, ai: PacketAi = { log: () => {} }, agents: string | null = null): Promise<Response> {
   const isPost = request.method === 'POST';
   const staff = user.who;
@@ -154,8 +163,17 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
 
   if (path === AGENTS) {
     if (!agents) return http.notFound();
-    if (isPost) return http.refused(405, 'Nothing to send here.');
-    return http.page(agentsPage(pack, ctx, agents, await listReads(db, pack, now)));
+    // Who may let people in may also say what their agents get. Everyone else sees what's on.
+    const keeper = user.canAct && opens(user, 'accounts', 'change');
+    if (isPost) {
+      const part = partsOf(pack).find((p) => p === field('part'));
+      if (!keeper) return http.refused(403, 'Only an administrator can open a part of the board room to AI agents.');
+      if (!part || (action !== 'on' && action !== 'off')) return http.refused(400, 'That form could not be read.');
+      await setPart(db, part, action === 'on', staff, now);
+      return http.redirect(`${AGENTS}?${action}=${part}#h-parts`);
+    }
+    const did = (['on', 'off'] as const).flatMap((d) => partsOf(pack).filter((p) => url.searchParams.get(d) === p).map((p) => `${AGENT_PARTS[p].name}: ${d === 'on' ? 'agents can use this now.' : "agents can't use this any more."}`))[0] || '';
+    return http.page(agentsPage(pack, ctx, agents, await listReads(db, pack, now), { open: await openParts(db, pack), yours: await partsFor(db, pack, user), keeper, did }));
   }
 
   if (path === '/desk/board/feedback') {
@@ -217,6 +235,8 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     if (!isPost) {
       // From the minutes: an action item as a new project, for a person to edit and add.
       const from = kind === 'project' ? await fromMinutes(db, url.searchParams.get('minutes')) : null;
+      const filled = from || !user.canAct ? null : fromLink(pack, kind, url.searchParams);
+      if (filled) return http.page(newItemPage(pack, ctx, kind, l, [], filled, filledNote(Object.keys(filled).map((k) => columnLabel(pack, kind, k)), kind === 'project' ? 'Add the project' : 'Add the date')));
       return http.page(newItemPage(pack, ctx, kind, l, [], from ? { title: capital(from.line.text).replace(/\.$/, '').slice(0, 200), owner: from.line.who || '', next: capital(from.line.text) } : {}));
     }
     const { values, problems } = formValues(pack, kind, field, l);
@@ -313,8 +333,16 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
         const current = fresh.fields.next || '';
         values = { next: (current.includes(next) ? current : [current, next].filter(Boolean).join('\n')).slice(0, 4000) };
       }
+      const filled = suggested || task || isPost || !user.canAct || fresh.archived ? null : fromLink(pack, 'project', url.searchParams);
+      if (filled) {
+        // A link never renames a project, and what it says about the next step goes under what's there.
+        delete filled.title;
+        const current = fresh.fields.next || '';
+        values = { ...filled, ...(filled.next && { next: (current.includes(filled.next) ? current : [current, filled.next].filter(Boolean).join('\n')).slice(0, 4000) }) };
+      }
       const source = suggested ? `what the ${suggested.from} management report said` : task ? 'the task from the minutes' : '';
-      const note = source ? `"${columnLabel(pack, 'project', 'next')}" now ends with ${source}. Change it as you like. Nothing is saved until you press "Save changes".` : '';
+      const note = source ? `"${columnLabel(pack, 'project', 'next')}" now ends with ${source}. Change it as you like. Nothing is saved until you press "Save changes".`
+        : filled && Object.keys(filled).length ? filledNote(Object.keys(filled).map((k) => columnLabel(pack, 'project', k)), 'Save changes') : '';
       return http.page(projectPage(pack, ctx, fresh, changes, await listDecisions(db, { project: id }), l, problems, values, saved, whole, note, filedSection(pack, ctx, await filedFor(db, 'project', id))), status);
     }
     const offer = isMeeting(pack, fresh) && !fresh.archived && Boolean(fresh.on_date && fresh.on_date >= ctx.today);
@@ -393,6 +421,8 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
       const values = { decided_on: from.day, text: from.line.text, ...outcomeOf(from.line.text), project_id: from.projectId, source: from.day ? `${showDate(from.day).replace(/^\w+, /, '')} meeting minutes` : 'Meeting minutes' };
       return http.page(decisionsPage(pack, ctx, await listDecisions(db), projects, [], values, '', minutesHref(from.minutes.id)));
     }
+    const filled = user.canAct ? filledBy(url.searchParams, 'decision') : null;
+    if (filled) return http.page(decisionsPage(pack, ctx, await listDecisions(db), projects, [], filled, '', undefined, filledNote(Object.keys(filled).map((k) => DECISION_BOXES[k]), 'Record the decision')));
     return http.page(decisionsPage(pack, ctx, await listDecisions(db), projects, [], project ? { project_id: project } : {}, notice));
   }
 
