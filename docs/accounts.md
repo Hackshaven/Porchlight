@@ -16,7 +16,7 @@ After signing in, everyone lands on `/desk`, which is **Home** in the menu. It h
 
 | Who | What's first | Below it |
 | --- | --- | --- |
-| Someone whose role opens the board room | "7 things need the board": a card for [everything that waits](board.md#what-it-shows), late first | Open requests, what's coming up, what changed this week, open projects |
+| Someone whose role opens the board room | "7 things need the board": a card for [everything that waits](board.md#what-it-shows), late first | Open requests, what's coming up, what changed this week, open projects. On a site that takes [people's own AI agents](agents.md#connecting-an-agent), a card about connecting one, until they have or put it away |
 | Anyone else, such as a community manager | "3 things need you": only what their role can do something about, such as a request nobody has answered, a report that's due or a meeting without a packet. For a manager, [the questions the board has sent](reports.md#the-managers-side) come first | Open requests, board meetings and how far each packet is, the next reports, and what else is open to them |
 
 A part with nothing in it says so in one line. Someone whose role opens one part of the desk, such as the review committee, goes straight to it.

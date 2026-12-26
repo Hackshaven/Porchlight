@@ -1,19 +1,35 @@
 // The staff page about people's own AI agents: what they can read, how to connect one, and what
 // they have read (docs/agents.md).
 
-import type { AgentRead } from './agents.ts';
+import type { AgentRead, AgentVisit } from './agents.ts';
 import type { Pack } from './types.ts';
 import { AGENT_PARTS, partsOf, type AgentPart, type OpenPart } from './agent-parts.ts';
 import { AGENT_TOOLS } from './agent-tools.ts';
-import { READS_KEPT_DAYS, READS_SHOWN } from './agents.ts';
-import { showDate } from './clocks.ts';
+import { CONNECTED, READS_KEPT_DAYS, READS_SHOWN } from './agents.ts';
+import { dayOf, daysBetween, showDate } from './clocks.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { AGENTS, shell, type BoardContext } from './pages-board.ts';
 import { stampText } from './pages-requests.ts';
+import { SOURCE_URL } from './render.ts';
+import { timeZoneOf } from './requests.ts';
 
-const STYLE = '.agents-cols li+li{margin-top:6px}.agents-ask li+li{margin-top:6px}.agents-how li+li{margin-top:12px}.agents-address{display:block;max-width:560px;font-family:ui-monospace,monospace}.agents-parts{list-style:none;margin:0 0 16px;padding:0}.agents-parts li{border-top:1px solid var(--line);padding:14px 0;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}.agents-parts h3{margin:0}.agents-parts p{margin:4px 0 0}.agents-parts li>div{flex:1 1 300px;max-width:640px}.agents-code{display:block;padding:10px 12px;background:var(--tint);border-radius:6px;overflow-wrap:anywhere}';
+const STYLE = '#connect{margin-bottom:32px}.agents-steps>li+li{margin-top:14px}.agents-steps p{margin:0 0 8px}.agents-steps .btn{margin-top:4px}.agents-help li+li{margin-top:10px}.agents-cols li+li{margin-top:6px}.agents-ask li+li{margin-top:6px}.agents-parts{list-style:none;margin:0 0 16px;padding:0}.agents-parts li{border-top:1px solid var(--line);padding:14px 0;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}.agents-parts h3{margin:0}.agents-parts p{margin:4px 0 0}.agents-parts li>div{flex:1 1 300px;max-width:640px}.agents-code{display:block;max-width:640px;margin-top:6px;padding:12px;background:var(--tint);border-radius:6px;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}';
 
-const toolTitle = (name: string) => AGENT_TOOLS.find((t) => t.name === name)?.title || name;
+/** The part of the page about connecting. Other pages link to it, so the steps are in one place. */
+export const CONNECT = `${AGENTS}#connect`;
+
+// Claude's own help pages (checked Dec 26, 2026):
+// claude.com/docs/connectors/building/directory-vs-custom#share-an-install-link and
+// claude.com/docs/connectors/custom/remote-mcp.
+const CLAUDE_CONNECTORS = 'https://claude.ai/customize/connectors';
+/** Opens Claude's own form with the name and address filled in. Nothing is added until the person presses its button. */
+const addToClaude = (name: string, address: string) => `${CLAUDE_CONNECTORS}?modal=add-custom-connector&connectorName=${encodeURIComponent(name)}&connectorUrl=${encodeURIComponent(address)}`;
+const outside = (href: string, words: string, look = '') => `<a${look ? ` class="${look}"` : ''} href="${e(href)}" target="_blank" rel="noopener">${words}<span class="sr"> (opens in a new tab)</span></a>`;
+
+/** After this many days without a visit, an agent's sign-in may have run out. */
+const QUIET_DAYS = 14;
+
+const toolTitle = (name: string) => name === CONNECTED ? 'Connected' : AGENT_TOOLS.find((t) => t.name === name)?.title || name;
 
 function readsTable(reads: AgentRead[]): string {
   if (!reads.length) return '<p>No agent has read anything yet.</p>';
@@ -56,12 +72,89 @@ function partsSection(pack: Pack, v: PartsView): string {
 <ul class="agents-parts">${rows}</ul></section>`;
 }
 
-export function agentsPage(pack: Pack, ctx: BoardContext, address: string, reads: AgentRead[], v: PartsView): string {
+/** Whether the reader's own agent has been here, and the steps to connect one. */
+function connectSection(pack: Pack, ctx: BoardContext, address: string, visit: AgentVisit | undefined): string {
+  // A service that checks the site signs in without an email, and has no agent of its own.
+  const email = ctx.staff.includes('@') ? `<strong>${e(ctx.staff)}</strong>` : '';
+  const zone = timeZoneOf(pack);
+  const at = visit && new Intl.DateTimeFormat('en-US', { timeZone: zone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(visit.last_at));
+  const here = visit && `Your AI was last here ${e(at!)}${visit.client ? `, in an app that calls itself ${e(visit.client)}` : ''}.`;
+  const quiet = visit && daysBetween(dayOf(zone, visit.last_at), ctx.today) >= QUIET_DAYS;
+  const again = `In Claude, open ${outside(`${CLAUDE_CONNECTORS}/yours`, 'your connectors')}, choose this one and press <strong>Connect</strong>.`;
+  const state = !email ? ''
+    : !visit ? `<p><span class="badge waiting">Not connected yet</span> No AI has signed in here as ${email}.</p>`
+    : quiet ? `<p><span class="badge waiting">Not seen lately</span> ${here} The sign-in runs out every so often, on purpose. If your AI can't open the board room, sign in again. ${again}</p>`
+    : `<p><span class="badge">Connected</span> ${here} To stop, disconnect it in that app.</p>`;
+  const steps = `<ol class="agents-steps">
+<li><p><strong>Add it to Claude.</strong> Claude opens with the name and address filled in. Press <strong>Continue</strong> if you see it, then <strong>Add</strong>.</p>${outside(addToClaude(`${pack.community.shortName} board room`, address), 'Add to Claude', 'btn')}</li>
+<li><strong>Sign in.</strong> In Claude, press <strong>Connect</strong> and sign in with ${email ? `${email}, the email you use here` : 'the email you use here'}.</li>
+<li><strong>Check that it worked.</strong> Come back and <a href="${AGENTS}">load this page again</a>. It says "Connected" when your AI has signed in.</li>
+<li><strong>Ask it something</strong> in a new chat, such as "What needs the board right now?"</li></ol>
+<p>A computer is easiest for this. After that it works in Claude on your phone too.</p>
+<details><summary>If something doesn't work</summary><ul class="agents-help">
+<li><strong>Claude asked you to sign in to Claude first.</strong> Do that, then come back here and press the button again.</li>
+<li><strong>Nothing was filled in.</strong> In Claude, open ${outside(CLAUDE_CONNECTORS, 'Connectors')}, choose Add, then "Add custom connector". Paste this address. One click picks all of it. <code class="agents-code">${e(address)}</code></li>
+<li><strong>Claude won't let you add one.</strong> The free plan takes one that you add yourself. An account from work may leave it to whoever runs that account, so use your own.</li>
+<li><strong>You can't sign in, or it says you don't have access.</strong> The people who may connect an AI are on a list of their own. Ask whoever looks after accounts here to add your email.</li>
+<li><strong>It worked before and stopped.</strong> The sign-in runs out every so often, on purpose. ${again}</li></ul></details>
+<details><summary>Use Claude Code or another app</summary><ul class="agents-help">
+<li><strong>Claude Code:</strong> run this, then type <code>/mcp</code> and sign in. <code class="agents-code">claude mcp add --transport http board-room ${e(address)}</code></li>
+<li><strong>Another app:</strong> it has to take remote MCP servers that ask for a sign-in, and this site has to allow it first. Ask whoever looks after the site, and give the app this address. <code class="agents-code">${e(address)}</code></li></ul></details>`;
+  return `<section class="card" id="connect" aria-labelledby="h-connect"><h2 id="h-connect">Connect your AI</h2>
+${state}
+${visit ? `<details><summary>Connect again, or connect another app</summary>${steps}</details>`
+    : `<p>This one connection is all you need for board work. It brings the board's records${pack.boardGuide ? ' and a guide to using them' : ''}, so there is nothing to download.</p>
+${steps}`}
+<p class="meta">What your AI reads goes to the company that runs it, under your account there.</p></section>`;
+}
+
+/** Things to try, for a site whose agents get the guide to board work. */
+function askSection(pack: Pack, v: PartsView): string {
+  if (!pack.boardGuide) return '';
+  return `<section aria-labelledby="h-ask"><h2 id="h-ask">What to ask it</h2><ul class="agents-ask">
+<li>"Get me ready for the next board meeting."</li>
+<li>"What did people say they'd do at the last meeting, and what isn't on the project list yet?"</li>
+<li>"What did the board decide about the fence, and are those minutes approved?"</li>
+<li>"Can the board do this without a vote of the owners? Show me the pages."</li>
+<li>"Draft a motion for this project."</li>${v.yours.has('money') ? '\n<li>"Can we pay for this from this year\'s budget?"</li>' : ''}${v.yours.has('contracts') ? '\n<li>"Which contracts need a decision before the next meeting?"</li>' : ''}${v.yours.has('forms') ? '\n<li>"Fill in the form for what we decided about the fence."</li>' : ''}</ul>
+<p>Along with the records, your agent gets a guide to board work: how sure each record is, what stays with the board, and the steps for each of these. It drafts, and you decide, change and send. Claude can load the guide by itself as a skill called <strong>${e(pack.boardGuide.name)}</strong>, which can take a day to show up after you connect. Any other agent can ask for it.</p></section>
+`;
+}
+
+/** Someone who opens the board room, and when their agent was last here. */
+export interface Reader {
+  who: string;
+  visit?: AgentVisit;
+}
+
+/** For whoever looks after accounts: who has finished connecting, and who hasn't. */
+function readersSection(pack: Pack, readers: Reader[]): string {
+  const done = readers.filter((r) => r.visit).length;
+  const rows = readers.map((r) => `<tr><td>${e(r.who)}</td><td>${r.visit ? `Last here ${e(stampText(pack, r.visit.last_at).replace(/^\w+, /, ''))}` : '<span class="badge waiting">Not yet</span>'}</td></tr>`).join('');
+  return `<section aria-labelledby="h-who" style="margin-top:32px"><h2 id="h-who">Who has connected</h2>
+<p>${done} of the ${readers.length} ${readers.length === 1 ? 'person' : 'people'} who can open the board room ${done === 1 ? 'has' : 'have'} had an AI here in the last ${READS_KEPT_DAYS} days. Only people who look after accounts see this list.</p>
+<div class="table-wrap"><table><caption class="sr">People who can open the board room, and whether their AI has been here</caption><thead><tr><th scope="col">Person</th><th scope="col">Their AI</th></tr></thead><tbody>${rows}</tbody></table></div>
+<p class="meta">To connect, a person also has to be on Cloudflare's own list for agents. Giving someone an account here doesn't put them on it (<a href="${SOURCE_URL}/blob/main/docs/agents.md#who-can-connect-one">how it works</a>).</p></section>`;
+}
+
+export interface AgentsView {
+  /** The address agents connect to. */
+  address: string;
+  reads: AgentRead[];
+  parts: PartsView;
+  /** When the reader's own agent was last here. */
+  visit?: AgentVisit;
+  /** Everyone who opens the board room, or null for a reader who doesn't look after accounts. */
+  readers: Reader[] | null;
+}
+
+export function agentsPage(pack: Pack, ctx: BoardContext, { address, reads, parts: v, visit, readers }: AgentsView): string {
   const later = (['reports', 'money', 'contracts'] as const).filter((p) => partsOf(pack).includes(p));
   const list = (yours: boolean) => later.filter((p) => v.yours.has(p) === yours).map((p) => `<li>${PART_READS[p]}</li>`).join('\n');
   const inner = `<h1>AI agents</h1>
 <p>Your own AI agent, such as Claude, can read the board room by signing in as you. It can't add, change or delete anything.${v.yours.has('forms') ? ' It can fill in a form for you to read and save.' : ''}</p>
-<div class="boardcols agents-cols">
+${connectSection(pack, ctx, address, visit)}
+${askSection(pack, v)}<div class="boardcols agents-cols">
 <section class="card" aria-labelledby="h-can"><h2 id="h-can">What it can read</h2><ul>
 <li>Projects, with their next steps and links</li>
 <li>The calendar, and what comes to each meeting</li>
@@ -82,20 +175,7 @@ ${pack.board?.records ? '<li>What owners get each year, and their requests to se
 </div>
 ${partsSection(pack, v)}
 <p><strong>Watch what you type in notes.</strong> An agent doesn't see emails and phone numbers in a project or a calendar date, or a note that mentions an attorney, a lien or collections. It does see everything else, an owner's name included. Leave names out, or archive the project.</p>
-${pack.boardGuide ? `<section aria-labelledby="h-ask"><h2 id="h-ask">What to ask it</h2><ul class="agents-ask">
-<li>"Get me ready for the next board meeting."</li>
-<li>"What did people say they'd do at the last meeting, and what isn't on the project list yet?"</li>
-<li>"What did the board decide about the fence, and are those minutes approved?"</li>
-<li>"Can the board do this without a vote of the owners? Show me the pages."</li>
-<li>"Draft a motion for this project."</li>${v.yours.has('money') ? '\n<li>"Can we pay for this from this year\'s budget?"</li>' : ''}${v.yours.has('contracts') ? '\n<li>"Which contracts need a decision before the next meeting?"</li>' : ''}${v.yours.has('forms') ? '\n<li>"Fill in the form for what we decided about the fence."</li>' : ''}</ul>
-<p>Along with the records, your agent gets a guide to board work: how sure each record is, what stays with the board, and the steps for each of these. It drafts, and you decide, change and send. Claude can load the guide by itself as a skill called <strong>${e(pack.boardGuide.name)}</strong>, which can take a day to show up after you connect. Any other agent can ask for it.</p></section>
-` : ''}<section aria-labelledby="h-connect"><h2 id="h-connect">Connect yours</h2>
-<div><label for="agent-address">The address for agents</label><input id="agent-address" class="agents-address" type="text" readonly value="${e(address)}"></div>
-<ul class="agents-how">
-<li><strong>Claude:</strong> in Settings, open Connectors, choose "Add custom connector" and paste the address. Then press Connect and sign in with the email you use here.</li>
-<li><strong>Claude Code:</strong> run this, then type <code>/mcp</code> and sign in. <code class="agents-code">claude mcp add --transport http board-room ${e(address)}</code></li>
-<li><strong>Another agent:</strong> it needs to support remote MCP servers that ask for a sign-in.</li></ul>
-<p>What your agent reads goes to the company that runs it, under your account there. To stop, disconnect it in that app.</p></section>
+${readers ? readersSection(pack, readers) : ''}
 <section aria-labelledby="h-reads" style="margin-top:32px"><h2 id="h-reads">What agents have read</h2>
 <p class="meta">Everyone who opens the board room can see this list. It keeps ${READS_KEPT_DAYS} days. The words an agent searched for aren't kept. The app's name is what the app says it is.</p>
 ${readsTable(reads)}</section>`;

@@ -46,7 +46,7 @@
     "name": "Acorn",
     "avatar": "art/acorn.svg",
     "intro": "Ask about Maple Commons' rules and documents. Acorn remembers where everything is buried, and shows you the page each answer came from.",
-    "skill": { "version": "2026-12-26" }
+    "skill": { "version": "2026-12-26b" }
   },
   "signIn": {
     "intro": "Owners and residents of Maple Commons can sign in to follow their requests and see their home's paint scheme and who looks after each part. The manager links your sign-in to your home after checking the owner list."

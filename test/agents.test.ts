@@ -385,7 +385,8 @@ test('an app on an older protocol opens with initialize', async () => {
   assert.equal(result.resultType, undefined);
   const called = (await (await send(env, { jsonrpc: '2.0', id: 'b', method: 'tools/call', params: { name: 'board_overview' } }, { headers })).json()) as any;
   assert.equal(JSON.parse(called.result.content[0].text).community, pack.community.name);
-  assert.equal((await env.DB.prepare('SELECT client FROM agent_reads').first<{ client: string }>())!.client, 'old-app');
+  const noted = (await env.DB.prepare('SELECT client, tool, times FROM agent_reads ORDER BY tool').all<Record<string, unknown>>()).results.map((r) => ({ ...r }));
+  assert.deepEqual(noted, [{ client: 'old-app', tool: 'board_overview', times: 1 }, { client: 'Old', tool: 'connect', times: 2 }], 'its list of tools comes after it has opened, so that counts once');
   const unknown = await send(env, { jsonrpc: '2.0', id: 'c', method: 'prompts/list' }, { headers });
   assert.equal(unknown.status, 200);
   assert.equal(((await unknown.json()) as any).error.code, -32601);
@@ -894,7 +895,7 @@ test('staff see what agents read, without the words they searched for', async ()
   assert.equal(odd.status, 200);
   const open = (path: string, e: Env = env) => handle(new Request(`https://hoa.example.org${path}`), e, pack, undefined, { who: staff, canAct: true });
   const page = await (await open('/desk/board/agents')).text();
-  assert.match(page, /value="https:\/\/agents\.example\.org\/mcp"/);
+  assert.match(page, /<code class="agents-code">https:\/\/agents\.example\.org\/mcp<\/code>/);
   assert.match(page, /Read a project: G-1<\/td><td>2</);
   assert.match(page, /Read a document page: declaration page 2/);
   assert.match(page, /a skill called <strong>maple-commons-board-guide<\/strong>/);
@@ -904,6 +905,81 @@ test('staff see what agents read, without the words they searched for', async ()
   const off = { ...env, AGENT_HOST: undefined };
   assert.equal((await open('/desk/board/agents', off)).status, 404);
   assert.doesNotMatch(await (await open('/desk', off)).text(), /AI agents/);
+});
+
+/** The page as someone sees it, and the part of it about connecting. */
+async function agentsAs(env: Env, email: string): Promise<{ page: string; connect: string }> {
+  const page = await (await handle(new Request('https://hoa.example.org/desk/board/agents', { headers: { 'cf-access-jwt-assertion': await token('desk', { email }) } }), env, pack)).text();
+  return { page, connect: /<section class="card" id="connect"[\s\S]*?<\/section>/.exec(page)![0] };
+}
+
+test('the page says whether your own AI has connected, as soon as it has', async () => {
+  const env = setup();
+  const before = (await agentsAs(env, staff)).connect;
+  assert.match(before, /Not connected yet<\/span> No AI has signed in here as <strong>board@example\.org<\/strong>/);
+  // One press opens Claude's own form with both boxes filled in.
+  const link = new URL(/<a class="btn" href="([^"]+)"/.exec(before)![1].replaceAll('&amp;', '&'));
+  assert.equal(link.origin + link.pathname, 'https://claude.ai/customize/connectors');
+  assert.deepEqual(Object.fromEntries(link.searchParams), { modal: 'add-custom-connector', connectorName: 'Maple Commons board room', connectorUrl: 'https://agents.example.org/mcp' });
+
+  // The app opens the connection. Nothing has been asked yet.
+  for (const method of ['server/discover', 'tools/list']) {
+    env.DB.exec('DELETE FROM agent_reads');
+    assert.equal((await send(env, modern(method, {}, 'Claude'), { headers: modernHeaders(method) })).status, 200);
+    const { page, connect } = await agentsAs(env, staff);
+    assert.match(connect, /<span class="badge">Connected<\/span> Your AI was last here [A-Z][a-z]{2} \d+, \d+:\d\d [AP]M, in an app that calls itself Claude\./, method);
+    assert.match(connect, /<details><summary>Connect again, or connect another app/);
+    assert.match(page, /<td>Claude<\/td><td>Connected<\/td><td>1<\/td>/);
+  }
+  assert.match((await agentsAs(env, 'casey@example.org')).connect, /Not connected yet/, "someone else's agent doesn't count");
+  assert.equal((await send(env, modern('server/discover'), { headers: modernHeaders('server/discover'), as: await token('agents', { email: 'manager@example.org' }) })).status, 403);
+  assert.equal((await env.DB.prepare('SELECT COUNT(*) AS n FROM agent_reads').first<{ n: number }>())!.n, 1, "a sign-in that's turned away isn't a visit");
+
+  // Its sign-in may have run out by now.
+  env.DB.exec(`UPDATE agent_reads SET day = '${day(-15)}', last_at = '${day(-15)}T18:00:00Z'`);
+  assert.match((await agentsAs(env, staff)).connect, /Not seen lately<\/span> Your AI was last here[^<]*The sign-in runs out every so often/);
+});
+
+test('an agent still connects when that can\'t be noted', async () => {
+  const env = setup();
+  env.DB.exec('DROP TABLE agent_reads');
+  assert.equal((await send(env, modern('server/discover'), { headers: modernHeaders('server/discover') })).status, 200);
+});
+
+test('whoever looks after accounts sees who has connected, and nobody else does', async () => {
+  const env = setup();
+  const account = (email: string, role: string) => env.DB.prepare("INSERT INTO staff_accounts (email, role, added_at, added_by) VALUES (?, ?, '2026-12-01T00:00:00Z', ?)").bind(email, role, staff).run();
+  await account('priya@example.org', 'board');
+  await account('ellis@example.org', 'review');
+  await send(env, modern('server/discover'), { headers: modernHeaders('server/discover'), as: await token('agents', { email: 'priya@example.org' }) });
+  const list = (page: string) => /<h2 id="h-who">[\s\S]*?<\/section>/.exec(page)?.[0];
+  const seen = list((await agentsAs(env, staff)).page)!;
+  assert.match(seen, /1 of the 3 people who can open the board room has had an AI here/);
+  assert.deepEqual([...seen.matchAll(/<tr><td>([^<]*)<\/td><td>(Last here|<span class="badge waiting">Not yet)/g)].map((m) => [m[1], m[2].startsWith('Last')]), [[staff, false], ['casey@example.org', false], ['priya@example.org', true]]);
+  assert.doesNotMatch(seen, /ellis|manager/, "a role that doesn't open the board room can't connect one");
+  assert.equal(list((await agentsAs(env, 'priya@example.org')).page), undefined);
+});
+
+test('the front page offers to connect until someone has, or puts the card away', async () => {
+  const env = setup();
+  await env.DB.prepare("INSERT INTO staff_accounts (email, role, added_at, added_by) VALUES ('jamie@example.org', 'manager', '2026-12-01T00:00:00Z', ?)").bind(staff).run();
+  const visit = async (path: string, email = staff, init: RequestInit = {}, on: Env = env) => handle(new Request(`https://hoa.example.org${path}`, { ...init, headers: { 'cf-access-jwt-assertion': await token('desk', { email }), origin: 'https://hoa.example.org', ...(init.headers as Record<string, string>) } }), on, pack);
+  const offers = async (...args: Parameters<typeof visit>) => /<h2 id="h-connect">/.test(await (await visit(...args)).text());
+  assert.ok(await offers('/desk'));
+  assert.equal(await offers('/desk', 'jamie@example.org'), false, 'their role leaves out the board room');
+  assert.equal(await offers('/desk', staff, {}, { ...env, AGENT_HOST: undefined }), false);
+
+  const away = await visit('/desk/board/agents', staff, { method: 'POST', body: new URLSearchParams({ action: 'hide' }) });
+  assert.equal(away.status, 303);
+  assert.equal(away.headers.get('location'), '/desk');
+  const kept = away.headers.get('set-cookie')!;
+  assert.match(kept, /^__Host-agents=hide; Path=\/; Max-Age=31536000; HttpOnly; Secure/);
+  assert.equal(await offers('/desk', staff, { headers: { cookie: `__Host-look=dark; ${kept.split(';')[0]}` } }), false);
+  assert.ok(await offers('/desk', 'casey@example.org'));
+
+  await send(env, modern('server/discover'), { headers: modernHeaders('server/discover'), as: await token('agents', { email: 'casey@example.org' }) });
+  assert.equal(await offers('/desk', 'casey@example.org'), false, 'connected');
+  assert.ok(await offers('/desk'));
 });
 
 test("if a read can't be noted, nothing is read", async () => {

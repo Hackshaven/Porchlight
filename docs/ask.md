@@ -44,7 +44,7 @@ The download is an [Agent Skill](https://agentskills.io): a zip with a `SKILL.md
 | `skill/general.md` | `SKILL.md`, so the helper knows it whatever the question |
 | `skill/send-a-request.md`, `exterior-changes.md`, `who-fixes-what.md`, `meetings.md`, `selling-buying-renting.md` or `getting-started.md` | the guide with that name |
 
-Each lands at the end of its guide under "In Maple Commons", and wins where it differs from the rest. Keep notes short, and leave anything that belongs in a published answer there, where staff can change it. Notes can use the same words as the guides: `{{site}}`, `{{helper}}`, `{{community}}`, `{{manager}}`, `{{managerEmail}}`, `{{managerPhone}}` and `{{portalUrl}}`. The full list is in `src/skill-build.ts`.
+Each lands at the end of its guide under "In Maple Commons", and wins where it differs from the rest. Keep notes short, and leave anything that belongs in a published answer there, where staff can change it. Notes can use the same words as the guides: `{{site}}`, `{{helper}}`, `{{community}}`, `{{manager}}`, `{{managerEmail}}`, `{{managerPhone}}` and `{{portalUrl}}`. The full list is in `src/skill-build.ts`. What stands between `{{#agents}}` and `{{/agents}}` is only in the download of a site that takes [people's own AI agents](agents.md).
 
 To read what your helper will say, run `PACK_DIR=../my-settings/pack npm run helper -- --out /tmp/helper`.
 

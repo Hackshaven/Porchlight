@@ -36,9 +36,10 @@ import { recordingRoutes } from './recording-routes.ts';
 import { recordingLeft, recordingOf, type RecordingRow } from './recordings.ts';
 import { capital, MINUTES, minutesHref, minutesSection } from './pages-minutes.ts';
 import { AGENT_PARTS, openParts, partsFor, partsOf, setPart } from './agent-parts.ts';
-import { listReads } from './agents.ts';
+import { lastVisits, listReads } from './agents.ts';
 import { filledBy, filledNote, fullNote, nextWith } from './fill-in.ts';
 import { agentsPage } from './pages-agents.ts';
+import { hideConnect } from './pages-desk-home.ts';
 import { createFeed, feedPath, listFeeds, turnOffFeed } from './feeds.ts';
 import {
   AGENTS, calendarPage, datePage, DECISION_BOXES, decisionsPage, feedbackPage, feedsPage, forPart, has, importPage, meetingPage, meetingsPage, newItemPage, newMeetingPage, projectPage, projectsPage,
@@ -46,10 +47,17 @@ import {
   type BoardContext, type MeetingParts, type ProjectFilter,
 } from './pages-board.ts';
 
+/** Where people's own AI agents connect, when this site takes them. */
+export interface AgentsOn {
+  address: string;
+  /** Everyone who opens the staff desk. */
+  staff(): Promise<DeskUser[]>;
+}
+
 export interface BoardHttp {
   /** `reader` lets the page run the site's own script that reads a PDF in the browser. */
   page(body: string, status?: number, reader?: boolean): Response;
-  redirect(location: string): Response;
+  redirect(location: string, cookies?: string[]): Response;
   refused(status: number, text: string): Response;
   readForm(request: Request, limit?: number): Promise<FormData | null>;
   /** Reads a form that brings files. `tooBig` says it was over the limit, so nothing of it was read. */
@@ -137,7 +145,7 @@ function fromLink(pack: Pack, kind: ItemKind, query: URLSearchParams): Record<st
   return found.length ? Object.fromEntries(found) : null;
 }
 
-export async function boardRoutes(request: Request, url: URL, path: string, db: Database, pack: Pack, user: DeskUser, http: BoardHttp, now = new Date(), feeds = false, ai: PacketAi = { log: () => {} }, agents: string | null = null): Promise<Response> {
+export async function boardRoutes(request: Request, url: URL, path: string, db: Database, pack: Pack, user: DeskUser, http: BoardHttp, now = new Date(), feeds = false, ai: PacketAi = { log: () => {} }, agents: AgentsOn | null = null): Promise<Response> {
   const isPost = request.method === 'POST';
   const staff = user.who;
   const ctx: BoardContext = {
@@ -175,6 +183,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     if (!agents) return http.notFound();
     // Who may let people in may also say what their agents get. Everyone else sees what's on.
     const keeper = user.canAct && opens(user, 'accounts', 'change');
+    if (isPost && action === 'hide') return http.redirect('/desk', [hideConnect()]);
     if (isPost) {
       const part = partsOf(pack).find((p) => p === field('part'));
       if (!keeper) return http.refused(403, 'Only an administrator can open a part of the board room to AI agents.');
@@ -183,7 +192,10 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
       return http.redirect(`${AGENTS}?${action}=${part}#h-parts`);
     }
     const did = (['on', 'off'] as const).flatMap((d) => partsOf(pack).filter((p) => url.searchParams.get(d) === p).map((p) => `${AGENT_PARTS[p].name}: ${d === 'on' ? 'agents can use this now.' : "agents can't use this any more."}`))[0] || '';
-    return http.page(agentsPage(pack, ctx, agents, await listReads(db, pack, now), { open: await openParts(db, pack), yours: await partsFor(db, pack, user), keeper, did }));
+    const reads = await listReads(db, pack, now);
+    const visits = await lastVisits(db);
+    const readers = keeper ? (await agents.staff()).filter((u) => opens(u, 'board')).map((u) => ({ who: u.who, visit: visits.get(u.who) })) : null;
+    return http.page(agentsPage(pack, ctx, { address: agents.address, reads, parts: { open: await openParts(db, pack), yours: await partsFor(db, pack, user), keeper, did }, visit: visits.get(staff), readers }));
   }
 
   if (path === '/desk/board/feedback') {

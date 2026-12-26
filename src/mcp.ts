@@ -59,6 +59,8 @@ export interface McpAnswer {
   body?: Record<string, unknown>;
   /** What went wrong on this side, for the log. The agent isn't told. */
   failed?: unknown;
+  /** The app's name, when the message is one an app opens with. It comes before anything is asked for, so it says that the connection works. */
+  opened?: string;
 }
 
 type Id = string | number;
@@ -124,7 +126,8 @@ async function describeSkill(skill: ServedSkill): Promise<Json> {
 /** What the agent's app calls itself, in plain characters. Nothing checks that it's true. */
 export function clientName(params: unknown, userAgent: string | null): string {
   const meta = isObject(params) && isObject(params._meta) ? params._meta[`${META}clientInfo`] : null;
-  const said = isObject(meta) && typeof meta.name === 'string' ? meta.name : (userAgent || '').split(/[\s/(]/)[0];
+  const first = isObject(params) ? params.clientInfo : null;
+  const said = [meta, first].find((m): m is { name: string } => isObject(m) && typeof m.name === 'string')?.name ?? (userAgent || '').split(/[\s/(]/)[0];
   return said.replace(/[^A-Za-z0-9 ._-]+/g, ' ').trim().slice(0, 40);
 }
 
@@ -168,15 +171,17 @@ export async function answerMcp<C>(server: McpServer<C>, headers: Headers, text:
   const kept = modern ? { ttlMs: LIST_TTL_MS, cacheScope: 'private' } : {};
   // Skills came with the version of 2026-07-28. An older app sees the tools alone.
   const skills = modern ? server.skills : undefined;
+  const client = clientName(params, headers.get('user-agent'));
   const broke = (err: unknown): McpAnswer => ({ ...fail(500, to, -32603, 'Something went wrong here. Try again in a minute.'), failed: err });
 
-  if (modern && method === 'server/discover') return ok({ supportedVersions: [MODERN], capabilities: { tools: {}, ...(skills && { resources: {}, extensions: { [SKILLS]: {} } }) }, instructions: server.instructions, ...kept });
+  if (modern && method === 'server/discover') return { ...ok({ supportedVersions: [MODERN], capabilities: { tools: {}, ...(skills && { resources: {}, extensions: { [SKILLS]: {} } }) }, instructions: server.instructions, ...kept }), opened: client };
   if (!modern && method === 'initialize') {
     const asked = String(args.protocolVersion || '');
-    return ok({ protocolVersion: LEGACY.includes(asked) ? asked : LEGACY[0], capabilities: { tools: {} }, serverInfo, instructions: server.instructions });
+    return { ...ok({ protocolVersion: LEGACY.includes(asked) ? asked : LEGACY[0], capabilities: { tools: {} }, serverInfo, instructions: server.instructions }), opened: client };
   }
   if (!modern && method === 'ping') return ok({});
-  if (method === 'tools/list') return ok({ tools: server.tools.map(describe), ...kept });
+  // A 2026-07-28 app may skip server/discover and start here. An older one has said "initialize" by now.
+  if (method === 'tools/list') return { ...ok({ tools: server.tools.map(describe), ...kept }), ...(modern && { opened: client }) };
   if (method === 'tools/call') {
     const tool = server.tools.find((t) => t.name === args.name);
     if (!tool) {
@@ -185,7 +190,7 @@ export async function answerMcp<C>(server: McpServer<C>, headers: Headers, text:
     }
     try {
       const given = readArguments(tool, args.arguments);
-      const found = await tool.run(given, await open(tool.name, clientName(params, headers.get('user-agent')), params));
+      const found = await tool.run(given, await open(tool.name, client, params));
       return ok({ content: [{ type: 'text', text: typeof found === 'string' ? found : JSON.stringify(found, null, 1) }], isError: false });
     } catch (err) {
       if (err instanceof ToolProblem) return ok({ content: [{ type: 'text', text: err.message }], isError: true });
@@ -204,7 +209,7 @@ export async function answerMcp<C>(server: McpServer<C>, headers: Headers, text:
       const file = skills.flatMap((s) => s.files.map((f) => ({ uri: skillUri(s, f.path), text: f.text }))).find((f) => f.uri === args.uri);
       if (!file) return fail(200, to, -32602, 'There is nothing to read at that uri.');
       try {
-        await open(READ_FILE, clientName(params, headers.get('user-agent')), params);
+        await open(READ_FILE, client, params);
       } catch (err) {
         return broke(err);
       }

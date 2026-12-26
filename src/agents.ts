@@ -73,6 +73,12 @@ When an answer has a "page", give that link so the person can check it or change
   };
 }
 
+/** When someone's agent was last here, and what its app calls itself. */
+export interface AgentVisit {
+  client: string;
+  last_at: string;
+}
+
 export interface AgentRead {
   day: string;
   who: string;
@@ -83,6 +89,8 @@ export interface AgentRead {
   last_at: string;
 }
 
+/** What stands in for a tool's name when an app opens its connection. It hasn't read anything yet. */
+export const CONNECTED = 'connect';
 export const READS_KEPT_DAYS = 90;
 export const READS_SHOWN = 200;
 
@@ -112,6 +120,16 @@ async function noteRead(db: Database, pack: Pack, r: Pick<AgentRead, 'who' | 'cl
       ON CONFLICT (day, who, client, tool, about) DO UPDATE SET times = times + 1, last_at = excluded.last_at`).bind(day, r.who, r.client, r.tool, r.about, at),
     dropOld(db, day),
   ]);
+}
+
+/** The latest time each person's agent was here, by email, going back as far as the list does. */
+export async function lastVisits(db: Database, who?: string): Promise<Map<string, AgentVisit>> {
+  // With one MAX in it, SQLite takes the other columns from the row that has the latest time.
+  const { results } = await db
+    .prepare(`SELECT who, client, MAX(last_at) AS last_at FROM agent_reads ${who === undefined ? '' : 'WHERE who = ? '}GROUP BY who`)
+    .bind(...(who === undefined ? [] : [who]))
+    .all<AgentVisit & { who: string }>();
+  return new Map(results.map((r) => [r.who, { client: r.client, last_at: r.last_at }]));
 }
 
 /** What agents read, latest first. Old lines go here too, for when no agent has come by since. */
@@ -175,6 +193,14 @@ export async function agentDoor(request: Request, url: URL, env: AgentEnv, pack:
     http.log({ event: 'agent', step: 'read', tool });
     return { db, pack, now, site, parts };
   });
+  if (answer.opened !== undefined) {
+    // This is how a person sees that connecting worked. The agent has read nothing, so it needn't wait on the note.
+    try {
+      await noteRead(db, pack, { who: user.who, client: answer.opened, tool: CONNECTED, about: '' }, now);
+    } catch (err) {
+      http.log({ event: 'agent', step: 'unnoted', reason: err instanceof Error ? err.name : 'unknown' });
+    }
+  }
   if (answer.failed) http.log({ event: 'agent', step: 'failed', reason: answer.failed instanceof Error ? answer.failed.name : 'unknown' });
   return new Response(answer.body ? JSON.stringify(answer.body) : null, { status: answer.status, headers: { ...(answer.body ? { 'content-type': 'application/json; charset=utf-8' } : {}), ...http.headers } });
 }

@@ -11,8 +11,8 @@ import type { Pack, Who } from './types.ts';
 /** Notes for whatever the question. They go into SKILL.md. */
 export const GENERAL_NOTES = 'general.md';
 
-/** Filled in when someone downloads the helper, not when the pack is built. */
-const LATER = ['site', 'version'];
+/** Filled in when someone downloads the helper, not when the pack is built. The part between the last two is for a site that takes people's own AI agents, which is a setting and not in the pack. */
+const LATER = ['site', 'version', '#agents', '/agents'];
 
 export type SkillPack = Pick<Pack, 'community' | 'maintenance' | 'paint' | 'forms' | 'library' | 'board'>;
 
