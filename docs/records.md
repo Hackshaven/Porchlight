@@ -14,13 +14,13 @@ Only staff can open these pages, a read-only viewer token sees them without the 
 
 `/desk/board/records` lists everything owners have to get for a fiscal year: the budget, the financial statements, the insurance, the governing documents, the minutes and the written policies. It opens on the year to work on, which changes to the next one 100 days before that year starts, or after this one's deadline if that's later. `/desk/board/records/2027` is one year, and `/desk/board/records/2027.csv` downloads it.
 
-Each thing is one of three: **Ready**, **Still needed**, or **Nothing to give**, which takes a note that says why. It can hold links to the documents and notes on who is working on it. Its page also shows the rule that asks for it, what was written down the year before, and what the rest of the board room knows:
+Each thing is one of three: **Ready**, **Still needed**, or **Nothing to give**, which takes a note that says why. It can hold [files and links](board.md#files) and notes on who is working on it. Files stay with the board: owners can't open them here, so they still have to be given their copy. Its page also shows the rule that asks for it, what was written down the year before, and what the rest of the board room knows:
 
 - the budget and the insurance link to their [money pages](money.md)
 - the minutes list last year's meetings from the board calendar, and whether each one's [minutes](minutes.md) are a draft, checked or approved
 - a document in the community's library links to its page
 
-Bylaws rarely change. For things like that, one press says that last year's answer still holds, or that the document on the Documents page is current. A budget has no such button, because it's new every year.
+Bylaws rarely change. For things like that, one press says that last year's answer still holds and brings its files along, or that the document on the Documents page is current. A budget has no such button, because it's new every year.
 
 **Giving them to owners** records the day, how, and where. For a web page, owners also have to be told its address, so the page asks for the day that went out until someone writes it down. **Words for a notice to owners** lists what is ready, to copy into an email or a letter.
 
@@ -33,6 +33,8 @@ The desk's front page has a card for the board from 60 days before the deadline 
 Requests sent [on the site](requests.md) show here by themselves, with the deadline they have on the desk. Answer the owner there, then press **Write down the answer**. The day it came and its deadline stay the desk's. **Write one down** is for a request that came by email, by letter or in person. Its deadline is worked out from the day it came.
 
 When something was held back, the form offers the law pack's reasons: what the association has to hold back, and what it may. Name the records in the notes without saying what is in them.
+
+The request itself and what was sent can be kept with it, as [files or links](board.md#files). Files with a request that was sent to only the board open only for someone whose role sees those.
 
 **The year in numbers** says how many requests came, how many had an answer in time, and why anything was held back, in a few sentences to read out at the annual meeting. It names nobody. A request that was closed on the desk with no answer written down here is counted apart, so the numbers don't claim more than they know. One [marked as spam](requests.md#marking-spam) isn't counted.
 

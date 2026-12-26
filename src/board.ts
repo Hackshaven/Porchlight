@@ -17,6 +17,7 @@ import { draftPackets, packetStates, type PacketState } from './packets.ts';
 import { REPORT_WORDS, reportsWaiting } from './reports.ts';
 import type { ReportKind } from './report-text.ts';
 import { timeZoneOf } from './requests.ts';
+import type { Along } from './board-files.ts';
 
 export type ItemKind = 'project' | 'date';
 
@@ -405,12 +406,15 @@ async function nextSort(db: Database, kind: ItemKind): Promise<number> {
 }
 
 /** Adds an item from a form. Returns its id, or the problems to show. */
-export async function addItem(db: Database, kind: ItemKind, values: Record<string, string>, actor: string, now = new Date()): Promise<{ id?: string; problems: string[] }> {
+export async function addItem(db: Database, kind: ItemKind, values: Record<string, string>, actor: string, now = new Date(), files?: Along): Promise<{ id?: string; problems: string[] }> {
   const problems = checkValues(kind, values, true);
   if (kind === 'project' && values.id && (await getItem(db, kind, values.id))) problems.push(`Another project already has the ID ${values.id}.`);
   if (problems.length) return { problems };
   const id = kind === 'project' && values.id ? values.id : (await newIds(db, kind, 1, await takenIds(db, kind)))[0];
-  await db.batch(saveStatements(db, kind, id, null, values, actor, stamp(now), await nextSort(db, kind), null));
+  await db.batch([
+    ...saveStatements(db, kind, id, null, values, actor, stamp(now), await nextSort(db, kind), null),
+    ...(files ? [files.keep({ sql: 'SELECT ?', values: [id] }), files.told] : []),
+  ]);
   return { id, problems: [] };
 }
 
@@ -422,7 +426,7 @@ export const STALE_EDIT = 'Someone saved a change to this while you had it open,
  * Saves changes to an item from a form. `seen` is the item's last-changed time when the form was
  * opened; if it has changed since, nothing is saved. Returns the problems to show, if any.
  */
-export async function updateItem(db: Database, kind: ItemKind, id: string, values: Record<string, string>, actor: string, now = new Date(), seen?: string): Promise<string[]> {
+export async function updateItem(db: Database, kind: ItemKind, id: string, values: Record<string, string>, actor: string, now = new Date(), seen?: string, files?: Along): Promise<string[]> {
   const item = await getItem(db, kind, id);
   if (!item) return ['That item no longer exists.'];
   if (seen !== undefined && seen !== item.updated_at) return [STALE_EDIT];
@@ -430,8 +434,11 @@ export async function updateItem(db: Database, kind: ItemKind, id: string, value
   if (problems.length) return problems;
   const at = stamp(now);
   const statements = saveStatements(db, kind, id, item, values, actor, at, null, null);
-  if (!statements.length) return [];
-  await db.batch(statements);
+  if (!statements.length && !files) return [];
+  // Files go first, while the old time still matches.
+  const same = { sql: 'SELECT id FROM board_items WHERE kind = ? AND id = ? AND updated_at = ?', values: [kind, id, item.updated_at] };
+  const done = await db.batch([...(files ? [files.keep(same), files.told] : []), ...statements, ...(statements.length ? [] : [db.prepare(same.sql).bind(...same.values)])]);
+  if (!statements.length) return done[done.length - 1].results.length ? [] : [STALE_EDIT];
   const after = await getItem(db, kind, id);
   return after && after.updated_at === at && after.updated_by === actor ? [] : [STALE_EDIT];
 }
@@ -462,6 +469,9 @@ export interface ChangeRow {
   new: string | null;
   via: string | null;
 }
+
+/** The field a change has when a file was added, renamed or taken away (board-files.ts). The dash keeps it apart from a community's own columns. */
+export const FILE_CHANGE = 'a-file';
 
 /** An item's changes, newest first: the latest `limit`, or all of them when `limit` is 0. */
 export async function changesFor(db: Database, kind: ChangeKind, id: string, limit = HISTORY_SHOWN + 1): Promise<ChangeRow[]> {
@@ -1208,6 +1218,7 @@ export async function recentChanges(db: Database, pack: Pack, since: string, use
   for (const c of changes.results) {
     const name = c.name || 'A calendar date';
     const labelOf = (f: string) => {
+      if (f === FILE_CHANGE) return 'files';
       if (c.kind === 'project' || c.kind === 'date') return columnLabel(pack, c.kind, f);
       return c.kind === 'contract' ? contractLabel(f) : c.kind === 'disclosure' ? disclosureLabel(f) : c.kind === 'records' ? recordsLabel(f) : moneyLabel(c.kind, f);
     };

@@ -9,6 +9,7 @@ import { problemsBox, type BoardContext } from './pages-board.ts';
 import { timeZoneOf } from './requests.ts';
 import { contractHref, PRICES } from './pages-contracts.ts';
 import { costWords, PAPER, startOf, startWords, type ContractView } from './contracts.ts';
+import { filesFact } from './pages-files.ts';
 import type { ChangeRow } from './board.ts';
 import { isFor } from './budget.ts';
 import type { FinancialData } from './financials.ts';
@@ -77,12 +78,13 @@ export function coverPage(pack: Pack, ctx: BoardContext, c: Cover, began: string
     fact('Covered?', e(COVER_STATE[c.state])),
     c.state === 'yes' ? fact('Pays up to', limitWords(c)) + fact('The association pays first', deductibleWords(c)) : '',
     c.checked_on ? fact(moneyLabel('cover', 'checked_on'), e(dayLabel(c.checked_on))) : '',
+    filesFact(pack, options.files, here, ctx.canAct),
     papers(c),
   ].join('');
   const recheck = !c.archived && isOld(pack, c, began)
     ? `<div class="callout"><p style="margin-top:0">This is from before the policy that began ${e(dayLabel(began!))}. Look it up in the policy, then change it here${ctx.canAct ? ' or say that it still holds' : ''}.</p>${ctx.canAct ? `<form method="post" action="${here}"><input type="hidden" name="form-action" value="checked"><input type="hidden" name="form-seen" value="${c.revision}"><button class="btn" type="submit">It still holds</button></form>` : ''}</div>`
     : '';
-  const edit = ctx.canAct ? `<details${problems.length ? ' open' : ''}><summary>Change this</summary>${problemsBox(problems)}${moneyForm('cover', values || moneyValues('cover', c), here, 'Save changes', c.revision)}</details>` : '';
+  const edit = ctx.canAct ? `<details${problems.length ? ' open' : ''}><summary>Change this</summary>${problemsBox(problems)}${moneyForm(ctx, 'cover', values || moneyValues('cover', c), here, 'Save changes', c.revision)}</details>` : '';
   const inner = `<p class="label"><a href="${INSURANCE}">Insurance</a></p><h1>${e(c.name)}</h1>
 ${c.archived ? '<p class="callout">This is archived.</p>' : ''}${saved ? '<p role="status" class="callout">Saved.</p>' : ''}
 ${recheck}<section class="card"><dl class="facts">${facts}</dl></section>${edit}

@@ -8,6 +8,7 @@ import { daysBetween, dueDate, isDay } from './clocks.ts';
 import { toCsv } from './csv.ts';
 import { dayLabel, money } from './findings.ts';
 import { stamp } from './signin.ts';
+import { documentsText, type Along, type BoardFile } from './board-files.ts';
 
 /** What happens on the end date. */
 export type AtEnd = 'renews' | 'ends' | 'open';
@@ -177,31 +178,36 @@ export async function getContract(db: Database, id: number): Promise<VendorContr
 
 const COLUMNS = ['service', 'vendor', 'starts_on', 'ends_on', 'at_end', 'notice_days', 'notice', 'cost_cents', 'cost_per', 'price_year', 'cost_note', 'budget_line', 'paper', 'links', 'note'] as const;
 
-export async function addContract(db: Database, row: Columns, actor: string, now = new Date()): Promise<number> {
+export async function addContract(db: Database, row: Columns, actor: string, now = new Date(), files?: Along): Promise<number> {
   const at = stamp(now);
   const [made] = await db.batch<{ id: number }>([
     db.prepare(`INSERT INTO board_contracts (${COLUMNS.join(', ')}, created_at, created_by, updated_at, updated_by) VALUES (${COLUMNS.map(() => '?').join(', ')}, ?, ?, ?, ?) RETURNING id`)
       .bind(...COLUMNS.map((c) => row[c] ?? null), at, actor, at, actor),
     // IDs only go up, so the newest row is the one just added.
     db.prepare("INSERT INTO board_changes (kind, item_id, at, actor, what) SELECT 'contract', MAX(id), ?, ?, 'added' FROM board_contracts").bind(at, actor),
+    ...(files ? [files.keep({ sql: 'SELECT CAST(MAX(id) AS TEXT) FROM board_contracts', values: [] }), files.told] : []),
   ]);
   return made.results[0].id;
 }
 
 /** Saves a contract over `was`, and records each changed field. False when someone else saved it since, and then nothing is. */
-export async function updateContract(db: Database, was: VendorContract, row: Columns, actor: string, now = new Date()): Promise<boolean> {
+export async function updateContract(db: Database, was: VendorContract, row: Columns, actor: string, now = new Date(), files?: Along): Promise<boolean> {
   const [old, next] = [valuesOf(was), valuesOf({ ...was, ...row })];
   const changed = CONTRACT_FIELDS.map(([key]) => key).filter((key) => old[key] !== next[key]);
-  if (!changed.length) return true;
+  if (!changed.length && !files) return true;
   const at = stamp(now);
+  const found = [was.id, was.revision];
   const done = await db.batch<{ id: number }>([
-    // The history goes first, while the old revision still matches.
+    // The files and the history go first, while the old revision still matches.
+    ...(files ? [files.keep({ sql: 'SELECT CAST(id AS TEXT) FROM board_contracts WHERE id = ? AND revision = ?', values: found }), files.told] : []),
     ...changed.map((key) =>
       db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what, field, old, new)
           SELECT 'contract', id, ?, ?, 'changed', ?, ?, ? FROM board_contracts WHERE id = ? AND revision = ?`)
-        .bind(at, actor, key, shownValue(key, old[key]) || null, shownValue(key, next[key]) || null, was.id, was.revision)),
-    db.prepare(`UPDATE board_contracts SET ${COLUMNS.map((c) => `${c} = ?`).join(', ')}, revision = revision + 1, updated_at = ?, updated_by = ? WHERE id = ? AND revision = ? RETURNING id`)
-      .bind(...COLUMNS.map((c) => row[c]), at, actor, was.id, was.revision),
+        .bind(at, actor, key, shownValue(key, old[key]) || null, shownValue(key, next[key]) || null, ...found)),
+    changed.length
+      ? db.prepare(`UPDATE board_contracts SET ${COLUMNS.map((c) => `${c} = ?`).join(', ')}, revision = revision + 1, updated_at = ?, updated_by = ? WHERE id = ? AND revision = ? RETURNING id`)
+        .bind(...COLUMNS.map((c) => row[c]), at, actor, ...found)
+      : db.prepare('SELECT id FROM board_contracts WHERE id = ? AND revision = ?').bind(...found),
   ]);
   return done[done.length - 1].results.length > 0;
 }
@@ -443,11 +449,11 @@ export function priceHistory(views: ContractView[]): PriceHistory[] {
 const percentUp = (from: number, to: number) => ((to - from) / from) * 100;
 
 /** The contracts as a spreadsheet, with the notice deadline worked out. */
-export function contractsCsv(views: ContractView[]): string {
+export function contractsCsv(views: ContractView[], files: Map<string, BoardFile[]>): string {
   const rows = views.map((v) => {
     const values = valuesOf(v.contract);
     // Dates stay as 2027-03-04, which spreadsheets read as dates.
-    return [...CONTRACT_FIELDS.map(([key]) => (key.endsWith('_on') ? values[key] : shownValue(key, values[key]))), v.noticeBy || ''];
+    return [...CONTRACT_FIELDS.map(([key]) => (key.endsWith('_on') ? values[key] : key === 'links' ? documentsText(values.links, files.get(String(v.contract.id))) : shownValue(key, values[key]))), v.noticeBy || ''];
   });
   return toCsv([[...CONTRACT_FIELDS.map(([, label]) => label), 'Give notice by'], ...rows]);
 }

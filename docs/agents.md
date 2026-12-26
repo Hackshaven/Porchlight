@@ -9,6 +9,7 @@ The agent connects to an address of its own, such as `https://agents.example.org
 | It can read | It can't |
 |---|---|
 | Projects: every column, the decisions that name them, and when each part changed | Anyone's inbox, and email or notes filed with a project or a meeting |
+| | [Files](board.md#files) kept with a project or anything else, and their names. An agent is told only that a project's files changed |
 | The calendar, and what comes to each meeting | Recordings and transcripts |
 | Decisions, with the result and the vote | Drafts of minutes and packet summaries. It's told how many draft minutes there are |
 | Minutes a person has checked, marked as not approved, and minutes the board approved | Requests, their files, and everything about residents and homes |

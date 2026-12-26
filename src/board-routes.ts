@@ -12,6 +12,8 @@ import {
   planImport, readCsv, readDecision, removeDecision, setArchived, setFeedbackDone, STALE_EDIT, statusGroup, updateItem,
   calendarEntries, calendarEvents, isMeeting, valueOf, type BoardItem, type ItemKind,
 } from './board.ts';
+import { boardFiles, chooseAgain, saveWithFiles } from './board-files.ts';
+import { fileRoutes, takesFiles } from './board-file-routes.ts';
 import { calendarFile } from './ics.ts';
 import { sharedFrom } from './news.ts';
 import { boardDateNote } from './pages-news.ts';
@@ -40,6 +42,7 @@ import { agentsPage } from './pages-agents.ts';
 import { createFeed, feedPath, listFeeds, turnOffFeed } from './feeds.ts';
 import {
   AGENTS, calendarPage, datePage, DECISION_BOXES, decisionsPage, feedbackPage, feedsPage, forPart, has, importPage, meetingPage, meetingsPage, newItemPage, newMeetingPage, projectPage, projectsPage,
+  filesTooBigPage,
   type BoardContext, type MeetingParts, type ProjectFilter,
 } from './pages-board.ts';
 
@@ -53,6 +56,9 @@ export interface BoardHttp {
   readUpload(request: Request): Promise<{ form: FormData | null; tooBig: boolean }>;
   /** Where files are kept. Without it the forms take none. */
   files?: FileStore;
+  /** The note beside a box for files that is switched off, as in the demo. '' where there is no box. */
+  filesOff?: string;
+  log(data: Record<string, unknown>): void;
   /** The name in calendar events' ids, when it isn't the address's own (address.ts). */
   eventHost?: string;
   /** The address forwarded email comes in at. Each person's own address is made from it. Without it they can only add things by hand. */
@@ -142,12 +148,14 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     thanks: url.searchParams.has('thanks'),
     today: today(timeZoneOf(pack), now),
     feeds,
+    uploads: Boolean(http.files),
+    filesOff: http.filesOff,
   };
   const recording = await recordingRoutes(request, url, path, db, pack, ctx, http, now);
   if (recording) return recording;
   const longText = path === '/desk/board/reports/add' || path === '/desk/board/packets/new' || path.startsWith(INBOX) || path.startsWith(MINUTES);
-  const upload = isPost && takesAnswers(path) && http.files ? await http.readUpload(request) : null;
-  if (upload?.tooBig) return questionsTooBig(path, db, pack, ctx, http);
+  const upload = isPost && http.files && (takesAnswers(path) || takesFiles(path)) ? await http.readUpload(request) : null;
+  if (upload?.tooBig) return takesAnswers(path) ? questionsTooBig(path, db, pack, ctx, http) : http.page(filesTooBigPage(pack, ctx, path), 413);
   const form = upload ? upload.form : isPost ? await http.readForm(request, longText ? TEXT_LIMIT : path === '/desk/board/import' ? IMPORT_LIMIT : undefined) : null;
   if (isPost && !form) return http.refused(400, longText ? "That's more text than this can take at once. Go back and add fewer pages." : 'That form could not be read.');
   const field = (k: string) => (form ? form.get(k) : null);
@@ -158,6 +166,8 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
 
   const report = await reportRoutes(form, url, path, db, pack, ctx, http, ai, now);
   if (report) return report;
+  const file = await fileRoutes(form, path, db, pack, ctx, http, now);
+  if (file) return file;
   const own = (await intakeRoutes(form, url, path, db, pack, ctx, http, now)) || (await minutesRoutes(form, url, path, db, pack, ctx, http, ai, now)) || (await weatherRoutes(form, url, path, db, pack, ctx, http, now)) || (await contractRoutes(form, url, path, db, pack, ctx, http, now)) || (await moneyRoutes(form, url, path, db, pack, ctx, http, now)) || (await recordsRoutes(form, url, path, db, pack, ctx, http, now));
   if (own) return own;
 
@@ -240,10 +250,10 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
       return http.page(newItemPage(pack, ctx, kind, l, [], from ? { title: capital(from.line.text).replace(/\.$/, '').slice(0, 200), owner: from.line.who || '', next: capital(from.line.text) } : {}));
     }
     const { values, problems } = formValues(pack, kind, field, l);
-    if (problems.length) return http.page(newItemPage(pack, ctx, kind, l, [...problems, ...checkValues(kind, values, true)], values), 422);
-    const result = await addItem(db, kind, values, staff, now);
+    if (problems.length) return http.page(newItemPage(pack, ctx, kind, l, [...problems, ...checkValues(kind, values, true), ...chooseAgain(http, form!)], values), 422);
+    const result = await saveWithFiles(db, http, form!, kind, null, staff, now, (files) => addItem(db, kind, values, staff, now, files));
     if (result.id) return http.redirect(`/desk/board/${kind === 'project' ? 'projects' : 'calendar'}/${encodeURIComponent(result.id)}?saved=1`);
-    return http.page(newItemPage(pack, ctx, kind, l, result.problems, values), 422);
+    return http.page(newItemPage(pack, ctx, kind, l, result.problems, values), result.status);
   }
 
   // Calendar files. Matched before the item pages below, whose pattern would take "D-5.ics" as an ID.
@@ -298,6 +308,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     if (!item) return http.notFound();
     const here = `/desk/board/${one[1]}/${encodeURIComponent(id)}`;
     let problems: string[] = [];
+    let status = 200;
     let values: Record<string, string> = {};
     if (isPost) {
       // The item forms name their hidden fields with a dash, so no column key can clash.
@@ -312,8 +323,17 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
       // A form opened before someone else's save is said first: the page that comes back carries the
       // latest version's time, so the next save would go over their changes without a word.
       const stale = seen !== null && String(seen) !== item.updated_at;
-      problems = stale ? [STALE_EDIT, ...read.problems] : read.problems.length ? read.problems : await updateItem(db, kind, id, values, staff, now, seen === null ? undefined : String(seen));
-      if (!problems.length) return http.redirect(`${here}?saved=1`);
+      if (stale || read.problems.length) {
+        problems = [...(stale ? [STALE_EDIT] : []), ...read.problems, ...chooseAgain(http, form!)];
+        status = stale ? 409 : 422;
+      } else {
+        const saved = await saveWithFiles(db, http, form!, kind, id, staff, now, async (files) => {
+          const wrong = await updateItem(db, kind, id, values, staff, now, seen === null ? undefined : String(seen), files);
+          return wrong.length ? { problems: wrong } : { id };
+        });
+        if (saved.id) return http.redirect(`${here}?saved=1`);
+        ({ problems, status } = saved);
+      }
     }
     const fresh = await getItem(db, kind, id);
     if (!fresh) return http.notFound();
@@ -321,7 +341,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
     const saved = url.searchParams.has('saved');
     const whole = url.searchParams.get('history') === 'all';
     const changes = await changesFor(db, kind, id, whole ? 0 : undefined);
-    const status = problems.length ? (problems.includes(STALE_EDIT) ? 409 : 422) : 200;
+    const files = await boardFiles(db, kind, [id]);
     if (kind === 'project') {
       // From a report's page: the next step with what the report said added, for a person to edit and save.
       const ref = isPost || !pack.board?.reports || !user.canAct || !opens(user, 'reports') ? null : url.searchParams.get('suggest');
@@ -350,11 +370,11 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
       const source = suggested ? `what the ${suggested.from} management report said` : task ? 'the task from the minutes' : '';
       const note = source ? `"${columnLabel(pack, 'project', 'next')}" now ends with ${source}. Change it as you like. Nothing is saved until you press "Save changes".`
         : [filled && Object.keys(filled).length ? filledNote(Object.keys(filled).map((k) => columnLabel(pack, 'project', k)), 'Save changes') : '', full].filter(Boolean).join(' ');
-      return http.page(projectPage(pack, ctx, fresh, changes, await listDecisions(db, { project: id }), l, problems, values, saved, whole, note, filedSection(pack, ctx, await filedFor(db, 'project', id))), status);
+      return http.page(projectPage(pack, ctx, fresh, changes, await listDecisions(db, { project: id }), l, problems, values, saved, whole, note, filedSection(pack, ctx, await filedFor(db, 'project', id)), files), status);
     }
     const offer = isMeeting(pack, fresh) && !fresh.archived && Boolean(fresh.on_date && fresh.on_date >= ctx.today);
     const residents = pack.community.calendar ? boardDateNote(await sharedFrom(db, fresh.id), fresh, offer, user.canAct) : '';
-    return http.page(datePage(pack, ctx, fresh, changes, l, problems, values, saved, whole, residents), status);
+    return http.page(datePage(pack, ctx, fresh, changes, l, problems, values, saved, whole, residents, files), status);
   }
 
   if (path === '/desk/board/calendar') {

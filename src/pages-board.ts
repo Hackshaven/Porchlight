@@ -9,9 +9,12 @@ import { layout } from './render.ts';
 import { dayOf, daysBetween, showDate } from './clocks.ts';
 import type { PacketState } from './packets.ts';
 import { stampText } from './pages-requests.ts';
+import { FILE_LIMITS } from './files.ts';
+import type { BoardFile } from './board-files.ts';
+import { documentsBox, FILE_STYLE, filesFact, formType } from './pages-files.ts';
 import { timeZoneOf } from './requests.ts';
 import {
-  columnLabel, columnsFor, editableColumns, HISTORY_SHOWN, isMeeting, meetingHref, OTHER, packetWords, pickerTime, readTime, RESULTS, statusGroup, valueOf,
+  columnLabel, columnsFor, editableColumns, FILE_CHANGE, HISTORY_SHOWN, isMeeting, meetingHref, OTHER, packetWords, pickerTime, readTime, RESULTS, statusGroup, valueOf,
   type BoardItem, type CalendarEntry, type ChangeRow, type DecisionRow, type FeedbackRow, type ImportPlan, type ItemKind, type Meeting, type ParsedCsv,
 } from './board.ts';
 
@@ -28,6 +31,10 @@ export interface BoardContext {
   today: string;
   /** Live calendar links are turned on (CALENDAR_FEEDS). */
   feeds?: boolean;
+  /** Forms take files (pages-files.ts). */
+  uploads?: boolean;
+  /** The note beside a box for files that is switched off, as in the demo. */
+  filesOff?: string;
 }
 
 /** The board room's look, which the staff desk's front page shares. */
@@ -114,7 +121,7 @@ input[type=date],input[type=time]{min-height:48px;padding:10px 12px;border:1px s
 .fb li{background:var(--raised);border:1px solid var(--line);border-radius:6px;padding:14px 16px}
 .fb li.done{opacity:.75}
 .fb p{margin:0 0 8px;white-space:pre-line}
-`;
+${FILE_STYLE}`;
 
 const coming = (pack: Pack) => pack.board?.coming || [];
 
@@ -235,7 +242,7 @@ export function linkList(text: string): string {
   return `<ul style="margin:0;padding-left:20px">${items.join('')}</ul>`;
 }
 
-function factList(pack: Pack, kind: ItemKind, item: BoardItem): string {
+function factList(pack: Pack, kind: ItemKind, item: BoardItem, files = ''): string {
   const rows = columnsFor(pack, kind)
     .filter((c) => !c.skip && !['id', 'title'].includes(c.key))
     .map((c) => {
@@ -245,8 +252,10 @@ function factList(pack: Pack, kind: ItemKind, item: BoardItem): string {
       return `<dt>${e(c.label)}</dt><dd>${shown}</dd>`;
     })
     .join('');
-  return `<dl class="facts">${rows}</dl>`;
+  return `<dl class="facts">${rows}${files}</dl>`;
 }
+
+const LINKS_HINT = 'One per line. Write a name before each address, such as "Bid scorecard: https://…".';
 
 /** One column's box. `end` is set on the calendar, whose time has two pickers: null, or the end as it was sent when the two didn't make sense. */
 function field(c: BoardColumn, value: string, id: string, lists: Record<string, string[]>, end?: string | null): string {
@@ -255,7 +264,7 @@ function field(c: BoardColumn, value: string, id: string, lists: Record<string, 
   const datalist = list?.length ? `<datalist id="${id}-list">${list.map((o) => `<option value="${e(o)}"></option>`).join('')}</datalist>` : '';
   const hint =
     c.key === 'due' ? '<span class="hint">Write a date such as "Mar 4, 2027" to put it on the calendar and the meeting\'s list.</span>'
-    : c.key === 'links' ? '<span class="hint">One per line. Write a name before each address, such as "Bid scorecard: https://…".</span>'
+    : c.key === 'links' ? `<span class="hint">${e(LINKS_HINT)}</span>`
     : c.key === 'id' ? '<span class="hint">Leave empty to get one made up.</span>'
     : '';
   if (c.key === 'time' && end !== undefined) {
@@ -277,17 +286,21 @@ function field(c: BoardColumn, value: string, id: string, lists: Record<string, 
   return `<div><label for="${id}">${e(c.label)}${hint}</label>${control}${datalist}</div>`;
 }
 
-function itemForm(pack: Pack, kind: ItemKind, item: BoardItem | null, values: Record<string, string>, action: string, lists: Record<string, string[]>, button: string): string {
+function itemForm(pack: Pack, ctx: BoardContext, kind: ItemKind, item: BoardItem | null, values: Record<string, string>, action: string, lists: Record<string, string[]>, button: string): string {
   const cols = editableColumns(pack, kind).filter((c) => !(item && c.key === 'id'));
   const valueIn = (c: BoardColumn) => (c.key in values ? values[c.key] : item ? valueOf(item, c.key) : '');
-  const boxes = (list: BoardColumn[]) => list.map((c) => field(c, valueIn(c), `f-${c.key}`, lists, kind === 'date' ? values['time-end'] ?? null : undefined)).join('');
+  const box = (c: BoardColumn) => (c.key === 'links' && c.long
+    ? documentsBox(ctx, { id: 'f-links', label: c.label, value: valueIn(c), hint: LINKS_HINT, limit: 4000 })
+    : field(c, valueIn(c), `f-${c.key}`, lists, kind === 'date' ? values['time-end'] ?? null : undefined));
+  const boxes = (list: BoardColumn[]) => list.map(box).join('');
   const more = cols.filter((c) => c.more);
   const fields = boxes(cols.filter((c) => !c.more))
     + (more.length ? `<details${more.some(valueIn) ? ' open' : ''}><summary><span>More details <span class="opt">(optional)</span></span></summary><div class="stack">${boxes(more)}</div></details>` : '');
   // The hidden names have a dash, so they can never be a column's key. form-seen lets a save notice
   // that someone else saved in the meantime.
   const seen = item ? `<input type="hidden" name="form-seen" value="${e(item.updated_at)}">` : '';
-  return `<form method="post" action="${e(action)}" class="stack"><input type="hidden" name="form-action" value="save">${seen}${fields}<div><button class="btn" type="submit">${e(button)}</button></div></form>`;
+  const type = cols.some((c) => c.key === 'links' && c.long) ? formType(ctx) : '';
+  return `<form method="post" action="${e(action)}" class="stack"${type}><input type="hidden" name="form-action" value="save">${seen}${fields}<div><button class="btn" type="submit">${e(button)}</button></div></form>`;
 }
 
 export function problemsBox(problems: string[]): string {
@@ -302,6 +315,10 @@ export function historyList(pack: Pack, changes: ChangeRow[], all: string | null
     const who = `${e(c.actor)}${c.via === 'import' ? ' (from the spreadsheet)' : ''}`;
     const when = e(stampText(pack, c.at));
     if (c.what !== 'changed') return `<li>${when}: ${c.what === 'added' ? 'Added' : c.what === 'archived' ? 'Archived' : 'Restored'} by ${who}.</li>`;
+    if (c.field === FILE_CHANGE) {
+      const [old, name] = [c.old ? `<strong>${e(c.old)}</strong>` : '', c.new ? `<strong>${e(c.new)}</strong>` : ''];
+      return `<li>${when}: The file ${old && name ? `${old} was renamed ${name}` : `${old || name} was ${name ? 'added' : 'removed'}`} <small>by ${who}</small></li>`;
+    }
     const label = e(labelOf(c.field || ''));
     const old = c.old ? `<del>${e(c.old)}</del> ` : '';
     return `<li>${when}: <strong>${label}</strong> ${old}${c.new ? `→ ${e(c.new)}` : 'cleared'} <small>by ${who}</small></li>`;
@@ -317,17 +334,17 @@ function decisionList(decisions: DecisionRow[], withProject = true): string {
   return `<div class="table-wrap"><table><thead><tr><th scope="col">Date</th><th scope="col">Decision</th><th scope="col">Result</th>${withProject ? '<th scope="col">Project</th>' : ''}<th scope="col">Source</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
-export function projectPage(pack: Pack, ctx: BoardContext, item: BoardItem, changes: ChangeRow[], decisions: DecisionRow[], lists: Record<string, string[]>, problems: string[] = [], values: Record<string, string> = {}, saved = false, wholeHistory = false, suggested = '', filed = ''): string {
+export function projectPage(pack: Pack, ctx: BoardContext, item: BoardItem, changes: ChangeRow[], decisions: DecisionRow[], lists: Record<string, string[]>, problems: string[] = [], values: Record<string, string> = {}, saved = false, wholeHistory = false, suggested = '', filed = '', files: BoardFile[] = []): string {
   const archive = ctx.canAct
     ? `<form method="post" action="${projectHref(item.id)}"><input type="hidden" name="form-action" value="${item.archived ? 'restore' : 'archive'}"><button class="btn outline" type="submit">${item.archived ? 'Bring back to the list' : 'Archive this project'}</button></form>`
     : '';
   const edit = ctx.canAct
-    ? `<details id="change"${problems.length || suggested ? ' open' : ''}><summary>Change this project</summary>${problemsBox(problems)}${suggested ? `<p class="callout">${e(suggested)}</p>` : ''}${itemForm(pack, 'project', item, values, projectHref(item.id), lists, 'Save changes')}</details>`
+    ? `<details id="change"${problems.length || suggested ? ' open' : ''}><summary>Change this project</summary>${problemsBox(problems)}${suggested ? `<p class="callout">${e(suggested)}</p>` : ''}${itemForm(pack, ctx, 'project', item, values, projectHref(item.id), lists, 'Save changes')}</details>`
     : '';
   const inner = `<p class="label"><a href="/desk/board/projects">Projects</a></p>
 <h1>${e(item.id)}: ${e(item.title)}</h1>
 ${item.archived ? '<p class="callout">This project is archived.</p>' : ''}${saved ? '<p role="status" class="callout">Saved.</p>' : ''}
-<section class="card">${factList(pack, 'project', item)}</section>
+<section class="card">${factList(pack, 'project', item, filesFact(pack, files, projectHref(item.id), ctx.canAct))}</section>
 ${edit}
 <div class="actions">${archive}</div>
 <section aria-labelledby="h-dec"><h2 id="h-dec">Decisions</h2>${decisionList(decisions, false)}${ctx.canAct ? `<p><a href="/desk/board/decisions?project=${encodeURIComponent(item.id)}#record">Record a decision about ${e(item.id)}</a></p>` : ''}</section>
@@ -340,7 +357,7 @@ export function newItemPage(pack: Pack, ctx: BoardContext, kind: ItemKind, lists
   const project = kind === 'project';
   const action = project ? '/desk/board/projects/new' : '/desk/board/calendar/new';
   const inner = `<p class="label"><a href="${project ? '/desk/board/projects' : '/desk/board/calendar'}">${project ? 'Projects' : 'Calendar'}</a></p>
-<h1>${project ? 'Add a project' : 'Add a date'}</h1>${problemsBox(problems)}${filled ? `<p class="callout">${e(filled)}</p>` : ''}${itemForm(pack, kind, null, values, action, lists, project ? 'Add the project' : 'Add the date')}`;
+<h1>${project ? 'Add a project' : 'Add a date'}</h1>${problemsBox(problems)}${filled ? `<p class="callout">${e(filled)}</p>` : ''}${itemForm(pack, ctx, kind, null, values, action, lists, project ? 'Add the project' : 'Add the date')}`;
   return shell(pack, ctx, project ? '/desk/board/projects' : '/desk/board/calendar', project ? 'Add a project' : 'Add a date', inner);
 }
 
@@ -561,12 +578,12 @@ ${exportCard(ctx)}
   return shell(pack, ctx, '/desk/board/calendar', 'Calendar', inner);
 }
 
-export function datePage(pack: Pack, ctx: BoardContext, item: BoardItem, changes: ChangeRow[], lists: Record<string, string[]>, problems: string[] = [], values: Record<string, string> = {}, saved = false, wholeHistory = false, residents = ''): string {
+export function datePage(pack: Pack, ctx: BoardContext, item: BoardItem, changes: ChangeRow[], lists: Record<string, string[]>, problems: string[] = [], values: Record<string, string> = {}, saved = false, wholeHistory = false, residents = '', files: BoardFile[] = []): string {
   const archive = ctx.canAct
     ? `<form method="post" action="${dateHref(item.id)}"><input type="hidden" name="form-action" value="${item.archived ? 'restore' : 'archive'}"><button class="btn outline" type="submit">${item.archived ? 'Bring back to the calendar' : 'Take off the calendar'}</button></form>`
     : '';
   const edit = ctx.canAct
-    ? `<details${problems.length ? ' open' : ''}><summary>Change this date</summary>${problemsBox(problems)}${itemForm(pack, 'date', item, values, dateHref(item.id), lists, 'Save changes')}</details>`
+    ? `<details${problems.length ? ' open' : ''}><summary>Change this date</summary>${problemsBox(problems)}${itemForm(pack, ctx, 'date', item, values, dateHref(item.id), lists, 'Save changes')}</details>`
     : '';
   const meeting = isMeeting(pack, item) && item.on_date ? `<a class="btn" href="${meetingHref(item)}">Get ready for this meeting</a>` : '';
   const file = item.on_date && !item.archived ? `<a class="btn outline" href="${dateHref(item.id)}.ics">Add to your calendar<span class="sr">: ${e(item.title)}</span></a>` : '';
@@ -574,7 +591,7 @@ export function datePage(pack: Pack, ctx: BoardContext, item: BoardItem, changes
   const inner = `<p class="label"><a href="/desk/board/calendar">Calendar</a></p>
 <h1>${e(item.title)}</h1>
 ${item.archived ? '<p class="callout">This date is off the calendar.</p>' : ''}${saved ? '<p role="status" class="callout">Saved.</p>' : ''}
-${residents}${top}<section class="card">${factList(pack, 'date', item)}</section>
+${residents}${top}<section class="card">${factList(pack, 'date', item, filesFact(pack, files, dateHref(item.id), ctx.canAct))}</section>
 ${edit}<div class="actions">${archive}</div>
 <section aria-labelledby="h-hist"><h2 id="h-hist">History</h2>${historyList(pack, changes, wholeHistory ? null : `${dateHref(item.id)}?history=all#h-hist`, (f) => columnLabel(pack, 'date', f))}</section>`;
   return shell(pack, ctx, '/desk/board/calendar', item.title, inner);
@@ -655,6 +672,13 @@ export function decisionsPage(pack: Pack, ctx: BoardContext, decisions: Decision
 <p>A running log of what the board decided. The minutes stay the official record.</p>
 ${record}${rows}`;
   return shell(pack, ctx, '/desk/board/decisions', 'Decisions', inner);
+}
+
+/** After a form whose files were too big to read, so nothing of it was. `here` is the form's page. */
+export function filesTooBigPage(pack: Pack, ctx: BoardContext, here: string): string {
+  const inner = `<h1>Those files are too big</h1><p role="alert">They add up to more than ${FILE_LIMITS.totalBytes / 1_000_000} MB, so nothing was saved. Go back in your browser, where what you typed should still be, and choose fewer or smaller ones.</p>
+<p>If the form comes up empty, <a href="${e(here)}">open the page again</a>.</p>`;
+  return shell(pack, ctx, here, 'Those files are too big', inner);
 }
 
 export function feedbackPage(pack: Pack, ctx: BoardContext, notes: FeedbackRow[], about: string, notice = ''): string {

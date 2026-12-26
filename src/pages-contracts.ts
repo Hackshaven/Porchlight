@@ -5,6 +5,8 @@ import type { Pack } from './types.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { addMonths, dayLabel, dollars, monthLabel } from './findings.ts';
 import { historyList, linkList, problemsBox, shell, type BoardContext } from './pages-board.ts';
+import type { BoardFile } from './board-files.ts';
+import { documentsBox, filesFact, formType } from './pages-files.ts';
 import type { ChangeRow } from './board.ts';
 import {
   AT_END, CONTRACT_FIELDS, contractGaps, contractGroups, contractLabel, contractName, COST_PER, costWords, limitOf, PAPER, startOf, startWords, valuesOf, yearlyCents,
@@ -308,7 +310,7 @@ export interface ContractNames {
   vendors: string[];
 }
 
-function contractForm(values: ContractValues, names: ContractNames, action: string, button: string, revision?: number): string {
+function contractForm(ctx: BoardContext, values: ContractValues, names: ContractNames, action: string, button: string, revision?: number): string {
   const id = (key: ContractKey) => `c-${key.replace(/_/g, '-')}`;
   const label = (key: ContractKey, hint = '') => `<label for="${id(key)}">${e(contractLabel(key))}${hint ? `<span class="hint">${e(hint)}</span>` : ''}</label>`;
   const input = (key: ContractKey, hint = '', extra = '', list?: string[]) =>
@@ -317,7 +319,7 @@ function contractForm(values: ContractValues, names: ContractNames, action: stri
   const menu = (key: ContractKey, choices: Record<string, string>, none: string | null, hint = '') =>
     `<div>${label(key, hint)}<select id="${id(key)}" name="${key}">${none === null ? '' : `<option value="">${e(none)}</option>`}${Object.entries(choices).map(([v, words]) => `<option value="${v}"${v === values[key] ? ' selected' : ''}>${e(words)}</option>`).join('')}</select></div>`;
   const long = (key: ContractKey, hint = '') => `<div>${label(key, hint)}<textarea id="${id(key)}" name="${key}" maxlength="${limitOf(key)}" style="min-height:110px">${e(values[key])}</textarea></div>`;
-  return `<form method="post" action="${e(action)}" class="stack"><input type="hidden" name="form-action" value="save">${revision === undefined ? '' : `<input type="hidden" name="form-seen" value="${revision}">`}
+  return `<form method="post" action="${e(action)}" class="stack"${formType(ctx)}><input type="hidden" name="form-action" value="save">${revision === undefined ? '' : `<input type="hidden" name="form-seen" value="${revision}">`}
 <p class="meta">Leave a box empty when no document says. It shows as unknown, not as a guess.</p>
 ${input('service', 'Such as Landscaping. Name next year\'s contract the same, so the two follow each other.', ' required', names.services)}
 ${input('vendor', '', ' required', names.vendors)}
@@ -330,7 +332,7 @@ ${input('price_year', 'Only when the dates above aren\'t known, such as 2027. It
 ${input('cost_note', 'Such as hourly rates, or how it is split.')}
 ${input('budget_line', 'The number or name of each line that pays for it in the manager\'s financial report, with commas between them.')}</fieldset>
 <fieldset><legend>The paperwork</legend>${menu('paper', PAPER, null)}
-${long('links', 'One per line. Write a name before each address, such as "Signed contract: https://…".')}
+${documentsBox(ctx, { id: id('links'), label: contractLabel('links'), value: values.links, hint: 'One per line. Write a name before each address, such as "Signed contract: https://…".', limit: limitOf('links') })}
 ${long('note', 'Where the dates and the price come from, and what is still open.')}</fieldset>
 <div><button class="btn" type="submit">${e(button)}</button></div></form>`;
 }
@@ -339,11 +341,11 @@ export const emptyValues = (): ContractValues => ({ ...(Object.fromEntries(CONTR
 
 export function newContractPage(pack: Pack, ctx: BoardContext, values: ContractValues, names: ContractNames, problems: string[] = [], after = ''): string {
   const inner = `<p class="label"><a href="${CONTRACTS}">Contracts</a></p><h1>Add a contract</h1>${problemsBox(problems)}
-${after ? `<p class="callout">${e(after)}</p>` : ''}${contractForm(values, names, `${CONTRACTS}/new`, 'Add the contract')}`;
+${after ? `<p class="callout">${e(after)}</p>` : ''}${contractForm(ctx, values, names, `${CONTRACTS}/new`, 'Add the contract')}`;
   return shell(pack, ctx, CONTRACTS, 'Add a contract', inner, STYLE);
 }
 
-export function contractPage(pack: Pack, ctx: BoardContext, v: ContractView, changes: ChangeRow[], names: ContractNames, prices: PriceHistory | undefined, options: { problems?: string[]; values?: ContractValues; saved?: boolean; wholeHistory?: boolean } = {}): string {
+export function contractPage(pack: Pack, ctx: BoardContext, v: ContractView, changes: ChangeRow[], names: ContractNames, prices: PriceHistory | undefined, options: { problems?: string[]; values?: ContractValues; saved?: boolean; wholeHistory?: boolean; files?: BoardFile[] } = {}): string {
   const { problems = [], values, saved, wholeHistory } = options;
   const c = v.contract;
   const here = contractHref(c.id);
@@ -356,12 +358,13 @@ export function contractPage(pack: Pack, ctx: BoardContext, v: ContractView, cha
     fact('Price', costCell(c)),
     fact('Budget lines', e(c.budget_line || '')),
     fact('The copy we have', e(PAPER[c.paper])),
+    filesFact(pack, options.files, here, ctx.canAct),
     fact('Documents', c.links ? linkList(c.links) : ''),
     fact('What comes after', v.next ? `<a href="${contractHref(v.next.id)}">${e(v.next.vendor)}${startWords(v.next) ? `, ${e(startWords(v.next))}` : ''}</a>` : ''),
     fact('Notes', e(c.note || '')),
   ].join('');
   const edit = ctx.canAct
-    ? `<details${problems.length ? ' open' : ''}><summary>Change this contract</summary>${problemsBox(problems)}${contractForm(values || valuesOf(c), names, here, 'Save changes', c.revision)}</details>`
+    ? `<details${problems.length ? ' open' : ''}><summary>Change this contract</summary>${problemsBox(problems)}${contractForm(ctx, values || valuesOf(c), names, here, 'Save changes', c.revision)}</details>`
     : '';
   const next = ctx.canAct && !c.archived && !v.next ? `<a class="btn outline" href="${CONTRACTS}/new?after=${c.id}">Add the one that comes next</a>` : '';
   const archive = ctx.canAct

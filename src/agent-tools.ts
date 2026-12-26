@@ -9,7 +9,7 @@ import { clip, dayIn, link, shown, type AgentContext, type AgentTool, type Out }
 import { FORM_TOOLS } from './agent-forms.ts';
 import { MONEY_TOOLS, needsTheBoard } from './agent-money.ts';
 import { ANSWER_ID, plainBody, publishedAnswers, searchAnswers } from './answers.ts';
-import { calendarEntries, changesFor, columnLabel, columnsFor, getItem, isMeeting, listDecisions, listItems, meetingHref, meetingOn, statusGroup, valueOf, type BoardItem, type DecisionRow, type ItemKind } from './board.ts';
+import { calendarEntries, changesFor, columnLabel, columnsFor, FILE_CHANGE, getItem, isMeeting, listDecisions, listItems, meetingHref, meetingOn, statusGroup, valueOf, type BoardItem, type DecisionRow, type ItemKind } from './board.ts';
 import { dayOf, daysBetween, dueDate, today } from './clocks.ts';
 import { getDocument, pageText, searchLibrary } from './library.ts';
 import { ToolProblem } from './mcp.ts';
@@ -164,7 +164,7 @@ export const AGENT_TOOLS: AgentTool[] = [
         ...columnsOf(c, 'project', item),
         decisions: (await listDecisions(c.db, { project: item.id })).map(decisionLine),
         // What a part said before stays out: someone may have taken it out on purpose.
-        changes: changes.map((x) => ({ on: dayOf(timeZoneOf(c.pack), x.at), what: x.field ? `${columnLabel(c.pack, 'project', x.field)} changed` : x.what })),
+        changes: changes.map((x) => ({ on: dayOf(timeZoneOf(c.pack), x.at), what: x.field === FILE_CHANGE ? 'Files changed' : x.field ? `${columnLabel(c.pack, 'project', x.field)} changed` : x.what })),
         ...link(c, projectPath(item.id)),
       };
     },

@@ -76,6 +76,10 @@ A CD with its date written down gets a card on the desk's front page 45 days bef
 
 With `sales` in the pack's `property.json`, `/desk/board/money/sales` lists the homes the county recorded a deed for, and sets the fee on each sale beside the manager's report. [property.md](property.md#recorded-sales) has the details.
 
+## Files
+
+A fund, a piece of work, a coverage and an account can each hold [files and links](board.md#files), such as the reserve study, a bid, the policy or a CD's certificate. Whoever can open the money pages can open them, the manager included when that role has money. Keep a paper that isn't for everyone there somewhere else.
+
 ## Records
 
 What the board writes down lives in the records database (`migrations/0021_money.sql`), never in the pack or in git: `money_funds`, `money_work`, `money_cover` and `money_accounts`. Each has the same history, archive and stop when two people save at once as projects have, with its changes in `board_changes`. Amounts are in cents and percents in hundredths, and an empty column means unknown.

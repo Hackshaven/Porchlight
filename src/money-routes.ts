@@ -6,6 +6,7 @@ import type { Pack } from './types.ts';
 import type { BoardHttp } from './board-routes.ts';
 import { has, type BoardContext } from './pages-board.ts';
 import { changesFor, STALE_EDIT } from './board.ts';
+import { boardFiles, chooseAgain, saveWithFiles } from './board-files.ts';
 import { budgetCsv, budgetYear } from './budget.ts';
 import { contractViews, listContracts, readAmount } from './contracts.ts';
 import { yearOf } from './financial-checks.ts';
@@ -28,6 +29,7 @@ export async function moneyRoutes(form: FormData | null, url: URL, path: string,
   const nothingToSend = () => http.refused(405, 'Nothing to send here.');
   const whole = url.searchParams.get('history') === 'all';
   const history = (kind: MoneyKind, id: number) => changesFor(db, kind, String(id), whole ? 0 : undefined);
+  const filesOf = (kind: MoneyKind, id: number) => boardFiles(db, kind, [String(id)]);
   const field = (key: string) => form!.get(key);
   // What vendors charge is a part of its own, so a role without it gets the figures alone.
   const vendors = has(ctx, 'contracts');
@@ -44,11 +46,19 @@ export async function moneyRoutes(form: FormData | null, url: URL, path: string,
     const { values, row: next, problems } = readMoney(kind, kept ? (key) => kept[key] : field);
     // Said before what's wrong with the form: the page that comes back carries the latest revision, so
     // the next save would go over the other person's changes without a word.
-    const stale = async () => http.page(await show((await getMoney(db, kind, row.id))!, { problems: [STALE_EDIT, ...problems], values }), 409);
-    if (String(field('form-seen')) !== String(row.revision)) return stale();
-    if (!next) return http.page(await show(row, { problems, values }), 422);
-    if (!(await updateMoney(db, kind, row, next, ctx.staff, now))) return stale();
-    return http.redirect(`${here}?saved=1`);
+    const again = async (text: string[], status: number) => http.page(await show(status === 409 ? (await getMoney(db, kind, row.id))! : row, { problems: text, values }), status);
+    if (String(field('form-seen')) !== String(row.revision)) return again([STALE_EDIT, ...problems, ...chooseAgain(http, form!)], 409);
+    if (!next) return again([...problems, ...chooseAgain(http, form!)], 422);
+    const id = String(row.id);
+    const saved = await saveWithFiles(db, http, form!, kind, id, ctx.staff, now, async (files) => ((await updateMoney(db, kind, row, next, ctx.staff, now, files)) ? { id } : { problems: [STALE_EDIT] }));
+    return saved.id ? http.redirect(`${here}?saved=1`) : again(saved.problems, saved.status);
+  };
+  /** Adds a record from its own form. `show` draws the form again, with what went wrong. */
+  const add = async (kind: MoneyKind, fixed: { fund_id?: number }, show: (values: MoneyValues, problems: string[]) => string, href: (id: number) => string): Promise<Response> => {
+    const { values, row, problems } = readMoney(kind, field);
+    if (!row) return http.page(show(values, [...problems, ...chooseAgain(http, form!)]), 422);
+    const saved = await saveWithFiles(db, http, form!, kind, null, ctx.staff, now, async (files) => ({ id: String(await addMoney(db, kind, row, ctx.staff, now, fixed, files)) }));
+    return saved.id ? http.redirect(`${href(Number(saved.id))}?saved=1`) : http.page(show(values, saved.problems), saved.status);
   };
   const seen: EditOptions = { saved: url.searchParams.has('saved'), wholeHistory: whole };
 
@@ -80,25 +90,24 @@ export async function moneyRoutes(form: FormData | null, url: URL, path: string,
     const show = async (options: EditOptions, status = 200) => {
       const fresh = (await listMoney(db, 'account')).find((k) => same(k.code)) || null;
       const now2 = report && accountViews(report.data.balance, fresh ? [fresh] : []).find((v) => same(v.code));
-      return http.page(accountPage(pack, ctx, code, now2, fresh, options.values || moneyValues('account', fresh || {}), fresh ? await history('account', fresh.id) : [], options), status);
+      return http.page(accountPage(pack, ctx, code, now2, fresh, options.values || moneyValues('account', fresh || {}), fresh ? await history('account', fresh.id) : [], { ...options, files: fresh ? await filesOf('account', fresh.id) : [] }), status);
     };
     if (!form) return show(seen);
     const { values, row: next, problems } = readMoney('account', field);
-    const stale = () => show({ problems: [STALE_EDIT, ...problems], values }, 409);
-    if (String(field('form-seen')) !== String(row?.revision ?? 0)) return stale();
-    if (!next) return show({ problems, values }, 422);
-    if (row) {
-      if (!(await updateMoney(db, 'account', row, next, ctx.staff, now))) return stale();
-    } else {
+    if (String(field('form-seen')) !== String(row?.revision ?? 0)) return show({ problems: [STALE_EDIT, ...problems, ...chooseAgain(http, form)], values }, 409);
+    if (!next) return show({ problems: [...problems, ...chooseAgain(http, form)], values }, 422);
+    const saved = await saveWithFiles(db, http, form, 'account', row && String(row.id), ctx.staff, now, async (files) => {
+      const stale = { problems: [STALE_EDIT] };
+      if (row) return (await updateMoney(db, 'account', row, next, ctx.staff, now, files)) ? { id: String(row.id) } : stale;
       try {
-        await addMoney(db, 'account', next, ctx.staff, now, { code });
+        return { id: String(await addMoney(db, 'account', next, ctx.staff, now, { code }, files)) };
       } catch (err) {
         // An account has one row. When someone else added it a moment ago, theirs is the one to look at first.
         if (!(await listMoney(db, 'account')).some((k) => same(k.code))) throw err;
-        return stale();
+        return stale;
       }
-    }
-    return http.redirect(`${accountHref(code)}?saved=1`);
+    });
+    return saved.id ? http.redirect(`${accountHref(code)}?saved=1`) : show({ problems: saved.problems, values }, saved.status);
   }
 
   // Insurance.
@@ -110,16 +119,13 @@ export async function moneyRoutes(form: FormData | null, url: URL, path: string,
   }
   if (path === `${INSURANCE}/new`) {
     const page = (values: MoneyValues, problems: string[] = []) => newMoneyPage(pack, ctx, 'insurance', 'Add coverage', { href: INSURANCE, name: 'Insurance' }, 'cover', values, path, problems);
-    if (!form) return http.page(page(moneyValues('cover', { state: 'yes' })));
-    const { values, row, problems } = readMoney('cover', field);
-    if (!row) return http.page(page(values, problems), 422);
-    return http.redirect(`${coverHref(await addMoney(db, 'cover', row, ctx.staff, now))}?saved=1`);
+    return form ? add('cover', {}, page, coverHref) : http.page(page(moneyValues('cover', { state: 'yes' })));
   }
   if (path.startsWith(`${INSURANCE}/`)) {
     const cover = await byId(db, 'cover', path.slice(INSURANCE.length + 1));
     if (!cover) return http.notFound();
     const began = policyBegan(contractViews(await listContracts(db), ctx.today));
-    const show = async (fresh: typeof cover, options: EditOptions) => coverPage(pack, ctx, fresh, began, await history('cover', fresh.id), options);
+    const show = async (fresh: typeof cover, options: EditOptions) => coverPage(pack, ctx, fresh, began, await history('cover', fresh.id), { ...options, files: await filesOf('cover', fresh.id) });
     return form ? change('cover', cover, coverHref(cover.id), show) : http.page(await show(cover, seen));
   }
 
@@ -157,10 +163,7 @@ export async function moneyRoutes(form: FormData | null, url: URL, path: string,
   const rest = path.slice(RESERVES.length + 1);
   if (rest === 'new') {
     const page = (values: MoneyValues, problems: string[] = []) => newMoneyPage(pack, ctx, 'reserves', 'Add a fund', { href: RESERVES, name: 'Reserves' }, 'fund', values, path, problems);
-    if (!form) return http.page(page(moneyValues('fund')));
-    const { values, row, problems } = readMoney('fund', field);
-    if (!row) return http.page(page(values, problems), 422);
-    return http.redirect(`${fundHref(await addMoney(db, 'fund', row, ctx.staff, now))}?saved=1`);
+    return form ? add('fund', {}, page, fundHref) : http.page(page(moneyValues('fund')));
   }
   const [, fundId, csv, workId] = /^(\d+)(?:(\.csv)|\/work\/(new|\d+))?$/.exec(rest) || [];
   const fund = fundId ? await byId(db, 'fund', fundId) : null;
@@ -168,15 +171,12 @@ export async function moneyRoutes(form: FormData | null, url: URL, path: string,
 
   if (workId === 'new') {
     const page = (values: MoneyValues, problems: string[] = []) => newMoneyPage(pack, ctx, 'reserves', 'Add work', { href: fundHref(fund.id), name: fund.name }, 'work', values, path, problems);
-    if (!form) return http.page(page(moneyValues('work')));
-    const { values, row, problems } = readMoney('work', field);
-    if (!row) return http.page(page(values, problems), 422);
-    return http.redirect(`${workHref({ fund_id: fund.id, id: await addMoney(db, 'work', row, ctx.staff, now, { fund_id: fund.id }) })}?saved=1`);
+    return form ? add('work', { fund_id: fund.id }, page, (id) => workHref({ fund_id: fund.id, id })) : http.page(page(moneyValues('work')));
   }
   if (workId) {
     const work = await byId(db, 'work', workId);
     if (!work || work.fund_id !== fund.id) return http.notFound();
-    const show = async (fresh: Work, options: EditOptions) => workPage(pack, ctx, fund, fresh, await history('work', fresh.id), options);
+    const show = async (fresh: Work, options: EditOptions) => workPage(pack, ctx, fund, fresh, await history('work', fresh.id), { ...options, files: await filesOf('work', fresh.id) });
     return form ? change('work', work, workHref(work), show) : http.page(await show(work, seen));
   }
 
@@ -192,7 +192,7 @@ export async function moneyRoutes(form: FormData | null, url: URL, path: string,
     const trial = trialOf(fresh, url.searchParams);
     const view = viewOf(fresh, work, trial.assumptions);
     const needed = view.rows ? amountNeeded(view.balance.own!, report!.as_of, trial.assumptions, work) : null;
-    return fundPage(pack, ctx, { view, trial, needed, notes: leftOutOf(fresh, work, view.balance, view.rows ? view.rows[view.rows.length - 1].year : null, trial.assumptions), report, late, archivedWork: await ofFund(true), changes: await history('fund', fresh.id) }, options);
+    return fundPage(pack, ctx, { view, trial, needed, notes: leftOutOf(fresh, work, view.balance, view.rows ? view.rows[view.rows.length - 1].year : null, trial.assumptions), report, late, archivedWork: await ofFund(true), changes: await history('fund', fresh.id) }, { ...options, files: await filesOf('fund', fresh.id) });
   };
   return form ? change('fund', fund, fundHref(fund.id), show) : http.page(await show(fund, seen));
 }

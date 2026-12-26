@@ -134,7 +134,7 @@ Each of these is a few lines in `wrangler.jsonc`, where the starter has them rea
 | To get | You need | Guide |
 | --- | --- | --- |
 | Adding people to Cloudflare's sign-in list from the site | A key for that one list | [accounts.md](accounts.md#letting-the-site-keep-the-sign-in-list) |
-| Photos and PDFs on requests | An R2 bucket, kept private | [requests.md](requests.md#photos-and-pdfs) |
+| Photos and PDFs on requests and in the board room | An R2 bucket, kept private | [requests.md](requests.md#photos-and-pdfs) |
 | Emails about requests | A domain set up for Email Sending. Workers Paid to reach people outside the board | [requests.md](requests.md#emails) |
 | Owners signing in to see their requests and home | The same, and `signIn` in `community.json` | [signin.md](signin.md) |
 | A check that visitors are people | A Turnstile widget and its secret | [requests.md](requests.md#spam-guards) |

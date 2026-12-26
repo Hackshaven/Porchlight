@@ -8,6 +8,7 @@ import { dayLabel, dollars, listWords, money } from './findings.ts';
 import { problemsBox, type BoardContext } from './pages-board.ts';
 import { runwayChart } from './charts.ts';
 import { toCsv } from './csv.ts';
+import { filesFact } from './pages-files.ts';
 import type { ChangeRow } from './board.ts';
 import type { BalanceLine } from './financials.ts';
 import type { FinancialReport } from './reports.ts';
@@ -159,9 +160,10 @@ ${plan ? `<p>${e(plan)}</p>` : ''}
     fact('Interest', fund.interest_bp === null ? unknown : e(percentText(fund.interest_bp))),
     fact('Prices rise by', fund.inflation_bp === null ? unknown : `${e(percentText(fund.inflation_bp))} each year`),
     fact('Last reserve study', `${fund.study_on ? e(studyWords(fund, ctx.today)) : unknown}${fund.plan_cents !== null ? under(`It planned to have ${dollars(fund.plan_cents)} at the start of ${fund.plan_year}`) : ''}`),
+    filesFact(pack, options.files, here, ctx.canAct),
     papers(fund),
   ].join('');
-  const edit = ctx.canAct ? `<details${problems.length ? ' open' : ''}><summary>Change this fund</summary>${problemsBox(problems)}${moneyForm('fund', values || moneyValues('fund', fund), here, 'Save changes', fund.revision)}</details>` : '';
+  const edit = ctx.canAct ? `<details${problems.length ? ' open' : ''}><summary>Change this fund</summary>${problemsBox(problems)}${moneyForm(ctx, 'fund', values || moneyValues('fund', fund), here, 'Save changes', fund.revision)}</details>` : '';
   const inner = `<p class="label"><a href="${RESERVES}">Reserves</a></p><h1>${e(fund.name)}</h1>
 ${fund.archived ? '<p class="callout">This fund is archived.</p>' : ''}${saved ? '<p role="status" class="callout">Saved.</p>' : ''}${p.report ? fromReport(p.report, p.late) : ''}
 ${result}${notes}
@@ -181,9 +183,10 @@ export function workPage(pack: Pack, ctx: BoardContext, fund: Fund, w: Work, cha
     fact('Price', w.cost_cents === null ? unknown : `${e(dollars(w.cost_cents))}${under(`${w.cost_year} price`)}`),
     fact('Next due', w.next_year === null ? unknown : String(w.next_year)),
     fact('Comes around', everyWords(w)),
+    filesFact(pack, options.files, here, ctx.canAct),
     papers(w),
   ].join('');
-  const edit = ctx.canAct ? `<details${problems.length ? ' open' : ''}><summary>Change this work</summary>${problemsBox(problems)}${moneyForm('work', values || moneyValues('work', w), here, 'Save changes', w.revision)}</details>` : '';
+  const edit = ctx.canAct ? `<details${problems.length ? ' open' : ''}><summary>Change this work</summary>${problemsBox(problems)}${moneyForm(ctx, 'work', values || moneyValues('work', w), here, 'Save changes', w.revision)}</details>` : '';
   const inner = `<p class="label"><a href="${fundHref(fund.id)}">${e(fund.name)}</a></p><h1>${e(w.name)}</h1>
 ${w.archived ? '<p class="callout">This work is archived, so it isn\'t counted.</p>' : ''}${saved ? '<p role="status" class="callout">Saved.</p>' : ''}
 <section class="card"><dl class="facts">${facts}</dl></section>${edit}
