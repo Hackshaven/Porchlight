@@ -128,7 +128,7 @@ export async function staffAccountRoutes(
     const here = officeHref(office.id);
     const page = async (problems: string[], typed = { email: '', name: '' }, status = 200) => {
       const [holders, people, accounts] = await Promise.all([holdersOf(db, office.id), everyone(settings, db), listAccounts(db)]);
-      return http.page(officePage(ctx, { mail: pack.community.mail!, office, holders, people: people.map((u) => u.who).filter((who) => who.includes('@')), names: new Map(accounts.map((a) => [a.email, a.name])), typed, problems }), status);
+      return http.page(officePage(ctx, { mail: pack.community.mail!, office, holders, people: people.map((u) => u.who).filter((who) => who.includes('@')), names: new Map(accounts.filter((a) => !a.ended_at).map((a) => [a.email, a.name])), typed, problems }), status);
     };
     if (!isPost) return page([]);
     if (action === 'take') {

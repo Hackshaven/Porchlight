@@ -241,6 +241,18 @@ test("the form to give an address says when the site has no name for someone, an
   assert.match(await form(), /Leave it empty to use their name from Accounts and roles\.<\/span>/);
 });
 
+test("a name on an ended account isn't offered to someone the settings still let in", async () => {
+  const s = await site();
+  await s.give('secretary', priya);
+  s.db.exec(`INSERT INTO staff_accounts (email, name, role, added_at, added_by, ended_at, ended_by)
+    SELECT '${robin}', 'Robin Vale', role, added_at, added_by, added_at, added_by FROM staff_accounts WHERE email = '${lee}'`);
+  const html = main(await s.as(robin).text('/desk/accounts/mail/secretary'));
+  assert.match(html, new RegExp(`<option value="${robin}">${robin}</option>`));
+  assert.doesNotMatch(html, /Leave it empty/);
+  assert.match(html, /<input id="name"[^>]* required/);
+  assert.equal((await s.give('secretary', robin)).status, 422, 'the form asked for what the site needs');
+});
+
 test('files and originals are saved to a device, and never open in the page', async () => {
   const s = await site();
   await s.give('secretary', lee, 'Lee Park');
