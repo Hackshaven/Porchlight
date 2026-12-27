@@ -7,8 +7,8 @@ import {
   answerTo, getMessage, getThread, giveOffice, holdersOf, keepTo, listThreads, mailWaiting, mayRead, messagesIn, officeIn, replyAddress, setSpam, takeOffice, threadKeyIn, threadRef, type MailCopy,
 } from '../src/mail.ts';
 import { IN_A_DAY, receiveMail } from '../src/mail-in.ts';
-import { OUT_A_DAY, retryCopies, sendCopies, sendOn, sendOut, wordsHtml, writeOut, type MailSite } from '../src/mail-out.ts';
-import { addressed, addressesIn, ownWords, plainSubject, quoted, unwrapped } from '../src/mail-words.ts';
+import { OUT_A_DAY, retryCopies, sendCopies, sendOn, sendOut, writeOut, type MailSite } from '../src/mail-out.ts';
+import { addressed, addressesIn, ownWords, plainSubject, quoted, unwrapped, wordsHtml } from '../src/mail-words.ts';
 import { readMail, unpackFile } from '../src/mime.ts';
 import { ADMIN, readAccess } from '../src/roles.ts';
 import type { OutgoingEmail } from '../src/signin.ts';
@@ -556,6 +556,46 @@ test('an email with its own layout keeps it, and its files go along', async () =
   assert.match(m.html, /<b>gate<\/b>[\s\S]*Board mail · secretary@example\.org[\s\S]*<\/body><\/html>$/);
   assert.match(m.text, /^See the gate/);
   assert.deepEqual(m.attachments, [{ content: logo, filename: 'logo.png', type: 'image/png', disposition: 'inline', contentId: 'logo1' }]);
+});
+
+/** An email with a plain version and an HTML one. */
+const both = (headers: string[], text: string, html: string) =>
+  letter([...headers, 'MIME-Version: 1.0', 'Content-Type: multipart/alternative; boundary="v"'], ['--v', 'Content-Type: text/plain; charset=utf-8', '', text, '--v', 'Content-Type: text/html; charset=utf-8', '', html, '--v--', ''].join('\n'));
+
+test('what someone writes in their mail app goes out with its formatting, and is kept with it', async () => {
+  const { db, sent, receive, copies } = site();
+  await giveOffice(db, 'secretary', robin, 'Robin Vale', robin, NOW);
+  await giveOffice(db, 'secretary', casey, 'Casey Lee', robin, NOW);
+  const start = both([`From: Robin <${robin}>`, 'Subject: This week', 'Message-ID: <w1@example.org>'], 'To: jane@example.org\n\n*What comes first*\n\n   - The gate <https://example.org/gate>\n', '<div>To: jane@example.org</div><div><br></div><h2 style="color:red">What comes first</h2><ul><li>The <a href="https://example.org/gate">gate</a></li></ul>');
+  assert.equal(await receive('secretary@example.org', start), '');
+  const [out, copy] = sent;
+  assert.deepEqual(out.to, ['jane@example.org']);
+  assert.match(out.html, /<body[^>]*>\n<h2 style="[^"]*">What comes first<\/h2>\n<ul><li>The <a href="https:\/\/example\.org\/gate">gate<\/a><\/li><\/ul>\n<\/body>/);
+  assert.doesNotMatch(out.html, /red|To:/);
+  assert.match(out.text, /^\*What comes first\*/, 'a mail app that shows no HTML has the words');
+  assert.equal(copy.to, casey);
+  assert.match(copy.html, /<h2 style="[^"]*">What comes first<\/h2>[\s\S]*Board mail · secretary@example\.org · sent by Robin Vale/);
+  const [m] = await messagesIn(db, 1);
+  assert.equal(m.html, '<h2>What comes first</h2>\n<ul><li>The <a href="https://example.org/gate">gate</a></li></ul>');
+
+  // Jane answers with formatting of her own, and Robin answers that.
+  await receive('secretary@example.org', both(['From: Jane Smith <jane@example.org>', 'Subject: Re: This week', 'Message-ID: <w2@example.org>', `References: ${out.headers!.References}`], 'I can do *Monday*.\n\nOn Tue, Jan 5, 2027 Robin wrote:\n> What comes first', '<div>I can do <b>Monday</b>.</div><div>On Tue, Jan 5, 2027 Robin wrote:</div><blockquote><h2>What comes first</h2></blockquote>'));
+  assert.equal((await messagesIn(db, 1))[1].html, '<div>I can do <b>Monday</b>.</div>');
+  const mine = (await copies()).find((c) => c.message_id === 2 && c.email === robin)!;
+  sent.length = 0;
+  const to = replyAddress(mail, 'secretary', mine.token!);
+  await receive(to, both([`From: Robin <${robin}>`, `To: ${to}`, 'Subject: Re: This week', 'Message-ID: <w3@example.org>'], `*Monday* it is.\n\nOn Wed, Jan 6, 2027 Jane Smith via Secretary <${to}>\nwrote:\n\n> I can do *Monday*.`, `<div><b>Monday</b> it is.</div><div class="gmail_quote"><div>On Wed, Jan 6, 2027 Jane Smith via Secretary &lt;<a href="mailto:${to}">${to}</a>&gt; wrote:</div><blockquote>I can do <b>Monday</b>.</blockquote></div>`));
+  assert.match(sent[0].html, /<div><b>Monday<\/b> it is\.<\/div>\n<blockquote style="[^"]*">On Tue, Jan 5, 2027, Jane Smith wrote:<br>/);
+  assert.equal(JSON.stringify(sent[0]).includes(mine.token!) || JSON.stringify(sent[0]).includes(robin), false);
+});
+
+test("formatting whose words aren't the ones in the plain version stays behind, and the words go out", async () => {
+  const { db, sent, receive } = site();
+  await giveOffice(db, 'secretary', robin, 'Robin Vale', robin, NOW);
+  await receive('secretary@example.org', both([`From: Robin <${robin}>`, 'Subject: This week', 'Message-ID: <x1@example.org>'], 'To: jane@example.org\n\nOn Monday.', '<p>To: jane@example.org</p><p>On <b>Tuesday</b>.</p>'));
+  assert.equal(sent[0].text, 'On Monday.');
+  assert.match(sent[0].html, /<body[^>]*>\nOn Monday\.\n<\/body>/);
+  assert.equal((await messagesIn(db, 1))[0].html, '');
 });
 
 test("a message's files are found where they are, however they're packed", async () => {

@@ -24,7 +24,9 @@ When something can't be sent, it comes back to them with the reason and their ow
 
 **Reply answers one person.** To add others who were on the email, use the page, which lists them with a box to tick. Reply all in a mail app may write to them straight from the person's own address, outside the site.
 
-What goes out is plain text with its files. Bold and colors are left out.
+**Formatting.** Someone writes in their own mail app as usual. Bold, italics, underlines, big letters, headings, lists, tables, quotes and links go out with the words, and the site shows them too. Fonts and colors are left out, and pictures inside the message go as attached files. What someone writes on the page goes out as plain words.
+
+The site writes the formatting out again from the words, and never passes on an email's own HTML. The formatted words have to be the same ones as in the plain version that every mail app sends with an email, down to a minus or a dollar sign. If they aren't, the plain words go out alone, and the conversation says so. That keeps hidden text, and what a mail app puts under an answer, from going outside. Answers written between the lines of the other person's message often go as plain words for the same reason.
 
 ## Who sees what
 
@@ -78,7 +80,7 @@ To stop, take the routing rule away first, then `mail` out of the pack. What was
 
 ## What's kept
 
-The whole message goes into the private bucket, under `mail/` and the month, before anything else happens to it. The database has its words, the names of its files, who got copies, and what people did. **Nothing here deletes any of it**, spam included. [Backups](running.md#backups) have the words, and with `--files` the messages.
+The whole message goes into the private bucket, under `mail/` and the month, before anything else happens to it. The database has its words and their formatting, the names of its files, who got copies, and what people did. **Nothing here deletes any of it**, spam included. [Backups](running.md#backups) have the words, and with `--files` the messages.
 
 How long to keep it is for the board to decide, with its attorney: a policy usually names a time for each kind of record and stops for a dispute. The site doesn't do that by itself. Until there's a policy, keep everything.
 
@@ -96,7 +98,7 @@ Someone who can open the Cloudflare account can read the database and the bucket
 | 15 MB of files on a copy | The copy names the rest, and the site has them |
 
 - **Who really wrote it.** An answer is sent on only if it came from the mailbox the copy went to, the sender's mail system vouches for it (DMARC), and that person still has the address. An email from outside that nobody vouches for is kept and passed on with a warning on top.
-- **What's in an email is only ever words here.** The page never loads its pictures or runs anything in it, and its files are saved to the device and don't open in the page.
+- **What's in an email is only ever words and simple formatting here.** The page never loads its pictures or runs anything in it, and its files are saved to the device and don't open in the page. Each link says which site it goes to. In spam, and in an email that nobody vouches for, links don't open.
 - **Out-of-office messages** from the people who hold an address, and copies that come back, are dropped, so two mail systems can't write to each other all night.
 - **An error while keeping a message** makes the sender's mail system try again, so nothing is lost when the site is down for a while. The same message arriving twice is kept once. The site tells by what the message says as well as its Message-ID, because a sender can leave that out or use one twice.
 - **A copy that fails** is tried again, up to eight times in three days: first when the sender's mail system brings the email back, and later when other mail comes in or someone opens Mail. Nobody gets a copy twice, and what went to someone outside is never sent again to finish a copy. A copy that can't work until a setting or an address changes isn't tried again, and the conversation on the site says why.

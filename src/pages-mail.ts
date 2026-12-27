@@ -1,12 +1,13 @@
 // The staff pages for the board's mail (docs/mail.md): the list of conversations, one conversation, and a
-// page to write from. A message shows as plain words. Its own layout, pictures and links to pictures
-// aren't used, since those can tell a sender that someone looked.
+// page to write from. A message shows with the formatting the site keeps (src/mail-format.ts), or as plain
+// words. Its own HTML and its pictures aren't used, since those can tell a sender that someone looked.
 
 import type { BoardItem } from './board.ts';
 import { meetingHref } from './board.ts';
 import {
   addressOf, answerTo, holdsOffice, isMailAdmin, mayManage, officeOf, othersOn, type MailCopy, type MailEvent, type MailMessage, type MailShow, type MailThread, type ThreadRow,
 } from './mail.ts';
+import { pageHtml } from './mail-format.ts';
 import { TO_MAX, TRYING, whyNot } from './mail-out.ts';
 import { ownWords } from './mail-words.ts';
 import { escapeHtml as e } from './markdown.ts';
@@ -34,6 +35,10 @@ const STYLE = `
 .maillist small{display:block;color:var(--muted)}.maillist p{margin:0}.tags{display:flex;flex-wrap:wrap;gap:8px}
 .find{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:16px 0}.find label{display:block;font-weight:700;margin-bottom:6px}.find>div{flex:0 1 240px}.find input[type=search]{width:100%;min-height:48px;box-sizing:border-box;padding:10px 12px;border:1px solid var(--muted);border-radius:6px;background:var(--raised);color:var(--ink);font:17px/1.4 var(--body)}
 .letter h2{font-size:19px;margin:0}.letter .message{white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0}.letter .meta{overflow-wrap:anywhere;margin:0}
+.letter .rich{white-space:normal}.rich p,.rich ul,.rich ol,.rich pre{margin:0 0 12px}.rich li{margin:4px 0}.rich>:last-child{margin-bottom:0}.rich pre{white-space:pre-wrap;font-size:15px}.rich .big{font-size:1.25em}
+.rich h3,.rich h4,.rich h5,.rich h6{margin:20px 0 6px;font-size:19px;line-height:1.3}.rich h4{font-size:17px}.rich h5,.rich h6{font-size:16px}.rich>:first-child{margin-top:0}
+.rich blockquote{margin:12px 0;padding:0 0 0 14px;border-left:4px solid var(--line)}.rich hr{border:0;border-top:1px solid var(--line);margin:16px 0}
+.rich table{width:auto;border-collapse:collapse}.rich th,.rich td{padding:8px 12px;border:1px solid var(--line);overflow-wrap:normal}
 .letter.out{border-left:6px solid var(--brand)}
 .enclosed{list-style:none;margin:8px 0 0;padding:0}.enclosed a{display:inline-flex;align-items:center;min-height:44px;overflow-wrap:anywhere}
 .beside form{margin:0 0 12px}.beside .stack{margin-top:12px}.beside select{max-width:100%}
@@ -146,7 +151,8 @@ function letterCard(ctx: MailContext, t: MailThread, m: MailMessage, copies: Mai
   ].join('<br>');
   return `<article class="card letter${out ? ' out' : ''}" id="m-${m.id}" aria-labelledby="h-m-${m.id}"><h2 id="h-m-${m.id}">${e(m.sender)}</h2>
 <p class="meta">${out ? `Wrote as ${e(m.sender_email)}, signed in as ${e(m.sent_by || '')}` : e(m.sender_email)} · ${e(whenText(ctx, m.at))}<br>${people}</p>
-${careful}${state}<p class="message">${e(own) || '<em>No words.</em>'}</p>
+${careful}${state}${m.html ? `<div class="message rich">${pageHtml(m.html, m.trusted !== 0 && !t.spam_at)}</div>` : `<p class="message">${e(own) || '<em>No words.</em>'}</p>`}
+${m.html === '' ? `<p class="meta">${out ? "This went out as plain words. The site couldn't match its formatting to them, so it left the formatting out." : "This email's formatting isn't shown here. The original has it."}</p>` : ''}
 ${rest ? `<details><summary>The whole email</summary><p class="message">${e(m.text)}</p></details>` : ''}
 ${m.cut ? '<p class="meta">This is not all of it. The original has the rest.</p>' : ''}
 ${files.length ? `<ul class="enclosed" aria-label="Files">${files.map(link).join('')}</ul>` : ''}

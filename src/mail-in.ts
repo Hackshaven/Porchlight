@@ -12,6 +12,7 @@ import { htmlText, senderConfirmed, type InboundMessage } from './intake-email.t
 import { addressOf, answerTo, getMessage, getThread, holdersOf, mayRead, newMailToken, threadKeyIn, type MailHolder, type MailMessage, type MailThread, type MailTo } from './mail.ts';
 import { sayNotSent, sendCopies, sendOn, TO_MAX, TRYING, whyNot, writeOut, type MailSite } from './mail-out.ts';
 import { addressed, oneLine, ownWords, plainSubject, unwrapped, type Addressed } from './mail-words.ts';
+import { formatOf } from './mail-format.ts';
 import { bodyOf, readHead, readMail, type MailFile, type ReadMail } from './mime.ts';
 import { normalizeEmail, stamp } from './signin.ts';
 
@@ -72,7 +73,7 @@ export async function receiveMail(message: InboundMessage, to: MailTo, site: Mai
     const read = await tryToRead(raw);
     const letter = read && addressed(wordsOf(read.mail));
     if (letter && (letter.to.length || letter.cc.length || letter.bad.length)) {
-      return sendFor(message, site, { office: to.office, holder: holder.held, letter, files: read.files, raw, head, thread: null, answers: null, key: await keyOf(`new:${to.office}`, head, raw, now) }, now);
+      return sendFor(message, site, { office: to.office, holder: holder.held, letter, html: read.mail.html, files: read.files, raw, head, thread: null, answers: null, key: await keyOf(`new:${to.office}`, head, raw, now) }, now);
     }
   }
   await keep(site, to.office, raw, head, now);
@@ -142,8 +143,8 @@ async function keep(site: MailSite, office: string, raw: Uint8Array, head: Email
     read = tries > READ_TRIES ? null : await tryToRead(original);
     const all = read ? wordsOf(read.mail) : '[The words of this email could not be read here. The original is kept.]';
     await site.db
-      .prepare('UPDATE mail_messages SET text = ?, cut = ?, files = ?, read_at = ? WHERE id = ? AND read_at IS NULL')
-      .bind(all.slice(0, TEXT_MAX), Number(!read || all.length > TEXT_MAX), JSON.stringify(read?.files ?? []), stamp(new Date()), m.id)
+      .prepare('UPDATE mail_messages SET text = ?, html = ?, cut = ?, files = ?, read_at = ? WHERE id = ? AND read_at IS NULL')
+      .bind(all.slice(0, TEXT_MAX), read ? formatOf(read.mail.html, ownWords(all), 'in') : null, Number(!read || all.length > TEXT_MAX), JSON.stringify(read?.files ?? []), stamp(new Date()), m.id)
       .run();
     m = (await getMessage(site.db, m.id))!;
   }
@@ -190,6 +191,8 @@ interface Letter {
   office: string;
   holder: MailHolder;
   letter: Addressed;
+  /** The email's HTML, for its formatting. */
+  html?: string;
   files: MailFile[];
   raw: Uint8Array;
   head: Email;
@@ -219,7 +222,7 @@ async function takeAnswer(message: InboundMessage, office: string, token: string
   // Mail apps put a message's own pictures back into the answer. They're in the conversation already.
   const before = new Set(answers.files.map((f) => f.name));
   const files = (read?.files ?? []).filter((f) => !f.inline || !before.has(f.name));
-  await sendFor(message, site, { office, holder: holder.held, letter, files, raw, head, thread, answers, key: await keyOf(`re:${answers.id}`, head, raw, now) }, now);
+  await sendFor(message, site, { office, holder: holder.held, letter, html: read?.mail.html, files, raw, head, thread, answers, key: await keyOf(`re:${answers.id}`, head, raw, now) }, now);
 }
 
 /** What's wrong with an email before anything is sent, in words for whoever wrote it. */
@@ -256,7 +259,7 @@ async function sendFor(message: InboundMessage, site: MailSite, l: Letter, now: 
   if (!out) {
     const stored = await store(site, l.raw, now);
     const written = await writeOut(site, {
-      office: l.office, thread: l.thread, answers: l.answers, to: l.letter.to, cc: l.letter.cc, subject, text: unwrapped(l.letter.text), by: l.holder.email, name: l.holder.name, key: l.key,
+      office: l.office, thread: l.thread, answers: l.answers, to: l.letter.to, cc: l.letter.cc, subject, text: unwrapped(l.letter.text), html: formatOf(l.html, l.letter.text, 'out'), by: l.holder.email, name: l.holder.name, key: l.key,
       stored, bytes: l.raw.length, files: l.files.map((f) => ({ ...f, inline: false })),
     }, now);
     if (written.stored !== stored) await dropExtra(site, stored);

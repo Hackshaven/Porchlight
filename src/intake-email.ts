@@ -23,7 +23,22 @@ export const EMAIL_MAX = 5_000_000;
 /** The most text files taken from one message. */
 const FILES_MAX = 5;
 
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”', hellip: '…', bull: '•', middot: '·' };
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", ndash: '–', mdash: '—', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”', hellip: '…', bull: '•', middot: '·', euro: '€', trade: '™', minus: '−', sbquo: '‚', bdquo: '„', lsaquo: '‹', rsaquo: '›', dagger: '†', permil: '‰', larr: '←', uarr: '↑', rarr: '→', darr: '↓', ne: '≠', le: '≤', ge: '≥', ensp: '\u2002', emsp: '\u2003', thinsp: '\u2009', zwnj: '\u200c', zwj: '\u200d' };
+
+/** The letters from Latin-1 that have a name, from the one with number 160. */
+const LETTERS = new Map(
+  'nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml'
+    .split(' ')
+    .map((name, i) => [name, String.fromCharCode(160 + i)]),
+);
+
+/** HTML's own way of writing letters and signs, such as &amp; and &#39;, as the letters themselves. */
+export const decoded = (html: string): string =>
+  html.replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|(\w{2,8}));/gi, (all, dec?: string, hex?: string, name?: string) => {
+    if (name) return ENTITIES[name.toLowerCase()] ?? LETTERS.get(name) ?? all;
+    const code = dec ? Number(dec) : parseInt(hex!, 16);
+    return code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff) ? String.fromCodePoint(code) : '';
+  });
 
 /** Parts of an email whose words aren't part of the message. */
 const HIDDEN: Record<string, RegExp> = { style: /<\/style\s*>/gi, script: /<\/script\s*>/gi, head: /<\/head\s*>/gi, title: /<\/title\s*>/gi };
@@ -65,13 +80,8 @@ export function htmlText(html: string): string {
     else if (NEW_LINE.has(name)) out.push('\n');
   }
   words(at, html.length);
-  return out
-    .join('')
-    .replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|(\w{2,8}));/gi, (all, dec?: string, hex?: string, name?: string) => {
-      if (name) return ENTITIES[name.toLowerCase()] ?? all;
-      const code = dec ? Number(dec) : parseInt(hex!, 16);
-      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
-    })
+  return decoded(out.join(''))
+    .replace(/\u00a0/g, ' ')
     .split('\n')
     .map((l) => l.trim())
     .join('\n')
