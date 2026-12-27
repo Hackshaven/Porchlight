@@ -9,7 +9,8 @@ import { dayOf, showDate } from './clocks.ts';
 import {
   addressOf, getMessage, getThread, holdersOf, mayRead, newMailToken, officeOf, replyAddress, threadRef, type MailMessage, type MailThread,
 } from './mail.ts';
-import { FOOT, oneLine, personName, quoted } from './mail-words.ts';
+import { emailHtml } from './mail-format.ts';
+import { FOOT, oneLine, personName, quoted, wordsHtml } from './mail-words.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { packedFile, type MailFile } from './mime.ts';
 import { compose, errorCode } from './notices.ts';
@@ -91,10 +92,8 @@ function fits(files: MailFile[]): { sent: MailFile[]; left: string[] } {
   return { sent, left };
 }
 
-/** Plain words as HTML, with the links in them working. */
-export const wordsHtml = (text: string): string =>
-  e(text).replace(/\bhttps?:\/\/[^\s<>]+[^\s<>.,;:!?)'\]]/g, (url) => `<a href="${url}">${url}</a>`).replace(/\n/g, '<br>\n');
-
+/** What someone at the board wrote, with the formatting the site kept. */
+const bodyHtml = (m: MailMessage): string => (m.html ? emailHtml(m.html) : wordsHtml(m.text));
 const page = (inner: string) => `<!doctype html><html lang="en"><body style="font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#22221f">\n${inner}\n</body></html>`;
 const small = (inner: string) => `<div style="margin:24px 0 0;padding:8px 0 0;border-top:1px solid #999;font:13px/1.5 Arial,Helvetica,sans-serif;color:#555">${inner}</div>`;
 
@@ -134,7 +133,7 @@ function copyOf(site: MailSite, t: MailThread, m: MailMessage, html: string | un
     from: { email: own, name: `${personName(m.sender, m.sender_email)} via ${officeOf(site.mail, t.office).name}` },
     subject: oneLine(m.subject, 250) || 'No subject',
     text,
-    html: html && html.length <= HTML_MAX ? within(html, top, end) : page(`${top}${wordsHtml(m.text)}${end}`),
+    html: html && html.length <= HTML_MAX ? within(html, top, end) : page(`${top}${m.direction === 'out' ? bodyHtml(m) : wordsHtml(m.text)}${end}`),
     // The conversation's own mark keeps the copies together in a mail app and brings answers back to it.
     // The second line keeps an out-of-office message from answering every copy.
     headers: { References: threadRef(site.mail, t.key), 'Auto-Submitted': 'auto-generated' },
@@ -270,6 +269,8 @@ export interface NewOut {
   cc: string[];
   subject: string;
   text: string;
+  /** Its formatting, as `formatOf` gives it. */
+  html?: string | null;
   /** Who wrote it: their sign-in, and the name people see. */
   by: string;
   name: string;
@@ -297,11 +298,11 @@ export async function writeOut(site: MailSite, o: NewOut, now = new Date()): Pro
         ]),
     site.db
       .prepare(
-        `INSERT INTO mail_messages (thread_id, direction, sender, sender_email, to_list, cc_list, subject, text, stored, bytes, files, at, read_at, answers, sent_by, once_key)
-         SELECT id, 'out', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM mail_threads WHERE key = ? AND ${fresh}`,
+        `INSERT INTO mail_messages (thread_id, direction, sender, sender_email, to_list, cc_list, subject, text, html, stored, bytes, files, at, read_at, answers, sent_by, once_key)
+         SELECT id, 'out', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM mail_threads WHERE key = ? AND ${fresh}`,
       )
       .bind(
-        o.name, addressOf(site.mail, o.office), JSON.stringify(o.to), JSON.stringify(o.cc), oneLine(o.subject, 250) || 'No subject', o.text,
+        o.name, addressOf(site.mail, o.office), JSON.stringify(o.to), JSON.stringify(o.cc), oneLine(o.subject, 250) || 'No subject', o.text, o.html ?? null,
         o.stored ?? null, o.bytes ?? 0, JSON.stringify(o.files ?? []), at, at, o.answers?.id ?? null, o.by, o.key, key, o.key,
       ),
   ]);
@@ -329,7 +330,7 @@ async function outside(site: MailSite, t: MailThread, m: MailMessage): Promise<O
     ...(m.cc.length ? { cc: m.cc } : {}),
     subject: m.subject,
     text: under ? `${m.text}\n\n${under}` : m.text,
-    html: page(wordsHtml(m.text) + (under ? `\n<blockquote style="margin:24px 0 0;padding:0 0 0 12px;border-left:2px solid #999;color:#555">${wordsHtml(under.replace(/^> ?/gm, ''))}</blockquote>` : '')),
+    html: page(bodyHtml(m) + (under ? `\n<blockquote style="margin:24px 0 0;padding:0 0 0 12px;border-left:2px solid #999;color:#555">${wordsHtml(under.replace(/^> ?/gm, ''))}</blockquote>` : '')),
     headers,
     ...(files.length ? { attachments: files } : {}),
   };

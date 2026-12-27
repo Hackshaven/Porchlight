@@ -13,6 +13,8 @@ interface SampleLetter {
   ago: number;
   minutes: number;
   text: string;
+  /** Its formatting, as the site keeps it (src/mail-format.ts). */
+  html?: string;
   cc?: string[];
   files?: Array<{ name: string; type: string; length: number }>;
   /** Why it didn't go out. */
@@ -54,7 +56,7 @@ const THREADS: SampleThread[] = [
     office: 'secretary', subject: 'Fountain pump: a third bid', with: pumps, about: ['project', 'G-1'],
     letters: [
       { by: 'visitor', ago: 6, minutes: 600, text: 'Hello,\n\nWe\'re replacing the pump in our pond fountain and have two bids so far. Would you like to send one? It\'s a half-horsepower pump, about 40 feet from the power box.\n\nWe\'d need it by the end of next week.' },
-      { by: pumps, ago: 5, minutes: 845, text: 'Hi Casey,\n\nWe\'d be glad to. Our bid is attached: $2,400 with the wiring, and a three-year warranty on the pump.\n\nWe can start two weeks after you say yes.\n\nPondside Pumps (sample)', files: [{ name: 'pump-bid.pdf', type: 'application/pdf', length: 96_000 }] },
+      { by: pumps, ago: 5, minutes: 845, text: 'Hi Casey,\n\nWe\'d be glad to. Our bid is attached, and here is the short version:\n\n*What* *Price*\nPump, with a three-year warranty $1,850\nWiring $550\n*Total* *$2,400*\n\nWe can start *two weeks* after you say yes.\n\nPondside Pumps (sample)', html: '<div>Hi Casey,</div><div><br></div><div>We\'d be glad to. Our bid is attached, and here is the short version:</div><table><tr><th>What</th><th>Price</th></tr><tr><td>Pump, with a three-year warranty</td><td>$1,850</td></tr><tr><td>Wiring</td><td>$550</td></tr><tr><td><b>Total</b></td><td><b>$2,400</b></td></tr></table><div>We can start <b>two weeks</b> after you say yes.</div><div><br></div><div>Pondside Pumps (sample)</div>', files: [{ name: 'pump-bid.pdf', type: 'application/pdf', length: 96_000 }] },
       { by: 'visitor', ago: 5, minutes: 1090, text: 'Thank you, this is just what we needed. The board decides at its next meeting, and I\'ll let you know either way.' },
     ],
   },
@@ -67,7 +69,7 @@ const THREADS: SampleThread[] = [
   {
     office: 'secretary', subject: 'Papers for a sale on Orchard Lane', with: closing, waits: true,
     letters: [
-      { by: closing, ago: 1, minutes: 555, cc: ['jordan.lee@example.org'], text: 'Hello,\n\nWe\'re handling a sale on Orchard Lane that closes in two weeks. Could you send us:\n\n1. The rules and the budget for this year\n2. The minutes of the last two board meetings\n3. Who to ask about unpaid dues\n\nOur form is attached. Friday would be a great help.\n\nRowan Ellery\nExample Closings (sample)', files: [{ name: 'association-form.pdf', type: 'application/pdf', length: 212_000 }] },
+      { by: closing, ago: 1, minutes: 555, cc: ['jordan.lee@example.org'], text: 'Hello,\n\nWe\'re handling a sale on Orchard Lane that closes in two weeks. Could you send us:\n\n1. The rules and the budget for this year\n2. The minutes of the last two board meetings\n3. Who to ask about unpaid dues\n\nOur form is attached, or you can fill it in on our site. *Friday* would be a great help.\n\nRowan Ellery\nExample Closings (sample)', html: '<div>Hello,</div><div><br></div><div>We\'re handling a sale on Orchard Lane that closes in two weeks. Could you send us:</div><ol><li>The rules and the budget for this year</li><li>The minutes of the last two board meetings</li><li>Who to ask about unpaid dues</li></ol><div>Our form is attached, or you can <a href="https://closings.example.org/form">fill it in on our site</a>. <b>Friday</b> would be a great help.</div><div><br></div><div>Rowan Ellery</div><div>Example Closings (sample)</div>', files: [{ name: 'association-form.pdf', type: 'application/pdf', length: 212_000 }] },
     ],
   },
   {
@@ -107,10 +109,10 @@ export function mailSamples(add: Add, at: (ago: number, minutes?: number) => str
       const by = l.by === 'visitor' ? { name: VISITOR, email: staff } : { name: 'Priya Shah', email: priya };
       const files = (l.files ?? []).map((f, n) => ({ ...f, at: 2000 + n, encoding: 'base64' }));
       add(
-        `INSERT INTO mail_messages (id, thread_id, direction, mime_id, sender, sender_email, to_list, cc_list, subject, text, trusted, stored, files, at, read_at, answers, sent_by, tried_at, sent_at, error, copied)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+        `INSERT INTO mail_messages (id, thread_id, direction, mime_id, sender, sender_email, to_list, cc_list, subject, text, html, trusted, stored, files, at, read_at, answers, sent_by, tried_at, sent_at, error, copied)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
         id, thread, from ? 'in' : 'out', l.error ? null : `sample-${id}@${DOMAIN}`, from?.name ?? by.name, from?.email ?? own, JSON.stringify([from ? own : t.with.email]), JSON.stringify(l.cc ?? []),
-        l === first ? t.subject : `Re: ${t.subject}`, l.text, from ? 1 : null, from ? `mail/sample/${id}.eml` : null, JSON.stringify(files), when, when, from ? null : before, from ? null : by.email, from ? null : when, from || l.error ? null : when, l.error ?? null,
+        l === first ? t.subject : `Re: ${t.subject}`, l.text, l.html ?? null, from ? 1 : null, from ? `mail/sample/${id}.eml` : null, JSON.stringify(files), when, when, from ? null : before, from ? null : by.email, from ? null : when, from || l.error ? null : when, l.error ?? null,
       );
       if (from) before = id;
       if (from && !t.kept) for (const email of now(t.office)) add('INSERT INTO mail_copies (message_id, email, at, ok) VALUES (?, ?, ?, 1)', id, email, at(l.ago, l.minutes + 1));

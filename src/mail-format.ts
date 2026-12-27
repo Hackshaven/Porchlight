@@ -1,0 +1,592 @@
+// The formatting of the board's mail (docs/mail.md): bold, headings, lists, tables and links, and nothing
+// else. An email's own HTML is read into the few shapes below and written out again from those, so nothing
+// of the original's markup is ever passed on: no fonts or colors, no pictures that tell a sender someone
+// looked, no hidden words, no scripts.
+
+import { decoded } from './intake-email.ts';
+import { addressed, linked } from './mail-words.ts';
+import { escapeHtml as e } from './markdown.ts';
+
+/** What a piece of text can be, as bits. The order here is the order they're written in. */
+const MARKS = [['b', 1], ['i', 2], ['u', 4], ['s', 8], ['big', 16], ['code', 32], ['sub', 64], ['sup', 128]] as const;
+const BOLD = 1;
+const UNDERLINE = 4;
+const BIG = 16;
+
+interface Run {
+  text: string;
+  marks: number;
+  href?: string;
+}
+type LineTag = 'div' | 'p' | 'pre' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6';
+/** One line or paragraph. A "\n" in it is a break. */
+interface Line {
+  tag: LineTag;
+  rtl: boolean;
+  runs: Run[];
+}
+interface Cell {
+  head: boolean;
+  cols: number;
+  rows: number;
+  kids: Block[];
+}
+type Block =
+  | Line
+  | { tag: 'hr' }
+  | { tag: 'blockquote'; kids: Block[] }
+  | { tag: 'ul' | 'ol'; start: number; items: Block[][] }
+  | { tag: 'table'; rows: Cell[][] };
+
+const isLine = (b: Block): b is Line => 'runs' in b;
+
+// ---- Reading HTML into a tree
+
+interface El {
+  tag: string;
+  attrs: Record<string, string>;
+  marks: number;
+  kids: Array<El | string>;
+}
+interface Open {
+  tag: string;
+  el: El;
+  hidden: boolean;
+}
+
+/** The longest HTML this reads, and how deep it follows elements inside each other. */
+const HTML_MAX = 500_000;
+const DEPTH_MAX = 60;
+const OPEN_MAX = 200;
+
+const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+/** What's in these is never words of the message, up to their own end mark. */
+const RAW = new Set(['script', 'style', 'title', 'textarea', 'xmp', 'iframe', 'noembed', 'noframes', 'plaintext']);
+const DROPPED = new Set(['svg', 'math', 'template', 'object', 'select', 'noscript', 'audio', 'video', 'canvas', 'map', 'datalist']);
+const LINES = new Set(['p', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
+const BLOCKS = new Set([
+  ...LINES, 'div', 'ul', 'ol', 'li', 'blockquote', 'table', 'tr', 'td', 'th', 'hr', 'address', 'article', 'aside', 'body', 'caption', 'center', 'dd', 'dl', 'dt', 'fieldset', 'figure', 'figcaption', 'footer', 'form', 'header', 'main', 'nav', 'section',
+]);
+const MARK_OF: Record<string, number> = { b: 1, strong: 1, i: 2, em: 2, u: 4, ins: 4, s: 8, strike: 8, del: 8, big: 16, code: 32, tt: 32, sub: 64, sup: 128 };
+
+/** The marks an element's own style gives its words, or null when it hides them. */
+function styled(tag: string, attrs: Record<string, string>): number | null {
+  if (attrs.hidden !== undefined) return null;
+  let marks = Object.hasOwn(MARK_OF, tag) ? MARK_OF[tag] : 0;
+  if (tag === 'font' && /^(?:[4-7]|\+[1-4])$/.test(attrs.size ?? '')) marks |= BIG;
+  if (!attrs.style) return marks;
+  for (const rule of attrs.style.toLowerCase().split(';')) {
+    const colon = rule.indexOf(':');
+    if (colon < 0) continue;
+    const say = rule.slice(colon + 1).replace('!important', '').trim();
+    switch (rule.slice(0, colon).trim()) {
+      case 'display':
+        if (say === 'none') return null;
+        break;
+      case 'visibility':
+        if (say === 'hidden') return null;
+        break;
+      case 'font-weight':
+        // Google Docs wraps everything it copies in <b style="font-weight:normal">.
+        marks = /^(?:bold|bolder|[6-9]\d\d)$/.test(say) ? marks | BOLD : marks & ~BOLD;
+        break;
+      case 'font-style':
+        if (/^(?:italic|oblique)/.test(say)) marks |= 2;
+        break;
+      case 'text-decoration':
+      case 'text-decoration-line':
+        if (say.includes('underline')) marks |= UNDERLINE;
+        if (say.includes('line-through')) marks |= 8;
+        break;
+      case 'font-size': {
+        if (/^0(?:\.0+)?(?:px|pt|em|%)?$/.test(say)) return null;
+        const size = /^([\d.]+)(px|pt|r?em|%)$/.exec(say);
+        const px = size ? Number(size[1]) * { px: 1, pt: 4 / 3, em: 16, rem: 16, '%': 0.16 }[size[2] as 'px' | 'pt' | 'em' | 'rem' | '%'] : 0;
+        if (px >= 18 || /^(?:x+-)?large(?:r)?$/.test(say)) marks |= BIG;
+      }
+    }
+  }
+  return marks;
+}
+
+const USED = new Set(['style', 'href', 'size', 'start', 'colspan', 'rowspan', 'role', 'dir', 'class', 'hidden', 'data-emoji']);
+const NAME = /<(\/?)([a-z][^\s/>]*)|<[!?/]/iy;
+const ATTR = /[\s/]*([^\s=>/"'][^\s=>/]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*)))?/y;
+
+/** Reads HTML from start to end, once. It never fails: what it can't make sense of is left out. */
+function parse(html: string): El {
+  const root: El = { tag: 'body', attrs: {}, marks: 0, kids: [] };
+  const open: Open[] = [{ tag: 'body', el: root, hidden: false }];
+  const top = () => open[open.length - 1];
+  const text = (from: number, to: number) => {
+    const { el, hidden } = top();
+    if (from >= to || hidden) return;
+    el.kids.push(decoded(html.slice(from, to)));
+  };
+  /** Closes the nearest of `tags`, and all that's open inside it, unless one of `stop` is in between. */
+  const close = (tags: string[], stop: (tag: string) => boolean) => {
+    for (let i = open.length - 1; i > 0; i--) {
+      if (tags.includes(open[i].tag)) return void (open.length = i);
+      if (stop(open[i].tag)) return;
+    }
+  };
+  let depth = 0;
+  let at = 0;
+  while (at < html.length) {
+    const lt = html.indexOf('<', at);
+    if (lt < 0) break;
+    text(at, lt);
+    at = lt;
+    if (html.startsWith('<!--', at)) {
+      const end = html.indexOf('-->', at + 4);
+      if (end < 0) return root;
+      at = end + 3;
+      continue;
+    }
+    NAME.lastIndex = at;
+    const m = NAME.exec(html);
+    if (!m) {
+      text(at, at + 1);
+      at++;
+      continue;
+    }
+    if (m[2] === undefined) {
+      const end = html.indexOf('>', at);
+      if (end < 0) return root;
+      at = end + 1;
+      continue;
+    }
+    const tag = m[2].toLowerCase();
+    const attrs: Record<string, string> = {};
+    at = NAME.lastIndex;
+    for (ATTR.lastIndex = at; ; at = ATTR.lastIndex) {
+      const a = ATTR.exec(html);
+      if (!a) break;
+      const key = a[1].toLowerCase();
+      if (USED.has(key) && attrs[key] === undefined) attrs[key] = decoded(a[2] ?? a[3] ?? a[4] ?? '');
+    }
+    const end = html.indexOf('>', at);
+    if (end < 0) return root;
+    at = end + 1;
+
+    if (m[1]) {
+      const inCell = (t: string) => t === 'td' || t === 'th';
+      // A stray end mark inside a cell doesn't end what the table is in, and one for bold doesn't end a paragraph.
+      close([tag], tag === 'table' || tag === 'tr' ? (t) => t === 'table' : BLOCKS.has(tag) ? inCell : (t) => BLOCKS.has(t));
+      continue;
+    }
+    if (RAW.has(tag)) {
+      const done = new RegExp(`</${tag}[\\s/>]`, 'gi');
+      done.lastIndex = at;
+      const last = tag === 'plaintext' ? null : done.exec(html);
+      const gt = last && html.indexOf('>', last.index);
+      if (!last || gt === null || gt < 0) return root;
+      at = gt + 1;
+      continue;
+    }
+    if (BLOCKS.has(tag)) close(['p'], (t) => BLOCKS.has(t));
+    if (tag === 'li') close(['li'], (t) => t === 'ul' || t === 'ol' || t === 'td' || t === 'th');
+    if (tag === 'tr') close(['tr'], (t) => t === 'table');
+    if (tag === 'td' || tag === 'th') close(['td', 'th'], (t) => t === 'table' || t === 'tr');
+    if (tag === 'a') close(['a'], (t) => BLOCKS.has(t));
+    const { el: parent, hidden } = top();
+    if (tag === 'img' && attrs['data-emoji'] && !hidden) parent.kids.push(attrs['data-emoji'].slice(0, 20));
+    if (VOID.has(tag)) {
+      if ((tag === 'br' || tag === 'hr') && !hidden) parent.kids.push({ tag, attrs: {}, marks: 0, kids: [] });
+      continue;
+    }
+    if (open.length >= OPEN_MAX) continue;
+    const marks = styled(tag, attrs);
+    const gone = hidden || marks === null || DROPPED.has(tag);
+    depth = open.length;
+    // Something that changes nothing, or that is too deep to follow, has its words in what it's in.
+    const plain = !BLOCKS.has(tag) && tag !== 'a' && !marks;
+    const el: El = gone || plain || depth > DEPTH_MAX ? parent : { tag, attrs, marks: marks!, kids: [] };
+    if (el !== parent) parent.kids.push(el);
+    open.push({ tag, el, hidden: gone });
+  }
+  text(at, html.length);
+  return root;
+}
+
+// ---- From the tree to lines, lists and tables
+
+/** The web address a link goes to, or undefined when it's none that may be followed from here. */
+export function safeHref(href: string | undefined): string | undefined {
+  const raw = (href ?? '').trim().replace(/[\t\r\n]+/g, '');
+  if (!/^(?:https?:\/\/|mailto:|tel:)/i.test(raw) || raw.length > 4000) return undefined;
+  try {
+    const url = new URL(raw);
+    // Google's mail tools put their own address in front of a link. People should get the link.
+    if (/^www\.google\.com$/.test(url.hostname) && url.pathname === '/url') {
+      const to = url.searchParams.get('q') ?? url.searchParams.get('url') ?? '';
+      if (/^https?:\/\//i.test(to)) return new URL(to).href;
+    }
+    return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
+const count = (text: string | undefined, max: number): number => Math.min(max, Math.max(1, /^\d{1,4}$/.test(text ?? '') ? Number(text) : 1));
+const wordy = (b: Block): boolean => (isLine(b) ? b.runs.some((r) => /\S/.test(r.text)) : b.tag === 'hr' || (b.tag === 'table' ? b.rows.some((r) => r.some((c) => c.kids.some(wordy))) : b.tag === 'blockquote' ? b.kids.some(wordy) : b.items.some((i) => i.some(wordy))));
+
+/** Whether an element's own style leaves no space under it, as Outlook's paragraphs do. */
+function tight({ attrs }: El): boolean {
+  if (/\bmso/i.test(attrs.class ?? '') && !/margin(?:-bottom)?\s*:/i.test(attrs.style ?? '')) return true;
+  const sides = /(?:^|;)\s*margin\s*:\s*([^;]+)/i.exec(attrs.style ?? '')?.[1].trim().split(/\s+/);
+  const under = /(?:^|;)\s*margin-bottom\s*:\s*([^;]+)/i.exec(attrs.style ?? '')?.[1].trim() ?? (sides && (sides[2] ?? sides[0]));
+  return under !== undefined && /^0/.test(under) && Number.parseFloat(under) === 0;
+}
+
+/** Tables that only place things on the page, which most newsletters are made of, become lines. */
+function forLayout(table: El, rows: El[][]): boolean {
+  if (/^(?:presentation|none)$/i.test(table.attrs.role ?? '') || rows.every((r) => r.length < 2)) return true;
+  const holdsTable = (el: El): boolean => el.kids.some((k) => typeof k !== 'string' && (k.tag === 'table' || holdsTable(k)));
+  return holdsTable(table);
+}
+
+/** Everything of one kind inside an element, without going into tables inside it. */
+function within(el: El, tags: string[]): El[] {
+  return el.kids.flatMap((k) => (typeof k === 'string' ? [] : tags.includes(k.tag) ? [k] : k.tag === 'table' ? [] : within(k, tags)));
+}
+
+interface Style {
+  marks: number;
+  href?: string;
+  pre?: boolean;
+}
+
+function blocksOf(el: El, style: Style, as: LineTag = 'div', rtl = false): Block[] {
+  const out: Block[] = [];
+  let line: Line | null = null;
+  const end = () => {
+    if (!line) return;
+    if (as !== 'pre') tidyRuns(line);
+    // A line with no words is a blank line only if someone put a break in it.
+    if (line.runs.length) out.push(line);
+    line = null;
+  };
+  const say = (text: string, s: Style) => {
+    line ??= { tag: as, rtl, runs: [] };
+    const marks = as[0] === 'h' ? s.marks & ~(BOLD | BIG) : s.href ? s.marks & ~UNDERLINE : s.marks;
+    const last = line.runs[line.runs.length - 1];
+    if (last && last.marks === marks && last.href === s.href) last.text += text;
+    else line.runs.push({ text, marks, ...(s.href ? { href: s.href } : {}) });
+  };
+  const walk = (kids: El['kids'], s: Style) => {
+    for (const k of kids) {
+      if (typeof k === 'string') say(s.pre ? k.replace(/\r\n?/g, '\n') : k.replace(/[ \t\r\n\f]+/g, ' '), s);
+      else if (k.tag === 'br') say('\n', s);
+      else if (!BLOCKS.has(k.tag)) walk(k.kids, { ...s, marks: s.marks | k.marks, ...(k.tag === 'a' ? { href: safeHref(k.attrs.href) } : {}) });
+      else {
+        end();
+        out.push(...blockOf(k, { ...s, marks: s.marks | k.marks }, as, rtl || /^rtl$/i.test(k.attrs.dir ?? '')));
+      }
+    }
+  };
+  walk(el.kids, style);
+  end();
+  return out;
+}
+
+function blockOf(el: El, s: Style, as: LineTag, rtl: boolean): Block[] {
+  switch (el.tag) {
+    case 'hr':
+      return [{ tag: 'hr' }];
+    case 'blockquote': {
+      const kids = blocksOf(el, s, 'div', rtl);
+      return kids.some(wordy) ? [{ tag: 'blockquote', kids: trimmed(kids) }] : [];
+    }
+    case 'ul':
+    case 'ol': {
+      const items: Block[][] = [];
+      for (const k of el.kids) {
+        if (typeof k === 'string' && !k.trim()) continue;
+        const kids = typeof k !== 'string' && k.tag === 'li' ? blocksOf(k, { ...s, marks: s.marks | k.marks }, 'div', rtl) : blocksOf({ ...el, kids: [k] }, s, 'div', rtl);
+        // Some mail apps put a list straight into another one. It belongs to the point above it.
+        const inner = typeof k !== 'string' && (k.tag === 'ul' || k.tag === 'ol');
+        if (inner && items.length) items[items.length - 1].push(...kids);
+        else if (kids.some(wordy)) items.push(trimmed(kids));
+      }
+      return items.length ? [{ tag: el.tag, start: /^\d{1,6}$/.test(el.attrs.start ?? '') ? Number(el.attrs.start) : 1, items }] : [];
+    }
+    case 'table': {
+      const rows = within(el, ['tr']).map((tr) => within(tr, ['td', 'th']));
+      const strays = within(el, ['caption']).flatMap((c) => blocksOf(c, s, 'div', rtl));
+      if (!rows.some((r) => r.length)) return blocksOf({ ...el, tag: 'div' }, s, 'div', rtl);
+      const cell = (c: El) => blocksOf(c, { ...s, marks: s.marks | c.marks }, 'div', rtl);
+      if (forLayout(el, rows)) return [...strays, ...rows.flatMap((r) => r.flatMap(cell))];
+      const made = rows.map((r) => r.map((c): Cell => ({ head: c.tag === 'th', cols: count(c.attrs.colspan, 50), rows: count(c.attrs.rowspan, 200), kids: trimmed(cell(c)) })));
+      return [...strays, { tag: 'table', rows: made.filter((r) => r.length) }];
+    }
+    default:
+      return blocksOf(el, el.tag === 'pre' ? { ...s, pre: true } : s, LINES.has(el.tag) ? (el.tag === 'p' && tight(el) ? 'div' : (el.tag as LineTag)) : as, rtl);
+  }
+}
+
+/** Takes out the spaces a browser wouldn't show, and the break that ends a line that has words. */
+function tidyRuns(line: Line): void {
+  let open = true;
+  for (const r of line.runs) {
+    r.text = r.text.replace(/ ?\n ?/g, '\n').replace(/ {2,}/g, ' ');
+    if (open) r.text = r.text.replace(/^ /, '');
+    if (r.text) open = /[ \n]$/.test(r.text);
+  }
+  line.runs = line.runs.filter((r) => r.text);
+  for (let i = line.runs.length - 1; i >= 0; i--) {
+    const r = line.runs[i];
+    r.text = r.text.replace(/ $/, '');
+    if (r.text) break;
+  }
+  line.runs = line.runs.filter((r) => r.text);
+  const all = line.runs.map((r) => r.text).join('');
+  const last = line.runs[line.runs.length - 1];
+  // One break at the end shows as nothing, and two show as a blank line.
+  if (/\S/.test(all)) last.text = /[^\n]\n$/.test(all) ? last.text.slice(0, -1) : last.text;
+  else if (line.runs.some((r) => /[\n\u00a0]/.test(r.text))) line.runs = [{ text: '\n'.repeat(Math.min(2, line.runs.reduce((n, r) => n + (r.text.match(/\n/g)?.length ?? 0), 0) || 1)), marks: 0 }];
+  else line.runs = [];
+  line.runs = line.runs.filter((r) => r.text);
+}
+
+/** Without blank lines at the start and the end, and with no more than two together. */
+function trimmed(blocks: Block[]): Block[] {
+  const out: Block[] = [];
+  let blank = 0;
+  for (const b of blocks) {
+    blank = wordy(b) ? 0 : blank + 1;
+    if (blank ? out.length > 0 && blank < 3 : true) out.push(b);
+  }
+  while (out.length && !wordy(out[out.length - 1])) out.pop();
+  return out;
+}
+
+/** Every line, in order, wherever it is. */
+function linesOf(blocks: Block[]): Line[] {
+  return blocks.flatMap((b) => (isLine(b) ? [b] : b.tag === 'hr' ? [] : b.tag === 'table' ? b.rows.flatMap((r) => r.flatMap((c) => linesOf(c.kids))) : b.tag === 'blockquote' ? linesOf(b.kids) : b.items.flatMap(linesOf)));
+}
+
+function read(html: string): Block[] {
+  const blocks = trimmed(blocksOf(parse(html), { marks: 0 }));
+  const runs = linesOf(blocks).flatMap((l) => l.runs);
+  const letters = (list: Run[]) => list.reduce((n, r) => n + r.text.length, 0);
+  // When most of it is big, that's just how someone likes their letters.
+  if (letters(runs.filter((r) => r.marks & BIG)) * 2 > letters(runs)) for (const r of runs) r.marks &= ~BIG;
+  return blocks;
+}
+
+// ---- Matching the words
+
+/** The words of a text and where they are. Signs, spaces and the marks a mail app writes for bold don't count. */
+function wordsIn(text: string, from = 0): Array<{ word: string; at: number; end: number }> {
+  const what = /[\p{L}\p{M}\p{N}]+|\p{Extended_Pictographic}/gu;
+  what.lastIndex = from;
+  const out = [];
+  for (let m = what.exec(text); m; m = what.exec(text)) out.push({ word: m[0].normalize('NFC'), at: m.index, end: what.lastIndex });
+  return out;
+}
+
+/** What a mail app writes in its plain version and not in the other one: where links go, names of pictures, the numbers of a list. */
+const EXTRA = /https?:\/\/[^\s<>]+|<[^<>]{1,2000}>|\[[^[\]]{1,300}\]|^[ \t>]*(?:\d{1,3}[.)]|o)[ \t]/gimu;
+const WORDS_MAX = 30_000;
+const EXTRA_MAX = 200;
+
+/**
+ * Where in `flat` the words of `text` end, when `flat` starts with exactly those words. Null when it doesn't,
+ * so nothing is ever taken for someone's words that isn't also in the plain version of their email.
+ */
+function endOf(flat: string, from: number, text: string): number | null {
+  const has = wordsIn(flat, from);
+  const wants = wordsIn(text);
+  if (!has.length || !wants.length || has.length > WORDS_MAX || wants.length > WORDS_MAX) return null;
+  const extra = wants.map(() => false);
+  let w = 0;
+  for (const m of text.matchAll(EXTRA)) {
+    while (w < wants.length && wants[w].at < m.index) w++;
+    for (; w < wants.length && wants[w].at < m.index + m[0].length; w++) extra[w] = true;
+  }
+  // The places in `text` that the words so far could have led to. More than one only around an extra.
+  let places = [0];
+  let end: number | null = null;
+  for (const h of has) {
+    const next: number[] = [];
+    for (const p of places) {
+      for (let i = p; i < wants.length; i++) {
+        if (i - p > EXTRA_MAX) return null;
+        if (wants[i].word === h.word && !next.includes(i + 1)) next.push(i + 1);
+        if (!extra[i]) break;
+      }
+    }
+    if (!next.length) break;
+    if (next.length > EXTRA_MAX) return null;
+    places = next;
+    for (const p of places) if (wants.length - p <= EXTRA_MAX && extra.slice(p).every(Boolean)) end = h.end;
+  }
+  return end;
+}
+
+/** Keeps what's between two places in the words of `blocks`, and drops the rest. */
+function cut(blocks: Block[], from: number, to: number): Block[] {
+  let at = 0;
+  for (const line of linesOf(blocks)) {
+    for (const r of line.runs) {
+      const start = at;
+      at += r.text.length;
+      r.text = r.text.slice(Math.max(0, from - start), Math.max(0, to - start));
+    }
+    at++;
+    line.runs = line.runs.filter((r) => r.text);
+    if (line.tag !== 'pre') tidyRuns(line);
+  }
+  const keep = (list: Block[]): Block[] =>
+    list.flatMap((b): Block[] => {
+      if (isLine(b)) return b.runs.length ? [b] : [];
+      if (b.tag === 'hr') return [b];
+      if (b.tag === 'blockquote') return b.kids.some(wordy) ? [{ ...b, kids: trimmed(keep(b.kids)) }] : [];
+      if (b.tag === 'table') return wordy(b) ? [{ ...b, rows: b.rows.filter((r) => r.some((c) => c.kids.some(wordy))) }] : [];
+      const items = b.items.filter((i) => i.some(wordy)).map((i) => trimmed(keep(i)));
+      return items.length ? [{ ...b, items }] : [];
+    });
+  const out = trimmed(keep(blocks));
+  while (out.length && (out[out.length - 1] as { tag: string }).tag === 'hr') out.pop();
+  return out;
+}
+
+/** Whether there's any formatting at all. An address that shows as itself is no more than words. */
+const formatted = (blocks: Block[]): boolean =>
+  blocks.some((b) => !isLine(b) || !['div', 'p'].includes(b.tag) || b.runs.some((r) => r.marks || (r.href && !showsItself(r))));
+const bare = (url: string) => url.trim().replace(/^(?:https?:\/\/|mailto:|tel:)/i, '').replace(/\/$/, '').toLowerCase();
+const showsItself = (r: Run): boolean => bare(r.text) === bare(r.href ?? '');
+
+// ---- Writing it out
+
+type Look = 'kept' | 'email' | 'page';
+
+const EMAIL: Record<string, string> = {
+  h1: 'margin:24px 0 8px;font-size:26px;line-height:1.25', h2: 'margin:24px 0 8px;font-size:22px;line-height:1.3', h3: 'margin:20px 0 6px;font-size:18px;line-height:1.35',
+  h4: 'margin:16px 0 4px;font-size:16px', h5: 'margin:16px 0 4px;font-size:16px', h6: 'margin:16px 0 4px;font-size:16px',
+  p: 'margin:0 0 16px', blockquote: 'margin:12px 0;padding:0 0 0 12px;border-left:2px solid #999', table: 'border-collapse:collapse;margin:12px 0',
+  td: 'border:1px solid #bbb;padding:6px 10px;text-align:left;vertical-align:top', big: 'font-size:1.25em', hr: 'border:0;border-top:1px solid #999;margin:20px 0', pre: 'font-family:monospace;white-space:pre-wrap',
+};
+
+interface Writer {
+  look: Look;
+  /** Off for mail that may not be from who it says: its links show where they go, and don't open. */
+  links: boolean;
+  /** What each heading of the email is on the page, under the page's own. */
+  headings: Map<string, string>;
+}
+
+const at = (w: Writer, tag: string): string => (w.look === 'email' && EMAIL[tag] ? ` style="${EMAIL[tag]}"` : '');
+
+/** Where a link goes, for a page: the words of a link are its writer's, and could name another site. */
+function goesTo(href: string, text: string): string {
+  const url = new URL(href);
+  const site = (host: string) => host.toLowerCase().replace(/^www\./, '');
+  if (url.protocol === 'mailto:' || url.protocol === 'tel:') {
+    const to = decodeURIComponent(url.pathname.replace(/%(?![\da-f]{2})/gi, '%25'));
+    return text.toLowerCase().split(/[\s<>()[\],;:]+/).includes(to.toLowerCase()) ? '' : ` (${to})`;
+  }
+  const named = text.split(/[^\p{L}\p{N}.-]+/u).filter((w) => /[^.]\.[\p{L}\d-]{2,}$/u.test(w));
+  return named.length && named.every((w) => site(w) === site(url.hostname)) ? '' : ` (${url.hostname})`;
+}
+
+function runHtml(r: Run, w: Writer): string {
+  const words = (w.look === 'email' && !r.href ? linked(r.text) : e(r.text)).replace(/\n/g, '<br>');
+  const on = MARKS.filter(([, bit]) => r.marks & bit).map(([tag]) => tag);
+  const span = w.look === 'kept' ? null : `<span${w.look === 'page' ? ' class="big"' : at(w, 'big')}>`;
+  const open = on.map((tag) => (tag === 'big' && span ? span : `<${tag}>`)).join('');
+  const shut = [...on].reverse().map((tag) => (tag === 'big' && span ? '</span>' : `</${tag}>`)).join('');
+  return `${open}${words}${shut}`;
+}
+
+function lineHtml(line: Line, w: Writer): string {
+  let out = '';
+  for (let i = 0; i < line.runs.length; ) {
+    // A link can have a few pieces, such as one word of it in bold.
+    const { href } = line.runs[i];
+    const from = i;
+    while (i < line.runs.length && line.runs[i].href === href) i++;
+    const piece = line.runs.slice(from, i);
+    const inner = piece.map((r) => runHtml(r, w)).join('');
+    const text = piece.map((r) => r.text).join('');
+    if (!href || !text.trim()) out += inner;
+    else if (w.look !== 'page') out += `<a href="${e(href)}">${inner}</a>`;
+    else out += (w.links ? `<a href="${e(href)}" rel="nofollow noopener noreferrer">${inner}</a>` : inner) + e(goesTo(href, text));
+  }
+  return out;
+}
+
+/** What's in a point of a list or a cell of a table. Its first line needs no element of its own. */
+const inside = (kids: Block[], w: Writer): string => {
+  const [first, ...rest] = kids;
+  return first && isLine(first) && first.tag === 'div' && !first.rtl ? [lineHtml(first, w), ...(rest.length ? [write(rest, w)] : [])].join('\n') : write(kids, w);
+};
+
+function write(blocks: Block[], w: Writer): string {
+  return blocks.map((b): string => {
+    if (isLine(b)) {
+      const tag = w.headings.get(b.tag) ?? b.tag;
+      return `<${tag}${b.rtl ? ' dir="rtl"' : ''}${at(w, b.tag)}>${lineHtml(b, w)}</${tag}>`;
+    }
+    switch (b.tag) {
+      case 'hr':
+        return `<hr${at(w, 'hr')}>`;
+      case 'blockquote':
+        return `<blockquote${at(w, 'blockquote')}>${write(b.kids, w)}</blockquote>`;
+      case 'table': {
+        const cell = (c: Cell) => `<${c.head ? 'th' : 'td'}${c.cols > 1 ? ` colspan="${c.cols}"` : ''}${c.rows > 1 ? ` rowspan="${c.rows}"` : ''}${at(w, 'td')}>${inside(c.kids, w)}</${c.head ? 'th' : 'td'}>`;
+        const table = `<table${at(w, 'table')}>${b.rows.map((r) => `<tr>${r.map(cell).join('')}</tr>`).join('')}</table>`;
+        return w.look === 'page' ? `<div class="table-wrap" role="region" aria-label="Table" tabindex="0">${table}</div>` : table;
+      }
+      default:
+        return `<${b.tag}${b.tag === 'ol' && b.start !== 1 ? ` start="${b.start}"` : ''}>${b.items.map((i) => `<li>${inside(i, w)}</li>`).join('')}</${b.tag}>`;
+    }
+  }).join('\n');
+}
+
+const writer = (look: Look, links = true, headings = new Map<string, string>()): Writer => ({ look, links, headings });
+
+/** The most formatted text the database keeps for one email. */
+const KEEP_MAX = 200_000;
+
+/**
+ * An email's formatting, cut down to what someone wrote in it themselves: `own`, their words from its plain
+ * version. Null when it has none, and '' when it has some that can't be kept.
+ *
+ * For an email that goes out, the words have to match exactly, so what the mail app put under an answer, or
+ * anything else its writer didn't see, stays behind. For one that came in, all of it is kept when they don't.
+ */
+export function formatOf(html: string | undefined, own: string, way: 'in' | 'out'): string | null {
+  if (!html?.trim()) return null;
+  if (html.length > HTML_MAX) return '';
+  let blocks = read(html);
+  const some = formatted(blocks);
+  const flat = linesOf(blocks).map((l) => l.runs.map((r) => r.text).join('')).join('\n');
+  // The lines that say who it's for are for the site.
+  const rest = way === 'out' ? addressed(flat) : null;
+  const from = rest && (rest.to.length || rest.cc.length || rest.bad.length) ? flat.trimEnd().length - rest.text.length : 0;
+  if (way === 'out' && !own.trim()) return null;
+  const end = endOf(flat, from, own);
+  if (end === null && way === 'out') return some ? '' : null;
+  if (end !== null) {
+    const line = flat.indexOf('\n', end);
+    const after = wordsIn(flat.slice(end), 0)[0];
+    // The signs after the last word are part of it, unless more words follow on the same line.
+    const stop = !after ? flat.length : line >= 0 && line <= end + after.at ? line : end + /^[^\s]*/.exec(flat.slice(end, end + after.at))![0].length;
+    blocks = cut(blocks, from, stop);
+  }
+  if (!formatted(blocks)) return null;
+  const kept = write(blocks, writer('kept'));
+  return kept.length > KEEP_MAX ? '' : kept;
+}
+
+/** Kept formatting as part of an email. */
+export const emailHtml = (kept: string): string => write(read(kept), writer('email'));
+
+/** Kept formatting on a page, under a heading of level 2. */
+export function pageHtml(kept: string, links: boolean): string {
+  const blocks = read(kept);
+  const used = [...new Set(linesOf(blocks).map((l) => l.tag).filter((t) => /^h\d$/.test(t)))].sort();
+  return write(blocks, writer('page', links, new Map(used.map((t, i) => [t, `h${Math.min(6, i + 3)}`]))));
+}

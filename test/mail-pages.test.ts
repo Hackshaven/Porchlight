@@ -280,6 +280,25 @@ test('what a stranger writes is never more than words on the page', async () => 
   for (const path of ['/desk/mail', '/desk/mail/1']) assert.doesNotMatch(main(await s.as(lee).text(path)), /<script|<img|<b>Eve/, path);
 });
 
+test('an email shows with its formatting, and its links open only when it is from who it says', async () => {
+  const s = await site();
+  await s.give('secretary', lee, 'Lee Park');
+  const me = s.as(lee);
+  const html = '<h1 onclick="x()">Your bid</h1><p>See <a href="https://bids.example.net/1">bank.example.org</a><img src="https://example.net/look.gif"></p><table><tr><td>Pump</td><td>$2,400</td></tr></table>';
+  await s.email('secretary@example.org', ['MIME-Version: 1.0', 'Content-Type: text/html; charset=utf-8'], html);
+  assert.match(main(await me.text('/desk/mail/1')), /<div class="message rich"><h3>Your bid<\/h3>\n<p>See <a href="https:\/\/bids\.example\.net\/1" rel="nofollow noopener noreferrer">bank\.example\.org<\/a> \(bids\.example\.net\)<\/p>\n<div class="table-wrap"[^>]*><table><tr><td>Pump<\/td>/);
+  assert.doesNotMatch(main(await me.text('/desk/mail/1')), /onclick|<img|look\.gif/);
+  s.db.exec('UPDATE mail_messages SET trusted = 0');
+  assert.match(main(await me.text('/desk/mail/1')), /See bank\.example\.org \(bids\.example\.net\)<\/p>/);
+  // Even what's in the database is read again, and never put on the page as it is.
+  s.db.exec(`UPDATE mail_messages SET html = '<b>ok</b><script>alert(1)</script><img src=x onerror=alert(2)>'`);
+  const page = main(await me.text('/desk/mail/1'));
+  assert.match(page, /<b>ok<\/b>/);
+  assert.doesNotMatch(page, /alert|<img/);
+  s.db.exec("UPDATE mail_messages SET html = ''");
+  assert.match(main(await me.text('/desk/mail/1')), /formatting isn't shown here/);
+});
+
 test('a conversation filed with a project shows on its page, to someone who may read it', async () => {
   const s = await site();
   await s.give('secretary', robin, 'Robin Vale');

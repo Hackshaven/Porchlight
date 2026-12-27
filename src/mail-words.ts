@@ -1,6 +1,13 @@
 // The words of the board's mail (docs/mail.md): what a person's mail app wrapped around their answer, the
 // lines at the top of an email that say who it's for, and what the site adds to what it passes on.
 
+import { escapeHtml as e } from './markdown.ts';
+
+/** Words as HTML, with the web addresses in them as links. */
+export const linked = (text: string): string => e(text).replace(/\bhttps?:\/\/[^\s<>]+[^\s<>.,;:!?)'\]]/g, (url) => `<a href="${url}">${url}</a>`);
+/** Plain words as HTML, with their lines. */
+export const wordsHtml = (text: string): string => linked(text).replace(/\n/g, '<br>\n');
+
 /** One line, for a subject or a name. */
 export const oneLine = (text: string, max: number): string => {
   const flat = text.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim();

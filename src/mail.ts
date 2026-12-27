@@ -131,6 +131,8 @@ export interface MailMessage {
   cc: string[];
   subject: string;
   text: string;
+  /** Its formatting, as `formatOf` keeps it: null without any, and '' when there was some that isn't here. */
+  html: string | null;
   cut: number;
   trusted: number | null;
   stored: string | null;
