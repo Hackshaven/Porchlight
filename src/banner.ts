@@ -111,7 +111,7 @@ export function moonPath(lit: number, growing: boolean): string {
 
 interface Bits {
   css: string[];
-  /** Styles for people who take motion. */
+  /** Styles for people who take motion. Only what people can see move: anything here brings the pause button with it. */
   motion: string[];
   back: string[];
   front: string[];
@@ -131,7 +131,8 @@ function fewClouds(bits: Bits, colors: Colors, { dark, sky, hour }: Scene): void
   bits.css.push(`.wx-cloud{position:absolute;bottom:calc(var(--hz) + var(--up));width:var(--w)}.wx-cloud.high{display:none}
 @media (max-width:820px){.wx-cloud{bottom:calc(var(--hz) + var(--up)*.8);width:calc(var(--w)*.5)}}
 @media (min-width:1100px){.wx-cloud.high{display:block}}`);
-  bits.motion.push('.wx-cloud{animation:wx-drift var(--t) linear var(--d) infinite}@keyframes wx-drift{from{transform:translateX(var(--from))}to{transform:translateX(var(--to))}}');
+  // On a phone the same trip is a third as long, so it takes half the time: any slower and nobody would see it.
+  bits.motion.push('.wx-cloud{animation:wx-drift var(--t) linear var(--d) infinite}@keyframes wx-drift{from{transform:translateX(var(--from))}to{transform:translateX(var(--to))}}@media (max-width:820px){.wx-cloud{animation-duration:calc(var(--t)/2);animation-delay:calc(var(--d)/2)}}');
   bits.back.push(`<div class="wx-aside">${HIGH.map(cloud(true)).join('')}</div>${LOW.map(cloud(false)).join('')}`);
 }
 
@@ -143,7 +144,8 @@ function manyClouds(bits: Bits, colors: Colors, { sky }: Scene, header: string):
   const decks = [{ share: 1, up: -30, secs: 150 }, { share: 0.62, up: 84, secs: 110 }, { share: 0.3, up: 205, secs: 190 }];
   bits.css.push(`.wx-deck{position:absolute;top:0;left:0;right:0;bottom:calc(var(--te) + var(--up));background:var(--c)}.wx-deck i{position:absolute;left:-480px;right:0;top:calc(100% - 1px);height:60px;background:var(--edge)}
 @media (max-width:820px){.wx-deck i{left:-240px;height:30px;background-size:240px 30px}}`);
-  bits.motion.push('.wx-deck i{animation:wx-deck var(--t) linear infinite}@keyframes wx-deck{to{transform:translateX(480px)}}@media (max-width:820px){.wx-deck i{animation-name:wx-deck-s}}@keyframes wx-deck-s{to{transform:translateX(240px)}}');
+  // Without wind they'd move too slowly to see, so they stay where they are.
+  if (sky.windy) bits.motion.push('.wx-deck i{animation:wx-deck var(--t) linear infinite}@keyframes wx-deck{to{transform:translateX(480px)}}@media (max-width:820px){.wx-deck i{animation-name:wx-deck-s}}@keyframes wx-deck-s{to{transform:translateX(240px)}}');
   for (const d of decks) {
     const c = mix(header, colors[0], d.share);
     const edge = tile(480, 60, `<path d="M0 0H480V26a46 30 0 0 1-84 10 62 38 0 0 1-112 2 54 34 0 0 1-98 0 66 40 0 0 1-118-4A44 28 0 0 1 0 26z" fill="${c}"/>`);
@@ -154,8 +156,15 @@ function manyClouds(bits: Bits, colors: Colors, { sky }: Scene, header: string):
 function stars(bits: Bits): void {
   const some = (seed: number, count: number) => tile(420, 300, scatter(count, seed, (x, y, r) => `<circle cx="${n1(x * 420)}" cy="${n1(y * 300)}" r="${n1(0.5 + r * r * 1.3)}" fill="#fff"/>`));
   bits.css.push(`.wx-stars{position:absolute;inset:0 0 var(--hz);opacity:.9}.wx-stars i{position:absolute;inset:0}`);
-  bits.motion.push('.wx-stars i+i{animation:wx-shine 3.4s ease-in-out infinite alternate}@keyframes wx-shine{from{opacity:.25}}');
+  bits.motion.push('.wx-stars i+i{animation:wx-shine 2.2s ease-in-out infinite alternate}@keyframes wx-shine{from{opacity:.1}}');
   bits.back.push(`<div class="wx-stars wx-aside"><i style="background:${e(some(11, 34))}"></i><i style="background:${e(some(77, 18))}"></i></div>`);
+}
+
+/** One falls every twelve seconds on a clear night, low in the sky where no text is. */
+function shootingStar(bits: Bits): void {
+  bits.css.push('.wx-shoot{position:absolute;left:70%;bottom:calc(var(--hz) + var(--range)*.5);width:clamp(70px,9vw,130px);height:2px;border-radius:2px;background:linear-gradient(to right,#fff,rgba(255,255,255,0));opacity:0}');
+  bits.motion.push('.wx-shoot{animation:wx-shoot 12s ease-in -9.5s infinite}@keyframes wx-shoot{0%{opacity:0;transform:rotate(-16deg)}2%{opacity:1}7%{opacity:1}10%,100%{opacity:0;transform:rotate(-16deg) translateX(max(-32vw,-420px))}}');
+  bits.back.push('<i class="wx-shoot"></i>');
 }
 
 function sunOrMoon(bits: Bits, { hour, dark, sun, moon, sky }: Scene): void {
@@ -165,7 +174,6 @@ function sunOrMoon(bits: Bits, { hour, dark, sun, moon, sky }: Scene): void {
     const color = sky.haze === 'smoke' ? '#ee7a45' : hour === 'day' ? '#ffdf86' : '#ffb95e';
     bits.css.push(`.wx-sun{position:absolute;left:var(--x);bottom:calc(var(--hz) + ${sun.toFixed(2)}*var(--range));width:var(--size);aspect-ratio:1;margin:0 0 calc(var(--size)/-2) calc(var(--size)/-2);border-radius:50%;background:${color}}
 .wx-sun::before,.wx-sun::after{content:"";position:absolute;inset:max(-22%,-34px);border-radius:50%;background:${color};opacity:.28;z-index:-1}.wx-sun::after{inset:max(-52%,-80px);opacity:.15}`);
-    bits.motion.push('.wx-sun::after{animation:wx-glow 5s ease-in-out infinite alternate}@keyframes wx-glow{to{transform:scale(1.12)}}');
     bits.back.push('<i class="wx-sun"></i>');
   }
   if (dark && moon) {
@@ -198,7 +206,6 @@ function thunder(bits: Bits): void {
 function haze(bits: Bits, { sky, dark }: Scene): void {
   const color = sky.haze === 'smoke' ? (dark ? '110,88,70' : '206,160,110') : dark ? '120,138,150' : '226,232,230';
   bits.css.push(`.wx-haze{position:absolute;inset:auto 0 0;height:calc(var(--te) + 10px);background:linear-gradient(rgba(${color},0),rgba(${color},.42) 45%,rgba(${color},.16))}.wx-haze i{position:absolute;left:-12%;right:-12%;height:26%;border-radius:50%;background:radial-gradient(closest-side,rgba(${color},.8),rgba(${color},0))}.wx-haze i:nth-child(1){top:22%}.wx-haze i:nth-child(2){top:44%;margin-left:-30%}.wx-haze i:nth-child(3){top:64%;margin-left:22%}`);
-  bits.motion.push('.wx-haze i{animation:wx-haze 38s ease-in-out infinite alternate}.wx-haze i:nth-child(2){animation-duration:52s;animation-direction:alternate-reverse}@keyframes wx-haze{from{transform:translateX(-7%)}to{transform:translateX(7%)}}');
   bits.front.push('<div class="wx-haze"><i></i><i></i><i></i></div>');
 }
 
@@ -240,8 +247,10 @@ function lightOn({ hour, dark, sky }: Scene): string {
 }
 
 const MOVES: Record<NonNullable<BannerExtra['move']>, string> = {
-  twinkle: '.wx-twinkle{animation:wx-twinkle 1.5s ease-in-out infinite alternate}.wx-twinkle~.wx-twinkle{animation-delay:-1.5s}@keyframes wx-twinkle{to{opacity:.35}}',
-  bob: '.wx-bob{animation:wx-bob 1.9s ease-in-out infinite alternate}@keyframes wx-bob{to{transform:translateY(-.7%)}}',
+  // Each picture shines for a second and is dim for one, so two of them take turns.
+  twinkle: '.wx-twinkle{animation:wx-twinkle 2.4s ease-in-out infinite}.wx-twinkle~.wx-twinkle{animation-delay:-1.2s}@keyframes wx-twinkle{0%,38%,100%{opacity:1}50%,88%{opacity:.2}}',
+  // A small step to the side and back, in terms of the picture's height, so it's as big as the animal is.
+  bob: '.wx-bob{animation:wx-bob 2.4s ease-in-out infinite}@keyframes wx-bob{0%,100%{transform:none}25%,75%{transform:translate(calc(var(--land)*.012),calc(var(--land)*-.018))}50%{transform:translateX(calc(var(--land)*.024))}}',
   cross: '.wx-cross{animation:wx-cross 44s linear -14s infinite}@keyframes wx-cross{from{transform:translateX(-105%)}to{transform:translateX(105%)}}',
   blow: '.wx-blow{animation:wx-blow 11s linear -3s infinite}.wx-blow~.wx-blow{animation-duration:16s;animation-delay:-6s}@keyframes wx-blow{from{transform:translateX(-105%)}20%{transform:translate(-63%,-1.5%)}40%{transform:translate(-21%,1%)}60%{transform:translate(21%,-2%)}80%{transform:translate(63%,.5%)}to{transform:translateX(105%)}}',
 };
@@ -353,6 +362,7 @@ export function liveBanner(pack: Pack, { scene, reading, alerts }: BannerAsk): L
     const colors: Colors = [readable(top, header, [c.tint, c.onBrand]), rest[0], rest[1]];
     bits.css.push(frame(pack, colors));
     if (dark && sky.cover !== 'cloudy') stars(bits);
+    if (dark && sky.cover === 'clear' && !sky.haze && !serious.length) shootingStar(bits);
     sunOrMoon(bits, scene);
     if (dark && !serious.length && layers!.fireworks && onDay(layers!.fireworks, scene.day)) fireworks(bits);
     if (sky.cover === 'cloudy') manyClouds(bits, colors, scene, header);
@@ -375,7 +385,7 @@ ${reading ? `<p><b>${reading.tempF}°F</b>${e(words)}</p>${wind_ ? `<p>${e(wind_
 <div class="row">${reading ? `<a href="${e(forecastHref(pack.weather!.at))}">Forecast</a>` : '<a href="/">Real weather</a>'}</div>
 </section>`;
   if (moves) {
-    bits.css.push(`${STILL_STYLE}@media (prefers-reduced-motion:no-preference){${bits.motion.join('')}.wx:has(#wx-still:checked) :is(.wx-back,.wx-land,.wx-front) *,.wx:has(#wx-still:checked) .wx-sun::after{animation-play-state:paused!important}}`);
+    bits.css.push(`${STILL_STYLE}@media (prefers-reduced-motion:no-preference){${bits.motion.join('')}.wx:has(#wx-still:checked) :is(.wx-back,.wx-land,.wx-front) *{animation-play-state:paused!important}}`);
   }
   return {
     css: NOW_STYLE + bits.css.join('\n'),

@@ -55,6 +55,7 @@
         "sun": { "left": 75, "size": 22 },
         "moon": { "left": 93 },
         "extras": [
+          { "file": "art/banner/december.svg", "days": ["12-01/01-01"], "when": ["night"] },
           { "file": "art/banner/december-a.svg", "days": ["12-01/01-01"], "when": ["night"], "move": "twinkle" },
           { "file": "art/banner/december-b.svg", "days": ["12-01/01-01"], "when": ["night"], "move": "twinkle" },
           { "file": "art/banner/buckets.svg", "days": ["04-01/04-07"] },

@@ -69,7 +69,7 @@ Each has a `file`, and shows when everything it asks for is so:
 | --- | --- |
 | `days` | A list of `"07-04"`, `"10-25/10-31"` (from one day to another, also over New Year) and `"thanksgiving-week"`. Any day when left out |
 | `when` | `day`, `night`, `clear`, `partly`, `cloudy`, `rain`, `snow`, `thunder`, `fog`, `smoke`, `wind`, `hot`. All of them have to be so. `night` starts when the sun sets. `clear`, `partly` and `cloudy` mean dry. `wind` is 20 mph or gusts of 30, and `hot` is 88°F |
-| `move` | `twinkle` (lights), `bob` (an animal), `cross` (something in the sky) or `blow` (leaves). Still when left out |
+| `move` | `twinkle` (lights), `bob` (an animal), `cross` (something in the sky) or `blow` (leaves). Still when left out. Give lights two pictures with `twinkle` and they take turns. What shouldn't blink, such as the wire they hang on, goes in a third one without it |
 | `group` | Of the pictures in one group, only the first that fits shows, so an animal wears one coat at a time |
 
 Keep the days to ones that everybody can enjoy, or that belong to the neighborhood. A picture says nothing to people who can't see it, so never put news in one: that's what [announcements](news.md) are for.
@@ -87,7 +87,7 @@ They go together, such as `/?weather=snow&time=night&day=12-24`. The page then s
 ## What it takes care of
 
 - **Danger comes first.** While a severe or extreme alert is on (`"alerts": true`, [news.md](news.md#weather-alerts)), the extra pictures and the fireworks stay away, and the alert is the first thing in the weather box.
-- **Motion.** Nothing moves for people who asked their device for less motion. Everyone else has a small pause button in the banner's corner, which turns into a play button. Anything that moves by itself for more than five seconds needs one ([WCAG 2.2.2](https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide.html)). A keyboard reaches it, and a screen reader says what it does. It's a checkbox, so it takes no script. Lightning flashes once every nine seconds, far below the three flashes a second that can cause seizures.
+- **Motion.** Nothing moves for people who asked their device for less motion. Everyone else has a small pause button in the banner's corner, which turns into a play button, whenever something in the scene moves. On a calm day nothing does, so there is no button: a button that seems to do nothing looks broken. So whatever moves has to move enough to be seen on a phone, or stay still. Anything that moves by itself for more than five seconds needs one ([WCAG 2.2.2](https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide.html)). A keyboard reaches it, and a screen reader says what it does. It's a checkbox, so it takes no script. Lightning flashes once every nine seconds, far below the three flashes a second that can cause seizures.
 - **Reading.** The sky behind the text is darkened toward your `header` color until `tint` and `onBrand` reach 4.5 to 1 on it. In high contrast mode there is no sky.
 - **Screen readers** hear the words and skip the drawing.
 - **Privacy and weight.** There is no script. The browser asks only this site for pictures, and only for the ones in today's scene. The station's reading is fetched by the site, so visitors never contact the Weather Service.

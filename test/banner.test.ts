@@ -147,6 +147,7 @@ test('each scene draws its own weather, and all of it can be stopped', () => {
   assert.ok(has('weather=clear', 'wx-sun') && !has('weather=clear', 'wx-fall') && !has('weather=clear&time=night', 'wx-sun'));
   assert.ok(has('time=night', 'wx-moon') && !has('weather=cloudy&time=night', 'wx-moon'));
   assert.ok(has('weather=snow', 'wx-fall') && has('weather=storm', 'wx-bolt') && has('weather=fog', 'wx-haze') && has('weather=wind', 'wx-gust'));
+  assert.ok(has('time=night', 'wx-shoot') && !has('time=day', 'wx-shoot') && !has('weather=smoke&time=night', 'wx-shoot'), 'a shooting star needs a clear night');
   assert.ok(has('time=night&day=07-04', 'wx-burst') && !has('day=07-04', 'wx-burst'), 'fireworks wait for the dark');
   for (const weather of PREVIEWS) for (const time of HOURS) {
     const { css, front } = drawn(`weather=${weather}&time=${time}&day=12-31`);
@@ -154,6 +155,10 @@ test('each scene draws its own weather, and all of it can be stopped', () => {
     assert.doesNotMatch(before, /animation|@keyframes/, `${weather} at ${time} moves for someone who asked for less motion`);
     assert.equal(/animation:/.test(moving), front.includes('id="wx-still"'), 'whatever moves has a way to stop it');
   }
+  // Where nothing moves there is nothing to pause, and a button that does nothing looks broken.
+  const button = (query: string) => drawn(`${query}&day=06-15`).front.includes('id="wx-still"');
+  for (const weather of ['clear', 'cloudy', 'fog', 'smoke']) assert.ok(!button(`weather=${weather}`), `${weather} has no button by day`);
+  for (const weather of ['partly', 'rain', 'snow', 'storm', 'wind', 'clear&time=night']) assert.ok(button(`weather=${weather}`), `${weather} has a button`);
   // A small button with two pictures. Its name is said aloud, a keyboard reaches it, and it's big enough to tap.
   const { css, front } = drawn('weather=snow');
   assert.match(front, /<label class="wx-still" title="[^"]+"><input type="checkbox" id="wx-still" aria-label="Pause the animation"><svg[\s\S]*?<\/svg><svg[\s\S]*?<\/svg><\/label>$/);
@@ -170,6 +175,7 @@ test('during a dangerous storm nothing is playful, and the warning comes first',
   assert.ok(drawn(query).front.includes(extra));
   const { back, front, now } = drawn(query, [{ event: 'Blizzard <Warning>', serious: true }]);
   assert.ok(!front.includes(extra) && !back.includes('wx-burst'));
+  assert.ok(!drawn('weather=clear&time=night', [{ event: 'High Wind Warning', serious: true }]).back.includes('wx-shoot'));
   assert.match(now, /aria-label="Weather now">\s*<p class="warn"><a href="#alerts">Blizzard &lt;Warning&gt;<\/a>/);
   assert.ok(drawn(query, [{ event: 'Wind Advisory' }]).front.includes(extra));
 });
