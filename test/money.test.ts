@@ -335,6 +335,20 @@ test("a fund's page says when it runs short, and other numbers can be tried with
   assert.match(tried, /Back to the saved numbers/);
   assert.equal((await getMoney(db, 'fund', 1))!.yearly_cents, 1_000_00);
   assert.match(await text(env, `${here}?yearly=1234.56`), /name="yearly"[^>]* value="\$1,234\.56"/, 'pressing the button again changes nothing');
+  // With a first year, what goes in now keeps going in until then: $69,500, then $750, $1,000 twice and $10,000 twice.
+  const later = await text(env, `${here}?yearly=10000&from=2029`);
+  assert.match(later, /Runs short in 2030, by \$7,750/);
+  assert.match(later, /From 2029, and \$1,000 until then/);
+  assert.match(later, /About \$13,900 a year from 2029 on would pay for all of the work/);
+  assert.match(later, /name="from"[^>]* value="2029"[\s\S]*\.csv\?yearly=10000[^"]*from=2029"/, 'the form and the spreadsheet keep the year');
+  const sheet = parseCsv(await text(env, `${here}.csv?yearly=10000&from=2029`));
+  assert.deepEqual(sheet.slice(1, 4).map((r) => r[1]), ['10000', '2029', '1000']);
+  assert.match(await text(env, `${here}?from=soon`), /Runs short in 2030, by \$25,750[\s\S]*Write (?:"|&quot;)soon(?:"|&quot;) as a year/);
+  // A plan can take money out, so the amount may have a minus: $69,500 and $750, less $4,000 four times.
+  const less = await text(env, `${here}?yearly=-4000&from=2027`);
+  assert.match(less, /Runs short in 2030, by \$45,750/);
+  assert.match(less, /name="yearly"[^>]* value="-\$4,000"/);
+  assert.match(await text(env, `${here}?yearly=-%244,000&from=2027`), /Runs short in 2030, by \$45,750/, 'as the form sends it back');
   const unread = await text(env, `${here}?yearly=%3Cb%3E&rise=%3Cb%3E`);
   assert.match(unread, /as an amount, such as \$30,000.*Write (?:"|&quot;)&lt;b&gt;(?:"|&quot;) as a percent/s);
   assert.match(unread, /Runs short in 2030, by \$25,750/, 'the saved numbers stand');

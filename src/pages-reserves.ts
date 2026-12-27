@@ -13,7 +13,7 @@ import type { ChangeRow } from './board.ts';
 import type { BalanceLine } from './financials.ts';
 import type { FinancialReport } from './reports.ts';
 import { moneyLabel, moneyValues, percentText, plainAmount, type Fund, type Work } from './money-records.ts';
-import { firstShort, type Assumptions, type FundBalance, type YearRow } from './reserves.ts';
+import { firstShort, untilThen, type Assumptions, type FundBalance, type YearRow } from './reserves.ts';
 import { amount, archivedList, fact, fromReport, moneyForm, moneyShell, papers, recordEnd, RESERVES, saidOf, tile, under, unknown, type EditOptions } from './pages-money.ts';
 
 export const fundHref = (id: number) => `${RESERVES}/${id}`;
@@ -88,7 +88,7 @@ export interface Trial {
   problems: string[];
 }
 
-/** The boxes that can be tried out, by the names the address uses. */
+/** The boxes that can be tried out, by the names the address uses. The year the amount starts is `from`. */
 export const TRIES = [['yearly', 'yearly_cents'], ['rise', 'rise_bp'], ['interest', 'interest_bp'], ['inflation', 'inflation_bp']] as const;
 
 export interface FundPage {
@@ -133,15 +133,17 @@ export function fundPage(pack: Pack, ctx: BoardContext, p: FundPage, options: Ed
       ? 'No yearly amount would be enough: the first work costs more than the fund has before more goes in.'
       : p.needed === 0
         ? 'The balance alone would pay for all of it.'
-        : `About ${dollars(p.needed)} a year would pay for all of the work through ${lastYear(rows)}${a.rise ? `, rising ${percentText(a.rise)} each year` : ''}.`;
+        : `About ${dollars(p.needed)} a year${a.before ? ` from ${a.from} on` : ''} would pay for all of the work through ${lastYear(rows)}${a.rise ? `, rising ${percentText(a.rise)} each year` : ''}.`;
     const plan = planWords(fund, rows);
     const query = new URLSearchParams(TRIES.map(([name], i): [string, string] => [name, i ? percentText([0, a.rise, a.interest, a.inflation][i]) : String(a.yearly / 100)]));
-    result = `<ul class="figures">${tile('Balance', e(dollars(balance.own!)), taken || (balance.lines.length > 1 ? `In ${balance.lines.length} accounts` : ''))}${tile('Goes in each year', e(dollars(a.yearly)), a.from ? `From ${a.from}` : '')}${tile('Enough each year', p.needed === null ? unknown : e(dollars(p.needed)), `To last through ${lastYear(rows)}`)}</ul>
+    if (a.from !== null) query.set('from', String(a.from));
+    const until = untilThen(a);
+    result = `<ul class="figures">${tile('Balance', e(dollars(balance.own!)), taken || (balance.lines.length > 1 ? `In ${balance.lines.length} accounts` : ''))}${tile('Goes in each year', e(dollars(a.yearly)), a.from ? `From ${a.from}${until ? `, and ${dollars(until)} until then` : ''}` : '')}${tile('Enough each year', p.needed === null ? unknown : e(dollars(p.needed)), `To last through ${lastYear(rows)}`)}</ul>
 <p class="callout"><strong${short ? ' class="over"' : ''}>${e(verdict(rows))}.</strong> ${e(short ? enough : `Its lowest point is ${dollars(low.closing)}, at the end of ${low.year}. ${enough}`)}</p>
 ${plan ? `<p>${e(plan)}</p>` : ''}
 <div class="charts"><figure class="chart"><figcaption>At the end of each year<small>${p.trial.changed ? 'With the numbers being tried out' : 'With the numbers below'}</small></figcaption>${runwayChart(rows.map((r) => ({ label: String(r.year), name: `End of ${r.year}`, value: r.closing / 100 })), `${fund.name} at the end of each year.`)}</figure>`;
     const box = (name: string, column: string, value: string) => `<div><label for="t-${name}">${e(moneyLabel('fund', column))}</label><input id="t-${name}" name="${name}" type="text" inputmode="decimal" maxlength="20" value="${e(value)}"></div>`;
-    result += `<section class="card try" aria-labelledby="h-try"><h2 id="h-try">Try other numbers</h2>${problemsBox(p.trial.problems)}<form method="get" action="${here}#h-try" class="stack"><div class="two">${box('yearly', 'yearly_cents', plainAmount(a.yearly))}${box('rise', 'rise_bp', percentText(a.rise))}${box('interest', 'interest_bp', percentText(a.interest))}${box('inflation', 'inflation_bp', percentText(a.inflation))}</div>
+    result += `<section class="card try" aria-labelledby="h-try"><h2 id="h-try">Try other numbers</h2>${problemsBox(p.trial.problems)}<form method="get" action="${here}#h-try" class="stack"><div class="two">${box('yearly', 'yearly_cents', plainAmount(a.yearly))}${box('from', 'yearly_from', a.from === null ? '' : String(a.from))}${box('rise', 'rise_bp', percentText(a.rise))}${box('interest', 'interest_bp', percentText(a.interest))}${box('inflation', 'inflation_bp', percentText(a.inflation))}</div>
 <div class="actions"><button class="btn" type="submit">Work it out</button>${p.trial.changed ? `<a class="btn outline" href="${here}">Back to the saved numbers</a>` : ''}</div><p class="meta">Nothing here is saved.</p></form></section></div>
 <section aria-labelledby="h-years"><div class="titlebar"><h2 id="h-years">Year by year</h2><p><a href="${here}.csv?${e(query.toString())}">Download as a spreadsheet</a></p></div>${yearTable(rows)}
 <p class="meta">Each price rises from its own year to the year of the work. Interest is on what the year starts with. Work that is past due counts in the first whole year.</p></section>`;
@@ -199,6 +201,7 @@ export function fundCsv(fund: Fund, a: Assumptions, rows: YearRow[]): string {
   const setup: Array<[string, string | number]> = [
     [moneyLabel('fund', 'yearly_cents'), a.yearly / 100],
     ...(a.from ? [[moneyLabel('fund', 'yearly_from'), a.from] as [string, number]] : []),
+    ...(untilThen(a) ? [['What goes in each year until then', untilThen(a) / 100] as [string, number]] : []),
     [moneyLabel('fund', 'rise_bp'), percentText(a.rise)],
     [moneyLabel('fund', 'interest_bp'), percentText(a.interest)],
     [moneyLabel('fund', 'inflation_bp'), percentText(a.inflation)],

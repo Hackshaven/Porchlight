@@ -69,7 +69,8 @@ function paidOnce(year: FinancialData[], l: BudgetLine): boolean {
 /** Whether a contract is for this budget line and runs at some point in that year. */
 export const isFor = (v: ContractView, l: BudgetLine, year: string): boolean => codesIn(v.contract.budget_line).some((code) => isLine(l, code)) && runsIn(v, year);
 
-function contractsFor(l: BudgetLine, views: ContractView[], year: string): LineContract[] {
+/** The contracts a line pays in a year. */
+export function contractsFor(l: BudgetLine, views: ContractView[], year: string): LineContract[] {
   return views
     .filter((v) => isFor(v, l, year))
     .map((v) => v.contract)

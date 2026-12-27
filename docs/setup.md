@@ -153,6 +153,7 @@ Each of these is a few lines in `wrangler.jsonc`, where the starter has them rea
 | Shared addresses for the board, such as `secretary@`, with everything kept | `mail` in `community.json`, Email Routing and Email Sending on one domain, and an R2 bucket. Workers Paid to answer people outside the board | [mail.md](mail.md) |
 | The manager's monthly reports, the budget and reserves | `reports` in `board.json` | [reports.md](reports.md), [money.md](money.md) |
 | A yearly list of what owners must get, and a records request log | `records` in `board.json` | [records.md](records.md) |
+| Next year's budget, and what each home would pay | `reports` in `board.json`. The rules are written down in the app | [dues.md](dues.md) |
 | Snow days and a climate page | `weather.json` | [climate.md](climate.md) |
 | Links to the county's record of each home, and a monthly look for recorded sales | `property.json` | [property.md](property.md) |
 | A 3D map | The `map/` folder, which takes real work to make | [map.md](map.md) |

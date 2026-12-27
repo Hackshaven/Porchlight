@@ -521,6 +521,15 @@ export function deskHowTos(pack: Pack, user: DeskUser, areas: Area[], facts: Des
         steps: ['Open [Reserves](/desk/board/money/reserves) and pick a fund.', 'The page shows the year it would run short.', 'Try other numbers there. Nothing is saved.'],
         note: 'This is simple math. It doesn’t replace a reserve study.',
       },
+      {
+        title: 'See what each home would pay next year',
+        steps: ['Open [Dues](/desk/board/money/dues).', 'The top shows what each kind of home would pay, next to what it pays now.', 'Under **Checks** you see what still needs a look.', 'To see who shares each cost, open [Who pays what](/desk/board/money/dues/rules).'],
+      },
+      {
+        title: 'Plan next year’s dues', level: change,
+        steps: ['Open [Dues](/desk/board/money/dues). The first time, it helps you write down your homes and who shares each cost.', 'Press **Change the costs** and write what each one will be.', 'Press **Save and work out the dues**.', 'Press **Page for owners** to see the page you’d print.', 'After the board votes, pick the day and press **The board adopted it**.'],
+        note: 'Nothing goes to owners from here. The board still votes on the budget.',
+      },
     ],
     contracts: [
       {

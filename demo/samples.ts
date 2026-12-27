@@ -19,6 +19,7 @@ import { readFinancials } from '../src/financials.ts';
 import { readManagement } from '../src/management.ts';
 import { sortPages, splitPages } from '../src/report-text.ts';
 import { lonlat } from '../viewer/geo.js';
+import { SAMPLE_GROUPS, SAMPLE_HOMES, SAMPLE_LINES, SAMPLE_PLAN } from './dues.ts';
 import { SAMPLE_DETAILS, SAMPLE_EMAIL, SAMPLE_FILED_EMAIL, SAMPLE_MINUTES, SAMPLE_TRANSCRIPT, SAMPLE_WALK, SAMPLE_WALK_TITLE } from './minutes.ts';
 import { SAMPLE_ACCOUNTS, SAMPLE_COVER, SAMPLE_FUNDS } from './money.ts';
 import { mailSamples } from './mail.ts';
@@ -525,11 +526,14 @@ const SAMPLE_DATES: Array<{ id: string; title: string; ago: number; time?: strin
 function moneySamples(add: Add, at: (ago: number, minutes?: number) => string, day: (ago: number) => string, staff: string): void {
   const year = Number(day(0).slice(0, 4));
   let minutes = 0;
-  const save = (kind: string, table: string, id: number, row: Record<string, unknown>) => {
-    const when = at(35, minutes++);
+  const keep = (table: string, row: Record<string, unknown>, when: string) => {
     const columns = { ...row, created_at: when, created_by: staff, updated_at: when, updated_by: staff };
     const names = Object.keys(columns);
     add(`INSERT INTO ${table} (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`, ...Object.values(columns));
+  };
+  const save = (kind: string, table: string, id: number, row: Record<string, unknown>) => {
+    const when = at(35, minutes++);
+    keep(table, row, when);
     add("INSERT INTO board_changes (kind, item_id, at, actor, what) VALUES (?, ?, ?, ?, 'added')", kind, String(id), when, staff);
   };
   let works = 0;
@@ -541,6 +545,11 @@ function moneySamples(add: Add, at: (ago: number, minutes?: number) => string, d
   });
   SAMPLE_COVER.forEach((c, i) => save('cover', 'money_cover', i + 1, c));
   SAMPLE_ACCOUNTS.forEach((a, i) => save('account', 'money_accounts', i + 1, a));
+  SAMPLE_HOMES.forEach((h, i) => save('homes', 'money_homes', i + 1, h));
+  SAMPLE_GROUPS.forEach((g, i) => save('group', 'money_groups', i + 1, g));
+  // For the year after the one in the latest sample report.
+  save('plan', 'money_plans', 1, { year: Number(addMonths(day(0), -2).slice(0, 4)) + 1, ...SAMPLE_PLAN });
+  for (const l of SAMPLE_LINES) keep('money_lines', { plan_id: 1, ...l }, at(35, minutes));
   add("INSERT INTO board_changes (kind, item_id, at, actor, what, field, old, new) VALUES ('work', '4', ?, ?, 'changed', 'note', NULL, 'Put off last year.')", at(4), staff);
 }
 

@@ -10,7 +10,7 @@ Three rules hold on every page:
 - **What nobody has found stays unknown.** An empty box shows as "Unknown". Nothing is worked out from it without saying so.
 - **No owner is named.** The app never keeps the pages of a report that list owners and what they owe.
 
-Only staff whose [role](accounts.md#roles) opens money can see these pages. Vendors' names and prices show only to a role that opens contracts too. A read-only viewer token sees them without the forms, and [people's own AI agents](agents.md#parts) can read them only once an administrator opens money to agents. No AI is used here.
+Only staff whose [role](accounts.md#roles) opens money can see these pages. Vendors' names and prices show only to a role that opens contracts too. A read-only viewer token sees them without the forms, and [people's own AI agents](agents.md#parts) can read them, all but the dues, only once an administrator opens money to agents. No AI is used here.
 
 ## Budget
 
@@ -26,6 +26,10 @@ Only staff whose [role](accounts.md#roles) opens money can see these pages. Vend
 Money moved from operating into reserves is listed apart from income, because some reports show it there as a minus.
 
 A contract shows under each line it names in its **Budget lines** box on the [Contracts page](board.md#contracts), with its price for a year. One with no dates counts from the [year of its price](board.md#price-history) until a newer one for the same thing takes over.
+
+## Dues
+
+`/desk/board/money/dues` plans next year's budget and shows what each home would pay. You write down your own kinds of homes and who shares which costs. [dues.md](dues.md) covers it.
 
 ## Reserves
 
@@ -48,7 +52,7 @@ A fund's page then goes year by year, 30 years past this one:
 - Work with no price or no year can't be counted, and the page names it. A percent nobody wrote down counts as 0%, and the page says that too.
 - Work that comes after the last year isn't counted either. The page names it, because the money for it has to build up before then.
 
-The page says the first year the fund runs short and by how much, and the smallest yearly amount, to the next $100, that would last. **Try other numbers** works the same table out with a different amount, rise, interest or price rise. It saves nothing, and the address holds the numbers, so a link shows someone else the same thing. The spreadsheet download has the numbers on the page.
+The page says the first year the fund runs short and by how much, and the smallest yearly amount, to the next $100, that would last. **Try other numbers** works the same table out with a different amount, rise, interest or price rise. With a first year for the amount, what the fund has written down goes in until then. It saves nothing, and the address holds the numbers, so a link shows someone else the same thing. The spreadsheet download has the numbers on the page.
 
 With the balance the last study planned for a coming year, the page also says how far from the plan the fund is.
 

@@ -67,7 +67,7 @@ What the parts are:
 | Board room | The board's own work: [projects, calendar, decisions, minutes](board.md), [records](records.md), filed email and each person's inbox |
 | Meetings and packets | When the board meets, and each meeting's [packet on one page](reports.md#a-packet-on-one-page). Without the board room, a meeting's page leaves out its notes, projects, decisions, minutes and filed email |
 | The manager's reports | [The monthly financial and management reports](reports.md), and adding them. Without the part for contracts and questions, also [the questions the board has sent](reports.md#the-managers-side), and answering them, unless the role opens the board room too. Taking a report off the list also needs the board room, since the board checks each month against the ones before |
-| Money | [Budget, reserves, insurance and bank accounts](money.md) |
+| Money | [Budget, dues, reserves, insurance and bank accounts](money.md) |
 | Contracts and questions for the manager | [What each vendor charges](board.md#contracts), the manager included. What stands out in the reports, and [the questions](reports.md#questions-for-the-manager) before they're sent |
 
 - **New parts start closed.** When an update adds a page, only administrators open it until someone gives it to a role.

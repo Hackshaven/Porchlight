@@ -39,7 +39,9 @@ const packFiles = readdirSync(packDir, { recursive: true, withFileTypes: true })
 // A visitor's copy is made by one version. When the tables, documents or samples change,
 // a new version starts fresh copies instead of reading old ones.
 const hash = createHash('sha256');
-for (const part of [...migrations, library, readFileSync(join(root, 'demo', 'samples.ts'), 'utf8'), readFileSync(join(root, 'demo', 'reports.ts'), 'utf8'), readFileSync(join(root, 'demo', 'records.ts'), 'utf8'), readFileSync(join(root, 'demo', 'weather.ts'), 'utf8'), readFileSync(join(root, 'demo', 'neighbors.ts'), 'utf8'), readFileSync(join(root, 'demo', 'sandbox.ts'), 'utf8')]) hash.update(part).update('\0');
+const PAGES_ONLY = ['pages.ts', 'worker.ts'];
+const samples = readdirSync(join(root, 'demo')).filter((f) => f.endsWith('.ts') && !PAGES_ONLY.includes(f)).sort();
+for (const part of [...migrations, library, ...samples.map((f) => readFileSync(join(root, 'demo', f), 'utf8'))]) hash.update(part).update('\0');
 
 // Working out 26 years of weather takes about a second, too long for a page, so it's done here.
 // The snow days run a year ahead, and a copy takes the ones up to its own day.

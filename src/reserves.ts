@@ -44,12 +44,20 @@ export interface Assumptions {
   yearly: number;
   /** The first year `yearly` goes in. Null when it already does. */
   from: number | null;
+  /** What goes in until then, when that isn't nothing: the amount before it, and the first year of that one. */
+  before?: { yearly: number; from: number | null };
   rise: number;
   interest: number;
   inflation: number;
 }
 
 export const assumptionsOf = (f: Fund): Assumptions => ({ yearly: f.yearly_cents ?? 0, from: f.yearly_from, rise: f.rise_bp ?? 0, interest: f.interest_bp ?? 0, inflation: f.inflation_bp ?? 0 });
+
+/** The fund's own numbers with another amount from some year on. Until then, what goes in is what was going to. */
+export const withYearly = (saved: Assumptions, yearly: number, from: number): Assumptions => ({ ...saved, yearly, from, before: { yearly: saved.yearly, from: saved.from } });
+
+/** What goes in each year before a new amount starts, when something does. */
+export const untilThen = (a: Assumptions): number => (a.before && a.from !== null && (a.before.from ?? 0) < a.from ? a.before.yearly : 0);
 
 export interface YearRow {
   year: number;
@@ -85,8 +93,8 @@ export function project(opening: number, asOf: string, a: Assumptions, work: Wor
       const now = y === next || (w.every_years !== null && y > next && (y - next) % w.every_years === 0);
       return now ? [{ work: w, late: late && y === next, cents: Math.round(grown(w.cost_cents!, a.inflation, y - (w.cost_year ?? y))) }] : [];
     });
-    const starts = a.from ?? whole;
-    const added = a.from !== null && y < a.from ? 0 : Math.round((grown(a.yearly, a.rise, y - starts) * months) / 12);
+    const now = a.before && a.from !== null && y < a.from ? a.before : a;
+    const added = Math.round(((now.from !== null && y < now.from ? 0 : grown(now.yearly, a.rise, y - (now.from ?? whole))) * months) / 12);
     const interest = Math.round((Math.max(0, balance) * a.interest * months) / 10_000 / 12);
     const spent = due.reduce((s, d) => s + d.cents, 0);
     const closing = balance + added + interest - spent;

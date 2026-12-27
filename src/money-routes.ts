@@ -11,10 +11,11 @@ import { budgetCsv, budgetYear } from './budget.ts';
 import { contractViews, listContracts, readAmount } from './contracts.ts';
 import { yearOf } from './financial-checks.ts';
 import { lateReports, listReports, type FinancialReport } from './reports.ts';
-import { addMoney, archiveMoney, getMoney, listMoney, moneyValues, readMoney, readPercent, updateMoney, type Fund, type MoneyKind, type MoneyRows, type MoneyValues, type Work } from './money-records.ts';
+import { addMoney, archiveMoney, getMoney, isYear, listMoney, moneyValues, readMoney, readPercent, updateMoney, type Fund, type MoneyKind, type MoneyRows, type MoneyValues, type Work } from './money-records.ts';
 import { amountNeeded, assumptionsOf, fundBalance, leftOutOf, looseReserves, project, type Assumptions } from './reserves.ts';
-import { accountHref, accountPage, ACCOUNTS, accountsPage, accountViews, budgetPage, INSURANCE, MONEY, newMoneyPage, RESERVES, SALES, type EditOptions } from './pages-money.ts';
+import { accountHref, accountPage, ACCOUNTS, accountsPage, accountViews, budgetPage, DUES, INSURANCE, MONEY, newMoneyPage, RESERVES, SALES, type EditOptions } from './pages-money.ts';
 import { fundCsv, fundHref, fundPage, reservesPage, TRIES, workHref, workPage, type FundView, type Trial } from './pages-reserves.ts';
+import { duesRoutes } from './dues-routes.ts';
 import { checkSale, listSales, salesRead, uncheckSale } from './property.ts';
 import { salePage, salesPage } from './pages-sales.ts';
 import { coverHref, coverPage, insurancePage, policiesIn, policyBegan } from './pages-insurance.ts';
@@ -75,6 +76,9 @@ export async function moneyRoutes(form: FormData | null, url: URL, path: string,
     if (path !== MONEY) return http.download(budgetCsv(budget), `budget-${shown.period}.csv`, CSV);
     return http.page(budgetPage(pack, ctx, budget, { report: shown, years, late: shown === report ? late : [] }));
   }
+
+  // What each home pays.
+  if (path === DUES || path.startsWith(`${DUES}/`)) return duesRoutes(form, url, path, db, pack, ctx, http, reports.financials, now);
 
   // Where the money is kept.
   if (path === ACCOUNTS || path.startsWith(`${ACCOUNTS}/`)) {
@@ -209,17 +213,26 @@ async function byId<K extends MoneyKind>(db: Database, kind: K, text: string): P
   return /^[1-9]\d{0,9}$/.test(text) ? getMoney(db, kind, Number(text)) : null;
 }
 
-/** The numbers in the address, over the saved ones. One that can't be read is said, and the saved one stands. */
+/** An amount that may have a minus: a year's budget can take more out of a fund than it puts in. */
+function readSigned(text: string): number | null {
+  const cents = readAmount(text.replace(/^-/, ''));
+  return cents !== null && text.startsWith('-') ? -cents : cents;
+}
+
+/** The numbers in the address, over the saved ones. One that can't be read is said, and the saved one stands. With a first year, the saved amount goes in until then. */
 function trialOf(fund: Fund, query: URLSearchParams): Trial {
   const saved = assumptionsOf(fund);
-  const assumptions = { ...saved };
+  let assumptions = { ...saved };
   const problems: string[] = [];
   for (const [name] of TRIES) {
     const text = query.get(name)?.trim();
     if (!text) continue;
-    const value = name === 'yearly' ? readAmount(text) : readPercent(text);
+    const value = name === 'yearly' ? readSigned(text) : readPercent(text);
     if (value === null) problems.push(name === 'yearly' ? 'Write what goes in each year as an amount, such as $30,000.' : `Write "${text.slice(0, 20)}" as a percent, such as 3 or 1.25.`);
     else assumptions[name] = value;
   }
-  return { assumptions, changed: TRIES.some(([name]) => assumptions[name] !== saved[name]), problems };
+  const year = query.get('from')?.trim();
+  if (year && !isYear(year)) problems.push(`Write "${year.slice(0, 20)}" as a year, such as 2031.`);
+  else if (year && Number(year) !== saved.from) assumptions = { ...assumptions, from: Number(year), before: { yearly: saved.yearly, from: saved.from } };
+  return { assumptions, changed: [...TRIES.map(([name]) => name), 'from' as const].some((name) => assumptions[name] !== saved[name]), problems };
 }

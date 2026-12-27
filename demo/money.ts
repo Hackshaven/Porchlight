@@ -1,6 +1,6 @@
-// The made-up reserve funds, coverage and accounts of the public demo's Money pages. The balances come
-// from the sample financial reports (reports.ts), and the policy from the sample contracts. Years are
-// counted from this one, so the work is always still ahead. Every name and amount here is invented.
+// The made-up reserve funds, coverage and accounts of the public demo's Money pages. The balances
+// come from the sample financial reports (reports.ts), and the policy from the sample contracts. Years
+// are counted from this one, so the work is always still ahead. Every name and amount here is invented.
 
 type Row = Record<string, string | number>;
 

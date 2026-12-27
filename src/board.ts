@@ -1197,7 +1197,7 @@ export async function boardSummary(db: Database, pack: Pack, day: string, user?:
 }
 
 /** The part of the desk each kind of change is from, so nobody hears of one their role doesn't open. */
-const KIND_AREAS: Record<ChangeKind, Area> = { project: 'board', date: 'board', disclosure: 'board', records: 'board', contract: 'contracts', fund: 'money', work: 'money', cover: 'money', account: 'money' };
+const KIND_AREAS: Record<ChangeKind, Area> = { project: 'board', date: 'board', disclosure: 'board', records: 'board', contract: 'contracts', fund: 'money', work: 'money', cover: 'money', account: 'money', homes: 'money', group: 'money', plan: 'money', line: 'money' };
 
 /** One line for each thing that changed since `since` (YYYY-MM-DD), newest first. With `user`, only what their role opens. */
 export async function recentChanges(db: Database, pack: Pack, since: string, user?: DeskUser): Promise<string[]> {
@@ -1211,10 +1211,14 @@ export async function recentChanges(db: Database, pack: Pack, since: string, use
           WHEN 'work' THEN (SELECT 'Reserve work, ' || name FROM money_work WHERE id = CAST(item_id AS INTEGER))
           WHEN 'cover' THEN (SELECT 'Insurance, ' || name FROM money_cover WHERE id = CAST(item_id AS INTEGER))
           WHEN 'account' THEN (SELECT 'Account ' || code FROM money_accounts WHERE id = CAST(item_id AS INTEGER))
+          WHEN 'homes' THEN (SELECT 'Kind of home, ' || name FROM money_homes WHERE id = CAST(item_id AS INTEGER))
+          WHEN 'group' THEN (SELECT 'Who pays for ' || name FROM money_groups WHERE id = CAST(item_id AS INTEGER))
+          WHEN 'plan' THEN (SELECT 'The ' || year || ' dues plan' FROM money_plans WHERE id = CAST(item_id AS INTEGER))
+          WHEN 'line' THEN (SELECT 'The ' || p.year || ' dues plan, ' || l.name FROM money_lines l JOIN money_plans p ON p.id = l.plan_id WHERE l.id = CAST(item_id AS INTEGER))
           WHEN 'disclosure' THEN 'What owners get for ' || substr(item_id, 1, 4)
           WHEN 'records' THEN 'A records request'
           WHEN 'project' THEN item_id END AS name
-      FROM board_changes WHERE at >= ?${kinds} GROUP BY kind, CASE kind WHEN 'disclosure' THEN substr(item_id, 1, 4) ELSE item_id END, what ORDER BY at DESC LIMIT 12`)
+      FROM board_changes WHERE at >= ?${kinds} GROUP BY kind, CASE kind WHEN 'disclosure' THEN substr(item_id, 1, 4) WHEN 'line' THEN (SELECT plan_id FROM money_lines WHERE id = CAST(item_id AS INTEGER)) ELSE item_id END, what ORDER BY at DESC LIMIT 12`)
     .bind(since)
     .all<{ kind: ChangeKind; item_id: string; what: ChangeRow['what']; at: string; fields: string | null; items: number; via: string | null; name: string | null }>();
   for (const c of changes.results) {
@@ -1227,7 +1231,9 @@ export async function recentChanges(db: Database, pack: Pack, since: string, use
     const via = c.via === 'import' ? ' from the spreadsheet' : '';
     const fields = [...new Set((c.fields || '').split(',').filter(Boolean))].map((f) => labelOf(f).toLowerCase());
     const text =
-      c.what === 'added' ? `${name} was added${via}.`
+      // One sitting changes many of a plan's costs.
+      c.kind === 'line' && c.items > 1 ? `${name.split(',')[0]}: ${c.items} costs were ${c.what}.`
+      : c.what === 'added' ? `${name} was added${via}.`
       // A year's list has many things on it, and one sitting can go through them all.
       : c.kind === 'disclosure' && c.items > 1 ? `${name}: ${c.items} things changed.`
       : c.what === 'changed' ? `${name}: ${fields.slice(0, 3).join(', ')}${fields.length > 3 ? ' and more' : ''} changed${via}.`
