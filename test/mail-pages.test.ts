@@ -203,6 +203,26 @@ test("an email that didn't go out says why and can be sent again", async () => {
   assert.equal((await me.post('/desk/mail/1', { action: 'again', message: '99' })).status, 404);
 });
 
+test('a copy that failed goes out later, when someone opens the mail', async () => {
+  let down = true;
+  const s = await site();
+  const { send } = s.env.EMAIL!;
+  s.env.EMAIL = { send: async (m) => { if (down && m.to === lee) throw Object.assign(new Error('no'), { code: 'E_INTERNAL_SERVER_ERROR' }); return send(m); } };
+  await s.give('secretary', priya);
+  await s.give('secretary', lee, 'Lee Park');
+  const me = s.as(priya);
+  assert.deepEqual(did(await me.post('/desk/mail/new', { office: 'secretary', to: 'jane@example.org', subject: 'The gate', text: 'It is fixed.', key: 'b'.repeat(20) })), [303, 'sent']);
+  assert.match(main(await me.text('/desk/mail/1')), /lee@example\.org \(it didn(&#39;|')t go out/);
+  down = false;
+  await me.get('/desk/mail');
+  assert.equal(s.sent.length, 1, 'not right away');
+  s.db.exec("UPDATE mail_copies SET tried_at = '2026-12-01T00:00:00Z'");
+  await me.get('/desk/mail');
+  assert.deepEqual(s.sent.map((m) => m.to), [['jane@example.org'], lee]);
+  s.db.exec("UPDATE mail_messages SET sent_at = NULL, tried_at = '2026-12-01T00:00:00Z'");
+  assert.match(main(await me.text('/desk/mail/1')), /This may not have been sent\.<\/strong> The site stopped/);
+});
+
 test('files and originals are saved to a device, and never open in the page', async () => {
   const s = await site();
   await s.give('secretary', lee, 'Lee Park');

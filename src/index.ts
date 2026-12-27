@@ -19,7 +19,7 @@ import { fieldOf, formForKind, generalSpot, hasAnswerForms, SPOT_PROBLEM, waitin
 import { receiveEmail, type InboundMessage } from './intake-email.ts';
 import { receiveMail } from './mail-in.ts';
 import { mailRoutes, type MailHttp } from './mail-routes.ts';
-import type { MailSite } from './mail-out.ts';
+import { retryCopies, type MailSite } from './mail-out.ts';
 import { officeIn, officesOf } from './mail.ts';
 import { MAIL } from './pages-mail.ts';
 import { boardCalendarFile, boardRoutes, ICS_TYPE, type BoardHttp } from './board-routes.ts';
@@ -1064,7 +1064,10 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
   if (pack.reviews && isReviewPath(path)) return reviewRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), { ai: env.AI, model: env.AI_MODEL, notices, later, log });
   if (pack.community.visits && path === VISITS && !isPost) return visitRoutes(url, env.DB, pack, user, () => everyone(accessSettings(env, pack), env.DB!), (body) => privateHtml(body));
   const mail = path === MAIL || path.startsWith(`${MAIL}/`) ? mailSite(env, pack, url.origin) : null;
-  if (mail) return mailRoutes(request, url, path, mail, user, mailHttp(pack, env));
+  if (mail) {
+    if (path === MAIL && !isPost) await later(retryCopies(mail));
+    return mailRoutes(request, url, path, mail, user, mailHttp(pack, env));
+  }
   if (isAccountsPath(path)) return staffAccountRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), accessSettings(env, pack), signInList(env, log));
   if (path === '/desk' && !isPost) {
     // The list of requests was here once, and people have links to its closed ones.
@@ -1629,7 +1632,10 @@ async function respond(request: Request, env: Env, pack: Pack, door: Door, waitU
 export async function handleEmail(message: InboundMessage, env: Env, pack: Pack = builtPack): Promise<void> {
   const to = officeIn(pack, message.to);
   const site = to && mailSite(env, pack, env.SITE_URL);
-  if (site?.files) return receiveMail(message, to!, site);
+  if (site?.files) {
+    await receiveMail(message, to!, site);
+    return retryCopies(site);
+  }
   if (to) return message.setReject("This address doesn't take mail yet.");
   const db = env.INTAKE_ADDRESS ? env.DB : undefined;
   await receiveEmail(message, db, db ? await inboxOwners(accessSettings(env, pack), db) : [], log, timeZoneOf(pack));

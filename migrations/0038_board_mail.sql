@@ -52,12 +52,13 @@ CREATE TABLE mail_messages (
   files TEXT NOT NULL DEFAULT '[]', -- what came with it, and where each file is in the stored message
   at TEXT NOT NULL,
   read_at TEXT,                  -- when its words were taken out of the stored message
+  read_tries INTEGER NOT NULL DEFAULT 0, -- counted before each try, because a very odd message can stop the site
   answers INTEGER REFERENCES mail_messages (id), -- for what goes out: the message it answers
   sent_by TEXT,                  -- for what goes out: who wrote it
   tried_at TEXT,                 -- when the site last tried to send it
   sent_at TEXT,
   error TEXT,                    -- why it didn't go out
-  send_key TEXT UNIQUE           -- so one press, or one email that arrives twice, sends once
+  once_key TEXT UNIQUE           -- so one press, or one email that arrives twice, counts once
 );
 CREATE INDEX mail_messages_thread ON mail_messages (thread_id);
 CREATE INDEX mail_messages_mime ON mail_messages (mime_id);
@@ -70,6 +71,8 @@ CREATE TABLE mail_copies (
   token TEXT UNIQUE,             -- empty for a note with a link, which can't be answered
   at TEXT NOT NULL,
   ok INTEGER NOT NULL DEFAULT 0,
+  tried_at TEXT,                 -- set just before it's sent, so two tries at once send one
+  tries INTEGER NOT NULL DEFAULT 0,
   error TEXT,
   UNIQUE (message_id, email)
 );

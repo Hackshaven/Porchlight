@@ -7,7 +7,7 @@ import { meetingHref } from './board.ts';
 import {
   addressOf, answerTo, holdsOffice, isMailAdmin, mayManage, officeOf, othersOn, type MailCopy, type MailEvent, type MailMessage, type MailShow, type MailThread, type ThreadRow,
 } from './mail.ts';
-import { TO_MAX, whyNot } from './mail-out.ts';
+import { TO_MAX, TRYING, whyNot } from './mail-out.ts';
 import { ownWords } from './mail-words.ts';
 import { escapeHtml as e } from './markdown.ts';
 import type { MailFile } from './mime.ts';
@@ -134,8 +134,8 @@ function letterCard(ctx: MailContext, t: MailThread, m: MailMessage, copies: Mai
   const files = m.files.map((f, i) => ({ f, i })).filter(({ f }) => f.at >= 0 && !(f.inline && f.type.startsWith('image/')));
   const pictures = m.files.map((f, i) => ({ f, i })).filter(({ f }) => f.at >= 0 && f.inline && f.type.startsWith('image/'));
   const link = ({ f, i }: { f: MailFile; i: number }) => `<li><a href="${fileHref(t.id, m.id, i)}">${e(f.name)}</a> <small>${size(f)}</small></li>`;
-  const state = !out || m.sent_at ? '' : m.error || (m.tried_at && Date.now() - Date.parse(m.tried_at) > 5 * 60_000)
-    ? `<p class="callout"><strong>This was not sent.</strong> ${e(m.error ? whyNot(m.error) : 'The site stopped while it was sending it, so it may have gone out. Ask before you send it again.')}</p>${may ? button(mailHref(t.id), 'again', 'Send it again', ' outline', `<input type="hidden" name="message" value="${m.id}">`) : ''}`
+  const state = !out || m.sent_at ? '' : m.error || (m.tried_at && Date.now() - Date.parse(m.tried_at) > TRYING * 60_000)
+    ? `<p class="callout"><strong>${m.error ? 'This was not sent.' : 'This may not have been sent.'}</strong> ${e(whyNot(m.error || 'stopped'))}</p>${may ? button(mailHref(t.id), 'again', 'Send it again', ' outline', `<input type="hidden" name="message" value="${m.id}">`) : ''}`
     : '<p class="callout">This is being sent now. Open this page again in a minute to see that it went.</p>';
   const careful = m.trusted === 0 ? `<p class="callout"><strong>This may not really be from ${e(m.sender_email)}.</strong> Check with them another way before you pay, send or open anything.</p>` : '';
   const got = copies.filter((c) => c.message_id === m.id).map((c) => `${e(c.email)}${c.ok ? '' : c.error ? ` (it didn't go out: ${e(c.error)})` : ' (on its way)'}`);

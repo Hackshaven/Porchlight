@@ -4,11 +4,11 @@ import { readFileSync } from 'node:fs';
 import type { DeskUser } from '../src/access.ts';
 import type { InboundMessage } from '../src/intake-email.ts';
 import {
-  answerTo, getThread, giveOffice, holdersOf, keepTo, listThreads, mailWaiting, mayRead, messagesIn, officeIn, replyAddress, setSpam, takeOffice, threadKeyIn, threadRef, type MailCopy,
+  answerTo, getMessage, getThread, giveOffice, holdersOf, keepTo, listThreads, mailWaiting, mayRead, messagesIn, officeIn, replyAddress, setSpam, takeOffice, threadKeyIn, threadRef, type MailCopy,
 } from '../src/mail.ts';
 import { IN_A_DAY, receiveMail } from '../src/mail-in.ts';
-import { OUT_A_DAY, sendOut, wordsHtml, type MailSite } from '../src/mail-out.ts';
-import { addressed, ownWords, plainSubject, quoted, unwrapped } from '../src/mail-words.ts';
+import { OUT_A_DAY, retryCopies, sendCopies, sendOn, sendOut, wordsHtml, writeOut, type MailSite } from '../src/mail-out.ts';
+import { addressed, addressesIn, ownWords, plainSubject, quoted, unwrapped } from '../src/mail-words.ts';
 import { readMail, unpackFile } from '../src/mime.ts';
 import { ADMIN, readAccess } from '../src/roles.ts';
 import type { OutgoingEmail } from '../src/signin.ts';
@@ -67,7 +67,7 @@ function site(options: { fail?: (m: OutgoingEmail) => string | null; staff?: Des
     await receiveMail(message, where, s, at);
     return out.rejected;
   };
-  const copies = async () => (await s.db.prepare('SELECT * FROM mail_copies ORDER BY id').all<MailCopy>()).results;
+  const copies = async () => (await s.db.prepare('SELECT * FROM mail_copies ORDER BY id').all<MailCopy & { tries: number }>()).results;
   return { s, db: s.db, sent, logs, files, people, receive, copies };
 }
 
@@ -121,13 +121,124 @@ test('the same email arriving twice is kept once, and finishes only the copies t
   await giveOffice(db, 'secretary', robin, 'Robin Vale', robin, NOW);
   await giveOffice(db, 'secretary', casey, 'Casey Lee', robin, NOW);
   const raw = hello();
-  await receive('secretary@example.org', raw);
+  await assert.rejects(receive('secretary@example.org', raw), /still has to go out/, "so the sender's mail system brings it again");
   assert.deepEqual((await copies()).map((c) => [c.email, c.ok, c.error]), [[robin, 1, null], [casey, 0, 'E_INTERNAL_SERVER_ERROR']]);
   broken = false;
   await receive('secretary@example.org', raw);
   assert.deepEqual(sent.map((m) => m.to), [robin, casey]);
   assert.equal(files.items.size, 1);
   assert.equal((await messagesIn(db, 1)).length, 1);
+});
+
+test('an email that arrives twice at the same moment is kept once and copied once, with or without a Message-ID', async () => {
+  for (const id of ['Message-ID: <twice@example.org>', 'Message-ID:']) {
+    const { db, sent, files, receive } = site();
+    await giveOffice(db, 'secretary', robin, 'Robin Vale', robin, NOW);
+    const raw = hello([id]);
+    // The one that comes second may find a copy on its way, and then its sender tries again.
+    await Promise.allSettled([receive('secretary@example.org', raw), receive('secretary@example.org', `Received: from b.example.org by a.example.org\r\n${raw}`)]);
+    await receive('secretary@example.org', `Received: from c.example.org by a.example.org\r\n${raw}`);
+    assert.equal((await messagesIn(db, 1)).length, 1, id);
+    assert.equal((await listThreads(db, { who: robin, canAct: true }, { show: 'all' })).rows.length, 1);
+    assert.deepEqual(sent.map((m) => m.to), [robin]);
+    assert.equal(files.items.size, 1);
+    // A sender can use one Message-ID for two emails, or none.
+    await receive('secretary@example.org', hello([id], 'And the lock?'));
+    assert.equal(sent.length, 2, 'other words are another email');
+  }
+});
+
+test('the same words without a date or a Message-ID are one email that day, and another the next', async () => {
+  const { db, sent, receive } = site();
+  await giveOffice(db, 'secretary', robin, 'Robin Vale', robin, NOW);
+  const raw = letter(['From: Jane <jane@example.org>', 'Subject: Trash day'], 'Is it Monday?');
+  await receive('secretary@example.org', raw);
+  await receive('secretary@example.org', raw);
+  assert.equal(sent.length, 1);
+  await receive('secretary@example.org', raw, { at: new Date(NOW.getTime() + 86_400_000) });
+  assert.equal(sent.length, 2);
+});
+
+test('an email that came again sends the files of the one that was kept', async () => {
+  let broken = true;
+  const { db, sent, receive } = site({ fail: () => (broken ? 'E_INTERNAL_SERVER_ERROR' : null) });
+  await giveOffice(db, 'secretary', robin, 'Robin Vale', robin, NOW);
+  const raw = withFiles('Jane <jane@example.org>');
+  await assert.rejects(receive('secretary@example.org', raw));
+  broken = false;
+  await receive('secretary@example.org', `Received: from a-much-longer-name.example.org by mx.example.org; Tue, 5 Jan 2027 18:45:00 -0700\r\n${raw}`);
+  assert.deepEqual(sent.map((m) => [m.to, atob(m.attachments![0].content as string)]), [[robin, 'a small drawing']]);
+});
+
+/** Runs `work` while the database refuses every statement that starts with `sql`. */
+async function without(s: MailSite, sql: string, work: () => Promise<unknown>): Promise<void> {
+  const { db } = s;
+  s.db = new Proxy(db, { get: (d, name) => (name === 'prepare' ? (q: string) => {
+    if (q.startsWith(sql)) throw new Error('The database is away.');
+    return d.prepare(q);
+  } : Reflect.get(d, name).bind(d)) });
+  try {
+    await work();
+  } finally {
+    s.db = db;
+  }
+}
+
+test('an email the database lost hold of is read the next time, and one that keeps stopping the site is passed on without its words', async () => {
+  const { s, db, sent, receive } = site();
+  await giveOffice(db, 'secretary', robin, 'Robin Vale', robin, NOW);
+  const raw = hello();
+  await without(s, 'UPDATE mail_messages SET text', () => assert.rejects(receive('secretary@example.org', raw), /database is away/));
+  assert.equal((await getMessage(db, 1))!.read_at, null);
+  await receive('secretary@example.org', raw);
+  assert.equal((await getMessage(db, 1))!.text, 'Can the board look at the gate?');
+  assert.match(sent[0].text, /^Can the board look at the gate\?/);
+
+  const odd = hello([], 'Odd.');
+  for (let i = 0; i < 3; i++) await without(s, 'UPDATE mail_messages SET text', () => assert.rejects(receive('secretary@example.org', odd)));
+  await receive('secretary@example.org', odd);
+  assert.match(sent[1].text, /^\[The words of this email could not be read here\. The original is kept\.\]/);
+});
+
+test("a copy that can't go out is tried a few times, then left for later, and one that never can isn't asked for again", async () => {
+  let code: string | null = 'E_RATE_LIMIT_EXCEEDED';
+  let tries = 0;
+  const { s, db, sent, receive, copies } = site({ fail: () => (tries++, code) });
+  await giveOffice(db, 'secretary', robin, 'Robin Vale', robin, NOW);
+  const raw = hello();
+  for (let i = 0; i < 3; i++) await assert.rejects(receive('secretary@example.org', raw), /still has to go out/);
+  await receive('secretary@example.org', raw);
+  assert.equal(tries, 4, "and then the sender's mail system hears that it was taken");
+  const soon = new Date();
+  const later = new Date(soon.getTime() + 2 * 3600_000);
+  await db.prepare('UPDATE mail_messages SET at = ?').bind(soon.toISOString()).run();
+  await retryCopies(s, soon);
+  assert.equal(tries, 4, 'not within the hour');
+  code = null;
+  await retryCopies(s, later);
+  assert.deepEqual(sent.map((m) => m.to), [robin]);
+  assert.deepEqual((await copies()).map((c) => [c.ok, c.error, c.tries]), [[1, null, 5]]);
+  await retryCopies(s, later);
+  assert.equal(sent.length, 1);
+
+  code = 'E_RECIPIENT_PLAN_RESTRICTED';
+  assert.equal(await receive('secretary@example.org', hello()), '');
+  await db.prepare('UPDATE mail_messages SET at = ?').bind(soon.toISOString()).run();
+  await retryCopies(s, later);
+  assert.equal(tries, 6);
+});
+
+test('two tries at the same copies send each one once', async () => {
+  const { s, db, sent, receive } = site();
+  await receive('secretary@example.org', hello());
+  await giveOffice(db, 'secretary', robin, 'Robin Vale', robin, NOW);
+  await db.prepare('DELETE FROM mail_copies').run();
+  sent.length = 0;
+  const [t, m] = [(await getThread(db, 1))!, (await getMessage(db, 1))!];
+  await Promise.all([sendCopies(s, t, m), sendCopies(s, t, m)]);
+  assert.deepEqual(sent.map((x) => x.to), [robin]);
+  assert.equal(await sendCopies(s, t, m), true);
+  assert.equal(sent.length, 1);
 });
 
 test("an answer from someone's own mail app goes out from the shared address, with their own address nowhere in it", async () => {
@@ -229,6 +340,45 @@ test("what can't be sent comes back to its writer with the reason and their word
   const silent = site({ fail: () => 'E_SENDER_NOT_VERIFIED' });
   await giveOffice(silent.db, 'secretary', robin, 'Robin Vale', robin, NOW);
   assert.match(await silent.receive('secretary@example.org', write('To: jane@example.org\n\nHi.')), /This wasn't sent\. The site isn't set up to send/);
+});
+
+test('an answer that went out while a copy failed is never sent twice', async () => {
+  let broken = true;
+  const { db, sent, receive } = site({ fail: (m) => (broken && m.to === casey ? 'E_INTERNAL_SERVER_ERROR' : null) });
+  await giveOffice(db, 'secretary', robin, 'Robin Vale', robin, NOW);
+  await giveOffice(db, 'secretary', casey, 'Casey Lee', robin, NOW);
+  const raw = withFiles(robin);
+  await assert.rejects(receive('secretary@example.org', raw), /still on its way/);
+  broken = false;
+  assert.equal(await receive('secretary@example.org', `Received: from b.example.org by a.example.org\r\n${raw}`), '');
+  await receive('secretary@example.org', raw);
+  assert.deepEqual(sent.map((m) => m.to), [['jane@example.org'], casey]);
+  assert.equal(sent[1].attachments!.length, 1, 'with its files');
+});
+
+test("when the site stopped while an email was going out, its writer is asked to check, and it isn't sent again by itself", async () => {
+  const { s, db, sent, receive } = site();
+  await giveOffice(db, 'secretary', robin, 'Robin Vale', robin, NOW);
+  const raw = withFiles(robin);
+  await without(s, 'UPDATE mail_messages SET sent_at', () => assert.rejects(receive('secretary@example.org', raw), /database is away/));
+  assert.equal(sent.length, 1);
+  await assert.rejects(receive('secretary@example.org', raw), /being sent already/);
+  assert.equal(await receive('secretary@example.org', raw, { at: new Date(NOW.getTime() + 10 * 60_000) }), '');
+  assert.deepEqual([sent.length, sent[1].to, sent[1].subject], [2, robin, 'May not have been sent: Two files']);
+  assert.match(sent[1].text, /may not have been sent\.\n\nThe site stopped while it was sending it, so it may have gone out\. Ask before you send it again\./);
+});
+
+test("an answer that doesn't go out still moves its conversation up the list, and it waits", async () => {
+  const { s, db, receive } = site({ fail: (m) => (Array.isArray(m.to) ? 'E_DELIVERY_FAILED' : null) });
+  await receive('secretary@example.org', hello());
+  await receive('secretary@example.org', hello([], 'Something newer.'), { at: new Date(NOW.getTime() + 60_000) });
+  const order = async () => (await listThreads(db, { who: robin, canAct: true }, { show: 'waiting' })).rows.map((r) => r.id);
+  assert.deepEqual(await order(), [2, 1]);
+  const at = new Date(NOW.getTime() + 120_000);
+  const [m] = await messagesIn(db, 1);
+  const out = await writeOut(s, { office: 'secretary', thread: await getThread(db, 1), answers: m, to: ['jane@example.org'], cc: [], subject: 'Re: The side gate', text: 'Yes.', by: robin, name: 'Robin Vale', key: 'k1' }, at);
+  assert.deepEqual(await sendOn(s, out.id, at), { error: 'E_DELIVERY_FAILED', done: false });
+  assert.deepEqual(await order(), [1, 2]);
 });
 
 test('an email that failed can be sent again, once at a time, and never after it went out', async () => {
@@ -353,6 +503,8 @@ test("someone's own words are told from the message under them", () => {
   assert.equal(addressed('To: whom it may concern\n\nHi').text, 'To: whom it may concern\n\nHi');
   assert.deepEqual(addressed('To: Jane, bo@example.org\n\nHi').bad, ['Jane'], 'nobody is left out without a word');
   for (const line of ['Smith, Jane <jane@example.org>', '"Smith, Jane" <jane@example.org>; bo@example.org', 'jane@example.org, ']) assert.deepEqual(addressed(`To: ${line}`).bad, [], line);
+  assert.deepEqual(addressed("To: O'Connor <o'connor@example.org>, 'jane@example.org', *bo@example.org*, a*b@example.org'\n\nHi").to, ["o'connor@example.org", 'jane@example.org', 'bo@example.org', 'a*b@example.org'], 'an address is never cut down to another one');
+  for (const word of ["'connor@example.org", "o@connor'@example.org", 'jane@example.org/bo', 'jane@example..org']) assert.deepEqual(addressesIn(word), { good: [], bad: [word] });
   assert.equal(plainSubject('RE: Fwd: Re[2]: The gate'), 'The gate');
   assert.equal(quoted('a\n\nb', 'Jane', 'Tue, Jan 5, 2027'), 'On Tue, Jan 5, 2027, Jane wrote:\n> a\n>\n> b');
   const long = 'The board met on Monday and agreed to look at the side gate before the end of the month, and to ask for two bids.';

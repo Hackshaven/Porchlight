@@ -171,8 +171,13 @@ export function unpackFile(bytes: Uint8Array, encoding: MailFile['encoding']): U
   return joined([bytes]);
 }
 
+const top = (raw: Uint8Array) => bodyStart(text(raw.subarray(0, HEAD_MAX * 4)));
+
+/** What comes after a message's headers. Mail systems add headers on the way, and leave this as it was. */
+export const bodyOf = (raw: Uint8Array): Uint8Array => raw.subarray(top(raw).body);
+
 /** Reads a message's headers alone, which is quick whatever comes after them. */
 export function readHead(raw: Uint8Array): Promise<Email> {
-  const { head } = bodyStart(text(raw.subarray(0, HEAD_MAX * 4)));
+  const { head } = top(raw);
   return PostalMime.parse(joined([raw.subarray(0, head), new TextEncoder().encode('\r\n')]));
 }

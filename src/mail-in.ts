@@ -10,15 +10,17 @@ import { addressParser, type Address, type Email } from 'postal-mime';
 import type { DeskUser } from './roles.ts';
 import { htmlText, senderConfirmed, type InboundMessage } from './intake-email.ts';
 import { addressOf, answerTo, getMessage, getThread, holdersOf, mayRead, newMailToken, threadKeyIn, type MailHolder, type MailMessage, type MailThread, type MailTo } from './mail.ts';
-import { sayNotSent, sendCopies, sendOut, TO_MAX, whyNot, writeOut, type MailSite } from './mail-out.ts';
+import { sayNotSent, sendCopies, sendOn, TO_MAX, TRYING, whyNot, writeOut, type MailSite } from './mail-out.ts';
 import { addressed, oneLine, ownWords, plainSubject, unwrapped, type Addressed } from './mail-words.ts';
-import { readHead, readMail, type MailFile, type ReadMail } from './mime.ts';
+import { bodyOf, readHead, readMail, type MailFile, type ReadMail } from './mime.ts';
 import { normalizeEmail, stamp } from './signin.ts';
 
 /** The most messages the archive takes in a day. Past it, senders' mail systems wait and try again. */
 export const IN_A_DAY = 500;
 /** How much of a message's words the database keeps. The stored message has the rest. */
 export const TEXT_MAX = 100_000;
+/** How often the site starts reading one message before it settles for the original alone. */
+const READ_TRIES = 3;
 const DAY = 86_400_000;
 
 const header = (mail: Pick<Email, 'headers'>, name: string): string => mail.headers.find((h) => h.key === name)?.value.trim() ?? '';
@@ -70,7 +72,7 @@ export async function receiveMail(message: InboundMessage, to: MailTo, site: Mai
     const read = await tryToRead(raw);
     const letter = read && addressed(wordsOf(read.mail));
     if (letter && (letter.to.length || letter.cc.length || letter.bad.length)) {
-      return sendFor(message, site, { office: to.office, holder: holder.held, letter, files: read.files, raw, head, thread: null, answers: null, key: await keyOf(`new:${to.office}`, head, raw) }, now);
+      return sendFor(message, site, { office: to.office, holder: holder.held, letter, files: read.files, raw, head, thread: null, answers: null, key: await keyOf(`new:${to.office}`, head, raw, now) }, now);
     }
   }
   await keep(site, to.office, raw, head, now);
@@ -78,13 +80,23 @@ export async function receiveMail(message: InboundMessage, to: MailTo, site: Mai
 
 const tryToRead = (raw: Uint8Array): Promise<ReadMail | null> => readMail(raw).catch(() => null);
 
-/** A name for an email that stays the same when a mail system sends it twice. */
-async function keyOf(kind: string, head: Email, raw: Uint8Array): Promise<string> {
+const digest = async (bytes: Uint8Array): Promise<string> =>
+  [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+/**
+ * A name for an email that stays the same when a mail system sends it twice. The lines that mail systems add
+ * on the way don't count. A sender can leave Message-ID out or use one twice, so what the email says does.
+ */
+async function keyOf(kind: string, head: Email, raw: Uint8Array, now: Date): Promise<string> {
   const id = mimeIdOf(head);
-  if (id) return `mail:${kind}:${id}`;
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', raw as Uint8Array<ArrayBuffer>));
-  return `mail:${kind}:${[...hash].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+  const sentOn = header(head, 'date');
+  // With neither of those, the same words another day are another email.
+  const day = id || sentOn ? '' : stamp(now).slice(0, 10);
+  return `mail:${kind}:${await digest(new TextEncoder().encode(JSON.stringify([id, sentOn, head.from?.address, head.subject, day, await digest(bodyOf(raw))])))}`;
 }
+
+/** Takes away the extra copy of a message that arrived twice at once, after the other one was kept. */
+const dropExtra = (site: MailSite, extra: string): Promise<unknown> => site.files!.delete(extra).catch(() => {});
 
 // ---- Keeping what comes in
 
@@ -101,60 +113,75 @@ async function threadFor(site: MailSite, office: string, head: Email): Promise<M
 }
 
 async function keep(site: MailSite, office: string, raw: Uint8Array, head: Email, now: Date): Promise<void> {
-  const at = stamp(now);
-  const sender = head.from?.address?.trim().toLowerCase() || 'unknown';
-  const name = oneLine(head.from?.name || '', 100) || sender;
-  const mimeId = mimeIdOf(head);
-  const subject = oneLine(head.subject || '', 250) || 'No subject';
-  const sentOn = header(head, 'date').slice(0, 100) || null;
-  const again = mimeId
-    ? await site.db
-        .prepare(
-          `SELECT m.id FROM mail_messages m JOIN mail_threads t ON t.id = m.thread_id
-           WHERE m.direction = 'in' AND t.office = ? AND m.mime_id = ? AND m.sender_email = ? AND m.sent_on IS ? AND m.subject = ? AND m.at > ? LIMIT 1`,
-        )
-        .bind(office, mimeId, sender, sentOn, subject, stamp(new Date(now.getTime() - 5 * DAY)))
-        .first<{ id: number }>()
-    : null;
-  let id = again?.id;
-  if (!id) {
+  const key = await keyOf(`in:${office}`, head, raw, now);
+  const find = () => site.db.prepare('SELECT id, stored FROM mail_messages WHERE once_key = ?').bind(key).first<{ id: number; stored: string }>();
+  let kept = await find();
+  let original: Uint8Array | null = null;
+  if (!kept) {
     const today = await site.db.prepare("SELECT COUNT(*) AS n FROM mail_messages WHERE direction = 'in' AND at > ?").bind(stamp(new Date(now.getTime() - DAY))).first<{ n: number }>();
     if ((today?.n ?? 0) >= IN_A_DAY) {
       site.log({ event: 'mail', step: 'day-full', bytes: raw.length });
       throw new Error('The archive has taken all the mail it takes in a day.');
     }
     const stored = await store(site, raw, now);
-    const thread = await threadFor(site, office, head);
-    const key = thread?.key ?? newMailToken();
-    const answers = flat(head.replyTo).find((a) => a !== sender) ?? null;
-    await site.db.batch([
-      thread
-        ? site.db.prepare('UPDATE mail_threads SET last_at = ?, waits = CASE WHEN spam_at IS NULL THEN 1 ELSE waits END WHERE id = ?').bind(at, thread.id)
-        : site.db.prepare('INSERT INTO mail_threads (key, office, subject, who, started_at, last_at) VALUES (?, ?, ?, ?, ?, ?)').bind(key, office, plainSubject(subject), name, at, at),
-      site.db
-        .prepare(
-          `INSERT INTO mail_messages (thread_id, direction, mime_id, sent_on, sender, sender_email, reply_to, to_list, cc_list, subject, trusted, stored, bytes, at)
-           SELECT id, 'in', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM mail_threads WHERE key = ?`,
-        )
-        .bind(mimeId, sentOn, name, sender, answers, JSON.stringify(flat(head.to)), JSON.stringify(flat(head.cc)), subject, Number(senderConfirmed(head)), stored, raw.length, at, key),
-    ]);
-    id = (await site.db.prepare('SELECT id FROM mail_messages WHERE stored = ?').bind(stored).first<{ id: number }>())!.id;
-    site.log({ event: 'mail', step: 'kept', bytes: raw.length });
+    await writeIn(site, office, raw.length, head, stored, key, now);
+    kept = (await find())!;
+    if (kept.stored === stored) {
+      original = raw;
+      site.log({ event: 'mail', step: 'kept', bytes: raw.length });
+    } else await dropExtra(site, stored);
   }
-  let m = (await getMessage(site.db, id))!;
-  let html: string | undefined;
-  // A message that came before and was never read stopped the site the last time, so this time it isn't tried.
-  const read = again && !m.read_at ? null : await tryToRead(raw);
-  if (!m.read_at) {
+  // A file is known by its place in the message that was kept, and one that came again can have more lines on top.
+  original ??= await storedMail(site, kept.stored);
+  let m = (await getMessage(site.db, kept.id))!;
+  let read: ReadMail | null = null;
+  if (m.read_at) read = m.cut ? null : await tryToRead(original);
+  else {
+    // Counted first: if reading it stops the site, the count is all that's left to say so.
+    const { tries } = (await site.db.prepare('UPDATE mail_messages SET read_tries = read_tries + 1 WHERE id = ? RETURNING read_tries AS tries').bind(m.id).first<{ tries: number }>())!;
+    read = tries > READ_TRIES ? null : await tryToRead(original);
     const all = read ? wordsOf(read.mail) : '[The words of this email could not be read here. The original is kept.]';
     await site.db
-      .prepare('UPDATE mail_messages SET text = ?, cut = ?, files = ?, read_at = ? WHERE id = ?')
-      .bind(all.slice(0, TEXT_MAX), Number(!read || all.length > TEXT_MAX), JSON.stringify(read?.files ?? []), stamp(new Date()), id)
+      .prepare('UPDATE mail_messages SET text = ?, cut = ?, files = ?, read_at = ? WHERE id = ? AND read_at IS NULL')
+      .bind(all.slice(0, TEXT_MAX), Number(!read || all.length > TEXT_MAX), JSON.stringify(read?.files ?? []), stamp(new Date()), m.id)
       .run();
-    m = (await getMessage(site.db, id))!;
+    m = (await getMessage(site.db, m.id))!;
   }
-  if (read && !m.cut) html = read.mail.html;
-  await sendCopies(site, (await getThread(site.db, m.thread_id))!, m, { html, raw });
+  const done = await sendCopies(site, (await getThread(site.db, m.thread_id))!, m, { html: m.cut ? undefined : read?.mail.html, raw: original });
+  // The sender's mail system brings it again in a while, and then only what's missing is sent.
+  if (!done) throw new Error('A copy of this email still has to go out.');
+}
+
+async function storedMail(site: MailSite, stored: string): Promise<Uint8Array> {
+  const object = await site.files!.get(stored);
+  if (!object) throw new Error('The stored message is missing.');
+  return new Uint8Array(await new Response(object.body).arrayBuffer());
+}
+
+/** Writes down a message that's in the bucket, unless the same one is written down already. */
+async function writeIn(site: MailSite, office: string, bytes: number, head: Email, stored: string, once: string, now: Date): Promise<void> {
+  const at = stamp(now);
+  const sender = head.from?.address?.trim().toLowerCase() || 'unknown';
+  const name = oneLine(head.from?.name || '', 100) || sender;
+  const subject = oneLine(head.subject || '', 250) || 'No subject';
+  const answers = flat(head.replyTo).find((a) => a !== sender) ?? null;
+  const thread = await threadFor(site, office, head);
+  const key = thread?.key ?? newMailToken();
+  const fresh = 'NOT EXISTS (SELECT 1 FROM mail_messages WHERE once_key = ?)';
+  await site.db.batch([
+    thread
+      ? site.db.prepare(`UPDATE mail_threads SET last_at = ?, waits = CASE WHEN spam_at IS NULL THEN 1 ELSE waits END WHERE id = ? AND ${fresh}`).bind(at, thread.id, once)
+      : site.db.prepare(`INSERT INTO mail_threads (key, office, subject, who, started_at, last_at) SELECT ?, ?, ?, ?, ?, ? WHERE ${fresh}`).bind(key, office, plainSubject(subject), name, at, at, once),
+    site.db
+      .prepare(
+        `INSERT INTO mail_messages (thread_id, direction, mime_id, sent_on, sender, sender_email, reply_to, to_list, cc_list, subject, trusted, stored, bytes, at, once_key)
+         SELECT id, 'in', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM mail_threads WHERE key = ? AND ${fresh}`,
+      )
+      .bind(
+        mimeIdOf(head), header(head, 'date').slice(0, 100) || null, name, sender, answers, JSON.stringify(flat(head.to)), JSON.stringify(flat(head.cc)), subject,
+        Number(senderConfirmed(head)), stored, bytes, at, once, key, once,
+      ),
+  ]);
 }
 
 // ---- Sending what the holders write
@@ -192,7 +219,7 @@ async function takeAnswer(message: InboundMessage, office: string, token: string
   // Mail apps put a message's own pictures back into the answer. They're in the conversation already.
   const before = new Set(answers.files.map((f) => f.name));
   const files = (read?.files ?? []).filter((f) => !f.inline || !before.has(f.name));
-  await sendFor(message, site, { office, holder: holder.held, letter, files, raw, head, thread, answers, key: await keyOf(String(answers.id), head, raw) }, now);
+  await sendFor(message, site, { office, holder: holder.held, letter, files, raw, head, thread, answers, key: await keyOf(`re:${answers.id}`, head, raw, now) }, now);
 }
 
 /** What's wrong with an email before anything is sent, in words for whoever wrote it. */
@@ -210,20 +237,33 @@ async function sendFor(message: InboundMessage, site: MailSite, l: Letter, now: 
   l.letter.to = l.letter.to.filter((a) => a !== own);
   l.letter.cc = l.letter.cc.filter((a) => a !== own && !l.letter.to.includes(a));
   const subject = oneLine(l.head.subject || '', 250) || (l.answers ? `Re: ${plainSubject(l.answers.subject)}` : 'No subject');
-  const tell = async (why: string, thread?: number) => {
+  const tell = async (why: string, thread?: number, unsure = false) => {
     // When even the note can't go out, the writer's own mail system tells them.
-    if (!(await sayNotSent(site, l.office, l.holder.email, subject, why, l.letter.text, thread))) message.setReject(`This wasn't sent. ${why}`);
+    if (!(await sayNotSent(site, l.office, l.holder.email, subject, { why, words: l.letter.text, thread, unsure }))) message.setReject(`${unsure ? 'This may not have been sent' : "This wasn't sent"}. ${why}`);
   };
   const problem = problemWith(l);
   if (problem) {
     site.log({ event: 'mail', step: 'not-sent', bytes: l.raw.length });
     return tell(problem);
   }
-  const before = await site.db.prepare('SELECT id, thread_id AS thread FROM mail_messages WHERE send_key = ?').bind(l.key).first<{ id: number; thread: number }>();
-  const out = before ?? (await writeOut(site, {
-    office: l.office, thread: l.thread, answers: l.answers, to: l.letter.to, cc: l.letter.cc, subject, text: unwrapped(l.letter.text), by: l.holder.email, name: l.holder.name, key: l.key,
-    stored: await store(site, l.raw, now), bytes: l.raw.length, files: l.files.map((f) => ({ ...f, inline: false })),
-  }, now));
-  const error = await sendOut(site, out.id, now);
-  if (error && error !== 'busy') await tell(whyNot(error), out.thread);
+  const before = await site.db.prepare('SELECT id, thread_id AS thread, sent_at, tried_at, error FROM mail_messages WHERE once_key = ?').bind(l.key).first<Pick<MailMessage, 'id' | 'sent_at' | 'tried_at' | 'error'> & { thread: number }>();
+  if (before?.tried_at && !before.sent_at && !before.error) {
+    if (Date.parse(before.tried_at) > now.getTime() - TRYING * 60_000) throw new Error('This email is being sent already.');
+    // It may have gone out, and a second one can't be taken back. The writer decides.
+    return tell(whyNot('stopped'), before.thread, true);
+  }
+  let out: { id: number; thread: number } | null = before;
+  if (!out) {
+    const stored = await store(site, l.raw, now);
+    const written = await writeOut(site, {
+      office: l.office, thread: l.thread, answers: l.answers, to: l.letter.to, cc: l.letter.cc, subject, text: unwrapped(l.letter.text), by: l.holder.email, name: l.holder.name, key: l.key,
+      stored, bytes: l.raw.length, files: l.files.map((f) => ({ ...f, inline: false })),
+    }, now);
+    if (written.stored !== stored) await dropExtra(site, stored);
+    out = written;
+  }
+  const { error, done } = await sendOn(site, out.id, now);
+  if (error && error !== 'busy') return tell(whyNot(error), out.thread);
+  // Their mail system brings it again in a while. By then it's known whether it went, and only copies are left.
+  if (!done) throw new Error('This email, or a copy of it, is still on its way.');
 }

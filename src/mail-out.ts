@@ -44,7 +44,15 @@ const HTML_MAX = 1_000_000;
 export const OUT_A_DAY = 200;
 export const TO_MAX = 20;
 /** How long the site may take over one email before someone may send it again, in minutes. */
-const TRYING = 5;
+export const TRYING = 5;
+/** After this many tries at a copy, the sender's mail system isn't asked to send the email again. */
+const ASK_TRIES = 4;
+/** The most tries at one copy. The ones after `ASK_TRIES` come later, when the site is at the mail anyway. */
+const COPY_TRIES = 8;
+const COPY_DAYS = 3;
+
+/** Whether trying again can't help, because the address or the site's settings have to change first. */
+const lasting = (error: string): boolean => /^(?:E_(?:RECIPIENT|SENDER|VALIDATION|CONTENT|FIELD|HEADER|TOO_MANY)_|TypeError$)/.test(error);
 
 export const threadHref = (id: number): string => `/desk/mail/${id}`;
 
@@ -149,23 +157,34 @@ async function hasAlready(db: Database, m: MailMessage, email: string): Promise<
 /**
  * Sends a message to everyone who holds its address, and to each only once. When nobody does, or nobody
  * who does may open it, the people who read the board's mail get a note with a link and none of its words.
- * Never throws: the message is safe by now, and one copy that fails mustn't stop the others.
+ * One copy that fails doesn't stop the others. False when one is missing that's worth another try soon.
  */
-export async function sendCopies(site: MailSite, t: MailThread, m: MailMessage, original: Original = {}): Promise<void> {
-  if (t.spam_at || !site.mailer) return;
+export async function sendCopies(site: MailSite, t: MailThread, m: MailMessage, original: Original = {}): Promise<boolean> {
+  if (t.spam_at || !site.mailer) return true;
   const staff = await site.everyone();
   const held = (await holdersOf(site.db)).filter((h) => h.office === t.office);
   const holders = held.map((h) => h.email).filter((email) => staff.some((u) => u.who === email && mayRead({ ...u, offices: [t.office] }, t)));
   const note = !holders.length && m.direction === 'in';
   const to = note ? staff.filter((u) => opens(u, 'mail') && mayRead(u, t)).map((u) => u.who).slice(0, 10) : holders.filter((email) => email !== m.sent_by);
-  if (!to.length) return;
+  if (!to.length) return true;
   const { sent, left } = fits(m.files);
   let files: OutgoingFile[] | null = null;
   let copy = note ? null : copyOf(site, t, m, original.html, left);
+  let done = true;
   for (const email of to) {
     await site.db.prepare('INSERT INTO mail_copies (message_id, email, token, at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING').bind(m.id, email, note ? null : newMailToken(), stamp(new Date())).run();
-    const row = await site.db.prepare('SELECT token, ok FROM mail_copies WHERE message_id = ? AND email = ?').bind(m.id, email).first<{ token: string | null; ok: number }>();
-    if (!row || row.ok) continue;
+    const start = Date.now();
+    // Taken before it's sent, so the same email arriving twice at once can't send two.
+    const row = await site.db
+      .prepare('UPDATE mail_copies SET tried_at = ?, tries = tries + 1, error = NULL WHERE message_id = ? AND email = ? AND ok = 0 AND tries < ? AND (tried_at IS NULL OR error IS NOT NULL OR tried_at < ?) RETURNING token, tries')
+      .bind(stamp(new Date(start)), m.id, email, COPY_TRIES, stamp(new Date(start - TRYING * 60_000)))
+      .first<{ token: string | null; tries: number }>();
+    if (!row) {
+      const c = await site.db.prepare('SELECT ok, error, tries FROM mail_copies WHERE message_id = ? AND email = ?').bind(m.id, email).first<{ ok: number; error: string | null; tries: number }>();
+      // Someone else is sending it now, or stopped while they were.
+      if (c && !c.ok && !c.error && c.tries < COPY_TRIES) done = false;
+      continue;
+    }
     let ok = 1;
     let error: string | null = null;
     try {
@@ -181,9 +200,34 @@ export async function sendCopies(site: MailSite, t: MailThread, m: MailMessage, 
     } catch (err) {
       ok = 0;
       error = errorCode(err);
+      if (!lasting(error) && row.tries < ASK_TRIES) done = false;
     }
     await site.db.prepare('UPDATE mail_copies SET at = ?, ok = ?, error = ? WHERE message_id = ? AND email = ?').bind(stamp(new Date()), ok, error, m.id, email).run();
     site.log({ event: 'mail', step: note ? 'note' : 'copy', ok: Boolean(ok), ...(error ? { error } : {}) });
+  }
+  return done;
+}
+
+/**
+ * Has another go at copies that failed in the last few days, for when no mail system will bring the email
+ * back: one written on the site, or one whose sender stopped trying. Whoever may not have it any more is left
+ * out. It takes a few in no set order, so one that can't go doesn't hold up the rest.
+ */
+export async function retryCopies(site: MailSite, now = new Date()): Promise<void> {
+  try {
+    const { results } = await site.db
+      .prepare(
+        `SELECT c.message_id AS id, c.error FROM mail_copies c JOIN mail_messages m ON m.id = c.message_id
+         WHERE c.ok = 0 AND c.tries < ? AND m.at > ? AND COALESCE(c.tried_at, c.at) < ? ORDER BY random() LIMIT 50`,
+      )
+      .bind(COPY_TRIES, stamp(new Date(now.getTime() - COPY_DAYS * 86_400_000)), stamp(new Date(now.getTime() - 3_600_000)))
+      .all<{ id: number; error: string | null }>();
+    for (const id of new Set(results.filter((r) => !r.error || !lasting(r.error)).map((r) => r.id).slice(0, 5))) {
+      const m = (await getMessage(site.db, id))!;
+      await sendCopies(site, (await getThread(site.db, m.thread_id))!, m);
+    }
+  } catch (err) {
+    site.log({ event: 'mail', step: 'copy', ok: false, error: errorCode(err) });
   }
 }
 
@@ -222,13 +266,14 @@ export interface NewOut {
 }
 
 /** Writes down an email before it's sent, so it's in the archive whatever happens next. Gives back the same one for the same `key`. */
-export async function writeOut(site: MailSite, o: NewOut, now = new Date()): Promise<{ id: number; thread: number }> {
+export async function writeOut(site: MailSite, o: NewOut, now = new Date()): Promise<{ id: number; thread: number; stored: string | null }> {
   const at = stamp(now);
   const key = o.thread?.key ?? newMailToken();
-  const fresh = 'NOT EXISTS (SELECT 1 FROM mail_messages WHERE send_key = ?)';
+  const fresh = 'NOT EXISTS (SELECT 1 FROM mail_messages WHERE once_key = ?)';
   await site.db.batch([
     ...(o.thread
-      ? []
+      ? // One that doesn't go out is today's work too, so it moves up the list now. It waits until it's sent.
+        [site.db.prepare(`UPDATE mail_threads SET last_at = ? WHERE id = ? AND ${fresh}`).bind(at, o.thread.id, o.key)]
       : [
           site.db
             .prepare(`INSERT INTO mail_threads (key, office, subject, who, started_at, last_at, waits) SELECT ?, ?, ?, ?, ?, ?, 0 WHERE ${fresh}`)
@@ -236,7 +281,7 @@ export async function writeOut(site: MailSite, o: NewOut, now = new Date()): Pro
         ]),
     site.db
       .prepare(
-        `INSERT INTO mail_messages (thread_id, direction, sender, sender_email, to_list, cc_list, subject, text, stored, bytes, files, at, read_at, answers, sent_by, send_key)
+        `INSERT INTO mail_messages (thread_id, direction, sender, sender_email, to_list, cc_list, subject, text, stored, bytes, files, at, read_at, answers, sent_by, once_key)
          SELECT id, 'out', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM mail_threads WHERE key = ? AND ${fresh}`,
       )
       .bind(
@@ -244,7 +289,7 @@ export async function writeOut(site: MailSite, o: NewOut, now = new Date()): Pro
         o.stored ?? null, o.bytes ?? 0, JSON.stringify(o.files ?? []), at, at, o.answers?.id ?? null, o.by, o.key, key, o.key,
       ),
   ]);
-  return (await site.db.prepare('SELECT id, thread_id AS thread FROM mail_messages WHERE send_key = ?').bind(o.key).first<{ id: number; thread: number }>())!;
+  return (await site.db.prepare('SELECT id, thread_id AS thread, stored FROM mail_messages WHERE once_key = ?').bind(o.key).first<{ id: number; thread: number; stored: string | null }>())!;
 }
 
 /** The message as people outside get it. */
@@ -307,16 +352,33 @@ export async function sendOut(site: MailSite, id: number, now = new Date()): Pro
     return fail(errorCode(err));
   }
   const sent = stamp(new Date());
-  await site.db.batch([
+  const mark = () => site.db.batch([
     site.db.prepare('UPDATE mail_messages SET sent_at = ?, mime_id = ? WHERE id = ?').bind(sent, mimeId?.replace(/^<|>$/g, '') || null, id),
     // An email that came after the one this answers still waits.
     site.db
       .prepare("UPDATE mail_threads SET last_at = ?, waits = (waits = 1 AND EXISTS (SELECT 1 FROM mail_messages WHERE thread_id = mail_threads.id AND direction = 'in' AND id > ?)) WHERE id = ?")
       .bind(sent, m.answers ?? id, t.id),
   ]);
+  // It's out, and without this mark the next try can't tell.
+  await mark().catch(mark);
   site.log({ event: 'mail', step: 'out', ok: true });
-  await sendCopies(site, t, (await getMessage(site.db, id))!);
   return null;
+}
+
+/**
+ * Sends an email that's written down, then copies of it to the others who hold the address. A copy that fails
+ * never sends the email itself again. `done` is false while something is left that's worth another try soon.
+ */
+export async function sendOn(site: MailSite, id: number, now = new Date()): Promise<{ error: string | null; done: boolean }> {
+  const error = await sendOut(site, id, now);
+  const m = (await getMessage(site.db, id))!;
+  if (!m.sent_at) return { error, done: false };
+  try {
+    return { error: null, done: await sendCopies(site, (await getThread(site.db, m.thread_id))!, m) };
+  } catch (err) {
+    site.log({ event: 'mail', step: 'copy', ok: false, error: errorCode(err) });
+    return { error: null, done: false };
+  }
 }
 
 /** Why an email didn't go out, for whoever wrote it. */
@@ -324,6 +386,7 @@ export function whyNot(error: string): string {
   const words: Record<string, string> = {
     off: 'Sending email is turned off on this site.',
     busy: 'It is being sent now, or it went out already.',
+    stopped: 'The site stopped while it was sending it, so it may have gone out. Ask before you send it again.',
     'daily-limit': `This address has sent ${OUT_A_DAY} emails in a day, which is the most it may. Try again tomorrow.`,
     'too-big': 'Its files are too big for one email. Send fewer or smaller ones, or a link.',
     'no-file': "A file in it couldn't be read. Attach it again.",
@@ -339,17 +402,17 @@ export function whyNot(error: string): string {
   return /^E_SENDER/.test(error) ? "The site isn't set up to send from this address yet." : `Cloudflare couldn't send it (${error}). Try again in a few minutes.`;
 }
 
-/** Tells someone that what they sent by email didn't go out, with their words, so nothing they wrote is lost. False when even that failed. */
-export async function sayNotSent(site: MailSite, office: string, to: string, subject: string, why: string, words: string, thread?: number): Promise<boolean> {
+/** Tells someone that what they sent by email didn't go out, or that nobody can say, with their words, so nothing they wrote is lost. False when even that failed. */
+export async function sayNotSent(site: MailSite, office: string, to: string, subject: string, { why, words, thread, unsure }: { why: string; words: string; thread?: number; unsure?: boolean }): Promise<boolean> {
   if (!site.mailer) return false;
   const text = words.length > 5000 ? `${words.slice(0, 5000).trimEnd()}\n[Cut here.]` : words;
   const link = thread && site.origin ? `${site.origin}${threadHref(thread)}` : '';
-  const lines = [`Your email from ${addressOf(site.mail, office)} was not sent.`, why];
+  const lines = [`Your email from ${addressOf(site.mail, office)} ${unsure ? 'may not have been' : 'was not'} sent.`, why];
   try {
     await site.mailer.send({
       from: { email: site.noticeFrom || addressOf(site.mail, office), name: site.pack.community.shortName },
       to,
-      subject: oneLine(`Not sent: ${subject}`, 200),
+      subject: oneLine(`${unsure ? 'May not have been sent' : 'Not sent'}: ${subject}`, 200),
       text: [...lines, ...(link ? [`See it on the staff desk, where you can send it again:\n${link}`] : []), ...(text ? [`What you wrote:\n\n${text}`] : [])].join('\n\n'),
       html: page([...lines.map((l) => `<p>${e(l)}</p>`), ...(link ? [`<p><a href="${e(link)}">See it on the staff desk</a>, where you can send it again.</p>`] : []), ...(text ? [`<p>What you wrote:</p>\n<blockquote style="margin:0;padding:0 0 0 12px;border-left:2px solid #999">${wordsHtml(text)}</blockquote>`] : [])].join('\n')),
       headers: { 'Auto-Submitted': 'auto-replied' },

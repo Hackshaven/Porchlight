@@ -9,7 +9,7 @@ import {
   answerTo, copiesIn, fileThread, getMessage, getThread, holdersOf, holdsOffice, isMailAdmin, keepTo, listThreads, MAIL_SHOWS, mayManage, mayRead, messagesIn, newMailToken, noteOpened, othersOn, setSpam, setWaits,
   threadEvents, type MailMessage, type MailShow, type MailThread,
 } from './mail.ts';
-import { sendOut, TO_MAX, writeOut, type MailSite } from './mail-out.ts';
+import { sendOn, TO_MAX, writeOut, type MailSite } from './mail-out.ts';
 import { addressesIn, oneLine, plainSubject } from './mail-words.ts';
 import { unpackFile } from './mime.ts';
 import { readPlace } from './intake.ts';
@@ -103,7 +103,7 @@ export async function mailRoutes(request: Request, url: URL, path: string, site:
     if (action === 'again') {
       const letter = await getMessage(db, Number(str(form, 'message')) || 0);
       if (!letter || letter.thread_id !== thread.id || letter.direction !== 'out') return http.notFound();
-      return http.redirect(`${here}?did=${(await sendOut(site, letter.id, now)) ? 'not-sent' : 'sent'}#m-${letter.id}`);
+      return http.redirect(`${here}?did=${(await sendOn(site, letter.id, now)).error ? 'not-sent' : 'sent'}#m-${letter.id}`);
     }
     const letter = await getMessage(db, Number(str(form, 'answers')) || 0);
     const key = str(form, 'key');
@@ -159,7 +159,7 @@ const problemsWith = (text: string, people: string[]): string[] => [
 
 async function send(site: MailSite, http: MailHttp, o: Parameters<typeof writeOut>[1], now: Date): Promise<Response> {
   const out = await writeOut(site, o, now);
-  const error = await sendOut(site, out.id, now);
+  const { error } = await sendOn(site, out.id, now);
   // A second press of the button finds the first one's email, sent or on its way.
   const went = !error || (error === 'busy' && !(await getMessage(site.db, out.id))?.error);
   return http.redirect(`${mailHref(out.thread)}?did=${went ? 'sent' : 'not-sent'}#m-${out.id}`);

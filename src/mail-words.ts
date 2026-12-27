@@ -1,8 +1,6 @@
 // The words of the board's mail (docs/mail.md): what a person's mail app wrapped around their answer, the
 // lines at the top of an email that say who it's for, and what the site adds to what it passes on.
 
-import { normalizeEmail } from './signin.ts';
-
 /** One line, for a subject or a name. */
 export const oneLine = (text: string, max: number): string => {
   const flat = text.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -12,14 +10,25 @@ export const oneLine = (text: string, max: number): string => {
 /** A subject without the Re: and Fwd: that mail apps pile up in front of it. */
 export const plainSubject = (subject: string): string => oneLine(subject.replace(/^(?:\s*(?:re|fwd?|aw|sv)\s*(?:\[\d+\])?\s*:)+/i, ''), 200) || 'No subject';
 
+/**
+ * The address a word is, or null when it isn't one. An apostrophe or a star can be part of someone's address,
+ * as in o'connor@example.org, so the ones a mail app put around it come off only in pairs or after its end.
+ */
+function addressIn(word: string): string | null {
+  let w = word;
+  while (/^(['*]).+\1$/.test(w)) w = w.slice(1, -1);
+  w = w.replace(/['*.:]+$/, '').toLowerCase();
+  return w.length <= 200 && /^(?!['*])[^\s@:\p{C}]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+$/u.test(w) ? w : null;
+}
+
 /** Every address in a line, whichever way it's written, each once. */
 export function addressesIn(text: string): { good: string[]; bad: string[] } {
   const good = new Set<string>();
   const bad = new Set<string>();
   // "Jane Smith <jane@example.org>", "jane@example.org<mailto:jane@example.org>" and a plain list are all fine.
-  for (const word of text.replace(/mailto:/gi, ' ').split(/[\s,;<>()[\]"'*]+/)) {
+  for (const word of text.replace(/mailto:/gi, ' ').split(/[\s,;<>()[\]"]+/)) {
     if (!word.includes('@')) continue;
-    const email = normalizeEmail(word.replace(/[.:]+$/, ''));
+    const email = addressIn(word);
     if (email) good.add(email);
     else bad.add(word.slice(0, 100));
   }
