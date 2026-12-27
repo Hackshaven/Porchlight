@@ -86,6 +86,20 @@ const BLOCKS = new Set([
 ]);
 const MARK_OF: Record<string, number> = { b: 1, strong: 1, i: 2, em: 2, u: 4, ins: 4, s: 8, strike: 8, del: 8, big: 16, code: 32, tt: 32, sub: 64, sup: 128 };
 
+/** A style without its comments, and with letters that are written as numbers as themselves. */
+function plainStyle(style: string): string {
+  let out = style;
+  if (out.includes('/*')) {
+    const [first, ...rest] = out.split('/*');
+    // A comment that doesn't end takes the rest with it.
+    out = first + rest.map((part) => part.slice(part.includes('*/') ? part.indexOf('*/') + 2 : part.length)).join('');
+  }
+  if (out.includes('\\')) out = out.replace(/\\(?:([\da-f]{1,6})\s?|([^\n]))/gi, (_, hex?: string, letter?: string) => letter ?? decoded(`&#x${hex};`));
+  return out.toLowerCase();
+}
+
+const DISPLAY = /^(?:none|contents|(?:inline-)?(?:block|flex|grid|table)|inline|list-item|flow-root|run-in|table-[a-z-]+|initial|inherit|unset|revert)$/;
+
 /** What an element's own style does to its words: marks they get and lose, and a size of nothing. Null when it hides them. */
 function styled(tag: string, attrs: Record<string, string>): { on: number; off: number; tiny?: boolean } | null {
   if (attrs.hidden !== undefined) return null;
@@ -96,27 +110,28 @@ function styled(tag: string, attrs: Record<string, string>): { on: number; off: 
   if (/^(?:[4-7]|\+[1-4])$/.test(size)) on |= BIG;
   if (/^[1-3]$/.test(size)) off |= BIG;
   if (!attrs.style) return { on, off };
-  /** Later rules for the same thing win, and after those the ones marked important. */
+  // Later rules for the same thing win, and after those the ones marked important. One that says nothing a
+  // browser knows changes nothing.
   const hides: Record<string, boolean> = {};
   let flat = false;
   let clipped = false;
   const nothing = (say: string) => /^[\d.]+(?:[a-z]+|%)?$/.test(say) && Number.parseFloat(say) === 0;
-  let rules = attrs.style.toLowerCase().split(';');
+  let rules = plainStyle(attrs.style).split(';');
   const first = (rule: string) => /!\s*important\s*$/.test(rule);
   if (attrs.style.includes('!')) rules = [...rules.filter((rule) => !first(rule)), ...rules.filter(first)];
   const set = (what: string, say: string): void => {
     switch (what) {
       case 'display':
-        hides[what] = say === 'none';
+        if (DISPLAY.test(say)) hides[what] = say === 'none';
         break;
       case 'visibility':
-        hides[what] = say === 'hidden' || say === 'collapse';
+        if (/^(?:visible|hidden|collapse|initial|inherit|unset|revert)$/.test(say)) hides[what] = say === 'hidden' || say === 'collapse';
         break;
       case 'opacity':
-        hides[what] = nothing(say);
+        if (/^[-+]?[\d.]+%?$/.test(say)) hides[what] = !(Number.parseFloat(say) > 0);
         break;
       case 'mso-hide':
-        hides[what] = say === 'all';
+        if (/^(?:all|none|screen)$/.test(say)) hides[what] = say === 'all';
         break;
       case 'height':
       case 'max-height':
@@ -124,7 +139,7 @@ function styled(tag: string, attrs: Record<string, string>): { on: number; off: 
         break;
       case 'overflow':
       case 'overflow-y':
-        clipped = say === 'hidden';
+        if (/^(?:visible|hidden|scroll|auto|clip)\b/.test(say)) clipped = /^(?:hidden|clip)/.test(say);
         break;
       case 'font':
         // All of it in one: "bold 14px/1.5 Arial".
@@ -134,11 +149,13 @@ function styled(tag: string, attrs: Record<string, string>): { on: number; off: 
         set('font-size', /(?:^|\s)(0|[\d.]+(?:[a-z]+|%))(?=[\s/])/.exec(say)?.[1] ?? '');
         break;
       case 'font-weight':
+        if (!/^(?:normal|lighter|bold|bolder|[1-9]\d\d|initial|inherit|unset|revert)$/.test(say)) break;
         // Google Docs wraps everything it copies in <b style="font-weight:normal">.
         on = /^(?:bold|bolder|[6-9]\d\d)$/.test(say) ? on | BOLD : on & ~BOLD;
         if (/^(?:normal|lighter|[1-5]\d\d)$/.test(say)) off |= BOLD;
         break;
       case 'font-style':
+        if (!/^(?:normal|italic|oblique.*|initial|inherit|unset|revert)$/.test(say)) break;
         on = /^(?:italic|oblique)/.test(say) ? on | ITALIC : on & ~ITALIC;
         if (say === 'normal') off |= ITALIC;
         break;
@@ -148,6 +165,7 @@ function styled(tag: string, attrs: Record<string, string>): { on: number; off: 
         if (say.includes('line-through')) on |= 8;
         break;
       case 'font-size': {
+        if (!/^(?:0|[\d.]+(?:px|pt|pc|in|cm|mm|q|r?em|ex|ch|v[wh]|vmin|vmax|%)|(?:x+-)?(?:small|large)|medium|smaller|larger|initial|inherit|unset|revert)$/.test(say)) break;
         const [, n, unit] = /^([\d.]+)(px|pt|r?em|%)$/.exec(say) ?? [];
         const px = Number(n ?? 0) * ({ px: 1, pt: 4 / 3, em: 16, rem: 16, '%': 0.16 }[unit] ?? 0);
         const big = px >= 18 || /^(?:x+-)?large(?:r)?$/.test(say);
@@ -254,7 +272,8 @@ function parse(html: string): Tree {
     const { el: parent, hidden, tiny } = top();
     const look = styled(tag, attrs);
     if (tag === 'img' && !hidden && look && !look.tiny) {
-      if (attrs['data-emoji']) parent.kids.push(straight(attrs['data-emoji'].slice(0, 20)));
+      const emoji = attrs['data-emoji']?.slice(0, 20) ?? '';
+      if (/[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u.test(emoji) && !/[a-z]/i.test(emoji) && !(look.tiny ?? tiny)) parent.kids.push(straight(emoji));
       if (attrs.src) tree.bare.add(place(attrs.src));
       if (attrs.alt) tree.pictures.add(plainly(attrs.alt));
       const link = open.findLast((o) => o.tag === 'a')?.el.attrs.href;
