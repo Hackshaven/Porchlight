@@ -46,7 +46,7 @@ function mailProblems(mail: unknown): string[] {
   const seen = new Set<string>();
   for (const o of offices as Array<Record<string, unknown> | null>) {
     // A plus sign starts the part of an address that says whose answer it is, so the office can't have one.
-    if (!str(o?.id) || !/^[a-z0-9](?:[a-z0-9.-]{0,28}[a-z0-9])?$/.test(o.id)) errors.push('community.mail.offices: each id is what comes before the @, up to 30 small letters, numbers, dots and dashes');
+    if (!str(o?.id) || !/^[a-z0-9](?:[a-z0-9.-]{0,28}[a-z0-9])?$/.test(o.id) || o.id.includes('..')) errors.push('community.mail.offices: each id is what comes before the @, up to 30 small letters, numbers, dots and dashes');
     else if (seen.has(o.id)) errors.push(`community.mail.offices has ${o.id} twice`);
     else seen.add(o.id);
     if (!str(o?.name) || o.name.length > 40 || /["<>@\n]/.test(o.name)) errors.push('community.mail.offices: each name is up to 40 characters, such as "Secretary"');

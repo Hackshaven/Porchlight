@@ -99,7 +99,8 @@ Someone who can open the Cloudflare account can read the database and the bucket
 - **What's in an email is only ever words here.** The page never loads its pictures or runs anything in it, and its files are saved to the device and don't open in the page.
 - **Out-of-office messages** from the people who hold an address, and copies that come back, are dropped, so two mail systems can't write to each other all night.
 - **An error while keeping a message** makes the sender's mail system try again, so nothing is lost when the site is down for a while. The same message arriving twice is kept once. The site tells by what the message says as well as its Message-ID, because a sender can leave that out or use one twice.
-- **A copy that fails** is tried again, up to eight times in three days: first when the sender's mail system brings the email back, and later when other mail comes in or someone opens Mail. Nobody gets a copy twice, and what went to someone outside is never sent again to finish a copy. A copy that can't work until a setting or an address changes waits for that, and the conversation on the site says why.
+- **A copy that fails** is tried again, up to eight times in three days: first when the sender's mail system brings the email back, and later when other mail comes in or someone opens Mail. Nobody gets a copy twice, and what went to someone outside is never sent again to finish a copy. A copy that can't work until a setting or an address changes isn't tried again, and the conversation on the site says why.
+- **Spam.** Nothing more from a conversation marked as spam goes out, copies and answers both. An answer someone sends to it comes back to them. **It isn't spam** opens it again.
 - **If the site stops in the middle of sending,** nobody can tell whether the email went. The site doesn't send it again by itself. It asks the person who wrote it to check first.
 
 ## Real mailboxes

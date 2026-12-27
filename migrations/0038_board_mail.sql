@@ -58,10 +58,12 @@ CREATE TABLE mail_messages (
   tried_at TEXT,                 -- when the site last tried to send it
   sent_at TEXT,
   error TEXT,                    -- why it didn't go out
+  copied INTEGER NOT NULL DEFAULT 0, -- 1 once mail_copies has a line for everyone who gets a copy
   once_key TEXT UNIQUE           -- so one press, or one email that arrives twice, counts once
 );
 CREATE INDEX mail_messages_thread ON mail_messages (thread_id);
 CREATE INDEX mail_messages_mime ON mail_messages (mime_id);
+CREATE INDEX mail_messages_at ON mail_messages (at);
 
 -- The copy of a message each person got. The token is in the address their Reply button writes to.
 CREATE TABLE mail_copies (

@@ -13,6 +13,7 @@ import { readMail, unpackFile } from '../src/mime.ts';
 import { ADMIN, readAccess } from '../src/roles.ts';
 import type { OutgoingEmail } from '../src/signin.ts';
 import type { Pack } from '../src/types.ts';
+import { validatePack } from '../src/validate.ts';
 import { testDatabase } from './helpers/d1.ts';
 import { memoryStore } from './helpers/files.ts';
 
@@ -83,6 +84,15 @@ test("a message to one of the board's addresses is told from every other address
   assert.equal(threadKeyIn(mail, threadRef(mail, key)), key);
   assert.equal(threadKeyIn(mail, `<c-${key}@example.com>`), null);
   assert.equal(threadKeyIn(mail, '<something@example.org>'), null);
+});
+
+test("a pack's shared addresses are checked before the site is built", () => {
+  const problems = (change: object) => validatePack({ ...pack, community: { ...pack.community, mail: { ...mail, ...change } } } as Pack).filter((p) => p.includes('community.mail'));
+  assert.deepEqual(problems({}), []);
+  assert.deepEqual(problems({ offices: [{ id: 'vice.president', name: 'Vice President' }] }), []);
+  for (const id of ['a..b', '.a', 'a-', 'a+b', 'Secretary', '']) assert.equal(problems({ offices: [{ id, name: 'Secretary' }] }).length, 1, id);
+  assert.equal(problems({ offices: [mail.offices[0], mail.offices[0]] }).length, 1);
+  assert.equal(problems({ domain: 'example' }).length, 1);
 });
 
 test('an email is kept whole, then its words go to everyone who holds the address, and to nobody else', async () => {
@@ -226,6 +236,59 @@ test("a copy that can't go out is tried a few times, then left for later, and on
   await db.prepare('UPDATE mail_messages SET at = ?').bind(soon.toISOString()).run();
   await retryCopies(s, later);
   assert.equal(tries, 6);
+});
+
+test('an email to two addresses at once reaches someone who holds both only once', async () => {
+  const { s, db, sent, receive, copies } = site();
+  for (const office of ['secretary', 'treasurer']) await giveOffice(db, office, robin, 'Robin Vale', robin, NOW);
+  const raw = hello(['Cc: treasurer@example.org']);
+  const { send } = s.mailer!;
+  let go = () => {};
+  const started = new Promise<void>((begun) => {
+    s.mailer = { send: async (m) => { begun(); await new Promise<void>((r) => { go = r; }); return send(m); } };
+  });
+  const first = receive('secretary@example.org', raw);
+  await started;
+  await assert.rejects(receive('treasurer@example.org', raw), /still has to go out/, 'while the first is on its way');
+  go();
+  await first;
+  await receive('treasurer@example.org', raw);
+  assert.equal(sent.length, 1);
+  assert.deepEqual((await copies()).map((c) => [c.ok, c.error]), [[1, null], [1, 'other-address']]);
+
+  // A note that nobody holds an address has none of the words, so it doesn't stand in for the copy.
+  const half = site();
+  await giveOffice(half.db, 'treasurer', robin, 'Robin Vale', robin, NOW);
+  await half.receive('secretary@example.org', raw);
+  await half.receive('treasurer@example.org', raw);
+  assert.deepEqual(half.sent.filter((m) => m.to === robin).map((m) => Boolean(m.replyTo)), [false, true]);
+});
+
+test('copies that were never started go out later, and a note becomes a copy for whoever has the address by then', async () => {
+  let code: string | null = null;
+  const { s, db, sent, receive, copies } = site({ fail: () => code });
+  await giveOffice(db, 'secretary', robin, 'Robin Vale', robin, NOW);
+  await giveOffice(db, 'secretary', casey, 'Casey Lee', robin, NOW);
+  const now = new Date();
+  const later = new Date(now.getTime() + 2 * 3600_000);
+  const out = await writeOut(s, { office: 'secretary', thread: null, answers: null, to: ['jane@example.org'], cc: [], subject: 'The gate', text: 'It is fixed.', by: robin, name: 'Robin Vale', key: 'k1' }, now);
+  const { everyone } = s;
+  s.everyone = async () => { throw new Error('The database is away.'); };
+  assert.deepEqual(await sendOn(s, out.id, now), { error: null, done: false });
+  s.everyone = everyone;
+  await retryCopies(s, now);
+  assert.deepEqual([sent.length, (await copies()).length], [1, 0], 'not within the hour');
+  await retryCopies(s, later);
+  await retryCopies(s, later);
+  assert.deepEqual(sent.map((m) => m.to), [['jane@example.org'], casey]);
+
+  code = 'E_INTERNAL_SERVER_ERROR';
+  await assert.rejects(receive('treasurer@example.org', hello(), { at: now }));
+  await giveOffice(db, 'treasurer', robin, 'Robin Vale', robin, NOW);
+  code = null;
+  await retryCopies(s, later);
+  assert.deepEqual([sent[2].to, sent[2].text.slice(0, 30)], [robin, 'Can the board look at the gate']);
+  assert.match(String(sent[2].replyTo), /^treasurer\+r-[a-z2-7]{20,}@example\.org$/);
 });
 
 test('two tries at the same copies send each one once', async () => {
@@ -431,6 +494,19 @@ test('a conversation kept to fewer people stops going to the others, and so does
   await receive('secretary@example.org', more());
   assert.equal(sent.length, 2);
   assert.equal((await messagesIn(db, 1)).length, 3, 'spam is kept too');
+});
+
+test('nothing goes out from a conversation marked as spam until the mark is off', async () => {
+  const { s, db, sent, receive, copies } = site();
+  await giveOffice(db, 'secretary', robin, 'Robin Vale', robin, NOW);
+  await receive('secretary@example.org', hello());
+  await setSpam(db, 1, true, robin, NOW);
+  assert.equal(await receive(replyAddress(mail, 'secretary', (await copies())[0].token!), letter([`From: ${robin}`, 'Subject: Re: The side gate', 'Message-ID: <s1@example.org>'], 'Yes.')), '');
+  assert.deepEqual(sent.map((m) => [m.to, m.subject]), [[robin, 'The side gate'], [robin, 'Not sent: Re: The side gate']]);
+  assert.match(sent[1].text, /marked as spam[\s\S]*Yes\./);
+  await setSpam(db, 1, false, robin, NOW);
+  assert.equal(await sendOut(s, 2, NOW), null);
+  assert.deepEqual(sent[2].to, ['jane@example.org']);
 });
 
 test('what each person sees in the lists', async () => {

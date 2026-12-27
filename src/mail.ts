@@ -143,6 +143,7 @@ export interface MailMessage {
   tried_at: string | null;
   sent_at: string | null;
   error: string | null;
+  once_key: string | null;
 }
 
 export interface MailCopy {

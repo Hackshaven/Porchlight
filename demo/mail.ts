@@ -107,8 +107,8 @@ export function mailSamples(add: Add, at: (ago: number, minutes?: number) => str
       const by = l.by === 'visitor' ? { name: VISITOR, email: staff } : { name: 'Priya Shah', email: priya };
       const files = (l.files ?? []).map((f, n) => ({ ...f, at: 2000 + n, encoding: 'base64' }));
       add(
-        `INSERT INTO mail_messages (id, thread_id, direction, mime_id, sender, sender_email, to_list, cc_list, subject, text, trusted, stored, files, at, read_at, answers, sent_by, tried_at, sent_at, error)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO mail_messages (id, thread_id, direction, mime_id, sender, sender_email, to_list, cc_list, subject, text, trusted, stored, files, at, read_at, answers, sent_by, tried_at, sent_at, error, copied)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
         id, thread, from ? 'in' : 'out', l.error ? null : `sample-${id}@${DOMAIN}`, from?.name ?? by.name, from?.email ?? own, JSON.stringify([from ? own : t.with.email]), JSON.stringify(l.cc ?? []),
         l === first ? t.subject : `Re: ${t.subject}`, l.text, from ? 1 : null, from ? `mail/sample/${id}.eml` : null, JSON.stringify(files), when, when, from ? null : before, from ? null : by.email, from ? null : when, from || l.error ? null : when, l.error ?? null,
       );

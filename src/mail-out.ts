@@ -141,18 +141,11 @@ function copyOf(site: MailSite, t: MailThread, m: MailMessage, html: string | un
   };
 }
 
-/** Someone who holds two of the addresses a message went to needs it once. */
-async function hasAlready(db: Database, m: MailMessage, email: string): Promise<boolean> {
-  if (!m.mime_id || m.direction === 'out') return false;
-  const same = await db
-    .prepare(
-      `SELECT 1 AS n FROM mail_copies c JOIN mail_messages o ON o.id = c.message_id
-       WHERE c.email = ? AND c.ok = 1 AND o.id <> ? AND o.direction = 'in' AND o.mime_id = ? AND o.sender_email = ? AND o.sent_on IS ? AND o.subject = ? AND o.text = ? LIMIT 1`,
-    )
-    .bind(email, m.id, m.mime_id, m.sender_email, m.sent_on, m.subject, m.text)
-    .first();
-  return Boolean(same);
-}
+/** The same email at the board's other addresses, by its key. Someone who holds two of the addresses it went to needs it once. */
+const elsewhere = (mail: BoardMail, office: string, m: MailMessage): string =>
+  JSON.stringify(m.direction === 'in' && m.once_key ? mail.offices.filter((o) => o.id !== office).map((o) => m.once_key!.replace(`mail:in:${office}:`, `mail:in:${o.id}:`)) : []);
+/** A copy of that same email to the same person. A note about it doesn't count, because it has none of the words. */
+const SAME = 'SELECT 1 FROM mail_copies c JOIN mail_messages o ON o.id = c.message_id WHERE o.once_key IN (SELECT value FROM json_each(?)) AND c.token IS NOT NULL';
 
 /**
  * Sends a message to everyone who holds its address, and to each only once. When nobody does, or nobody
@@ -166,18 +159,34 @@ export async function sendCopies(site: MailSite, t: MailThread, m: MailMessage, 
   const holders = held.map((h) => h.email).filter((email) => staff.some((u) => u.who === email && mayRead({ ...u, offices: [t.office] }, t)));
   const note = !holders.length && m.direction === 'in';
   const to = note ? staff.filter((u) => opens(u, 'mail') && mayRead(u, t)).map((u) => u.who).slice(0, 10) : holders.filter((email) => email !== m.sent_by);
-  if (!to.length) return true;
+  const at = stamp(new Date());
+  // Everyone's line at once, with the mark that says so: without the mark, `retryCopies` starts over.
+  await site.db.batch([
+    ...to.map((email) =>
+      site.db
+        // Someone whose note never went out, and who has the address by now, gets a copy they can answer.
+        .prepare('INSERT INTO mail_copies (message_id, email, token, at) VALUES (?, ?, ?, ?) ON CONFLICT (message_id, email) DO UPDATE SET token = excluded.token WHERE ok = 0 AND token IS NULL')
+        .bind(m.id, email, note ? null : newMailToken(), at),
+    ),
+    site.db.prepare('UPDATE mail_messages SET copied = 1 WHERE id = ?').bind(m.id),
+  ]);
+  const same = note ? '[]' : elsewhere(site.mail, t.office, m);
   const { sent, left } = fits(m.files);
   let files: OutgoingFile[] | null = null;
   let copy = note ? null : copyOf(site, t, m, original.html, left);
   let done = true;
   for (const email of to) {
-    await site.db.prepare('INSERT INTO mail_copies (message_id, email, token, at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING').bind(m.id, email, note ? null : newMailToken(), stamp(new Date())).run();
     const start = Date.now();
-    // Taken before it's sent, so the same email arriving twice at once can't send two.
+    const free = stamp(new Date(start - TRYING * 60_000));
+    // Taken before it's sent, so the same email arriving twice at once, or at two addresses, can't send two.
     const row = await site.db
-      .prepare('UPDATE mail_copies SET tried_at = ?, tries = tries + 1, error = NULL WHERE message_id = ? AND email = ? AND ok = 0 AND tries < ? AND (tried_at IS NULL OR error IS NOT NULL OR tried_at < ?) RETURNING token, tries')
-      .bind(stamp(new Date(start)), m.id, email, COPY_TRIES, stamp(new Date(start - TRYING * 60_000)))
+      .prepare(
+        `UPDATE mail_copies SET tried_at = ?, tries = tries + 1, error = NULL
+         WHERE message_id = ? AND email = ? AND ok = 0 AND tries < ? AND (tried_at IS NULL OR error IS NOT NULL OR tried_at < ?)
+           AND NOT EXISTS (${SAME} AND c.email = mail_copies.email AND c.ok = 0 AND c.error IS NULL AND c.tried_at >= ?)
+         RETURNING token, tries`,
+      )
+      .bind(stamp(new Date(start)), m.id, email, COPY_TRIES, free, same, free)
       .first<{ token: string | null; tries: number }>();
     if (!row) {
       const c = await site.db.prepare('SELECT ok, error, tries FROM mail_copies WHERE message_id = ? AND email = ?').bind(m.id, email).first<{ ok: number; error: string | null; tries: number }>();
@@ -187,9 +196,10 @@ export async function sendCopies(site: MailSite, t: MailThread, m: MailMessage, 
     }
     let ok = 1;
     let error: string | null = null;
+    let { tries } = row;
     try {
       if (!copy) await site.mailer.send({ from: { email: site.noticeFrom || addressOf(site.mail, t.office), name: site.pack.community.shortName }, to: email, ...noteAbout(site, t, held.length > 0) });
-      else if (await hasAlready(site.db, m, email)) error = 'other-address';
+      else if (await site.db.prepare(`${SAME} AND c.email = ? AND c.ok = 1`).bind(same, email).first()) error = 'other-address';
       else {
         if (!files && sent.length) {
           files = await filesFor(site, m.stored, sent, original.raw);
@@ -200,29 +210,35 @@ export async function sendCopies(site: MailSite, t: MailThread, m: MailMessage, 
     } catch (err) {
       ok = 0;
       error = errorCode(err);
-      if (!lasting(error) && row.tries < ASK_TRIES) done = false;
+      if (lasting(error)) tries = COPY_TRIES;
+      else if (tries < ASK_TRIES) done = false;
     }
-    await site.db.prepare('UPDATE mail_copies SET at = ?, ok = ?, error = ? WHERE message_id = ? AND email = ?').bind(stamp(new Date()), ok, error, m.id, email).run();
+    await site.db.prepare('UPDATE mail_copies SET at = ?, ok = ?, error = ?, tries = ? WHERE message_id = ? AND email = ?').bind(stamp(new Date()), ok, error, tries, m.id, email).run();
     site.log({ event: 'mail', step: note ? 'note' : 'copy', ok: Boolean(ok), ...(error ? { error } : {}) });
   }
   return done;
 }
 
 /**
- * Has another go at copies that failed in the last few days, for when no mail system will bring the email
- * back: one written on the site, or one whose sender stopped trying. Whoever may not have it any more is left
- * out. It takes a few in no set order, so one that can't go doesn't hold up the rest.
+ * Has another go at copies from the last few days that failed or were never started, for when no mail system
+ * will bring the email back: one written on the site, or one whose sender stopped trying. Whoever may not have
+ * it any more is left out. It takes a few in no set order, so one that can't go doesn't hold up the rest.
  */
 export async function retryCopies(site: MailSite, now = new Date()): Promise<void> {
+  if (!site.mailer) return;
+  const hourAgo = stamp(new Date(now.getTime() - 3_600_000));
   try {
     const { results } = await site.db
       .prepare(
-        `SELECT c.message_id AS id, c.error FROM mail_copies c JOIN mail_messages m ON m.id = c.message_id
-         WHERE c.ok = 0 AND c.tries < ? AND m.at > ? AND COALESCE(c.tried_at, c.at) < ? ORDER BY random() LIMIT 50`,
+        `SELECT m.id FROM mail_messages m JOIN mail_threads t ON t.id = m.thread_id
+         WHERE m.at > ? AND t.spam_at IS NULL AND (
+           (m.copied = 0 AND CASE m.direction WHEN 'in' THEN m.read_at ELSE m.sent_at END < ?)
+           OR EXISTS (SELECT 1 FROM mail_copies c WHERE c.message_id = m.id AND c.ok = 0 AND c.tries < ? AND COALESCE(c.tried_at, c.at) < ?))
+         ORDER BY random() LIMIT 5`,
       )
-      .bind(COPY_TRIES, stamp(new Date(now.getTime() - COPY_DAYS * 86_400_000)), stamp(new Date(now.getTime() - 3_600_000)))
-      .all<{ id: number; error: string | null }>();
-    for (const id of new Set(results.filter((r) => !r.error || !lasting(r.error)).map((r) => r.id).slice(0, 5))) {
+      .bind(stamp(new Date(now.getTime() - COPY_DAYS * 86_400_000)), hourAgo, COPY_TRIES, hourAgo)
+      .all<{ id: number }>();
+    for (const { id } of results) {
       const m = (await getMessage(site.db, id))!;
       await sendCopies(site, (await getThread(site.db, m.thread_id))!, m);
     }
@@ -338,6 +354,7 @@ export async function sendOut(site: MailSite, id: number, now = new Date()): Pro
     return error;
   };
   if (!site.mailer) return fail('off');
+  if (t.spam_at) return fail('spam');
   const today = await site.db
     .prepare('SELECT COUNT(*) AS n FROM mail_messages m JOIN mail_threads t ON t.id = m.thread_id WHERE t.office = ? AND m.sent_at > ?')
     .bind(t.office, stamp(new Date(now.getTime() - 86_400_000)))
@@ -387,6 +404,7 @@ export function whyNot(error: string): string {
     off: 'Sending email is turned off on this site.',
     busy: 'It is being sent now, or it went out already.',
     stopped: 'The site stopped while it was sending it, so it may have gone out. Ask before you send it again.',
+    spam: "Its conversation is marked as spam, so nothing goes out from it. Say it isn't spam first, then send it again.",
     'daily-limit': `This address has sent ${OUT_A_DAY} emails in a day, which is the most it may. Try again tomorrow.`,
     'too-big': 'Its files are too big for one email. Send fewer or smaller ones, or a link.',
     'no-file': "A file in it couldn't be read. Attach it again.",
