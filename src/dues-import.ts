@@ -4,7 +4,7 @@
 // the file was downloaded, so only what the person changed counts, and a person ticks what to save
 // (pages-dues-sheet.ts). No database and no HTML here. See docs/dues.md#bringing-a-spreadsheet-back.
 
-import { CsvError, parseCsv } from './csv.ts';
+import { CsvError, csvRows } from './csv.ts';
 import { COLUMNS, COSTS, FIELD, KEPT, KEYS, MARK, NOBODY, said, sheetLabel, tidy, valuesOf, type Named, type SheetKey, type SheetValues, type Shown } from './dues-sheet.ts';
 import { toCent } from './dues.ts';
 import { listWords } from './findings.ts';
@@ -158,6 +158,7 @@ export async function readCostFile(bytes: Uint8Array<ArrayBuffer>, name: string,
   const starts = (...b: number[]) => b.every((x, i) => bytes[i] === x);
   const head = `The file needs a row of headings with "Cost" and "${plan.year}" in it, and a cost on each row below.`;
   const tooMany = `That's more than ${MAX_COSTS.toLocaleString('en-US')} costs, which is more than this takes at once.`;
+  const tooFar = `goes past row ${MAX_ROWS.toLocaleString('en-US')} or has more than ${MAX_COLUMNS} columns, which is more than this reads.`;
   if (!bytes.length) return { problem: 'That file is empty.' };
   if (starts(0xd0, 0xcf, 0x11, 0xe0)) return { problem: 'That file is in the old Excel format, or it has a password. Save it as an Excel workbook (.xlsx) with no password, and choose that.' };
   if (!starts(0x50, 0x4b)) {
@@ -170,7 +171,19 @@ export async function readCostFile(bytes: Uint8Array<ArrayBuffer>, name: string,
     }
     if (/\u0000|^%PDF|^\s*</.test(words)) return { problem: NOT_A_SHEET };
     try {
-      const rows: InRows = new Map(parseCsv(words).map((r, i) => [i + 1, new Map(r.map((c, column) => [column, c.trim()] as [number, InCell]).filter(([, c]) => c !== ''))]));
+      const rows: InRows = new Map();
+      let n = 0;
+      for (const row of csvRows(words)) {
+        n++;
+        const cells = new Map<number, InCell>();
+        for (const [column, words] of row.entries()) {
+          const cell = words.trim();
+          if (!cell) continue;
+          if (n > MAX_ROWS || column >= MAX_COLUMNS) return { problem: `That file ${tooFar} Put the costs in a file of their own, and bring that.` };
+          cells.set(column, cell);
+        }
+        if (cells.size) rows.set(n, cells);
+      }
       const read = costsIn(rows, plan.year);
       if (!read) return { problem: head };
       return read.rows.length > MAX_COSTS ? { problem: tooMany } : { file: { name, sheet: '', kept: null, ...read } };
@@ -190,7 +203,7 @@ export async function readCostFile(bytes: Uint8Array<ArrayBuffer>, name: string,
       const read = costsIn(rows, plan.year, Boolean(kept));
       if (!read) continue;
       // Costs that weren't read would look like costs someone took out.
-      if (rows.cut) return { problem: `The "${s.name}" sheet goes past row ${MAX_ROWS.toLocaleString('en-US')} or has more than ${MAX_COLUMNS} columns, which is more than this reads. Put the costs on a sheet of their own, and bring that.` };
+      if (rows.cut) return { problem: `The "${s.name}" sheet ${tooFar} Put the costs on a sheet of their own, and bring that.` };
       if (read.rows.length > MAX_COSTS) return { problem: tooMany };
       const ours = kept && kept.site === plan.site && kept.plan === plan.id;
       const notes = kept && !ours ? [`This file came from another plan${kept.year ? `, for ${kept.year}` : ''}, so its costs are matched by name.`, ...read.notes] : read.notes;

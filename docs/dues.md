@@ -109,7 +109,7 @@ The formulas are plain ones that Excel, Google Sheets, LibreOffice and Numbers a
 
 A file someone made by themselves works too, as an Excel workbook or a CSV file. It needs a row of headings with `Cost` (or `Name`, `Expense`, `Item`) and the plan's year, such as `2027` or `2027 budget`, and a cost on each row below. It may also have the year before, `Who pays`, `Notes` and the other headings the download has. Costs are matched by name, and an empty cell changes nothing. Rows that look like totals are left out, and the page says which. Money that comes in has a minus.
 
-A file can be up to 3 MB with up to 1,000 costs. The old `.xls` format and files with a password can't be read.
+A file can be up to 3 MB with up to 1,000 costs, in the first 5,000 rows and 200 columns. The old `.xls` format and files with a password can't be read.
 
 ## After the vote
 

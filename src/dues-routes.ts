@@ -13,7 +13,7 @@ import { contractViews, listContracts, readAmount, type VendorContract } from '.
 import { checksOf } from './dues-checks.ts';
 import { duesBefore, duesFor, reportedLines, yearsAhead, type Rules } from './dues.ts';
 import { compareCosts, costsWith, readCostFile, readKept, SHEET_LIMIT, type CostFile } from './dues-import.ts';
-import { addCost, linesOf, listPlans, planFromBudget, planFromPlan, rebilled, rulesOf, saveCosts, saveSheet, settlePlan, startPlan, workedFrom, writtenDues, type CostChange, type NewPlan } from './dues-records.ts';
+import { addCost, linesOf, listPlans, planFromBudget, planFromPlan, rebilled, rulesOf, saveCosts, saveSheet, settlePlan, sheetFrom, startPlan, workedFrom, writtenDues, type CostChange, type NewPlan } from './dues-records.ts';
 import { duesWorkbook, namedIn } from './dues-sheet.ts';
 import { yearOf } from './financial-checks.ts';
 import { listWords, monthLabel } from './findings.ts';
@@ -219,10 +219,11 @@ export async function duesRoutes(form: FormData | null, url: URL, path: string, 
     } else file = readKept(String(field('kept') || ''));
     if (!file) return http.refused(400, 'That form could not be read. Go back and choose the file again.');
     const ticked = step === 'read' ? null : new Set(form.getAll('pick').map(String));
-    const funds = await listMoney(db, 'fund');
     // How often dues are billed is the plan's own, so what someone saw goes by the plan too.
     const look = async (p: Plan, w: typeof worked) => {
-      const seen = voteSeen(p, w.from);
+      const from = await sheetFrom(db, p.id, w.from);
+      const seen = voteSeen(p, from);
+      const funds = await listMoney(db, 'fund');
       const choices = lineChoices(w.rules, funds);
       const compared = compareCosts(file, p.year, w.lines, await linesOf(db, p.id, true), namedIn(w.rules, funds), choices);
       // A change that would now write over someone else's has to be ticked again.
@@ -232,9 +233,9 @@ export async function duesRoutes(form: FormData | null, url: URL, path: string, 
       const adds = compared.adds.filter((a) => picked.has(pickOf.add(a.at)));
       const drops = compared.missing.filter((l) => picked.has(pickOf.drop(l)));
       const next = duesFor(w.rules, costsWith(w.lines, edits, adds, drops), p.every).each;
-      return { save: { edits, adds: adds.map((a) => a.row), drops }, choices, page: { plan: p, rules: w.rules, file, compared, picked, from: seen, now: w.dues.each, next } };
+      return { from, save: { edits, adds: adds.map((a) => a.row), drops }, choices, page: { plan: p, rules: w.rules, file, compared, picked, from: seen, now: w.dues.each, next } };
     };
-    const { save, choices, page } = await look(plan, worked);
+    const { from, save, choices, page } = await look(plan, worked);
     if (step !== 'save') return http.page(reviewPage(pack, ctx, page));
     if (page.from !== String(field('from'))) return http.page(reviewPage(pack, ctx, page, [LOOKED]), 409);
     if (!save.edits.length && !save.adds.length && !save.drops.length) return http.page(reviewPage(pack, ctx, page, ['Tick what to save first.']), 422);

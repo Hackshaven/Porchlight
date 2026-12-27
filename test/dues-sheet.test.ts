@@ -7,7 +7,7 @@ import { changesFor, recentChanges } from '../src/board.ts';
 import { today } from '../src/clocks.ts';
 import { duesBefore, duesFor, rulesFrom, toCent, yearsAhead, type GroupRule, type HomesRule, type Rules } from '../src/dues.ts';
 import { compareCosts, costsWith, readCostFile, readKept, REVIEW_LIMIT, SHEET_LIMIT, type CostFile } from '../src/dues-import.ts';
-import { linesOf, rulesOf, saveSheet, workedFrom, writtenDues } from '../src/dues-records.ts';
+import { linesOf, rulesOf, saveSheet, sheetFrom, workedFrom, writtenDues } from '../src/dues-records.ts';
 import { COSTS, duesSheets, duesWorkbook, KEPT, namedIn, valuesOf, type ForSheet } from '../src/dues-sheet.ts';
 import { handle, type Env } from '../src/index.ts';
 import { addMoney, archiveMoney, getMoney, type Every, type Group, type Homes, type Line, type Plan, type Share } from '../src/money-records.ts';
@@ -365,16 +365,28 @@ test('a plan that changes while someone looks stops the save', async () => {
 
   // The database stops it too, when the change comes between reading and saving.
   const db = env.DB!;
-  const from = await workedFrom(db, 1);
+  const seen = async () => sheetFrom(db, 1, await workedFrom(db, 1));
+  let from = await seen();
   const [mowing] = await linesOf(db, 1);
   await post(env, '/rules/homes/2', { 'form-action': 'save', 'form-seen': '1', name: 'Flat', homes: '5', feet: '1500' });
   const save = { edits: [], adds: [{ name: 'Late', flow: 'cost', cents: 100 }], drops: [mowing] };
   assert.equal(await saveSheet(db, { id: 1, revision: 1 }, from, save, {}, staff), false);
-  assert.deepEqual((await linesOf(db, 1)).map((l) => l.name), ['Mowing', 'Insurance', 'Interest', 'Pest control']);
-  assert.equal(await saveSheet(db, { id: 1, revision: 2 }, await workedFrom(db, 1), save, {}, staff), false, 'someone saved the plan itself');
-  assert.equal(await saveSheet(db, { id: 1, revision: 1 }, await workedFrom(db, 1), save, {}, staff), true);
-  assert.deepEqual((await linesOf(db, 1)).map((l) => l.name), ['Insurance', 'Interest', 'Pest control', 'Late']);
-  await assert.rejects(saveSheet(db, { id: 1, revision: 1 }, await workedFrom(db, 1), { ...save, adds: [{ name: null, flow: 'cost' }] }, {}, staff), 'any other trouble is not hidden');
+  // So does an archived cost or a fund, which the dues don't go by but a file's rows do.
+  for (const change of [
+    async () => assert.equal(await archiveMoney(db, 'line', 3, true, staff) && await archiveMoney(db, 'line', 3, false, staff) && await archiveMoney(db, 'line', 3, true, staff), true),
+    () => addMoney(db, 'fund', { name: 'Roofs' }, staff),
+    async () => { await db.prepare("UPDATE money_lines SET name = 'Late', revision = revision + 1 WHERE id = 3").run(); },
+  ]) {
+    from = await seen();
+    await change();
+    assert.equal(await saveSheet(db, { id: 1, revision: 1 }, from, save, {}, staff), false);
+  }
+  await archiveMoney(db, 'line', 3, false, staff);
+  assert.deepEqual((await linesOf(db, 1)).map((l) => l.name), ['Mowing', 'Insurance', 'Late', 'Pest control']);
+  assert.equal(await saveSheet(db, { id: 1, revision: 2 }, await seen(), save, {}, staff), false, 'someone saved the plan itself');
+  assert.equal(await saveSheet(db, { id: 1, revision: 1 }, await seen(), save, {}, staff), true);
+  assert.deepEqual((await linesOf(db, 1)).map((l) => l.name), ['Insurance', 'Late', 'Pest control', 'Late']);
+  await assert.rejects(saveSheet(db, { id: 1, revision: 1 }, await seen(), { ...save, adds: [{ name: null, flow: 'cost' }] }, {}, staff), 'any other trouble is not hidden');
 });
 
 test('a change to how often dues are billed stops the save too', async () => {
@@ -467,7 +479,6 @@ test('a new cost that was archived later is offered again only with an empty box
   assert.deepEqual(held(page).picks, ['add-8']);
   await post(env, '/1/costs/new', { name: 'Interest from the bank', flow: 'income', group_id: '1', cents: '10' });
   await post(env, '/1/costs/5', { 'form-action': 'archive' });
-  await post(env, '/1/costs', { 'a-2': '9,900', 'g-2': '2', 'r-2': '1' });
   const stale = await send(env, page, 'save');
   assert.equal(stale.status, 409);
   assert.deepEqual(held(await stale.text()).picks, []);
@@ -655,6 +666,19 @@ test('costs past the last row or column that\'s read stop the file, and other sh
   const fine = await read(sheet('Ledger', { A1: 'Day', [`A${MAX_ROWS + 1}`]: 'x' }), sheet('Budget', { ...costs, [`A${MAX_ROWS}`]: 'Snow', [`B${MAX_ROWS}`]: 6 }));
   assert.ok('file' in fine, JSON.stringify(fine));
   assert.deepEqual(fine.file.rows.map((r) => r.values.name), ['Mowing', 'Snow']);
+});
+
+test('a CSV file is read a row at a time, and stops when it goes on too long', async () => {
+  const read = (text: string) => readCostFile(new TextEncoder().encode(text), 'x.csv', { id: 1, year: 2027, site });
+  const start = 'Cost,2027\n\nMowing,5\n';
+  // Rows with nothing in them say nothing, however many there are. Spreadsheets save those too.
+  const fine = await read(`${start}${',\n'.repeat(300_000)}`);
+  assert.ok('file' in fine, JSON.stringify(fine));
+  assert.deepEqual(fine.file.rows.map((r) => [r.row, r.values.name]), [[3, 'Mowing']], 'the row is the one the spreadsheet shows');
+  for (const more of [`${',\n'.repeat(MAX_ROWS)}Snow,6\n`, `Snow,6${','.repeat(MAX_COLUMNS)}x\n`]) {
+    const cut = await read(start + more);
+    assert.match('problem' in cut ? cut.problem : '', /^That file goes past row 5,000 or has more than 200 columns/);
+  }
 });
 
 test('half a cent rounds up, and less than half never does', () => {

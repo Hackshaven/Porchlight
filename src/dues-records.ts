@@ -144,6 +144,15 @@ export async function workedFrom(db: Database, plan: number): Promise<string> {
 
 // What someone brings back in a spreadsheet.
 
+/** What a file's rows are compared with besides what the dues are worked out from: the plan's archived costs, and the reserve funds. */
+const COMPARED_WITH = [revisions('money_lines', 'plan_id = money_plans.id AND archived = 1'), revisions('money_funds', 'archived = 0')].join(" || '/' || ");
+const SHEET_FROM = `${WORKED_FROM} || '/' || ${COMPARED_WITH}`;
+
+/** Changes whenever what a file would do could. `worked` is from workedFrom. Read this before the archived costs and the funds. */
+export async function sheetFrom(db: Database, plan: number, worked: string): Promise<string> {
+  return `${worked}/${(await db.prepare(`SELECT ${COMPARED_WITH} AS v FROM money_plans WHERE id = ?`).bind(plan).first<{ v: string }>())?.v ?? ''}`;
+}
+
 export interface SheetSave {
   edits: Array<{ line: Line; row: MoneyColumns }>;
   adds: MoneyColumns[];
@@ -168,11 +177,11 @@ function pieces(list: unknown[]): string[] {
   return part.length ? [...out, `[${part.join(',')}]`] : out;
 }
 
-/** Saves what a person picked from a file, all or none. False when a cost or a rule changed since `from` was read (workedFrom), or when someone saved, adopted or archived the plan since `plan` was. */
+/** Saves what a person picked from a file, all or none. False when a cost, a rule or a fund changed since `from` was read (sheetFrom), or when someone saved, adopted or archived the plan since `plan` was. */
 export async function saveSheet(db: Database, plan: Pick<Plan, 'id' | 'revision'>, from: string, { edits, adds, drops }: SheetSave, choices: MoneyChoices, actor: string, now = new Date()): Promise<boolean> {
   const at = stamp(now);
   const names = Object.keys(EMPTY);
-  const same = `EXISTS (SELECT 1 FROM money_plans WHERE id = ? AND revision = ? AND adopted_on IS NULL AND archived = 0 AND ${WORKED_FROM} = ?)`;
+  const same = `EXISTS (SELECT 1 FROM money_plans WHERE id = ? AND revision = ? AND adopted_on IS NULL AND archived = 0 AND ${SHEET_FROM} = ?)`;
   const told = [
     ...edits.flatMap(({ line, row }) => changedFields('line', line, row, choices).map((c) => ({ id: line.id, what: 'changed', ...c }))),
     ...drops.map((l) => ({ id: l.id, what: 'archived' })),
