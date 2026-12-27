@@ -4,7 +4,7 @@ Thank you for helping. Porchlight is for neighborhood associations run by volunt
 
 ## Reporting a bug
 
-Open an issue with what you did, what you expected and what happened. Say which version you run: it's at the foot of every staff page. **Leave out anything from a real community**: names, addresses, screenshots with records in them. Show the problem on the [demo](docs/demo.md) if you can.
+Open an issue with what you did, what you expected and what happened. Say which version you run: an administrator finds the commit at the foot of **Accounts and roles** on the staff desk. **Leave out anything from a real community**: names, addresses, screenshots with records in them. Show the problem on the [demo](docs/demo.md) if you can.
 
 Report a security problem privately instead ([SECURITY.md](SECURITY.md)).
 

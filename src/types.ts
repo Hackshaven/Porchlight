@@ -862,8 +862,8 @@ export interface Pack {
   law?: LawPack;
   /** What this visitor chose, when they did. Never in a built pack: src/look.ts sets it for a request. */
   look?: 'light' | 'dark';
-  /** The Porchlight version this was built with, shown at the foot of the staff pages. */
-  version?: string;
+  /** The commit of Porchlight this was built from and when it was made, shown on the Accounts page. Missing when it wasn't built from a checkout. */
+  commit?: { id: string; at: string };
   /** Set when the pack has a library.json. The documents themselves live in the records database. */
   library?: { documents: number };
   /** Optional artwork from the pack folder: logo.svg (header) and hero.svg (bottom of the home page banner). */

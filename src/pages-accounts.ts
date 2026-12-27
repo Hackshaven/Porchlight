@@ -159,6 +159,14 @@ ${give}
 ${past.length ? `<details><summary>Had it before (${past.length})</summary><ul class="items">${past.map((h) => `<li><div><strong>${e(h.name)}</strong><small>${e(h.email)} · ${e(dayText(ctx, h.started_at))} to ${e(dayText(ctx, h.ended_at!))}</small></div></li>`).join('')}</ul></details>` : ''}`);
 }
 
+/** Which commit of Porchlight the site runs. It's here because only administrators open this page. */
+function versionSection(ctx: AccountsContext): string {
+  const { commit } = ctx.pack;
+  return `<section aria-labelledby="h-version"><h2 id="h-version">The version this site runs</h2>${commit
+    ? `<p class="version">Porchlight commit <a href="${SOURCE_URL}/commit/${e(commit.id)}">${e(commit.id.slice(0, 7))}</a>, from <span>${e(dayText(ctx, commit.at))}</span>.</p>`
+    : "<p>This site wasn't built from a Git checkout of Porchlight, so it can't tell which version it is.</p>"}</section>`;
+}
+
 export function accountsPage(ctx: AccountsContext, v: AccountsView): string {
   const { canAct, who } = ctx.user;
   const on = areasOn(ctx.pack);
@@ -192,7 +200,8 @@ ${past.length ? `<details><summary>No longer have access (${past.length})</summa
 <ul class="items">${v.roles.map((r) => `<li><div><a href="${ACCOUNTS}/roles/${e(r.id)}">${e(r.name)}</a><p style="margin:0">${e(accessWords(r.access, on))}</p>${r.about ? `<small>${e(r.about)}</small>` : ''}</div><span class="tags"><span class="badge${r.people ? '' : ' ask'}">${r.people ? people(r.people) : 'Nobody'}</span></span></li>`).join('')}</ul></section>
 ${mailList(ctx, v.holders)}
 <section aria-labelledby="h-list"><h2 id="h-list">The sign-in list</h2>${list}</section>
-<section aria-labelledby="h-log"><h2 id="h-log">What changed lately</h2>${changeList(ctx, v.changes)}</section>`;
+<section aria-labelledby="h-log"><h2 id="h-log">What changed lately</h2>${changeList(ctx, v.changes)}</section>
+${versionSection(ctx)}`;
   return page(ctx, 'Accounts and roles', inner, []);
 }
 

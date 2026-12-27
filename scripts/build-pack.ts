@@ -15,6 +15,7 @@ import { MAP_HEADERS, type MapManifest } from '../src/map.ts';
 import { buildMap } from '../src/map-build.ts';
 import { buildBoardGuide, buildSkill, helperNotes } from '../src/skill-build.ts';
 import { svgProblems, validateLibrary, validatePack } from '../src/validate.ts';
+import { commitOf } from './commit.ts';
 import { markdownIn } from './helper.ts';
 import { fontCss, fontFileProblem, fontProblems } from '../src/fonts.ts';
 import { ART_HEADERS, ART_MAX_BYTES, artPathProblem, artReferences, extension, flatReferences, imageSize } from '../src/art.ts';
@@ -124,7 +125,7 @@ const pack: Pack = {
   pages,
   privacy,
   law,
-  version: (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string }).version,
+  commit: commitOf(root),
   library: library && Array.isArray(library.documents) ? { documents: library.documents.length } : undefined,
   assets: logo || hero ? { logo, hero } : undefined,
 };
