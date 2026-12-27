@@ -10,6 +10,8 @@ import type { Pack, Who } from './types.ts';
 
 /** Notes for whatever the question. They go into SKILL.md. */
 export const GENERAL_NOTES = 'general.md';
+/** How much of them the helper on the site reads. */
+const NOTES_LENGTH = 1500;
 
 /** Filled in when someone downloads the helper, not when the pack is built. The part between the last two is for a site that takes people's own AI agents, which is a setting and not in the pack. */
 const LATER = ['site', 'version', '#agents', '/agents'];
@@ -134,6 +136,18 @@ function buildGuides(pack: SkillPack, folder: string, name: string, shared: Skil
     for (const [mark, word] of f.text.matchAll(/\{\{([^}]*)\}\}/g)) if (!LATER.includes(word)) problems.push(`${folder}: ${mark} in ${f.path} isn't a word the helper knows (docs/ask.md lists them)`);
   }
   return { files, problems: [...new Set(problems)] };
+}
+
+/** What the pack's notes say whatever the question, for the helper on the site itself (ask.ts). */
+export function helperNotes(pack: SkillPack, notes: SkillFile[]): string | undefined {
+  const note = notes.find((n) => n.path === GENERAL_NOTES)?.text.trim();
+  if (!note) return undefined;
+  // What only the download needs is left out: how to connect an AI app, its version and the site's address.
+  const text = fill(note, words(pack, '')).replace(/\{\{#agents\}\}[\s\S]*?\{\{\/agents\}\}\n?/g, '').replace(/\{\{(?:site|version)\}\}/g, '').trim();
+  if (text.length <= NOTES_LENGTH) return text || undefined;
+  // It goes with every question, so a long one is cut, at the end of a line or a sentence when there is one.
+  const start = text.slice(0, NOTES_LENGTH);
+  return (/^[\s\S]*(?:\n|[.!?](?=\s))/.exec(start)?.[0] ?? start).trimEnd();
 }
 
 /** The helper residents download, from skill/. */

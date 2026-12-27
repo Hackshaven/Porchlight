@@ -26,7 +26,7 @@ None of this is how people should find out about danger. Phones get the most ser
   },
   "intro": "Who to call, and how to hear about trouble nearby.",
   "call": [
-    { "name": "Police, when it isn't urgent", "phone": "555-0110", "when": "A crime that's over, or a noise complaint." }
+    { "name": "Police, when it isn't urgent", "phone": "555-0110", "when": "A crime that's over, or a noise complaint.", "words": ["police", "noise"] }
   ],
   "ready": [
     { "title": "Get the county's alerts", "text": "Warnings for your own address, by text, phone or email.", "link": "Sign up for alerts", "href": "https://example.org/alerts" }
@@ -39,7 +39,7 @@ None of this is how people should find out about danger. Phones get the most ser
 | `official` | The office that posts about emergencies: its `name` and the area it `covers` (60 characters each), the address of its RSS `feed`, its `page` for people, and how many `hours` a post shows (1 to 72; left out, 24) |
 | `alertLines` | A line for each kind of alert, up to 240 characters, by the name the National Weather Service uses. Needs `"alerts": true` in `weather.json` ([news.md](news.md#weather-alerts)) |
 | `intro` | Replaces the line under the page's heading, up to 300 characters |
-| `call` | Up to 10 numbers. `when` says what each is for, in up to 200 characters |
+| `call` | Up to 10 numbers. `when` says what each is for, in up to 200 characters. `words` is optional: up to 20 other names for it, such as "gas leak". The [box on the home page](ask.md) shows a number when someone types every word of its name or of one of these, and the AI helper can give it in an answer. Leave out a word that means other things too, such as "power" or "water" |
 | `ready` | Up to 10 things to do ahead of time: a `title`, a `text` of up to 400 characters, and a link with its words in `link` and its address in `href` |
 
 `when`, `text`, `intro` and the alert lines may hold **bold** and links. The page starts with the `contacts.emergency` line from `community.json`, which is also on the home page and above the request form, and ends with how to reach the manager.

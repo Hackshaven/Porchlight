@@ -1493,7 +1493,7 @@ async function respond(request: Request, env: Env, pack: Pack, door: Door, waitU
     const typed = question.slice(0, QUESTION_MAX);
     if (!env.DB || (!env.AI && !typed)) return privateHtml(askPage(pack, { question: typed, problem: 'off', agents }), 503);
     if (!isPost && !typed) return html(askPage(pack, { question: '', agents }));
-    const known = { answers: await publishedAnswers(env.DB, pack), homeTypes: pack.community.homeTypes, maintenance: pack.maintenance };
+    const known = { answers: await publishedAnswers(env.DB, pack), homeTypes: pack.community.homeTypes, maintenance: pack.maintenance, calls: pack.safety?.call };
     const siteKey = turnstileKey(env);
     const check = siteKey ? turnstileField(siteKey, true) : '';
     const page = async (v: AskView, status = 200) => {
@@ -1511,10 +1511,11 @@ async function respond(request: Request, env: Env, pack: Pack, door: Door, waitU
     if (!askable(question)) return page({ question, problem: 'short' }, 422);
     if (!(await underLimit(env.ASK_LIMIT, visitorKey(request)))) return page({ question, problem: 'busy' }, 429);
     if (!(await passesTurnstile(env, request, form!))) return page({ question, problem: 'check' }, 422);
-    const result = await askLibrary({ db: env.DB, ai: env.AI, model: env.AI_MODEL, assistantName: assistant.name, communityName: pack.community.name, ...known }, question);
+    const result = await askLibrary({ db: env.DB, ai: env.AI, model: env.AI_MODEL, assistantName: assistant.name, communityName: pack.community.name, notes: pack.helperNotes, ...known }, question);
     // Counts only, for watching the free allowance. Never the question.
-    console.log(JSON.stringify({ event: 'ask', status: result.status, sources: result.sources.length, cited: result.cited.length, neurons: Math.round(result.neurons * 10) / 10 }));
-    return page({ question, result });
+    console.log(JSON.stringify({ event: 'ask', status: result.status, report: result.report, sources: result.sources.length, cited: result.cited.length, neurons: Math.round(result.neurons * 10) / 10 }));
+    const boardOnly = result.report === 'concern' && canKeepToBoard(await everyone(accessSettings(env, pack), env.DB), pack.community.contacts.manager?.email);
+    return page({ question, result, boardOnly });
   }
 
   if (isPost) return new Response('Method not allowed', { status: 405, headers: { allow: 'GET, HEAD', ...SECURITY_HEADERS } });

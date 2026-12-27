@@ -467,8 +467,13 @@ ${m.note ? `<p class="label" style="text-transform:none;letter-spacing:0">${e(m.
     : '';
 }
 
+/** The same, with a link to the emergency page when there is one. */
+export function emergencyFirst(pack: Pack): string {
+  return emergencySection(pack, pack.safety ? '<p style="margin:0"><a href="/emergency" style="display:inline-flex;align-items:center;min-height:44px;font-weight:700">Other numbers, and how to get alerts</a></p>' : '');
+}
+
 function contactSections(pack: Pack): string {
-  return emergencySection(pack, pack.safety ? '<p style="margin:0"><a href="/emergency" style="display:inline-flex;align-items:center;min-height:44px;font-weight:700">Other numbers, and how to get alerts</a></p>' : '') + managerSection(pack);
+  return emergencyFirst(pack) + managerSection(pack);
 }
 
 function timelineInner(pack: Pack): string {

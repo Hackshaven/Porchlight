@@ -13,7 +13,7 @@ import { buildSync } from 'esbuild';
 import type { FormsPack, LawLimit, LibraryManifest, Pack } from '../src/types.ts';
 import { MAP_HEADERS, type MapManifest } from '../src/map.ts';
 import { buildMap } from '../src/map-build.ts';
-import { buildBoardGuide, buildSkill } from '../src/skill-build.ts';
+import { buildBoardGuide, buildSkill, helperNotes } from '../src/skill-build.ts';
 import { svgProblems, validateLibrary, validatePack } from '../src/validate.ts';
 import { markdownIn } from './helper.ts';
 import { fontCss, fontFileProblem, fontProblems } from '../src/fonts.ts';
@@ -132,6 +132,7 @@ const pack: Pack = {
 // The AI helper for people's own AI apps: this repo's skill/, filled in from the pack, with the
 // community's own notes from the pack's skill/ (docs/ask.md).
 const skillErrors: string[] = [];
+if (community.assistant) pack.helperNotes = helperNotes(pack, markdownIn(join(packDir, 'skill')));
 if (community.assistant?.skill) {
   const { skill, problems } = buildSkill(pack, markdownIn(join(root, 'skill')), markdownIn(join(packDir, 'skill')));
   pack.skill = skill;

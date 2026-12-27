@@ -8,6 +8,7 @@ import type { PreparedFile } from './files.ts';
 import type { NewRequest } from './requests.ts';
 import type { Person } from './signin.ts';
 import type { Pack } from './types.ts';
+import { QUESTION_MAX } from './ask.ts';
 import { today } from './clocks.ts';
 import { toCsv } from './csv.ts';
 import { homeLabels, homesFor, type HomeRow } from './homes.ts';
@@ -15,6 +16,7 @@ import { timeZoneOf } from './requests.ts';
 import {
   answerCounts, answersFor, answerTable, changeForm, closedForms, closeForm, earlierAnswers, fieldOf, findForm, homeForStaff, homesThatCount, inputName, openForms, perHome, readAbout, readAnswers,
   removeAnswer, reopenForm, requestCounts, requestFrom, saveAnswers, startForm, totals, typedAgain, typedFrom, whoFor, type LiveForm, type Typed,
+  FORM_MAX,
 } from './forms.ts';
 import { addPage, deskForm, deskForms, fillPage, formsPage, shutPage, startPage, thanksPage } from './pages-forms.ts';
 
@@ -107,6 +109,12 @@ export async function formRoutes(request: Request, url: URL, key: string | undef
     const part = url.searchParams.get('part');
     const asks = fieldOf(form.def, 'part');
     if (part && asks) typed[inputName(asks)] = [part];
+    // The Ask page brings what someone typed there (docs/ask.md): as the subject if it fits, or as the description.
+    const words = url.searchParams.get('words')?.trim().slice(0, QUESTION_MAX);
+    const fields = form.def.sections.flatMap((s) => s.fields);
+    const subject = fields.find((f) => f.id === form.def.subject && f.type === 'text');
+    const place = [subject, fields.find((f) => f.type === 'paragraph')].find((f) => f && words && words.length <= (f.max ?? FORM_MAX[f.type as 'text' | 'paragraph']));
+    if (isRequest && words && place) typed[inputName(place)] = [words];
     return page(typed, []);
   }
 

@@ -668,8 +668,8 @@ export interface SafetyPack {
   alertLines?: Record<string, string>;
   /** Replaces the line under the emergency page's heading. */
   intro?: string;
-  /** Who to call besides 911. */
-  call?: Array<{ name: string; phone: string; when: string }>;
+  /** Who to call besides 911. `words` are other names people use for it, such as "gas leak". */
+  call?: Array<{ name: string; phone: string; when: string; words?: string[] }>;
   /** What to do before anything happens: `link` is the words of the link. */
   ready?: Array<{ title: string; text: string; link: string; href: string }>;
 }
@@ -870,6 +870,8 @@ export interface Pack {
   map?: BuiltMap;
   /** The AI helper's files for people's own AI apps, when community.assistant.skill is set (skill.ts). */
   skill?: Skill;
+  /** What the helper on the site knows about the community whatever the question: the pack's skill/general.md, filled in (ask.ts). */
+  helperNotes?: string;
   /** How an AI agent helps with board work, when there is a board room. Only an agent someone signed in can read it (agents.ts). */
   boardGuide?: BoardGuide;
 }
