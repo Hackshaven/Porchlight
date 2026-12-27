@@ -212,6 +212,13 @@ test('a reserve that runs short says what would be enough, and what that adds fo
   assert.match(wrong({ lines: own(1_200), report: data, funds, work: [...work, paint] }), /runs short in 2030\. .* a month\. Not counted, .*: Paint\.$/);
   assert.match(wrong({ lines: own(1_200), report: data, funds }), /can't be checked in full yet\. .* No work is listed yet/);
   assert.match(wrong({ lines: own(1_200), report: data, funds: [{ ...funds[0], inflation_bp: null }], work }), /Nobody has written down how fast prices rise, so it counts as 0%\./);
+  // A big job right after the last year is named, and a balance nobody knows isn't passed over.
+  const siding = { ...work[0], id: 3, name: 'Siding', next_year: 2058 };
+  const lasts = check({ lines: own(enough / 100), report: data, funds, work: [...work, siding] }).find((c) => /Buildings/.test(c.title))!;
+  assert.deepEqual([lasts.ok, lasts.title], [true, 'The Buildings reserve lasts through 2056.']);
+  assert.match(lasts.text, /Not counted, because it comes after 2056: Siding \(2058, \$100,000 at 2026 prices\)\./);
+  assert.match(wrong({ lines: own(1_200), report: data, funds: [{ ...funds[0], accounts: null }], work }), /^The Buildings reserve can't be checked yet\. Its balance isn't known\. No account is written down for it\.$/);
+  assert.match(wrong({ lines: own(1_200), report: data, funds: [{ ...funds[0], accounts: '1999' }], work }), /The latest report has no account 1999\.$/);
   // A plan can take more out of a fund than it puts in.
   const out = [...COSTS(), line(1, 4_000, { fund_id: 1, flow: 'income' })];
   assert.match(wrong({ lines: out, report: data, funds, work }), /This plan takes out \$4,000 a year\. Putting in about/);

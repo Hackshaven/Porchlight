@@ -104,7 +104,7 @@ function reserves({ plan, rules, lines, report, funds, work }: ToCheck): Check[]
     }
     const balance = fundBalance(fund, report);
     const held = balance.own;
-    if (held === null) return [];
+    if (held === null) return [{ ok: false, title: `The ${fund.name} reserve can't be checked yet.`, text: `Its balance isn't known. ${fund.accounts ? `The latest report has no account ${listWords(balance.missing)}.` : 'No account is written down for it.'}`, to }];
     const a = withYearly(assumptionsOf(fund), yearly, plan.year);
     const jobs = work.filter((w) => w.fund_id === fund.id);
     const rows = project(held, report.asOf, a, jobs);
@@ -113,8 +113,9 @@ function reserves({ plan, rules, lines, report, funds, work }: ToCheck): Check[]
     const puts = `This plan ${yearly < 0 ? 'takes out' : 'puts in'} ${dollars(Math.abs(yearly))} a year.`;
     // Work with no price yet isn't in the forecast, so lasting without it says little.
     const unsure = leftOutOf(fund, jobs, balance, null, a);
-    if (!short && unsure.length) return [{ ok: false, title: `The ${fund.name} reserve can't be checked in full yet.`, text: [puts, `As far as anyone has written down, it lasts through ${last}.`, ...unsure].join(' '), to }];
-    if (!short) return [{ ok: true, title: `The ${fund.name} reserve lasts through ${last}.`, text: puts, to }];
+    const notes = leftOutOf(fund, jobs, balance, last, a);
+    if (!short && unsure.length) return [{ ok: false, title: `The ${fund.name} reserve can't be checked in full yet.`, text: [puts, `As far as anyone has written down, it lasts through ${last}.`, ...notes].join(' '), to }];
+    if (!short) return [{ ok: true, title: `The ${fund.name} reserve lasts through ${last}.`, text: [puts, ...notes].join(' '), to }];
     const needed = amountNeeded(held, report.asOf, a, jobs);
     const group = rules.groups.find((g) => g.id === own[0].group_id);
     const more = needed !== null && group ? forEach(rules, adds(group, rules.homes, needed - yearly, plan.every)) : '';
@@ -125,7 +126,7 @@ function reserves({ plan, rules, lines, report, funds, work }: ToCheck): Check[]
         puts,
         ...(needed === null ? ['No yearly amount would be enough: the first work costs more than the fund has before then.'] : [`Putting in about ${dollars(needed)} would be enough.`]),
         ...(more ? [`That adds ${more} ${EACH_TIME[plan.every]}.`] : []),
-        ...unsure,
+        ...notes,
       ].join(' '),
       to: { ...to, yearly: needed ?? yearly },
     }];
