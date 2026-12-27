@@ -9,7 +9,6 @@ import { problemsBox, type BoardContext } from './pages-board.ts';
 import type { ChangeRow } from './board.ts';
 import type { FinancialReport } from './reports.ts';
 import type { LineContract } from './budget.ts';
-import { toCsv } from './csv.ts';
 import { EACH_TIME, forEach, type Check } from './dues-checks.ts';
 import { adds, splitCost, TIMES, weigh, type Dues, type GroupDues, type GroupRule, type Rules } from './dues.ts';
 import { byHome, EVERY, moneyValues, partText, percentText, plainAmount, SPLIT, type Every, type Group, type Homes, type Line, type MoneyChoices, type MoneyValues, type Plan, type Share, type Split } from './money-records.ts';
@@ -21,9 +20,11 @@ export const homesHref = (id: number) => `${RULES}/homes/${id}`;
 export const groupHref = (id: number) => `${RULES}/groups/${id}`;
 export const planHref = (id: number) => `${DUES}/${id}`;
 export const costsHref = (id: number) => `${planHref(id)}/costs`;
+export const sheetHref = (id: number) => `${planHref(id)}/spreadsheet`;
 export const lineHref = (l: { plan_id: number; id: number }) => `${costsHref(l.plan_id)}/${l.id}`;
 
 export const DUES_STYLE = `
+.board-main p.label a{position:relative}.board-main p.label a::after{content:"";position:absolute;inset:-14px -6px}
 .titlebar+.problems{margin-top:16px}
 .rates strong.big{font-family:var(--display);font-size:32px;color:var(--brand)}
 .rates h3{margin:0;font-family:var(--body);font-size:16px;color:var(--ink)}
@@ -204,7 +205,7 @@ function yearsAheadPart(p: PlanPage): string {
 <p class="meta">${rises.all === null ? 'Nobody has written down how fast costs go up, so they stay the same here. ' : ''}Nothing you try here is saved.</p></section>`;
 }
 
-/** What the vote's form was drawn from. A draft's dues also move with its costs and the rules, so they count too (workedFrom in dues-records.ts). */
+/** What the vote's form, or a spreadsheet's review, was drawn from. A draft's dues also move with its costs and the rules, so they count too (workedFrom and sheetFrom in dues-records.ts). */
 export const voteSeen = (plan: Plan, from: string) => (plan.adopted_on ? String(plan.revision) : `${plan.revision}/${from}`);
 
 function votePart(plan: Plan, from: string, ctx: BoardContext): string {
@@ -239,7 +240,7 @@ ${planPicker(p.plans, plan.id)}${plan.archived ? '<p class="callout">This plan i
 <section aria-labelledby="h-each"><h2 id="h-each">What each home ${plan.adopted_on ? 'pays' : 'would pay'} ${EACH_TIME[plan.every]}</h2><ul class="cards rates">${cards}</ul><p class="after"><a href="${RULES}">See who pays what, and why</a></p></section>
 <section aria-labelledby="h-checks"><h2 id="h-checks">Checks</h2><ul class="checks">${p.checks.map((c) => checkItem(c, plan, canChange)).join('')}</ul></section>
 <section aria-labelledby="h-goes"><div class="sumline"><h2 id="h-goes">Where the money goes</h2><p>${e(dollars(dues.needed))} in all${known ? `, ${e(by(dues.needed, was))} from ${plan.year - 1}` : ''}</p></div>${groups.map((g, i) => groupBlock(g, p, i === 0)).join('')}
-<p class="after"><a href="${here}.csv">Download as a spreadsheet</a></p></section>
+<p class="after go"><a href="${here}.xlsx">Download as a spreadsheet</a>${canChange ? `<a href="${sheetHref(plan.id)}">Bring one back</a>` : ''}</p></section>
 <section aria-labelledby="h-more"><h2 id="h-more">What another $1,000 a year would add</h2><p>To each home, ${EACH_TIME[plan.every]}. It helps when the board weighs one cost against another.</p>${thousandTable(p)}</section>
 ${yearsAheadPart(p)}
 ${plan.note ? `<section class="card" aria-labelledby="h-note"><h2 id="h-note">Notes</h2><p style="white-space:pre-line;margin:0">${e(plan.note)}</p></section>` : ''}
@@ -381,7 +382,7 @@ export function costsPage(pack: Pack, ctx: BoardContext, p: CostsPage, problems:
     ? `<form method="post" action="${here}" class="costs">${sections}
 <div class="savebar"><p>Save to see what the new numbers do to each home's dues. Nothing goes to owners from here.</p><button class="btn" type="submit">Save and work out the dues</button></div></form>`
     : '<p>No costs are here yet.</p>';
-  return page(pack, ctx, `Change the ${plan.year} costs`, `${up(planHref(plan.id), planTitle(plan))}<div class="titlebar"><h1>Change the ${plan.year} costs</h1><div class="actions"><a class="btn outline" href="${here}/new">Add a cost</a></div></div>
+  return page(pack, ctx, `Change the ${plan.year} costs`, `${up(planHref(plan.id), planTitle(plan))}<div class="titlebar"><h1>Change the ${plan.year} costs</h1><div class="actions"><a class="btn outline" href="${here}/new">Add a cost</a><a class="btn outline" href="${sheetHref(plan.id)}">Use a spreadsheet</a></div></div>
 <p>Write what each cost will be for the whole year. To drop a cost, make it $0, so the ${before} total stays right.${p.report && p.references.size ? ` What the year may end at is a guess from the ${e(monthLabel(p.report.period))} report.` : ''}</p>${problemsBox(problems)}${form}`);
 }
 
@@ -446,22 +447,4 @@ export function ownersPage(pack: Pack, ctx: BoardContext, plan: Plan, rules: Rul
 <h2>What one home pays ${EACH_TIME[plan.every]}</h2><div class="table-wrap"><table><caption class="sr">Dues for each kind of home</caption><thead><tr><th scope="col">Kind of home (how many)</th>${known ? `<th scope="col" class="amount">${plan.year - 1}</th>` : ''}<th scope="col" class="amount">${plan.year}</th>${known ? '<th scope="col" class="amount">Change</th>' : ''}</tr></thead><tbody>${each}</tbody></table></div>
 <h2>What it pays for</h2><div class="table-wrap"><table><caption class="sr">Costs for the year</caption><thead><tr><th scope="col">For the whole community</th><th scope="col" class="amount">${plan.year}</th></tr></thead><tbody>${costs}</tbody><tfoot><tr><th scope="row">Dues have to cover</th><td class="amount">${e(dollars(dues.needed))}</td></tr></tfoot></table></div>
 <h2>How the costs are shared</h2><ul>${shared}</ul></article>`);
-}
-
-/** The plan as a spreadsheet: the dues on top, then every cost with what it adds for one home of each kind. */
-export function duesCsv(plan: Plan, rules: Rules, dues: Dues, before: Array<number | null>): string {
-  const times = TIMES[plan.every];
-  return toCsv([
-    [planTitle(plan), plan.adopted_on ? `Adopted ${plan.adopted_on}` : 'Draft', EVERY[plan.every]],
-    [],
-    ['Kind of home', 'Homes', `${plan.year - 1} dues`, `${plan.year} dues`],
-    ...rules.homes.map((h, i) => [h.name, h.homes, before[i] === null ? '' : before[i]! / 100, dues.each[i] / 100]),
-    [],
-    ['Group', 'Cost', 'Heading', "Lines in the manager's report", `${plan.year - 1} budget`, String(plan.year), ...rules.homes.map((h) => `One ${h.name}, each time`)],
-    ...dues.groups.flatMap(({ group, lines }) => lines.map((l) => {
-      const cents = weigh(l, l.cents);
-      return [group?.name || 'Nobody yet', l.name, l.heading || '', l.accounts || '', l.was_cents === null ? '' : weigh(l, l.was_cents) / 100, l.cents === null ? '' : cents / 100, ...(group ? splitCost(group, rules.homes, cents).each.map((c) => (Math.round(c / times) / 100)) : rules.homes.map(() => ''))];
-    })),
-    ['All of it', '', '', '', dues.groups.reduce((s, g) => s + g.was, 0) / 100, dues.needed / 100],
-  ]);
 }

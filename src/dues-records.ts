@@ -6,7 +6,7 @@ import type { Database } from './db.ts';
 import type { BudgetYear } from './budget.ts';
 import { dayLabel } from './findings.ts';
 import { duesFor, reportedLines, rulesFrom, TIMES, type Rules } from './dues.ts';
-import { byHome, listMoney, plainAmount, type Fund, type Line, type MoneyColumns, type Plan } from './money-records.ts';
+import { byHome, changedFields, listMoney, plainAmount, type Fund, type Line, type MoneyChoices, type MoneyColumns, type Plan } from './money-records.ts';
 import { stamp } from './signin.ts';
 
 /** The rules a plan goes by: the ones kept with it when it was adopted, or today's. */
@@ -140,6 +140,76 @@ const WORKED_FROM = [revisions('money_lines', 'plan_id = money_plans.id AND arch
 /** Changes whenever the dues could. Read it before the costs and the rules, so that a change in between shows. */
 export async function workedFrom(db: Database, plan: number): Promise<string> {
   return (await db.prepare(`SELECT ${WORKED_FROM} AS v FROM money_plans WHERE id = ?`).bind(plan).first<{ v: string }>())?.v ?? '';
+}
+
+// What someone brings back in a spreadsheet.
+
+/** What a file's rows are compared with besides what the dues are worked out from: the plan's archived costs, and the reserve funds. */
+const COMPARED_WITH = [revisions('money_lines', 'plan_id = money_plans.id AND archived = 1'), revisions('money_funds', 'archived = 0')].join(" || '/' || ");
+const SHEET_FROM = `${WORKED_FROM} || '/' || ${COMPARED_WITH}`;
+
+/** Changes whenever what a file would do could. `worked` is from workedFrom. Read this before the archived costs and the funds. */
+export async function sheetFrom(db: Database, plan: number, worked: string): Promise<string> {
+  return `${worked}/${(await db.prepare(`SELECT ${COMPARED_WITH} AS v FROM money_plans WHERE id = ?`).bind(plan).first<{ v: string }>())?.v ?? ''}`;
+}
+
+export interface SheetSave {
+  edits: Array<{ line: Line; row: MoneyColumns }>;
+  adds: MoneyColumns[];
+  /** Costs to take off the plan. They're archived, as they would be from their own page. */
+  drops: Line[];
+}
+
+/** A list as JSON, in pieces the database takes: a value it's given can be 2 MB at most, and a file can hold more. */
+function pieces(list: unknown[]): string[] {
+  const out: string[] = [];
+  let [part, size]: [string[], number] = [[], 0];
+  for (const x of list) {
+    const json = JSON.stringify(x);
+    const bytes = new TextEncoder().encode(json).length + 1;
+    if (part.length && size + bytes > 1_500_000) {
+      out.push(`[${part.join(',')}]`);
+      [part, size] = [[], 0];
+    }
+    part.push(json);
+    size += bytes;
+  }
+  return part.length ? [...out, `[${part.join(',')}]`] : out;
+}
+
+/** Saves what a person picked from a file, all or none. False when a cost, a rule or a fund changed since `from` was read (sheetFrom), or when someone saved, adopted or archived the plan since `plan` was. */
+export async function saveSheet(db: Database, plan: Pick<Plan, 'id' | 'revision'>, from: string, { edits, adds, drops }: SheetSave, choices: MoneyChoices, actor: string, now = new Date()): Promise<boolean> {
+  const at = stamp(now);
+  const names = Object.keys(EMPTY);
+  const same = `EXISTS (SELECT 1 FROM money_plans WHERE id = ? AND revision = ? AND adopted_on IS NULL AND archived = 0 AND ${SHEET_FROM} = ?)`;
+  const told = [
+    ...edits.flatMap(({ line, row }) => changedFields('line', line, row, choices).map((c) => ({ id: line.id, what: 'changed', ...c }))),
+    ...drops.map((l) => ({ id: l.id, what: 'archived' })),
+  ];
+  const by = [at, actor];
+  /** `sql` for a list, whose rows it takes as its last value. */
+  const forAll = (list: unknown[], sql: string, ...values: unknown[]) => pieces(list).map((json) => db.prepare(sql).bind(...values, json));
+  try {
+    await db.batch([
+      // The first statement fails when something moved, and then the database undoes the whole batch.
+      db.prepare(`SELECT json(CASE WHEN ${same} THEN '1' ELSE 'changed' END)`).bind(plan.id, plan.revision, from),
+      ...forAll(told, `INSERT INTO board_changes (kind, item_id, at, actor, what, field, old, new, via)
+          SELECT 'line', value ->> 'id', ?, ?, value ->> 'what', value ->> 'field', value ->> 'old', value ->> 'new', 'import' FROM json_each(?) ORDER BY key`, ...by),
+      ...forAll(edits.map(({ line, row }) => ({ ...row, id: line.id })), `UPDATE money_lines SET ${names.map((n) => `${n} = c.value ->> '${n}'`).join(', ')}, revision = revision + 1, updated_at = ?, updated_by = ?
+          FROM json_each(?) AS c WHERE money_lines.id = c.value ->> 'id'`, ...by),
+      ...forAll(drops.map((l) => l.id), 'UPDATE money_lines SET archived = 1, revision = revision + 1, updated_at = ?, updated_by = ? WHERE id IN (SELECT value FROM json_each(?))', ...by),
+      ...forAll(adds, `INSERT INTO money_lines (plan_id, ${names.join(', ')}, created_at, created_by, updated_at, updated_by)
+          SELECT ?, ${names.map((n) => `value ->> '${n}'`).join(', ')}, ?, ?, ?, ? FROM json_each(?) ORDER BY key`, plan.id, ...by, ...by),
+      // IDs only go up, so the newest lines are the ones just added.
+      db.prepare("INSERT INTO board_changes (kind, item_id, at, actor, what, via) SELECT 'line', id, ?, ?, 'added', 'import' FROM (SELECT id FROM money_lines ORDER BY id DESC LIMIT ?) ORDER BY id")
+        .bind(...by, adds.length),
+    ]);
+    return true;
+  } catch (err) {
+    const still = await db.prepare(`SELECT ${same} AS yes`).bind(plan.id, plan.revision, from).first<{ yes: number }>();
+    if (still?.yes) throw err;
+    return false;
+  }
 }
 
 /**

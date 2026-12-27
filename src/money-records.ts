@@ -448,10 +448,15 @@ export async function addMoney(db: Database, kind: MoneyKind, row: MoneyColumns,
 /** A cost can change only while its plan is a draft that isn't archived, so this goes with every write to one. */
 const canWrite = (kind: MoneyKind) => (kind === 'line' ? ' AND EXISTS (SELECT 1 FROM money_plans p WHERE p.id = plan_id AND p.adopted_on IS NULL AND p.archived = 0)' : '');
 
+/** Each field that `row` changes, as the history says it. */
+export function changedFields<K extends MoneyKind>(kind: K, was: MoneyRows[K], row: MoneyColumns, choices?: MoneyChoices): Array<{ field: string; old: string | null; new: string | null }> {
+  const [old, next] = [moneyValues(kind, was), moneyValues(kind, row as Partial<MoneyRows[K]>)];
+  return fieldsOf(kind, choices).filter((f) => old[f.key] !== next[f.key]).map((f) => ({ field: f.key, old: shown(f, old[f.key]), new: shown(f, next[f.key]) }));
+}
+
 /** Saves over `was`, and records each changed field. False when someone else saved it since, or its plan was adopted or archived, and then nothing is. */
 export async function updateMoney<K extends MoneyKind>(db: Database, kind: K, was: MoneyRows[K], row: MoneyColumns, actor: string, now = new Date(), files?: Along, choices?: MoneyChoices): Promise<boolean> {
-  const [old, next] = [moneyValues(kind, was), moneyValues(kind, row as Partial<MoneyRows[K]>)];
-  const changed = fieldsOf(kind, choices).filter((f) => old[f.key] !== next[f.key]);
+  const changed = changedFields(kind, was, row, choices);
   if (!changed.length && !files) return true;
   const at = stamp(now);
   const names = Object.keys(row);
@@ -463,7 +468,7 @@ export async function updateMoney<K extends MoneyKind>(db: Database, kind: K, wa
     ...changed.map((f) =>
       db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what, field, old, new)
           SELECT ?, id, ?, ?, 'changed', ?, ?, ? FROM ${TABLES[kind]} ${same}`)
-        .bind(kind, at, actor, f.key, shown(f, old[f.key]), shown(f, next[f.key]), ...found)),
+        .bind(kind, at, actor, f.field, f.old, f.new, ...found)),
     changed.length
       ? db.prepare(`UPDATE ${TABLES[kind]} SET ${names.map((c) => `${c} = ?`).join(', ')}, revision = revision + 1, updated_at = ?, updated_by = ? ${same} RETURNING id`)
         .bind(...names.map((c) => row[c]), at, actor, ...found)

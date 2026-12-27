@@ -85,7 +85,31 @@ Each cost goes up by its own percent, or by the one for everything. **Try these*
 
 What an owner has to be told about a budget, and how long before a vote, is in your governing documents and your state's law. This page doesn't know either.
 
-**Download as a spreadsheet** has every cost with what it comes to for one home of each kind.
+## In a spreadsheet
+
+Some people would rather work in Excel or Google Sheets. **Download as a spreadsheet** on a plan's page gives them a workbook (`/desk/board/money/dues/1.xlsx`) with the whole calculation in it as formulas, so the dues change as they type:
+
+- **Dues** is what each home pays, what each group of costs comes to, and whether it adds up.
+- **Costs** has a row for each cost, with this year's budget and where the year may end beside it. The yellow cells are the ones to change. There are 25 empty yellow rows for new costs, which the formulas count already.
+- **Who pays what** is your rules, and each step from a rule to one home's part of a cost. Change a rule there to see what would happen.
+- **Years ahead** is the plan's year and the four after it.
+
+The formulas are plain ones that Excel, Google Sheets, LibreOffice and Numbers all have. There are no macros. Rounding is the same as on the site, so both come to the same cent. If someone's own formula leaves part of a cent in a cost, it counts to the nearest cent, as the site will save it. The cells for amounts and percents take only numbers. Anyone who can open the Money pages can download it. A plan the board adopted downloads the same way.
+
+### Bringing a spreadsheet back
+
+**Bring one back** is beside the download, for people who can change the plan. Choose the file, saved as an Excel workbook (.xlsx). The site then shows what the file would change: costs that are different, with the old and the new, new costs, and costs that aren't in the file. Tick what to save. The page works out the dues with what's ticked, and **nothing is saved until someone presses Save what's ticked**.
+
+- **Only what someone changed counts.** The file remembers how each cost was when it was downloaded. If someone changed another cost on the site in the meantime, that stays. If the site has something newer than the download, the page says so and leaves that box empty.
+- **The same file can come back again.** A new cost that was saved from it isn't added twice. If someone archived that cost since, the page says so and leaves its box empty. For another round of work, start from a fresh download, so the page can tell what's new.
+- **A row that's gone from the file** stays in the plan. Its box is empty at first. Tick it only to take the cost off, which takes it out of this year's total too.
+- **A copied row** is a new cost, even with the old one's number still on it.
+- **Rules don't come back.** If the file has other rules, a different number of homes or another yearly rise, the page says which and leaves them alone. Change those on the site, where the history shows who did.
+- **Saving is all or nothing.** If the plan or a rule changed while someone looked, nothing is saved, and the page shows what the file would change now. The history of each cost says "from the spreadsheet".
+
+A file someone made by themselves works too, as an Excel workbook or a CSV file. It needs a row of headings with `Cost` (or `Name`, `Expense`, `Item`) and the plan's year, such as `2027` or `2027 budget`, and a cost on each row below. It may also have the year before, `Who pays`, `Notes` and the other headings the download has. Costs are matched by name, and an empty cell changes nothing. Rows that look like totals are left out, and the page says which. Money that comes in has a minus.
+
+A file can be up to 3 MB with up to 1,000 costs, in the first 5,000 rows and 200 columns. The old `.xls` format and files with a password can't be read.
 
 ## After the vote
 
@@ -95,6 +119,6 @@ What an owner has to be told about a budget, and how long before a vote, is in y
 
 `migrations/0039_dues.sql` has the tables: `money_homes`, `money_groups`, `money_plans` and `money_lines`. They work like [the other money records](money.md#records), with the same history, archive and stop when two people save at once. No home's address and no owner is in them.
 
-`src/dues.ts` is the arithmetic, with no database and no pages in it. `src/dues-checks.ts` is the checks, `src/dues-records.ts` starts and saves plans, `src/pages-dues.ts` is the pages and `src/dues-routes.ts` the addresses. The forms are the ones in `src/money-records.ts`. The demo's rules and numbers, in `demo/dues.ts`, are made up.
+`src/dues.ts` is the arithmetic, with no database and no pages in it. `src/dues-checks.ts` is the checks, `src/dues-records.ts` starts and saves plans, `src/pages-dues.ts` is the pages and `src/dues-routes.ts` the addresses. `src/dues-sheet.ts` makes the spreadsheet, `src/dues-import.ts` reads one, `src/pages-dues-sheet.ts` shows what it would change, and `src/xlsx.ts` writes and reads Excel files for any page. The tests work out every formula and compare it with the site's own answer. The forms are the ones in `src/money-records.ts`. The demo's rules and numbers, in `demo/dues.ts`, are made up.
 
 People's own [AI agents](agents.md#parts) can't read the dues planner, even with money opened to them.

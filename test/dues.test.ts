@@ -7,7 +7,6 @@ import type { DeskUser } from '../src/access.ts';
 import { changesFor, recentChanges } from '../src/board.ts';
 import { budgetYear } from '../src/budget.ts';
 import { today } from '../src/clocks.ts';
-import { parseCsv } from '../src/csv.ts';
 import { checksOf, type ToCheck } from '../src/dues-checks.ts';
 import { addCost, linesOf, listPlans, planFromBudget, rulesOf, saveCosts, settlePlan, workedFrom } from '../src/dues-records.ts';
 import { adds, duesBefore, duesFor, roundingOf, splitCost, unsized, yearsAhead, type GroupRule, type HomesRule, type Rules } from '../src/dues.ts';
@@ -334,11 +333,6 @@ test('a community sets up its own rules and sees what each home would pay', asyn
   assert.match(owners, /Draft, not adopted/);
   assert.match(owners, /<strong>Grounds:<\/strong> All 10 homes, equal shares\. Flat pays 75% of a share\. See Declaration 5\.1\.</);
   assert.match(owners, /Dues have to cover<\/th><td class="amount">\$21,000/);
-  const csv = await get(env, '/1.csv');
-  assert.match(csv.headers.get('content-disposition')!, /dues-2027\.csv/);
-  const cells = parseCsv(await csv.text());
-  assert.deepEqual(cells.find((r) => r[0] === 'Flat'), ['Flat', '4', '131.25', '137.5']);
-  assert.deepEqual(cells.find((r) => r[1] === 'Mowing')!.slice(4), ['11000', '12000', '116.67', '75']);
 });
 
 test('what someone types is shown as text and not as part of the page', async () => {
@@ -609,7 +603,7 @@ test('a reader sees the dues and cannot change them', async () => {
   for (const path of ['', '/1', '/1/owners', '/1/costs/1', '/rules', '/rules/homes/1', '/rules/groups/1']) {
     assert.doesNotMatch(await text(env, path, viewer), /method="post" action="\/desk\/board\/money|Archive this|>(?:Add a|Change the costs|Start another)/, path);
   }
-  assert.equal((await get(env, '/1.csv', viewer)).status, 200);
+  assert.equal((await get(env, '/1.xlsx', viewer)).status, 200);
   assert.deepEqual(goes(await get(env, '/1/costs', viewer)), [303, '/1']);
   for (const path of ['/new', '/1', '/1/costs', '/1/costs/1', '/1/costs/new', '/rules/homes/1', '/rules/homes/new', '/rules/groups/1', '/rules/groups/new']) assert.equal((await post(env, path, { 'form-action': 'archive', name: 'x' }, viewer)).status, 403, path);
   const none = envWithDb();
@@ -619,8 +613,8 @@ test('a reader sees the dues and cannot change them', async () => {
 test('an address that names nothing is not found, and a page with no form takes none', async () => {
   const env = envWithDb();
   await example(env);
-  for (const path of ['/9', '/0', '/x', '/1/x', '/1/costs/9', '/1/costs/x', '/9/costs', '/9.csv', '/rules/x', '/rules/homes/9', '/rules/groups/x', '/rules/homes/']) assert.equal((await get(env, path)).status, 404, path);
-  for (const path of ['', '/rules', '/1/owners', '/1.csv']) assert.equal((await post(env, path, {})).status, 405, path);
+  for (const path of ['/9', '/0', '/x', '/1/x', '/1/costs/9', '/1/costs/x', '/9/costs', '/9.xlsx', '/1.csv', '/rules/x', '/rules/homes/9', '/rules/groups/x', '/rules/homes/']) assert.equal((await get(env, path)).status, 404, path);
+  for (const path of ['', '/rules', '/1/owners', '/1.xlsx']) assert.equal((await post(env, path, {})).status, 405, path);
   // A cost belongs to one plan.
   await post(env, '/new', { year: '2028', from: 'nothing' });
   assert.equal((await get(env, '/2/costs/1')).status, 404);

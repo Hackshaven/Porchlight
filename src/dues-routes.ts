@@ -12,22 +12,28 @@ import { isDay } from './clocks.ts';
 import { contractViews, listContracts, readAmount, type VendorContract } from './contracts.ts';
 import { checksOf } from './dues-checks.ts';
 import { duesBefore, duesFor, reportedLines, yearsAhead, type Rules } from './dues.ts';
-import { addCost, linesOf, listPlans, planFromBudget, planFromPlan, rebilled, rulesOf, saveCosts, settlePlan, startPlan, workedFrom, writtenDues, type CostChange, type NewPlan } from './dues-records.ts';
+import { compareCosts, costsWith, readCostFile, readKept, SHEET_LIMIT, type CostFile } from './dues-import.ts';
+import { addCost, linesOf, listPlans, planFromBudget, planFromPlan, rebilled, rulesOf, saveCosts, saveSheet, settlePlan, sheetFrom, startPlan, workedFrom, writtenDues, type CostChange, type NewPlan } from './dues-records.ts';
+import { duesWorkbook, namedIn } from './dues-sheet.ts';
 import { yearOf } from './financial-checks.ts';
 import { listWords, monthLabel } from './findings.ts';
 import { addMoney, archiveMoney, getMoney, isYear, listMoney, moneyValues, readMoney, readPercent, updateMoney, type DuesKind, type Line, type MoneyChoices, type MoneyColumns, type MoneyRows, type MoneyValues, type Plan } from './money-records.ts';
 import {
-  costsHref, costsPage, duesCsv, duesStart, groupChoices, groupHref, groupPage, homesHref, homesPage, lineChoices, lineHref, linePage, newGroupPage, newHomesPage, newLinePage, ownersPage,
+  costsHref, costsPage, duesStart, groupChoices, groupHref, groupPage, homesHref, homesPage, lineChoices, lineHref, linePage, newGroupPage, newHomesPage, newLinePage, ownersPage,
   planChoices, planHref, planPage, planTitle, riseBox, RULES, rulesPage, startPage, voteSeen, type Reference, type Rises, type StartChoices, type TypedCosts,
 } from './pages-dues.ts';
+import { askFirst, firstPicks, pickOf, reviewPage, sheetPage } from './pages-dues-sheet.ts';
 import { DUES, type EditOptions } from './pages-money.ts';
 import { codesIn, isLine } from './reserves.ts';
 import type { FinancialReport } from './reports.ts';
+import { XLSX_TYPE } from './xlsx.ts';
 
-const CSV = 'text/csv; charset=utf-8';
 const ADOPTED = 'The board adopted this plan, so its numbers stay as they are. To change them, make it a draft again first.';
 const ARCHIVED = 'This plan is archived. Bring it back to change it.';
 const MOVED = "Someone changed this plan or the rules while you had it open, so the vote isn't written down yet. The page now shows the latest dues. Check them and write it down again.";
+const LOOKED = "Someone changed this plan or the rules after you looked, so nothing was saved. This is what the file would change now. Check it and save again.";
+/** Where a spreadsheet comes back in. Its form is bigger than the others. */
+export const isSheetPath = (path: string) => path.startsWith(DUES) && /^\/\d+\/spreadsheet$/.test(path.slice(DUES.length));
 /** Why a plan and its costs can't change, if they can't. */
 const closed = (p: Plan) => (p.archived ? ARCHIVED : p.adopted_on ? ADOPTED : null);
 
@@ -139,7 +145,7 @@ export async function duesRoutes(form: FormData | null, url: URL, path: string, 
     return http.redirect(old ? planHref(id) : costsHref(id));
   }
 
-  const [, planId, more = ''] = /^([1-9]\d{0,9})(\.csv|\/owners|\/costs(?:\/(?:new|[1-9]\d{0,9}))?)?$/.exec(rest) || [];
+  const [, planId, more = ''] = /^([1-9]\d{0,9})(\.xlsx|\/owners|\/spreadsheet|\/costs(?:\/(?:new|[1-9]\d{0,9}))?)?$/.exec(rest) || [];
   if (rest && !planId) return http.notFound();
   const plan = rest ? await getMoney(db, 'plan', Number(planId)) : plans[0] || null;
   if (!plan) {
@@ -158,7 +164,12 @@ export async function duesRoutes(form: FormData | null, url: URL, path: string, 
   const { from, rules, lines, dues, before } = worked;
   const contracts = contractsOf(lines, budget, vendors, plan.year);
 
-  if (more === '.csv') return form ? nothingToSend() : http.download(duesCsv(plan, rules, dues, before), `dues-${plan.year}.csv`, CSV);
+  if (more === '.xlsx') {
+    if (form) return nothingToSend();
+    const seen = referencesOf(lines, budget, plan.year);
+    const book = duesWorkbook({ plan, title: planTitle(plan), site: pack.community.name, day: ctx.today, rules, lines, dues, before, written: worked.written, seen, funds: await listMoney(db, 'fund') });
+    return http.download(book, `dues-${plan.year}.xlsx`, XLSX_TYPE);
+  }
   if (more === '/owners') return form ? nothingToSend() : http.page(ownersPage(pack, ctx, plan, rules, dues, before, lines));
 
   // One plan. The costs form comes back here too, when the plan can't change any more.
@@ -188,6 +199,50 @@ export async function duesRoutes(form: FormData | null, url: URL, path: string, 
       return done ? http.redirect(`${planHref(plan.id)}?saved=1`) : stop(MOVED, 409, (await getMoney(db, 'plan', plan.id))!);
     }
     return change('plan', plan, planHref(plan.id), planChoices(rules), showPlan, (next) => rebilled(plan, next));
+  }
+
+  // A spreadsheet of its costs that someone brings back. Nothing is saved before they've seen what's different.
+  if (more === '/spreadsheet') {
+    const why = closed(plan);
+    if (!form && (why || !ctx.canAct)) return http.redirect(planHref(plan.id));
+    if (why) return stop(why);
+    if (!form) return http.page(sheetPage(pack, ctx, plan));
+    const step = String(field('step') || '');
+    let file: CostFile | null = null;
+    if (step === 'read') {
+      const chosen = field('file');
+      if (!(chosen instanceof File) || !chosen.size) return http.page(sheetPage(pack, ctx, plan, ['Choose the file first.']), 422);
+      if (chosen.size > SHEET_LIMIT) return http.page(sheetPage(pack, ctx, plan, [`That file is bigger than ${SHEET_LIMIT / 1_000_000} MB, which is the most this takes. Try a smaller one.`]), 422);
+      const read = await readCostFile(new Uint8Array(await chosen.arrayBuffer()), chosen.name.slice(0, 120), { id: plan.id, year: plan.year, site: pack.community.name });
+      if ('problem' in read) return http.page(sheetPage(pack, ctx, plan, [read.problem]), 422);
+      file = read.file;
+    } else file = readKept(String(field('kept') || ''));
+    if (!file) return http.refused(400, 'That form could not be read. Go back and choose the file again.');
+    const ticked = step === 'read' ? null : new Set(form.getAll('pick').map(String));
+    // How often dues are billed is the plan's own, so what someone saw goes by the plan too.
+    const look = async (p: Plan, w: typeof worked) => {
+      const from = await sheetFrom(db, p.id, w.from);
+      const seen = voteSeen(p, from);
+      const funds = await listMoney(db, 'fund');
+      const choices = lineChoices(w.rules, funds);
+      const compared = compareCosts(file, p.year, w.lines, await linesOf(db, p.id, true), namedIn(w.rules, funds), choices);
+      // A change that would now write over someone else's has to be ticked again.
+      const late = seen !== String(field('from')) ? askFirst(compared) : [];
+      const picked = ticked ? new Set([...ticked].filter((t) => !late.includes(t))) : firstPicks(compared);
+      const edits = compared.edits.filter((x) => picked.has(pickOf.edit(x.line)));
+      const adds = compared.adds.filter((a) => picked.has(pickOf.add(a.at)));
+      const drops = compared.missing.filter((l) => picked.has(pickOf.drop(l)));
+      const next = duesFor(w.rules, costsWith(w.lines, edits, adds, drops), p.every).each;
+      return { from, save: { edits, adds: adds.map((a) => a.row), drops }, choices, page: { plan: p, rules: w.rules, file, compared, picked, from: seen, now: w.dues.each, next } };
+    };
+    const { from, save, choices, page } = await look(plan, worked);
+    if (step !== 'save') return http.page(reviewPage(pack, ctx, page));
+    if (page.from !== String(field('from'))) return http.page(reviewPage(pack, ctx, page, [LOOKED]), 409);
+    if (!save.edits.length && !save.adds.length && !save.drops.length) return http.page(reviewPage(pack, ctx, page, ['Tick what to save first.']), 422);
+    if (await saveSheet(db, plan, from, save, choices, ctx.staff, now)) return http.redirect(`${planHref(plan.id)}?saved=1`);
+    const latest = (await getMoney(db, 'plan', plan.id))!;
+    if (closed(latest)) return stop(closed(latest)!, 409, latest);
+    return http.page(reviewPage(pack, ctx, (await look(latest, await workOut(latest))).page, [LOOKED]), 409);
   }
 
   // Its costs, all in one form.

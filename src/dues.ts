@@ -73,6 +73,12 @@ export function splitCost(g: GroupRule, homes: HomesRule[], cents: number): { ea
 /** A line's part of what dues have to pay for. Money that comes in lowers it. */
 export const weigh = (l: Line, cents: number | null) => (l.flow === 'income' ? -1 : 1) * (cents ?? 0);
 
+/**
+ * Rounds to the cent the way a spreadsheet does: half a cent goes up, though the arithmetic may have left it a hair
+ * short. The hair grows with the amount, as a computer's rounding error does, so an amount that's really below stays below.
+ */
+export const toCent = (cents: number) => Math.sign(cents) * Math.round(Math.abs(cents) * (1 + 2 ** -44));
+
 export interface GroupDues {
   /** Null for lines that nobody pays yet. */
   group: GroupRule | null;
@@ -105,7 +111,7 @@ export function duesFor(rules: Rules, lines: Line[], every: Every, amountOf: (l:
     return { group, lines: own, cents, was: sum((l) => l.was_cents), each: group ? splitCost(group, rules.homes, cents).each : rules.homes.map(() => 0) };
   });
   const times = TIMES[every];
-  const each = rules.homes.map((_, i) => Math.round(groups.reduce((s, g) => s + g.each[i], 0) / times));
+  const each = rules.homes.map((_, i) => toCent(groups.reduce((s, g) => s + g.each[i], 0) / times));
   return {
     each,
     needed: groups.reduce((s, g) => s + g.cents, 0),
@@ -119,7 +125,7 @@ export function duesFor(rules: Rules, lines: Line[], every: Every, amountOf: (l:
 export const roundingOf = (rules: Rules, every: Every) => (rules.homes.reduce((s, h) => s + h.homes, 0) * TIMES[every]) / 2;
 
 /** What another cost of `cents` a year in a group would add to one home of each kind, each time. */
-export const adds = (g: GroupRule, homes: HomesRule[], cents: number, every: Every): number[] => splitCost(g, homes, cents).each.map((c) => Math.round(c / TIMES[every]));
+export const adds = (g: GroupRule, homes: HomesRule[], cents: number, every: Every): number[] => splitCost(g, homes, cents).each.map((c) => toCent(c / TIMES[every]));
 
 /** What one home paid the year before, for each kind: written down, or worked out from that year's budget. Null when neither is known. */
 export function duesBefore(rules: Rules, lines: Line[], every: Every, written: Record<string, number>): Array<number | null> {
