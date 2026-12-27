@@ -60,8 +60,8 @@ const DEPTH_MAX = 60;
 const OPEN_MAX = 200;
 
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
-/** What's in these is never words of the message, up to their own end mark. */
-const RAW = new Set(['script', 'style', 'title', 'textarea', 'xmp', 'iframe', 'noembed', 'noframes', 'plaintext']);
+/** What's in these is never words of the message, up to their own end mark, which is what each pattern finds. */
+const RAW = new Map(['script', 'style', 'title', 'textarea', 'xmp', 'iframe', 'noembed', 'noframes'].map((tag) => [tag, new RegExp(`</${tag}[\\s/>]`, 'gi')]));
 const DROPPED = new Set(['svg', 'math', 'template', 'object', 'select', 'noscript', 'audio', 'video', 'canvas', 'map', 'datalist']);
 const LINES = new Set(['p', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
 const BLOCKS = new Set([
@@ -175,12 +175,13 @@ function parse(html: string): El {
       close([tag], tag === 'table' || tag === 'tr' ? (t) => t === 'table' : BLOCKS.has(tag) ? inCell : (t) => BLOCKS.has(t));
       continue;
     }
-    if (RAW.has(tag)) {
-      const done = new RegExp(`</${tag}[\\s/>]`, 'gi');
+    if (tag === 'plaintext') return root;
+    const done = RAW.get(tag);
+    if (done) {
       done.lastIndex = at;
-      const last = tag === 'plaintext' ? null : done.exec(html);
-      const gt = last && html.indexOf('>', last.index);
-      if (!last || gt === null || gt < 0) return root;
+      const last = done.exec(html);
+      const gt = last ? html.indexOf('>', last.index) : -1;
+      if (gt < 0) return root;
       at = gt + 1;
       continue;
     }
