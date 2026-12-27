@@ -384,6 +384,10 @@ test('the sample money pages have something to show', async () => {
     assert.match((await go('/desk/board/money')).body, /Tree Care:<\/strong> [^<]* over/);
     assert.match((await go('/desk/board/money/reserves')).body, /Runs short in \d{4}, by.*Lasts through \d{4}/s, 'one fund lasts and one does not');
     assert.match((await go('/desk/board/money/insurance')).body, /What nobody has found out/);
+    const dues = (await go('/desk/board/money/dues')).body;
+    assert.match(dues, /<h1[^>]*>2027 dues<\/h1>/);
+    assert.match(dues, /Dues match the costs\.[\s\S]*Every cost has someone paying it\.[\s\S]*The rules give the 2026 dues\.[\s\S]*Buildings reserve runs short in[\s\S]*Grounds reserve lasts through[\s\S]*report was left out\./, 'every check has something to say');
+    assert.match((await go('/desk/board/money/dues/rules')).body, /By square feet[\s\S]*60% of a share/, 'more than one way to split a cost');
     assert.match((await go('/desk/board/money/accounts')).body, /Within the \$250,000 limit/);
   } finally {
     mock.timers.reset();

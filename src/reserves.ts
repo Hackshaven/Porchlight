@@ -44,6 +44,8 @@ export interface Assumptions {
   yearly: number;
   /** The first year `yearly` goes in. Null when it already does. */
   from: number | null;
+  /** What goes in each year until then, when that isn't nothing. */
+  until?: number;
   rise: number;
   interest: number;
   inflation: number;
@@ -86,7 +88,7 @@ export function project(opening: number, asOf: string, a: Assumptions, work: Wor
       return now ? [{ work: w, late: late && y === next, cents: Math.round(grown(w.cost_cents!, a.inflation, y - (w.cost_year ?? y))) }] : [];
     });
     const starts = a.from ?? whole;
-    const added = a.from !== null && y < a.from ? 0 : Math.round((grown(a.yearly, a.rise, y - starts) * months) / 12);
+    const added = Math.round(((a.from !== null && y < a.from ? (a.until ?? 0) : grown(a.yearly, a.rise, y - starts)) * months) / 12);
     const interest = Math.round((Math.max(0, balance) * a.interest * months) / 10_000 / 12);
     const spent = due.reduce((s, d) => s + d.cents, 0);
     const closing = balance + added + interest - spent;

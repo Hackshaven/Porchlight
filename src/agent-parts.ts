@@ -8,7 +8,7 @@ import { opens, type DeskUser } from './roles.ts';
 import { stamp } from './signin.ts';
 
 export const AGENT_PARTS = {
-  money: { name: 'Money', about: 'The budget against what was spent, the reserves, the insurance and the bank accounts.' },
+  money: { name: 'Money', about: 'The budget against what was spent, the reserves, the insurance and the bank accounts. The dues planner stays closed to agents.' },
   reports: { name: "The manager's reports", about: 'Each monthly report, with the balances and spending in it, and the questions the board has sent with what the manager answered.' },
   contracts: { name: 'Contracts', about: "What each vendor charges and when each contract ends. With the manager's reports on too: what stands out in them, and the questions the board hasn't sent." },
   forms: { name: 'Filled-in forms', about: 'An agent can hand you a link to the form for a project, a date or a decision with the words already in it. It saves nothing. You read it and press the button.' },

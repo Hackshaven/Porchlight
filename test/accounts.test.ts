@@ -112,6 +112,12 @@ test('a role opens its own part of the desk and no other, and no page leads to a
         assert.equal((await me.post(bare, { action: 'x' })).status, 403, `${name} POST ${path}`);
         continue;
       }
+      // A form with every cost of a plan is no use to someone who only looks, so they get the plan's page.
+      if (access[area] === 'look' && bare.endsWith('/costs')) {
+        assert.equal(res.headers.get('location')?.replace(/^https?:\/\/[^/]+/, ''), bare.replace(/\/costs$/, ''), `${name} ${path}`);
+        assert.equal((await me.post(bare, { action: 'x' })).status, 403, `${name} POST ${path}`);
+        continue;
+      }
       // Requests sent to only the board aren't there for these roles, and an inbox is its owner's alone.
       assert.equal(res.status, ['/desk/r/C-0002', '/desk/board/inbox/2'].includes(bare) ? 404 : 200, `${name} ${path}`);
       if (!res.headers.get('content-type')!.startsWith('text/html')) continue;

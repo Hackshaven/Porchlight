@@ -13,8 +13,9 @@ import { yearOf } from './financial-checks.ts';
 import { lateReports, listReports, type FinancialReport } from './reports.ts';
 import { addMoney, archiveMoney, getMoney, listMoney, moneyValues, readMoney, readPercent, updateMoney, type Fund, type MoneyKind, type MoneyRows, type MoneyValues, type Work } from './money-records.ts';
 import { amountNeeded, assumptionsOf, fundBalance, leftOutOf, looseReserves, project, type Assumptions } from './reserves.ts';
-import { accountHref, accountPage, ACCOUNTS, accountsPage, accountViews, budgetPage, INSURANCE, MONEY, newMoneyPage, RESERVES, SALES, type EditOptions } from './pages-money.ts';
+import { accountHref, accountPage, ACCOUNTS, accountsPage, accountViews, budgetPage, DUES, INSURANCE, MONEY, newMoneyPage, RESERVES, SALES, type EditOptions } from './pages-money.ts';
 import { fundCsv, fundHref, fundPage, reservesPage, TRIES, workHref, workPage, type FundView, type Trial } from './pages-reserves.ts';
+import { duesRoutes } from './dues-routes.ts';
 import { checkSale, listSales, salesRead, uncheckSale } from './property.ts';
 import { salePage, salesPage } from './pages-sales.ts';
 import { coverHref, coverPage, insurancePage, policiesIn, policyBegan } from './pages-insurance.ts';
@@ -75,6 +76,9 @@ export async function moneyRoutes(form: FormData | null, url: URL, path: string,
     if (path !== MONEY) return http.download(budgetCsv(budget), `budget-${shown.period}.csv`, CSV);
     return http.page(budgetPage(pack, ctx, budget, { report: shown, years, late: shown === report ? late : [] }));
   }
+
+  // What each home pays.
+  if (path === DUES || path.startsWith(`${DUES}/`)) return duesRoutes(form, url, path, db, pack, ctx, http, reports.financials, now);
 
   // Where the money is kept.
   if (path === ACCOUNTS || path.startsWith(`${ACCOUNTS}/`)) {

@@ -1,5 +1,5 @@
-// The board room's Money pages: what they share, the budget, and where the money is kept. Reserves
-// and insurance have files of their own. Pages run no script. See docs/money.md.
+// The board room's Money pages: what they share, the budget, and where the money is kept. Dues,
+// reserves and insurance have files of their own. Pages run no script. See docs/money.md.
 
 import type { Pack } from './types.ts';
 import { escapeHtml as e } from './markdown.ts';
@@ -15,9 +15,10 @@ import type { FinancialReport } from './reports.ts';
 import { sumProblems, type BalanceLine } from './financials.ts';
 import { INSURED_LIMIT, isCash, isReserve, maturityOf } from './financial-checks.ts';
 import { sumOf, type BudgetGroup, type BudgetRow, type BudgetSum, type BudgetYear, type LineContract } from './budget.ts';
-import { MONEY_FIELDS, moneyLabel, moneyLimit, percentText, type Account, type MoneyField, type MoneyKind, type MoneyValues } from './money-records.ts';
+import { byHome, fieldsOf, MONEY_FIELDS, moneyLabel, moneyLimit, percentText, plainAmount, type Account, type MoneyChoices, type MoneyField, type MoneyKind, type MoneyValues } from './money-records.ts';
 
 export const MONEY = '/desk/board/money';
+export const DUES = `${MONEY}/dues`;
 export const RESERVES = `${MONEY}/reserves`;
 export const INSURANCE = `${MONEY}/insurance`;
 export const ACCOUNTS = `${MONEY}/accounts`;
@@ -30,7 +31,8 @@ const STYLE = `${REPORT_STYLE}
 .meter b{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:var(--ink)}
 .board-main .budget td{vertical-align:top}
 .board-main table th small{font-weight:400}
-@media (max-width:480px){.subnav .seg{display:flex}.subnav .seg li{flex:auto}.subnav .seg a{width:100%;justify-content:center;padding:0 6px;font-size:14px}}
+@media (max-width:480px){.subnav .seg{display:flex}.subnav .seg li{flex:auto}.subnav .seg a{width:100%;justify-content:center;padding:0 6px;font-size:14px}
+.subnav .seg:has(li:nth-child(6)){display:grid;grid-template-columns:repeat(3,1fr)}.subnav li:nth-child(n+4):nth-last-child(-n+3){border-top:1px solid var(--brand)}.subnav li:nth-child(4):nth-last-child(3){border-left:0}}
 .board-main .budget th small a{font-weight:700}
 .unknown-value{color:var(--muted);font-style:italic}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:16px;align-items:end}
@@ -51,12 +53,12 @@ const STYLE = `${REPORT_STYLE}
 .charts .try h2{font-size:20px;margin-top:0}
 `;
 
-type Tab = 'budget' | 'reserves' | 'insurance' | 'accounts' | 'sales';
-const TABS: Array<[Tab, string, string]> = [['budget', MONEY, 'Budget'], ['reserves', RESERVES, 'Reserves'], ['insurance', INSURANCE, 'Insurance'], ['accounts', ACCOUNTS, 'Accounts'], ['sales', SALES, 'Sales']];
+type Tab = 'budget' | 'dues' | 'reserves' | 'insurance' | 'accounts' | 'sales';
+const TABS: Array<[Tab, string, string]> = [['budget', MONEY, 'Budget'], ['dues', DUES, 'Dues'], ['reserves', RESERVES, 'Reserves'], ['insurance', INSURANCE, 'Insurance'], ['accounts', ACCOUNTS, 'Accounts'], ['sales', SALES, 'Sales']];
 
-export function moneyShell(pack: Pack, ctx: BoardContext, tab: Tab, title: string, inner: string): string {
+export function moneyShell(pack: Pack, ctx: BoardContext, tab: Tab, title: string, inner: string, style = ''): string {
   const tabs = `<nav class="subnav" aria-label="Money"><ul class="seg">${TABS.filter(([id]) => id !== 'sales' || pack.property?.sales).map(([id, href, label]) => `<li><a href="${href}"${id === tab ? ' aria-current="page"' : ''}>${label}</a></li>`).join('')}</ul></nav>`;
-  return shell(pack, ctx, MONEY, title, tabs + inner, STYLE);
+  return shell(pack, ctx, MONEY, title, tabs + inner, STYLE + style);
 }
 
 // Parts the pages share.
@@ -74,9 +76,13 @@ export function fromReport(r: FinancialReport, late: string[]): string {
 }
 
 /** The form for one kind of record. Its fields, in their order, come from money-records.ts. */
-export function moneyForm(ctx: BoardContext, kind: MoneyKind, values: MoneyValues, action: string, button: string, revision?: number): string {
+export function moneyForm(ctx: BoardContext, kind: MoneyKind, values: MoneyValues, action: string, button: string, revision?: number, choices?: MoneyChoices): string {
+  const fields = fieldsOf(kind, choices);
   const box = (f: MoneyField) => {
     const id = `m-${f.key.replace(/_/g, '-')}`;
+    if (f.type === 'shares') return sharesBoxes(f, values[f.key]);
+    if (f.type === 'dues') return duesBoxes(f, values[f.key]);
+    if (f.about) return `<fieldset><legend>${e(f.label)}</legend>${Object.entries(f.choices!).map(([v, words]) => `<label class="radio tall"><input type="radio" name="${f.key}" value="${v}" required${v === values[f.key] ? ' checked' : ''}><span><strong>${e(words)}</strong><small>${e(f.about![v])}</small></span></label>`).join('')}</fieldset>`;
     const label = `<label for="${id}">${e(f.label)}${f.hint ? `<span class="hint">${e(f.hint)}</span>` : ''}</label>`;
     const value = values[f.key] || '';
     if (f.key === 'links') return documentsBox(ctx, { id, label: f.label, value, hint: f.hint || '', limit: moneyLimit(f) });
@@ -84,7 +90,7 @@ export function moneyForm(ctx: BoardContext, kind: MoneyKind, values: MoneyValue
     if (f.type === 'long') return `<div>${label}<textarea id="${id}" name="${f.key}"${max} style="min-height:110px">${e(value)}</textarea></div>`;
     if (f.type === 'menu') return `<div>${label}<select id="${id}" name="${f.key}">${f.none === undefined ? '' : `<option value="">${e(f.none)}</option>`}${Object.entries(f.choices!).map(([v, words]) => `<option value="${v}"${v === value ? ' selected' : ''}>${e(words)}</option>`).join('')}</select></div>`;
     if (f.type === 'day') return `<div>${label}<input id="${id}" name="${f.key}" type="date" value="${e(value)}"></div>`;
-    const mode = f.type === 'line' ? '' : ` inputmode="${f.type === 'year' || f.type === 'count' ? 'numeric' : 'decimal'}"`;
+    const mode = f.type === 'line' ? '' : ` inputmode="${f.type === 'year' || f.type === 'count' || f.type === 'number' ? 'numeric' : 'decimal'}"`;
     return `<div>${label}<input id="${id}" name="${f.key}" type="text"${max} value="${e(value)}"${mode}${f.needed ? ' required' : ''}></div>`;
   };
   // Short boxes sit side by side, and words get the whole width.
@@ -94,17 +100,39 @@ export function moneyForm(ctx: BoardContext, kind: MoneyKind, values: MoneyValue
     if (row.length) parts.push(`<div class="two">${row.join('')}</div>`);
     row = [];
   };
-  for (const f of MONEY_FIELDS[kind]) {
-    if (f.type === 'line' || f.type === 'long') {
+  for (const f of fields) {
+    if (f.type === 'line' || f.type === 'long' || f.type === 'shares' || f.type === 'dues' || f.about) {
       close();
       parts.push(box(f));
     } else row.push(box(f));
   }
   close();
-  return `<form method="post" action="${e(action)}" class="stack"${formType(ctx)}><input type="hidden" name="form-action" value="save">${revision === undefined ? '' : `<input type="hidden" name="form-seen" value="${revision}">`}
+  return `<form method="post" action="${e(action)}" class="stack"${fields.some((f) => f.key === 'links') ? formType(ctx) : ''}><input type="hidden" name="form-action" value="save">${revision === undefined ? '' : `<input type="hidden" name="form-seen" value="${revision}">`}
 <p class="meta">Leave a box empty when nobody knows. It shows as unknown, not as a guess.</p>
 ${parts.join('\n')}
 <div><button class="btn" type="submit">${e(button)}</button></div></form>`;
+}
+
+/** Which homes pay for a group: a tick for each kind, its percent of a share, and whether it covers what the others don't pay. */
+function sharesBoxes(f: MoneyField, value: string): string {
+  const held = byHome<{ pays: number | string; covers?: boolean }>(value);
+  const row = ([id, name]: [string, string]) => {
+    const s = held[id];
+    const part = !s ? '' : typeof s.pays === 'number' ? percentText(s.pays) : s.pays;
+    return `<li><label class="radio"><input type="checkbox" name="pays-${id}" value="yes"${s ? ' checked' : ''}><strong>${e(name)}</strong></label>
+<div><label class="part" for="part-${id}"><span class="sr">${e(name)} pays </span><input id="part-${id}" name="part-${id}" type="text" inputmode="decimal" maxlength="8" placeholder="100%" value="${e(part)}"> of a share</label><label class="radio"><input type="checkbox" name="covers-${id}" value="yes"${s?.covers ? ' checked' : ''}>Covers the difference<span class="sr"> (${e(name)})</span></label></div></li>`;
+  };
+  return `<fieldset><legend>${e(f.label)}</legend><p class="hint">Tick each kind that pays. When some pay less than a full share, tick who covers the difference.</p><ul class="shares">${Object.entries(f.choices!).map(row).join('')}</ul></fieldset>`;
+}
+
+/** An amount for each kind of home. */
+function duesBoxes(f: MoneyField, value: string): string {
+  const held = byHome<number | string>(value);
+  const box = ([id, name]: [string, string]) => {
+    const cents = held[id];
+    return `<div><label for="before-${id}">${e(name)}</label><input id="before-${id}" name="before-${id}" type="text" inputmode="decimal" maxlength="20" value="${cents === undefined ? '' : e(typeof cents === 'number' ? plainAmount(cents) : cents)}"></div>`;
+  };
+  return `<fieldset><legend>${e(f.label)}</legend><p class="hint">${e(f.hint || '')}</p><div class="two">${Object.entries(f.choices!).map(box).join('')}</div></fieldset>`;
 }
 
 export interface EditOptions {
@@ -131,8 +159,8 @@ export function archivedList(rows: Array<{ name: string; href: string }>): strin
 }
 
 /** A page with one form, for something new. */
-export function newMoneyPage(pack: Pack, ctx: BoardContext, tab: Tab, title: string, up: { href: string; name: string }, kind: MoneyKind, values: MoneyValues, action: string, problems: string[] = []): string {
-  return moneyShell(pack, ctx, tab, title, `<p class="label"><a href="${e(up.href)}">${e(up.name)}</a></p><h1>${e(title)}</h1>${problemsBox(problems)}${moneyForm(ctx, kind, values, action, title)}`);
+export function newMoneyPage(pack: Pack, ctx: BoardContext, tab: Tab, title: string, up: { href: string; name: string }, kind: MoneyKind, values: MoneyValues, action: string, problems: string[] = [], choices?: MoneyChoices, style = ''): string {
+  return moneyShell(pack, ctx, tab, title, `<p class="label"><a href="${e(up.href)}">${e(up.name)}</a></p><h1>${e(title)}</h1>${problemsBox(problems)}${moneyForm(ctx, kind, values, action, title, undefined, choices)}`, style);
 }
 
 // The budget.
@@ -150,7 +178,7 @@ function meter(s: BudgetSum, spending: boolean): string {
 const yearWords = ({ contract: c, yearly }: LineContract) =>
   (yearly === null ? '' : `${dollars(yearly)} ${c.cost_per === 'term' && c.price_year && !(c.starts_on && c.ends_on) ? `in ${c.price_year}` : 'a year'}`);
 
-const contractWords = (c: LineContract) =>
+export const contractWords = (c: LineContract) =>
   `<small><a href="${contractHref(c.contract.id)}">${e(c.contract.vendor)}</a> ${e([yearWords(c), c.shared.length ? `with ${listWords(c.shared)}` : ''].filter(Boolean).join(', '))}</small>`;
 
 /** Smaller differences aren't worth a color, or a line at the top. */

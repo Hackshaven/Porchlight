@@ -34,7 +34,7 @@ Four parts start closed. An administrator opens each one on the **AI agents** pa
 
 | Part | What an agent gets | The role has to open |
 |---|---|---|
-| Money | The budget against what was spent, the reserves, the insurance and the bank accounts | Money |
+| Money | The budget against what was spent, the reserves, the insurance and the bank accounts. Not the [dues planner](dues.md) | Money |
 | The manager's reports | Each monthly report, with the balances and spending in it, and the questions the board has sent with the answers | The manager's reports |
 | Contracts | What each vendor charges, when each contract ends, and prices over the years. With the manager's reports open too: what stands out in them, the questions the board hasn't sent, and what it wrote down about an answer | Contracts and questions for the manager |
 | Filled-in forms | A link to a form with the words already in it ([below](#filled-in-forms)) | Board room, to change |

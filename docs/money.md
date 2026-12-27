@@ -10,7 +10,7 @@ Three rules hold on every page:
 - **What nobody has found stays unknown.** An empty box shows as "Unknown". Nothing is worked out from it without saying so.
 - **No owner is named.** The app never keeps the pages of a report that list owners and what they owe.
 
-Only staff whose [role](accounts.md#roles) opens money can see these pages. Vendors' names and prices show only to a role that opens contracts too. A read-only viewer token sees them without the forms, and [people's own AI agents](agents.md#parts) can read them only once an administrator opens money to agents. No AI is used here.
+Only staff whose [role](accounts.md#roles) opens money can see these pages. Vendors' names and prices show only to a role that opens contracts too. A read-only viewer token sees them without the forms, and [people's own AI agents](agents.md#parts) can read them, all but the dues, only once an administrator opens money to agents. No AI is used here.
 
 ## Budget
 
@@ -26,6 +26,10 @@ Only staff whose [role](accounts.md#roles) opens money can see these pages. Vend
 Money moved from operating into reserves is listed apart from income, because some reports show it there as a minus.
 
 A contract shows under each line it names in its **Budget lines** box on the [Contracts page](board.md#contracts), with its price for a year. One with no dates counts from the [year of its price](board.md#price-history) until a newer one for the same thing takes over.
+
+## Dues
+
+`/desk/board/money/dues` plans next year's budget and shows what each home would pay. You write down your own kinds of homes and who shares which costs. [dues.md](dues.md) covers it.
 
 ## Reserves
 

@@ -21,10 +21,10 @@ interface Account {
 }
 
 const INCOME: Account[] = [
-  { code: '4000', name: 'Assessments', budget: 9000 },
+  { code: '4000', name: 'Assessments', budget: 8125 },
   { code: '4100', name: 'Interest Income', budget: 40, actual: (m) => 38 + m },
 ];
-const EXPENSES: Array<{ group: string; accounts: Account[] }> = [
+export const EXPENSES: Array<{ group: string; accounts: Account[] }> = [
   { group: 'Administration', accounts: [
     { code: '5000', name: 'Management Fee', budget: 900 },
     { code: '5100', name: 'Accounting', budget: 75, actual: (m) => (m === 3 ? 640 : 0) },

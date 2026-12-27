@@ -150,7 +150,7 @@ Each of these is a few lines in `wrangler.jsonc`, where the starter has them rea
 | An AI helper that answers from your documents | `library.json`, `assistant` in `community.json`, and Workers AI | [ask.md](ask.md) |
 | The same helper in people's own AI apps | `assistant.skill` in `community.json`, and notes in `skill/` if you need them | [ask.md](ask.md#the-helper-in-peoples-own-ai-apps) |
 | Forwarded email, and minutes drafted from a recording | Email Routing on the domain, and Workers AI | [minutes.md](minutes.md) |
-| The manager's monthly reports, the budget and reserves | `reports` in `board.json` | [reports.md](reports.md), [money.md](money.md) |
+| The manager's monthly reports, the budget and reserves | `reports` in `board.json` | [reports.md](reports.md), [money.md](money.md), [dues.md](dues.md) |
 | A yearly list of what owners must get, and a records request log | `records` in `board.json` | [records.md](records.md) |
 | Snow days and a climate page | `weather.json` | [climate.md](climate.md) |
 | Links to the county's record of each home, and a monthly look for recorded sales | `property.json` | [property.md](property.md) |
