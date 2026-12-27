@@ -372,6 +372,18 @@ test('many costs are saved at once, or none of them', async () => {
   const odd = await post(env, '/1/costs', { 'a-2': 'lots', 'g-2': '2', 'r-2': '2' });
   assert.equal(odd.status, 422);
   assert.match(await odd.text(), /Write Insurance as an amount/);
+  // A cost that someone archived in the meantime isn't dropped without a word.
+  const now1 = { 'a-1': '$13,000', 'r-1': '2', 'r-2': '2', 'g-2': '' };
+  assert.equal((await post(env, '/1/costs/2', { 'form-action': 'archive' })).status, 303);
+  const gone = await post(env, '/1/costs', fields({ ...now1, 'a-1': '15,000', 'a-2': '9,900' }));
+  assert.equal(gone.status, 409);
+  const page = await gone.text();
+  assert.match(page, /Insurance \(you typed 9,900\) was archived while you had this open, so nothing was saved\.[\s\S]*name="a-1" [^>]*value="15,000"/);
+  assert.doesNotMatch(page, /name="a-2"/);
+  assert.equal((await linesOf(db, 1))[0].cents, 13_000_00);
+  assert.equal((await post(env, '/1/costs', fields({ ...now1, 'a-1': '15,000', 'a-2': '' }))).status, 303, 'one that was left alone stops nothing');
+  assert.equal((await linesOf(db, 1))[0].cents, 15_000_00);
+  await post(env, '/1/costs/2', { 'form-action': 'restore' });
   // The same guard holds when the two saves reach the database together.
   const [line1] = await linesOf(db, 1);
   const change = { line: line1, seen: line1.revision, cents: 1_00, group_id: 1 };
@@ -465,7 +477,9 @@ test('an adopted plan keeps its numbers and its rules until it is a draft again'
   assert.doesNotMatch(body, />Change the costs</);
   assert.match(await text(env, '/1/owners'), /badge done">Adopted [\s\S]*Flat pays 75% of a share\. See Declaration 5\.1\.</, 'the rule and where it came from, as they were that day');
   assert.deepEqual(goes(await get(env, '/1/costs')), [303, '/1']);
-  assert.deepEqual(goes(await post(env, '/1/costs', { 'a-1': '1', 'g-1': '1', 'r-1': '1' })), [303, '/1']);
+  const late = await post(env, '/1/costs', { 'a-1': '1', 'g-1': '1', 'r-1': '1' });
+  assert.equal(late.status, 409);
+  assert.match(await late.text(), /Please fix this:[\s\S]*The board adopted this plan, so its numbers stay as they are\.[\s\S]*What each home pays/);
   assert.equal((await post(env, '/1/costs/1', { 'form-action': 'save', 'form-seen': '1', name: 'Mowing', flow: 'cost', cents: '1' })).status, 409);
   assert.equal((await post(env, '/1/costs/1', { 'form-action': 'archive' })).status, 409);
   for (const step of ['save', '', 'other']) assert.equal((await post(env, '/1', { 'form-action': step, 'form-seen': '2', every: 'year' })).status, 409, step);

@@ -14,7 +14,7 @@ import { checksOf } from './dues-checks.ts';
 import { duesBefore, duesFor, reportedLines, yearsAhead, type Rules } from './dues.ts';
 import { addCost, linesOf, listPlans, planFromBudget, planFromPlan, rebilled, rulesOf, saveCosts, settlePlan, startPlan, workedFrom, writtenDues, type CostChange, type NewPlan } from './dues-records.ts';
 import { yearOf } from './financial-checks.ts';
-import { monthLabel } from './findings.ts';
+import { listWords, monthLabel } from './findings.ts';
 import { addMoney, archiveMoney, getMoney, isYear, listMoney, moneyValues, readMoney, readPercent, updateMoney, type DuesKind, type Line, type MoneyChoices, type MoneyColumns, type MoneyRows, type MoneyValues, type Plan } from './money-records.ts';
 import {
   costsHref, costsPage, duesCsv, duesStart, groupChoices, groupHref, groupPage, homesHref, homesPage, lineChoices, lineHref, linePage, newGroupPage, newHomesPage, newLinePage, ownersPage,
@@ -161,23 +161,23 @@ export async function duesRoutes(form: FormData | null, url: URL, path: string, 
   if (more === '.csv') return form ? nothingToSend() : http.download(duesCsv(plan, rules, dues, before), `dues-${plan.year}.csv`, CSV);
   if (more === '/owners') return form ? nothingToSend() : http.page(ownersPage(pack, ctx, plan, rules, dues, before, lines));
 
-  // One plan.
+  // One plan. The costs form comes back here too, when the plan can't change any more.
+  const showPlan = async (fresh: Plan, options: EditOptions) => {
+    const { from, rules, lines, dues, before, written } = fresh === plan ? worked : await workOut(fresh);
+    const rises = risesOf(fresh, lines, url.searchParams);
+    const own = new Map(rises.own.map((r) => [r.line.id, r.bp]));
+    const checks = checksOf({ plan: fresh, rules, lines, dues, written, report: report?.data, budget, funds: await listMoney(db, 'fund'), work: await listMoney(db, 'work') });
+    return planPage(pack, ctx, {
+      plan: fresh, from, rules, dues, before, checks, rises, contracts, plans,
+      years: yearsAhead(rules, lines, fresh.every, (l) => own.get(l.id) ?? rises.all ?? 0),
+      archivedLines: await linesOf(db, plan.id, true),
+      changes: await history('plan', plan.id),
+    }, options);
+  };
+  const stop = async (problem: string, status = 409, fresh = plan) => http.page(await showPlan(fresh, { problems: [problem] }), status);
   if (!more) {
-    const show = async (fresh: Plan, options: EditOptions) => {
-      const { from, rules, lines, dues, before, written } = fresh === plan ? worked : await workOut(fresh);
-      const rises = risesOf(fresh, lines, url.searchParams);
-      const own = new Map(rises.own.map((r) => [r.line.id, r.bp]));
-      const checks = checksOf({ plan: fresh, rules, lines, dues, written, report: report?.data, budget, funds: await listMoney(db, 'fund'), work: await listMoney(db, 'work') });
-      return planPage(pack, ctx, {
-        plan: fresh, from, rules, dues, before, checks, rises, contracts, plans,
-        years: yearsAhead(rules, lines, fresh.every, (l) => own.get(l.id) ?? rises.all ?? 0),
-        archivedLines: await linesOf(db, plan.id, true),
-        changes: await history('plan', plan.id),
-      }, options);
-    };
-    if (!form) return http.page(await show(plan, seen));
+    if (!form) return http.page(await showPlan(plan, seen));
     const step = String(field('form-action') || '');
-    const stop = async (problem: string, status = 409, fresh = plan) => http.page(await show(fresh, { problems: [problem] }), status);
     const why = step === 'archive' || step === 'restore' || (step === 'reopen' && !plan.archived) ? null : closed(plan);
     if (why) return stop(why);
     if (step === 'adopt' || step === 'reopen') {
@@ -187,22 +187,28 @@ export async function duesRoutes(form: FormData | null, url: URL, path: string, 
       const done = await settlePlan(db, plan, step === 'adopt' ? { day, from } : null, rules, ctx.staff, now);
       return done ? http.redirect(`${planHref(plan.id)}?saved=1`) : stop(MOVED, 409, (await getMoney(db, 'plan', plan.id))!);
     }
-    return change('plan', plan, planHref(plan.id), planChoices(rules), show, (next) => rebilled(plan, next));
+    return change('plan', plan, planHref(plan.id), planChoices(rules), showPlan, (next) => rebilled(plan, next));
   }
 
   // Its costs, all in one form.
   const references = referencesOf(lines, budget, plan.year);
   if (more === '/costs') {
     // The plan's own page lists them all for someone who only looks.
-    if (!ctx.canAct || plan.adopted_on || plan.archived) return http.redirect(planHref(plan.id));
+    const why = closed(plan);
+    if (!form && (why || !ctx.canAct)) return http.redirect(planHref(plan.id));
+    if (why) return stop(why);
     const show = (problems: string[] = [], typed?: TypedCosts, rows = dues.groups) => costsPage(pack, ctx, { plan, rules, groups: rows, references, contracts, report }, problems, typed);
     if (!form) return http.page(show());
-    const { changes, typed, problems, stale } = readCosts(form, lines, rules);
-    if (stale) return http.page(show([STALE_EDIT, ...problems], typed), 409);
+    const { changes, typed, problems, stale, gone } = readCosts(form, lines, await linesOf(db, plan.id, true), rules);
+    const late = (names: string[]) => (names.length ? `${listWords(names)} ${names.length === 1 ? 'was' : 'were'} archived while you had this open, so nothing was saved. Everything else you typed is still here. Check it and save again.` : STALE_EDIT);
+    if (stale || gone.length) return http.page(show([late(gone), ...problems], typed), 409);
     if (problems.length) return http.page(show(problems, typed), 422);
     const names = new Map(rules.groups.map((g) => [g.id, g.name]));
     if (await saveCosts(db, changes, (id) => (id === null ? null : names.get(id) || 'A group no longer listed'), ctx.staff, now)) return http.redirect(`${planHref(plan.id)}?saved=1`);
-    return http.page(show([STALE_EDIT], typed, duesFor(rules, await linesOf(db, plan.id), plan.every).groups), 409);
+    const latest = (await getMoney(db, 'plan', plan.id))!;
+    if (closed(latest)) return stop(closed(latest)!, 409, latest);
+    const fresh = await linesOf(db, plan.id);
+    return http.page(show([late(readCosts(form, fresh, await linesOf(db, plan.id, true), rules).gone)], typed, duesFor(rules, fresh, plan.every).groups), 409);
   }
 
   // One cost.
@@ -236,26 +242,33 @@ function boxes(form: FormData, choices: MoneyChoices | undefined): (key: string)
     : form.get(key);
 }
 
-/** What the costs form changes. A box that came back as it was sent is no change, whoever else saved that line since. */
-function readCosts(form: FormData, lines: Line[], rules: Rules): { changes: CostChange[]; typed: TypedCosts; problems: string[]; stale: boolean } {
+/** What the costs form changes. A box that came back as it was sent is no change, whoever else saved that line since. `gone` names the archived costs that someone changed here. */
+function readCosts(form: FormData, lines: Line[], archived: Line[], rules: Rules): { changes: CostChange[]; typed: TypedCosts; problems: string[]; stale: boolean; gone: string[] } {
   const changes: CostChange[] = [];
   const typed: TypedCosts = new Map();
   const problems: string[] = [];
+  const gone: string[] = [];
   let stale = false;
-  for (const line of lines) {
+  for (const line of [...lines, ...archived]) {
     const [amount, group, seen] = ['a', 'g', 'r'].map((k) => form.get(`${k}-${line.id}`));
     if (amount === null || group === null || seen === null) continue;
     const text = { cents: String(amount).trim().slice(0, 20), group: String(group) };
-    typed.set(line.id, text);
     const cents = text.cents ? readAmount(text.cents) : null;
-    if (text.cents && cents === null) problems.push(`Write ${line.name} as an amount, such as $1,250.`);
     // A group that was archived isn't in the menu, so the line has nobody to pay it.
     const group_id = rules.groups.find((g) => String(g.id) === text.group)?.id ?? null;
-    if (cents === line.cents && group_id === line.group_id) continue;
+    const unread = Boolean(text.cents) && cents === null;
+    const changed = unread || cents !== line.cents || group_id !== line.group_id;
+    if (line.archived) {
+      if (changed) gone.push(cents === line.cents ? line.name : `${line.name} (you typed ${text.cents || 'nothing'})`);
+      continue;
+    }
+    typed.set(line.id, text);
+    if (unread) problems.push(`Write ${line.name} as an amount, such as $1,250.`);
+    if (!changed) continue;
     if (String(seen) !== String(line.revision)) stale = true;
     changes.push({ line, seen: Number(seen), cents, group_id });
   }
-  return { changes, typed, problems, stale };
+  return { changes, typed, problems, stale, gone };
 }
 
 /** The report's lines a cost names. */
