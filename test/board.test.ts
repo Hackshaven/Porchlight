@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { handle, type Env } from '../src/index.ts';
+import { giveOffice } from '../src/mail.ts';
 import { parseCsv, toCsv } from '../src/csv.ts';
 import { applyImport, boardSummary, getItem, listItems, planImport, readCsv, readDate, readTime, statusGroup, addItem, changesFor, pickedTime, updateItem, OTHER, setArchived, STALE_EDIT } from '../src/board.ts';
 import { dueDate, today, wallTime } from '../src/clocks.ts';
@@ -129,6 +130,7 @@ test('the front page puts the next meeting, late projects and close deadlines fi
 
 test('the board room needs the pack, a database and a staff sign-in', async () => {
   const env = envWithDb();
+  for (const o of pack.community.mail!.offices) await giveOffice(env.DB!, o.id, staff, 'Casey Birch', staff);
   const { board: _, ...noBoard } = pack;
   assert.equal((await get(env, '/desk/board', noBoard as Pack)).status, 404);
   assert.equal((await handle(new Request('https://hoa.example.org/desk/board'), env, pack)).status, 403);

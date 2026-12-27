@@ -50,6 +50,7 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
   "privacy": { "caretaker": "a volunteer on the board" },
   "neighbors": {},
   "visits": {},
+  "mail": { "domain": "example.org", "offices": [{ "id": "secretary", "name": "Secretary" }] },
   "porch": {
     "tagline": "A made-up neighborhood for trying Porchlight",
     "quickLinks": [{ "label": "When can bins go out?", "href": "/faq?q=bins" }]
@@ -72,6 +73,8 @@ A community pack is a folder of plain files. `scripts/build-pack.ts` validates i
 `neighbors` is optional. It turns on neighbor cards, Lend a hand and messages between neighbors (`/neighbors`), for people signed in and linked to a home, so it needs `signIn`. `{}` is enough; `intro` replaces the line under the page's heading (200 characters at most), and `quilts` the colors of the barn quilts that stand in for photos. Decide who looks at reports first: [neighbors.md](neighbors.md#before-you-turn-it-on). `neighborsTrial`, in its place, shows it only to people whose role opens Neighbor cards ([trying it first](neighbors.md#trying-it-first)).
 
 `visits` is optional. It counts how many people use the site and what they open, for a page on the staff desk (`/desk/visits`), with no cookies and no scripts. Staff are counted by name, so tell them first: [visits.md](visits.md#turning-it-on). `{}` is all there is to it.
+
+`mail` is optional. It sets up shared email addresses for the board, such as `secretary@example.org`. `domain` is what comes after the @, and each office has an `id` (what comes before it) and a `name`. Who holds each one is chosen on the site, never here. It takes a few steps in Cloudflare too: [mail.md](mail.md#turning-it-on).
 
 `lawPack` is optional. It names a folder under `packs/law/`, which supplies legal clocks such as records-request deadlines, what owners have to get each year ([records.md](records.md#law-packs)), and what an association can't refuse ([reviews.md](reviews.md)). Leave it out if there isn't one for your state: [setup.md](setup.md#9-if-your-state-isnt-there-yet) says what works without it.
 

@@ -10,17 +10,20 @@ import type { ListState, SignInList } from './signin-list.ts';
 import type { Pack } from './types.ts';
 import { listedUser, requestsList, staffList } from './access.ts';
 import {
-  accessChanges, accountFor, accountProblems, addAccount, addRole, breaksPromise, calendarLinks, changeAccount, deleteRole, endAccount, getAccount, getRole, inTurn, listAccounts, listRoles, noteListed, readAccount, readRole,
+  accessChanges, accountFor, accountProblems, addAccount, addRole, breaksPromise, calendarLinks, changeAccount, deleteRole, endAccount, everyone, getAccount, getRole, inTurn, listAccounts, listRoles, noteListed, readAccount, readRole,
   roleOf, roleProblems, saveRole, STALE_ACCOUNT, type AccountRow, type AccountText, type Role, type RoleText,
 } from './accounts.ts';
 import { today } from './clocks.ts';
-import { ACCOUNTS, accountPage, accountsPage, addPage, rolePage } from './pages-accounts.ts';
+import { giveOffice, HOLDER_NAME_MAX, holdersOf, takeOffice } from './mail.ts';
+import { oneLine } from './mail-words.ts';
+import { ACCOUNTS, accountPage, accountsPage, addPage, officeHref, officePage, rolePage } from './pages-accounts.ts';
 import { timeZoneOf } from './requests.ts';
 import { ADMIN, readAccess, type DeskUser } from './roles.ts';
 import { normalizeEmail } from './signin.ts';
 
 const PERSON = /^\/desk\/accounts\/(\d{1,9})$/;
 const ROLE = /^\/desk\/accounts\/roles\/(new|[a-z0-9-]{1,40})$/;
+const OFFICE = /^\/desk\/accounts\/mail\/([a-z0-9._-]{1,64})$/;
 
 export const isAccountsPath = (path: string): boolean => path === ACCOUNTS || path.startsWith(`${ACCOUNTS}/`);
 
@@ -36,6 +39,8 @@ const NOTICES: Record<string, string> = {
   'role-added': 'The role is ready. Give it to someone from their page, or when you add them.',
   'role-saved': 'Saved. It counts from the next click of everyone with this role.',
   'role-deleted': 'The role is deleted.',
+  'mail-given': 'Saved. New email to this address goes to them too.',
+  'mail-taken': 'Taken back. Its email stops going to them, and they can no longer answer from it.',
 };
 
 export async function staffAccountRoutes(
@@ -55,8 +60,8 @@ export async function staffAccountRoutes(
 
   if (path === ACCOUNTS) {
     if (isPost) return http.refused(405, 'Nothing to send here.');
-    const [accounts, roles, changes, onList] = await Promise.all([listAccounts(db), listRoles(db), accessChanges(db), read()]);
-    return http.page(accountsPage(ctx, { listed: [...staffList(settings), ...requestsList(settings)].map((email) => listedUser(settings, email)!), accounts, roles, changes, list: onList }));
+    const [accounts, roles, changes, onList, holders] = await Promise.all([listAccounts(db), listRoles(db), accessChanges(db), read(), pack.community.mail ? holdersOf(db) : []]);
+    return http.page(accountsPage(ctx, { holders, listed: [...staffList(settings), ...requestsList(settings)].map((email) => listedUser(settings, email)!), accounts, roles, changes, list: onList }));
   }
 
   if (path === `${ACCOUNTS}/new`) {
@@ -90,7 +95,7 @@ export async function staffAccountRoutes(
     const roles = await listRoles(db);
     const named = listedUser(settings, a.email);
     const page = async (problems: string[], typed: AccountText | null = null, status = 200) =>
-      http.page(accountPage(ctx, { account: a, roles, typed, problems, named, list: await read(), links: await calendarLinks(db, a.email), changes: await accessChanges(db, a.email) }), status);
+      http.page(accountPage(ctx, { offices: pack.community.mail ? (await holdersOf(db)).filter((h) => h.email === a.email).map((h) => h.office) : [], account: a, roles, typed, problems, named, list: await read(), links: await calendarLinks(db, a.email), changes: await accessChanges(db, a.email) }), status);
     if (!isPost) return page([]);
     if (action === 'list' || action === 'unlist') {
       if (!list) return page(["The site has no key for Cloudflare's sign-in list, so change it there."], null, 422);
@@ -116,6 +121,33 @@ export async function staffAccountRoutes(
     if (problems.length) return page(problems, typed, 422);
     if (await changeAccount(db, a, typed, role!, Number(form!.get('seen')), user.who, manager, now)) return http.redirect(`${here}?did=saved`);
     return page([(await breaksPromise(db, manager, a.email, role!.access)) || STALE_ACCOUNT], null, 409);
+  }
+
+  const office = pack.community.mail?.offices.find((o) => o.id === OFFICE.exec(path)?.[1]);
+  if (office) {
+    const here = officeHref(office.id);
+    const page = async (problems: string[], typed = { email: '', name: '' }, status = 200) => {
+      const [holders, people, accounts] = await Promise.all([holdersOf(db, office.id), everyone(settings, db), listAccounts(db)]);
+      return http.page(officePage(ctx, { mail: pack.community.mail!, office, holders, people: people.map((u) => u.who).filter((who) => who.includes('@')), names: new Map(accounts.map((a) => [a.email, a.name])), typed, problems }), status);
+    };
+    if (!isPost) return page([]);
+    if (action === 'take') {
+      await takeOffice(db, office.id, Number(form!.get('holder')) || 0, user.who, now);
+      return http.redirect(`${here}?did=mail-taken`);
+    }
+    if (action !== 'give') return http.refused(400, 'Unknown action.');
+    const typed = { email: String(form!.get('email') || ''), name: oneLine(String(form!.get('name') || ''), 200) };
+    const one = (await everyone(settings, db)).find((u) => u.who === typed.email && u.who.includes('@'));
+    const name = typed.name || (one && (await accountFor(db, one.who))?.name) || '';
+    const problems = [
+      ...(!one ? ['Choose someone who can open the staff desk. Add them there first if they can\'t.'] : []),
+      ...(one && !name ? ['Give their name. It goes on what they send.'] : []),
+      ...(name.length > HOLDER_NAME_MAX ? [`Keep the name to ${HOLDER_NAME_MAX} characters.`] : []),
+      ...(name.includes('@') ? ['Give a name, not an email address. People outside see it.'] : []),
+    ];
+    if (problems.length) return page(problems, typed, 422);
+    await giveOffice(db, office.id, one!.who, name, user.who, now);
+    return http.redirect(`${here}?did=mail-given`);
   }
 
   const which = ROLE.exec(path)?.[1];

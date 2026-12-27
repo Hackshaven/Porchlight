@@ -14,7 +14,7 @@ const MANAGER = 'manager@example.org';
 
 /** The same records, opened by the board or by a manager who gets requests only. */
 function desks(extra: Partial<Env> = {}) {
-  const sent: Array<{ to: string; subject: string; text?: string }> = [];
+  const sent: Array<{ to: string | string[]; subject: string; text?: string }> = [];
   const shared: Env = {
     DB: testDatabase(),
     ASSETS: { fetch: async () => new Response('no', { status: 404 }) },

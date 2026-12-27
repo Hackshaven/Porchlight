@@ -275,7 +275,7 @@ export class DemoSandbox {
   /** What the app runs with: this copy's database, and an outbox in place of email. */
   private appEnv(shared: boolean): Env {
     const send = async (m: OutgoingEmail) => {
-      this.storage.sql.exec('INSERT INTO demo_outbox (at, to_email, subject, body) VALUES (?, ?, ?, ?)', stamp(new Date()), m.to, m.subject, m.text);
+      this.storage.sql.exec('INSERT INTO demo_outbox (at, to_email, subject, body) VALUES (?, ?, ?, ?)', stamp(new Date()), [m.to, m.cc ?? []].flat().join(', '), m.subject, m.text);
       return {};
     };
     return {

@@ -10,6 +10,8 @@ import { readTranscript } from './transcript.ts';
 
 /** What Cloudflare passes for each message. */
 export interface InboundMessage {
+  /** Who the sender's mail system says it's from. Empty for a message about mail that couldn't be delivered. */
+  readonly from?: string;
   readonly to: string;
   readonly raw: ReadableStream<Uint8Array>;
   readonly rawSize: number;

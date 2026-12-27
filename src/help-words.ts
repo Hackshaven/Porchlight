@@ -5,7 +5,8 @@
 // Text is Markdown for one line: bold and links. docs/help.md says how to add a stop or a how-to.
 
 import { formForKind } from './forms.ts';
-import { AREAS, answersBoard, mayOpenDesk, opens, type Area, type DeskUser, type Level } from './roles.ts';
+import { isMailAdmin } from './mail.ts';
+import { AREAS, answersBoard, mayOpenDesk, opens, opensSome, type Area, type DeskUser, type Level } from './roles.ts';
 import { hasFixes } from './render.ts';
 import type { Pack } from './types.ts';
 
@@ -209,6 +210,10 @@ export function deskTour(pack: Pack, user: DeskUser, landing: string, facts: Des
       id: 'people', at: '/desk/people', title: change('people') ? 'Link people to homes' : 'See who has signed in', ring: [/<h1>/],
       text: change('people') ? 'When someone new signs in, check the owner list, then link them to their home here.' : 'This page shows who has signed in, and which home is theirs.',
     }],
+    [pack.community.mail, false, {
+      id: 'mail', at: '/desk/mail', title: user.offices?.length ? 'Answer the board’s mail' : 'Read the board’s mail', ring: [/<h1>/],
+      text: user.offices?.length ? 'Email to the address you hold is kept here. You get a copy in your own mailbox, and you can press Reply there. You can answer here too.' : 'Email to and from the board’s shared addresses is kept here, whoever has them now. Open one to read all of it.',
+    }],
     [pack.map, false, {
       id: 'map', at: '/desk/map', title: 'Look at the map', ring: [/<h1>/],
       text: 'This map has things residents don’t see, such as the board’s pins and where requests are.',
@@ -378,6 +383,7 @@ export function deskHowTos(pack: Pack, user: DeskUser, areas: Area[], facts: Des
   const answers = answersBoard(user);
   const change = 'change' as const;
   const days = c.clocks?.architecturalDecisionDays;
+  const holds = Boolean(user.offices?.length);
   const all: Partial<Record<Area, DeskHowTo[]>> = {
     requests: [
       {
@@ -574,6 +580,28 @@ export function deskHowTos(pack: Pack, user: DeskUser, areas: Area[], facts: Des
         steps: ['Open [Forms](/desk/forms) and pick a form.', 'The totals come first, then each answer.'],
       },
     ],
+    mail: [
+      {
+        title: 'Answer an email to the board', on: holds,
+        steps: ['Open your own mailbox. A copy of each email comes there.', 'Press Reply, write your answer and send it.', 'It goes out from the shared address. Nobody outside sees yours.'],
+        note: 'You can also answer on the site. Open [Mail](/desk/mail), pick the email and press **Send**.',
+      },
+      {
+        title: 'Write a new email from the shared address', on: holds,
+        steps: ['In your own mail app, start an email to the shared address.', 'On the first line, write To: and the address it’s for.', 'Leave a line empty, write your email and send it.'],
+        note: 'On the site, press **Write an email** at the top of [Mail](/desk/mail).',
+      },
+      {
+        title: 'Clear an email that needs no answer', on: holds || opens(user, 'mail', 'change'),
+        steps: ['Open [Mail](/desk/mail) and pick the email.', 'Press **Mark it done**. It leaves the Waiting list and stays under **All**.'],
+        note: 'You can delete the copy in your own mailbox. The one here stays.',
+      },
+      {
+        title: 'Find an old email', on: true,
+        steps: ['Open [all the mail](/desk/mail?show=all).', 'Type a name or a word from it, then press **Find**.'],
+        note: 'It has everything, even from people who had the address before.',
+      },
+    ],
     map: [
       {
         title: 'Put a pin on the map', level: change,
@@ -605,9 +633,14 @@ export function deskHowTos(pack: Pack, user: DeskUser, areas: Area[], facts: Des
         title: 'Take someone’s access away', level: change,
         steps: ['Open [Accounts](/desk/accounts) and pick the person.', 'Press **Take their access away**. It works right away.'],
       },
+      {
+        title: 'Give someone a shared address', level: change, on: c.mail && isMailAdmin(user),
+        steps: ['Open [Accounts](/desk/accounts#h-mail) and pick the address.', 'Pick the person, then press **Give it to them**.', 'If someone had it before, press **Take it back** by their name.'],
+        note: 'The old email stays, so the next person can read what was said.',
+      },
     ],
   };
-  return nonEmpty(areas.filter((a) => opens(user, a)).map((a) => ({
+  return nonEmpty(areas.filter((a) => opensSome(user, a) && (a !== 'mail' || c.mail)).map((a) => ({
     id: a,
     name: upper(AREAS[a].name),
     items: (all[a] || [])

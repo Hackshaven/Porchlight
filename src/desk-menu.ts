@@ -3,6 +3,7 @@
 
 import { countItems } from './intake.ts';
 import { openFeedbackCount } from './board.ts';
+import { mailWaiting } from './mail.ts';
 import { casesWaiting } from './neighbors.ts';
 import { mayOpenDesk, opens, type DeskUser } from './roles.ts';
 import type { MenuGroup } from './render.ts';
@@ -15,14 +16,16 @@ export interface MenuFacts {
   feedback?: number;
   /** What neighbors reported and nobody has looked at. */
   reported?: number;
+  /** Emails nobody has answered yet, at the addresses this person holds. */
+  mail?: number;
   agents?: boolean;
 }
 
 export async function menuFacts(db: Database | undefined, pack: Pack, user: DeskUser, agents: boolean): Promise<MenuFacts> {
-  const reported = db && pack.community.neighbors && opens(user, 'neighbors') ? await casesWaiting(db) : 0;
-  if (!db || !pack.board || !opens(user, 'board')) return { reported, agents };
+  const [reported, mail] = await Promise.all([db && pack.community.neighbors && opens(user, 'neighbors') ? casesWaiting(db) : 0, db && pack.community.mail ? mailWaiting(db, user) : 0]);
+  if (!db || !pack.board || !opens(user, 'board')) return { reported, mail, agents };
   const [inbox, feedback] = await Promise.all([opens(user, 'board', 'change') ? countItems(db, user.who) : 0, openFeedbackCount(db)]);
-  return { inbox, feedback, reported, agents };
+  return { inbox, feedback, reported, mail, agents };
 }
 
 /** An address, its name, whether this site has it, and what waits there as a number and a word. */
@@ -33,6 +36,7 @@ const groups = (pack: Pack, user: DeskUser, facts: MenuFacts): Array<[name: stri
     ['/desk/requests', 'Requests', true],
     ['/desk/reviews', 'Reviews', pack.reviews],
     ['/desk/people', 'People', pack.community.signIn],
+    ['/desk/mail', 'Mail', pack.community.mail, facts.mail, 'waiting'],
   ]],
   ['Board room', [
     ['/desk/board/projects', 'Projects', pack.board],

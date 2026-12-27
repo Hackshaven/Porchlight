@@ -70,6 +70,20 @@ export interface QuiltColors {
   ground: string;
 }
 
+/** The board's shared email addresses. Who holds each one is chosen on the site, not here. */
+export interface BoardMail {
+  /** What comes after the @, such as example.org. It has to be set up for sending and receiving in Cloudflare. */
+  domain: string;
+  offices: MailOffice[];
+}
+
+export interface MailOffice {
+  /** What comes before the @, such as "secretary". It's also how the records name the office, so keep it. */
+  id: string;
+  /** What people call it, such as "Secretary". */
+  name: string;
+}
+
 export interface Community {
   id: string;
   name: string;
@@ -142,6 +156,12 @@ export interface Community {
    * desk. Leave it out and nothing is counted. Needs the records database (docs/visits.md).
    */
   visits?: Record<string, never>;
+  /**
+   * Shared email addresses for the board's offices, such as secretary@example.org. What comes to them is
+   * kept on the site and passed on to whoever holds the office. Leave it out and there are none. Needs the
+   * records database, a private bucket and an email binding (docs/mail.md).
+   */
+  mail?: BoardMail;
   porch?: {
     /** Small line above the home page heading, e.g. "A lakeside neighborhood". Defaults to place. */
     tagline?: string;

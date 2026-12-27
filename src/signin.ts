@@ -14,10 +14,25 @@ export interface EmailAddress {
 
 export interface OutgoingEmail {
   from: string | EmailAddress;
-  to: string;
+  to: string | string[];
   subject: string;
   text: string;
   html: string;
+  cc?: string[];
+  replyTo?: string;
+  /** Cloudflare takes only some: In-Reply-To, References, Auto-Submitted and any X- header are among them. */
+  headers?: Record<string, string>;
+  attachments?: OutgoingFile[];
+}
+
+export interface OutgoingFile {
+  /** Base64 text, or the file's bytes. */
+  content: string | Uint8Array;
+  filename: string;
+  type: string;
+  disposition: 'attachment' | 'inline';
+  /** For a picture inside the message: what its HTML calls it. */
+  contentId?: string;
 }
 
 /** The part of Cloudflare's send_email binding that sign-in uses. Tests pass a fake. */

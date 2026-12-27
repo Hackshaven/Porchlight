@@ -69,6 +69,7 @@ Each line is a few words of JSON in the Worker's log (Cloudflare: **Workers & Pa
 | `"event":"form","step":"refused"` | A form came from another site |
 | `"event":"signin"` | A step of a sign-in: `sent`, `signed-in`, `signed-out-everywhere`, `send-failed`, or the limit that stopped it: `limited`, `many`, `known-only` |
 | `"event":"neighbors"` | An email about [neighbor cards](neighbors.md) went out, or didn't. `kind` is `message`, `note` or `report`, and never whose |
+| `"event":"mail"` | A step for [the board's shared email](mail.md): `kept`, `copy`, `note` and `out` are the usual ones, with `ok` and the reason when it failed. `automatic` and `came-back` were dropped, and `day-full` means the day's limit was reached. Never whose, or what it said |
 | `"event":"visits"` | A [visit](visits.md) couldn't be counted. The page opened all the same. One now and then is nothing; many means that counting has stopped |
 | `"event":"http"` | A visit came over plain `http` |
 

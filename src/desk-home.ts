@@ -8,7 +8,9 @@ import { answersWaiting } from './answers.ts';
 import { boardSummary, byUrgency, isFor, type BoardSummary, type Need } from './board.ts';
 import { dueDate, showDate } from './clocks.ts';
 import { unlinkedPeople } from './homes.ts';
+import { addressOf, holdersOf, isMailAdmin, mailWaiting } from './mail.ts';
 import { casesWaiting } from './neighbors.ts';
+import { officeHref } from './pages-accounts.ts';
 import { listSales, salesNeed } from './property.ts';
 import { listForDesk, type DeskRow } from './requests.ts';
 import { reviewHref } from './pages-reviews.ts';
@@ -45,6 +47,8 @@ function reviewNeed(rows: QueueRow[], carded: Set<string>, day: string): Need | 
     when: due || day,
   };
 }
+
+const listOf = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}` : items[0]);
 
 /** What waits on the desk outside the board room and the requests. Nothing here has a deadline, so it comes after what's due this week. */
 async function deskNeeds(db: Database, pack: Pack, day: string, user: DeskUser): Promise<Need[]> {
@@ -91,6 +95,36 @@ async function deskNeeds(db: Database, pack: Pack, day: string, user: DeskUser):
         action: 'Open Cards to check',
         when,
       });
+    }
+  }
+  const mail = pack.community.mail;
+  if (mail) {
+    const n = await mailWaiting(db, user);
+    if (n) {
+      needs.push({
+        tone: 'info',
+        label: 'Mail',
+        title: `${n} email${n === 1 ? ' waits' : 's wait'} for an answer`,
+        text: `Sent to ${listOf(user.offices!.map((o) => addressOf(mail, o)))}. Answer from your own mailbox or here.`,
+        href: '/desk/mail',
+        action: 'Open Mail',
+        when,
+      });
+    }
+    if (isMailAdmin(user)) {
+      const held = new Set((await holdersOf(db)).map((h) => h.office));
+      const free = mail.offices.filter((o) => !held.has(o.id));
+      if (free.length) {
+        needs.push({
+          tone: 'info',
+          label: 'Shared addresses',
+          title: `Nobody has ${free.length === 1 ? addressOf(mail, free[0].id) : free.length === mail.offices.length ? "the board's addresses" : `${free.length} of the board's addresses`}`,
+          text: free.length === 1 ? 'Its email is kept, but it goes to nobody who can answer.' : `Email to ${listOf(free.map((o) => addressOf(mail, o.id)))} is kept, but it goes to nobody who can answer.`,
+          href: free.length === 1 ? officeHref(free[0].id) : '/desk/accounts#h-mail',
+          action: 'Give it to someone',
+          when,
+        });
+      }
     }
   }
   if (pack.property?.sales && opens(user, 'money')) {

@@ -62,6 +62,7 @@ What the parts are:
 | News and dates | [Announcements and the residents' calendar](news.md) |
 | Forms | [Forms](forms.md) with every answer |
 | The board's map | [Pins, conditions](map.md) and where requests are |
+| Board mail | Every email to and from [the board's shared addresses](mail.md). Whoever holds an address opens its mail without this |
 | Neighbor cards | [What neighbors report](neighbors.md#checking-reports) about cards, posts and messages. A volunteer can have this and nothing else |
 | Board room | The board's own work: [projects, calendar, decisions, minutes](board.md), [records](records.md), filed email and each person's inbox |
 | Meetings and packets | When the board meets, and each meeting's [packet on one page](reports.md#a-packet-on-one-page). Without the board room, a meeting's page leaves out its notes, projects, decisions, minutes and filed email |
@@ -89,6 +90,7 @@ Open the person's page and choose **Take their access away**.
 - The desk closes to them at once, even if they're signed in.
 - Their [live calendar links](board.md#live-calendar-links) stop, and mail to their [inbox address](minutes.md) is turned away. The same happens when a new role leaves out the board room.
 - They come off Cloudflare's sign-in list if the site put them on it. Someone who was on it already may be there for another reason, such as a neighbor trying out the site, so the page asks.
+- [Shared addresses](mail.md#giving-and-taking-back-an-address) they hold, such as `secretary@`, are taken back. Their old email stays.
 - What they wrote stays, with their address on it. Their inbox stays private to them, so ask them to file what the board needs first.
 
 Still by hand: the [AI agents](agents.md) application has a list of its own, though an agent can't read anything once its person's role is gone. If they could open the Cloudflare account or the GitHub repository, remove them there.

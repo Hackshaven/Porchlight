@@ -5,6 +5,7 @@
 import type { Database, Statement } from './db.ts';
 import { listedUser, requestsList, staffList, type AccessSettings } from './access.ts';
 import { ADMIN, AREAS, LEVELS, opens, readAccess, ROLE_AREAS, settled, sharedOnly, type Access, type DeskUser, type Level } from './roles.ts';
+import { takeOffices } from './mail.ts';
 import { normalizeEmail, stamp } from './signin.ts';
 
 export interface AccountRow {
@@ -199,13 +200,14 @@ export async function changeAccount(db: Database, a: AccountRow, t: AccountText,
   return done[done.length - 1].results.length > 0;
 }
 
-/** Takes someone's access away, with what works without signing in: their calendar links and their inbox's address. */
+/** Takes someone's access away, with what works without signing in: their calendar links, their inbox's address and the board's addresses they hold. */
 export async function endAccount(db: Database, a: AccountRow, actor: string, now = new Date()): Promise<void> {
   const at = stamp(now);
   const still = 'WHERE id = ? AND ended_at IS NULL';
   await db.batch([
     db.prepare(`${LOG} SELECT ?, ?, 'access:end', email FROM staff_accounts ${still}`).bind(at, actor, a.id),
     ...closeBoardLinks(db, `SELECT email FROM staff_accounts ${still}`, [a.id], actor, at),
+    ...takeOffices(db, `SELECT email FROM staff_accounts ${still}`, [a.id], actor, at),
     db.prepare(`UPDATE staff_accounts SET ended_at = ?, ended_by = ?, rev = rev + 1 ${still}`).bind(at, actor, a.id),
   ]);
 }
