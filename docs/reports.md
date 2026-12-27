@@ -51,7 +51,7 @@ A management report's page also matches its items to the board's projects by the
 
 ## Questions for the manager
 
-**Questions** (`/desk/board/reports/questions`) drafts a question for each thing worth asking about. One person, such as the treasurer, goes through them: change the wording, untick the ones not to ask, save. The kept ones become a numbered list to copy into an email. The app doesn't send it. After sending, "I sent these" moves them to the ones waiting for an answer, where the answer can be written down.
+**Questions** (`/desk/board/reports/questions`) drafts a question for each thing worth asking about. One person, such as the treasurer, goes through them: change the wording, untick the ones not to ask, save. The kept ones become a numbered list to copy into an email. The app doesn't send it. After sending, tick the ones that went out and press "I sent these". They move to the ones waiting for an answer, where the answer can be written down, and a manager who signs in sees them. The rest stay on the list for another time.
 
 A community that charges a fee when a home sells can have those checked too, against the county's record of sales ([property.md](property.md#recorded-sales)).
 

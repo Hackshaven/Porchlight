@@ -97,4 +97,4 @@ It doesn't cover the board room, which residents don't use.
 
 ## Changing the words
 
-The words are in `src/privacy.ts`. When you change what the site keeps, who sees it or where it goes, change them in the same pull request. `test/privacy.test.ts` reads the page every way a site can have it and checks that it's [plain](help.md#plain-words). It also fails when the code sets a cookie that the page doesn't mention.
+The words are in `src/privacy.ts`. When you change what the site keeps, who sees it or where it goes, change them in the same pull request. `test/privacy.test.ts` reads the page every way a site can have it and checks that it's [plain](help.md#plain-words). It also fails when the code sets a cookie that the page doesn't mention, unless the test lists it as one that only the staff desk uses.

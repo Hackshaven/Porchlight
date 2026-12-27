@@ -10,7 +10,7 @@ Three rules hold on every page:
 - **What nobody has found stays unknown.** An empty box shows as "Unknown". Nothing is worked out from it without saying so.
 - **No owner is named.** The app never keeps the pages of a report that list owners and what they owe.
 
-Only staff whose [role](accounts.md#roles) opens money can see these pages. Vendors' names and prices show only to a role that opens contracts too. A read-only viewer token sees them without the forms, and [people's own AI agents](agents.md#parts) can read them, all but the dues, only once an administrator opens money to agents. No AI is used here.
+Only staff whose [role](accounts.md#roles) opens money can see these pages. Vendors' names and prices show only to a role that opens contracts too. So do the board's own notes, unless the role can change these pages: a note can say what the board hasn't asked the manager yet. Someone such as the manager, who can only look, gets the figures without the notes, on the page, in its history and in the spreadsheet of a dues plan. A document linked or added there shows to everyone who opens the page. A read-only viewer token sees them without the forms, and [people's own AI agents](agents.md#parts) can read them, all but the dues, only once an administrator opens money to agents. No AI is used here.
 
 ## Budget
 

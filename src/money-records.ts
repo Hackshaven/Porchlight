@@ -167,9 +167,12 @@ export interface MoneyField {
   none?: string;
 }
 
+/** `readsNotes` in pages-money.ts is what keeps this. */
+const NOT_THEIRS = "Someone who can only look at money, such as the manager, doesn't see this.";
+
 const PAPERS: MoneyField[] = [
   { key: 'links', label: 'Documents', type: 'long', hint: 'One per line. Write a name before each address, such as "Reserve study: https://…".' },
-  { key: 'note', label: 'Notes', type: 'long', hint: 'Where the numbers come from, and what is still open.' },
+  { key: 'note', label: 'Notes', type: 'long', hint: `Where the numbers come from, and what is still open. ${NOT_THEIRS}` },
 ];
 
 const NOTE: MoneyField = PAPERS[1];
@@ -190,7 +193,7 @@ export const MONEY_FIELDS: Record<MoneyKind, MoneyField[]> = {
     { key: 'name', label: 'Fund', type: 'line', max: 80, needed: 'Name the fund, such as Buildings.' },
     { key: 'accounts', label: 'Its accounts', type: 'line', hint: "The number of each account in the manager's balance sheet, with commas between them. The balance comes from there." },
     { key: 'held_cents', label: "Money there that isn't the fund's", type: 'amount', hint: 'Such as operating money kept in the same account. It is taken off the balance.' },
-    { key: 'held_note', label: 'What that money is', type: 'line' },
+    { key: 'held_note', label: 'What that money is', type: 'line', hint: NOT_THEIRS },
     { key: 'yearly_cents', label: 'Goes in each year', type: 'amount', hint: 'From the approved budget.' },
     { key: 'yearly_from', label: 'First year of that amount', type: 'year', hint: 'Only when it starts in a later year. Nothing is counted before it.' },
     { key: 'rise_bp', label: 'Rises each year by', type: 'percent' },

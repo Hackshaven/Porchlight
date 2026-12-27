@@ -53,7 +53,7 @@ export const SIDES = {
   deskNeighbors: '<p>This is what the person checking reports sees. Take something down or put it back, then look at the cards.</p><a href="/neighbors">See what residents see</a>',
   desk: '<p>This is what staff see. On a real site, only people the board lets in can open it.</p>',
   deskHome: '<p>This is what staff see. On a real site, only people the board lets in can open it.</p><a href="/demo/desk?as=manager">See it as the management company</a><a href="/demo/desk?as=requests">See it with requests only</a>',
-  accounts: '<p>This is what an administrator sees. Change a role, then look at the desk the way someone with it does.</p><a href="/demo/desk?as=manager">As the management company</a><a href="/demo/desk?as=review">As the review committee</a><a href="/demo/desk?as=look">As someone who can only look</a>',
+  accounts: '<p>This is what an administrator sees. Change a role, then see the desk as that role. Or open it as someone who has one.</p><a href="/demo/desk?as=manager">As the management company</a><a href="/demo/desk?as=review">As the review committee</a><a href="/demo/desk?as=look">As someone who can only look</a>',
   seat: {
     requests: '<p>This is the desk for someone the board lets into requests and nothing else, such as a manager.</p><a href="/desk/help">See their help and tour</a><a href="/demo/desk">Open the whole desk</a>',
     manager: '<p>This is the desk for Jamie Cole at the management company, who has the Community manager role.</p><a href="/desk/help">See their help and tour</a><a href="/demo/desk">Open the whole desk</a>',

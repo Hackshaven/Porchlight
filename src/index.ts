@@ -118,7 +118,9 @@ import { agentAddress, agentDoor, isAgentHost } from './agents.ts';
 import { LOOK_PATH, lookCookie, lookSwitch, packFor, pageBefore } from './look.ts';
 import { guided, onTour, seenCookie, WELCOME_PATH } from './help.ts';
 import { deskTour, homeTour, siteTour, type DeskFacts } from './help-words.ts';
+import { ACCOUNTS } from './pages-accounts.ts';
 import { VISITS } from './pages-visits.ts';
+import { asPreview, isMarked, lookingAs, mayPreview, notSavedPage, PREVIEW, roleToSee, startLooking, stopLooking } from './preview.ts';
 import { visitRoutes } from './visit-routes.ts';
 import { countVisit, seen } from './visits.ts';
 import { deskHelpPage, helpPage } from './pages-help.ts';
@@ -997,7 +999,8 @@ async function asStaff(request: Request, res: Response, pack: Pack, user: DeskUs
   const area = areaOf(path);
   const html = withStaffMenu(page, staffMenu(pack, user, path, under, await menuFacts(env.DB, pack, user, Boolean(facts.agents))), user.who, lookSwitch(pack, page), `/desk/help${area ? `#${area}` : ''}`);
   const landing = deskLanding(pack, user);
-  return guided(request, new Response(seesAll(user) ? html : openLinks(html, user), res), pack, 'desk', () => deskTour(pack, user, landing, facts), landing);
+  const theirs = seesAll(user) ? html : openLinks(html, user);
+  return guided(request, new Response(user.preview ? asPreview(theirs, user.preview) : theirs, res), pack, 'desk', () => deskTour(pack, user, landing, facts), landing);
 }
 
 /** What "Your privacy" says depends on it too. These are the same questions the forms ask before they promise anything. */
@@ -1048,7 +1051,7 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
   if ((path === '/desk/map' || path.startsWith('/desk/map/')) && mayOpen(pack.map, 'board')) {
     if (path === (isPost ? '/desk/map/save' : '/desk/map/added.json')) return mapAdded(request, env.DB, pack.map, user, requestsOnMap);
     const notes = path === '/desk/map/list' && env.DB ? await mapNotes(env.DB, requestsOnMap) : undefined;
-    if (!isPost) return mapRoutes(request, path, '/desk/map', 'board', env, pack, pack.map, { canAct: user.canAct && Boolean(env.DB), notes });
+    if (!isPost) return mapRoutes(request, path, '/desk/map', 'board', env, pack, pack.map, { canAct: user.canAct && Boolean(env.DB) && !user.preview, notes });
   }
   if (!env.DB) return privateHtml(notSetUp(pack));
   if (pack.board && (path === '/desk/board' || path.startsWith('/desk/board/'))) {
@@ -1479,7 +1482,18 @@ async function respond(request: Request, env: Env, pack: Pack, door: Door, waitU
       return privateHtml(staffOnly(pack), 403);
     }
     door.staff = user;
-    return asStaff(request, await deskRoutes(request, url, path, env, pack, user, notices, later), pack, user, path, env);
+    // An administrator may be looking as another role. From here on they are that role, and nothing they send is saved.
+    const shown = await lookingAs(request, env.DB, user);
+    if (isPost && path === PREVIEW && env.DB && mayPreview(user)) {
+      const role = await roleToSee(env.DB, (await readForm(request))?.get('role'));
+      if (role) return redirect('/desk', [startLooking(role.id)]);
+      return redirect(shown.preview ? `${ACCOUNTS}/roles/${shown.preview.id}` : ACCOUNTS, [stopLooking()]);
+    }
+    if (isPost && (shown.preview || isMarked(url))) {
+      log({ event: 'desk', step: 'refused', reason: 'preview', part: deskPart(path) });
+      return asStaff(request, privateHtml(notSavedPage(pack, shown.preview?.name ?? null), 403), pack, shown, path, env);
+    }
+    return asStaff(request, await deskRoutes(request, url, path, env, pack, shown, notices, later), pack, shown, path, env);
   }
 
   // The knowledge base: questions and answers from the records database, or the pack until staff bring them in.

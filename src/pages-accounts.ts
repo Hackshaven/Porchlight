@@ -9,6 +9,7 @@ import { addressOf, HOLDER_NAME_MAX, type MailHolder } from './mail.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { deskHead } from './pages-forms.ts';
 import { problemsBox } from './pages-requests.ts';
+import { seeAs } from './preview.ts';
 import { layout, SOURCE_URL } from './render.ts';
 import { timeZoneOf } from './requests.ts';
 import { accessWords, ADMIN, AREA_IDS, AREAS, BOARD_AREAS, ROLE_AREAS, YES_NO, type Area, type DeskUser, type Level } from './roles.ts';
@@ -19,6 +20,7 @@ const GUIDE = `${SOURCE_URL}/blob/main/docs/accounts.md#letting-the-site-keep-th
 const UP: Array<[string, string]> = [[ACCOUNTS, 'Accounts and roles']];
 
 const STYLE = `
+.seeas{margin:10px 0 20px}.items .seeas{margin:10px 0 0}
 .items{list-style:none;margin:0 0 16px;padding:0}
 .items>li{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}
 .items>li>div{flex:1 1 320px;min-width:0;overflow-wrap:anywhere}.items small{display:block;color:var(--muted)}
@@ -200,8 +202,8 @@ ${strangers.length ? `<p>These addresses can sign in and have no role, so the st
 <p class="meta">The people named in the site's settings can't be changed here, so nobody can lock them out. To change one, edit the site's settings in Cloudflare.</p>
 ${past.length ? `<details><summary>No longer have access (${past.length})</summary><ul class="items">${past.map((a) => `<li><div><a href="${ACCOUNTS}/${a.id}">${e(nameOf(a))}</a><small>${e([a.name ? a.email : '', `until ${dayText(ctx, a.ended_at!)}`].filter(Boolean).join(' · '))}</small></div><span class="tags">${onList(v.list, a.email) && a.listed ? '<span class="badge owner">Still on the sign-in list</span>' : ''}</span></li>`).join('')}</ul></details>` : ''}</section>
 <section aria-labelledby="h-roles"><div class="titlebar"><h2 id="h-roles">Roles</h2>${canAct ? `<p><a class="btn outline" href="${ACCOUNTS}/roles/new">Add a role</a></p>` : ''}</div>
-<p>A role says what someone opens. Change a role, and it changes for everyone who has it.</p>
-<ul class="items">${v.roles.map((r) => `<li><div><a href="${ACCOUNTS}/roles/${e(r.id)}">${e(r.name)}</a><p style="margin:0">${e(accessWords(r.access, on))}</p>${r.about ? `<small>${e(r.about)}</small>` : ''}</div><span class="tags"><span class="badge${r.people ? '' : ' ask'}">${r.people ? people(r.people) : 'Nobody'}</span></span></li>`).join('')}</ul></section>
+<p>A role says what someone opens. Change a role, and it changes for everyone who has it.${canAct ? ' To check that it opens what they need, see the desk as they do.' : ''}</p>
+<ul class="items">${v.roles.map((r) => `<li><div><a href="${ACCOUNTS}/roles/${e(r.id)}">${e(r.name)}</a><p style="margin:0">${e(accessWords(r.access, on))}</p>${r.about ? `<small>${e(r.about)}</small>` : ''}${canAct ? seeAs(r) : ''}</div><span class="tags"><span class="badge${r.people ? '' : ' ask'}">${r.people ? people(r.people) : 'Nobody'}</span></span></li>`).join('')}</ul></section>
 ${mailList(ctx, v.holders)}
 <section aria-labelledby="h-list"><h2 id="h-list">The sign-in list</h2>${list}</section>
 <section aria-labelledby="h-log"><h2 id="h-log">What changed lately</h2>${changeList(ctx, v.changes)}</section>
@@ -298,7 +300,7 @@ ${signInCard(ctx, v)}${log}`);
   const namedNote = v.named ? `<p class="callout"><strong>The site's settings name this address too.</strong> The settings come first, so they open ${v.named.requestsOnly ? 'requests only' : 'everything'}, whatever the role here says.</p>` : '';
   const mail = ctx.pack.community.mail;
   const shared = mail && v.offices.length ? `<p>Has ${v.offices.map((o) => `<a href="${officeHref(o)}">${e(addressOf(mail, o))}</a>`).join(' and ')}.</p>` : '';
-  const facts = `<p><strong>${e(role?.name || 'No role')}.</strong> ${role ? e(accessWords(role.access, areasOn(ctx.pack))) : ''}</p><p class="meta">Added ${e(dayText(ctx, a.added_at))} by ${e(a.added_by)}. ${a.seen_on ? `Last here ${e(showDate(a.seen_on))}.` : 'Not here yet.'}</p>${shared}`;
+  const facts = `<p><strong>${e(role?.name || 'No role')}.</strong> ${role ? e(accessWords(role.access, areasOn(ctx.pack))) : ''}</p><p class="meta">Added ${e(dayText(ctx, a.added_at))} by ${e(a.added_by)}. ${a.seen_on ? `Last here ${e(showDate(a.seen_on))}.` : 'Not here yet.'}</p>${shared}${role && canAct && !self && !v.named ? seeAs(role) : ''}`;
   const t: AccountText = v.typed ?? { email: a.email, name: a.name, role: a.role, notices: a.notices === 1 };
   const form = self
     ? '<p class="card">This is your own access. Another administrator can change it.</p>'
@@ -334,7 +336,7 @@ export function rolePage(ctx: AccountsContext, role: Role | null, t: RoleText | 
   const after = role
     ? `<div class="press"><a class="btn outline" href="${ACCOUNTS}/roles/new?from=${e(role.id)}">Start a new role from this one</a>${role.people ? '' : button(here, 'delete', 'Delete this role')}</div>`
     : '';
-  return page(ctx, title, `${held}${problemsBox(problems)}
+  return page(ctx, title, `${held}${role ? seeAs(role) : ''}${problemsBox(problems)}
 <form class="stack" method="post" action="${here}">${role ? `<input type="hidden" name="seen" value="${role.rev}">` : ''}
 <div><label for="name">Name</label><input id="name" name="name" type="text" maxlength="${ACCOUNT_MAX.role}" autocomplete="off" required value="${e(shown.name)}"></div>
 <div><label for="about">What it's for <span class="hint">Optional. One line.</span></label><input id="about" name="about" type="text" maxlength="${ACCOUNT_MAX.about}" autocomplete="off" value="${e(shown.about)}"></div>

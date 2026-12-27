@@ -23,7 +23,7 @@ import {
   planChoices, planHref, planPage, planTitle, riseBox, RULES, rulesPage, startPage, voteSeen, type Reference, type Rises, type StartChoices, type TypedCosts,
 } from './pages-dues.ts';
 import { askFirst, firstPicks, pickOf, reviewPage, sheetPage } from './pages-dues-sheet.ts';
-import { DUES, type EditOptions } from './pages-money.ts';
+import { DUES, readsNotes, type EditOptions } from './pages-money.ts';
 import { codesIn, isLine } from './reserves.ts';
 import type { FinancialReport } from './reports.ts';
 import { XLSX_TYPE } from './xlsx.ts';
@@ -167,7 +167,8 @@ export async function duesRoutes(form: FormData | null, url: URL, path: string, 
   if (more === '.xlsx') {
     if (form) return nothingToSend();
     const seen = referencesOf(lines, budget, plan.year);
-    const book = duesWorkbook({ plan, title: planTitle(plan), site: pack.community.name, day: ctx.today, rules, lines, dues, before, written: worked.written, seen, funds: await listMoney(db, 'fund') });
+    const shown = readsNotes(ctx) ? lines : lines.map((l) => ({ ...l, note: null }));
+    const book = duesWorkbook({ plan, title: planTitle(plan), site: pack.community.name, day: ctx.today, rules, lines: shown, dues, before, written: worked.written, seen, funds: await listMoney(db, 'fund') });
     return http.download(book, `dues-${plan.year}.xlsx`, XLSX_TYPE);
   }
   if (more === '/owners') return form ? nothingToSend() : http.page(ownersPage(pack, ctx, plan, rules, dues, before, lines));

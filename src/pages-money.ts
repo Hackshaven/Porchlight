@@ -5,7 +5,7 @@ import type { Pack } from './types.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { daysBetween } from './clocks.ts';
 import { dayLabel, dollars, listWords, monthLabel } from './findings.ts';
-import { historyList, linkList, problemsBox, shell, type BoardContext } from './pages-board.ts';
+import { has, historyList, linkList, problemsBox, shell, type BoardContext } from './pages-board.ts';
 import { REPORT_STYLE, reportHref } from './pages-reports.ts';
 import { contractHref } from './pages-contracts.ts';
 import type { BoardFile } from './board-files.ts';
@@ -144,14 +144,23 @@ export interface EditOptions {
 }
 
 export const fact = (label: string, html: string) => (html ? `<dt>${e(label)}</dt><dd>${html}</dd>` : '');
-export const papers = (r: { links: string | null; note: string | null }) => fact('Documents', r.links ? linkList(r.links) : '') + fact('Notes', e(r.note || ''));
+/**
+ * Whether someone reads what the board wrote down beside its figures. A note can say what nobody has asked
+ * the manager yet, so it goes with that part of the desk, or with changing these pages. Anyone else who
+ * opens money gets the figures alone.
+ */
+export const readsNotes = (ctx: BoardContext): boolean => ctx.canAct || has(ctx, 'contracts');
+export const noteFor = (ctx: BoardContext, note: string | null | undefined): string => (readsNotes(ctx) ? note || '' : '');
+const NOTES = ['note', 'held_note'];
+
+export const papers = (ctx: BoardContext, r: { links: string | null; note: string | null }) => fact('Documents', r.links ? linkList(r.links) : '') + fact('Notes', e(noteFor(ctx, r.note)));
 
 /** The history and, on a record that can be, the way to archive it or bring it back. */
 export function recordEnd(pack: Pack, ctx: BoardContext, kind: MoneyKind, here: string, archived: number | null, changes: ChangeRow[], wholeHistory = false): string {
   const archive = ctx.canAct && archived !== null
     ? `<div class="actions"><form method="post" action="${e(here)}"><input type="hidden" name="form-action" value="${archived ? 'restore' : 'archive'}"><button class="btn outline" type="submit">${archived ? 'Bring back to the list' : 'Archive this'}</button></form></div>`
     : '';
-  return `${archive}<section aria-labelledby="h-hist"><h2 id="h-hist">History</h2>${historyList(pack, changes, wholeHistory ? null : `${here}?history=all#h-hist`, (f) => moneyLabel(kind, f))}</section>`;
+  return `${archive}<section aria-labelledby="h-hist"><h2 id="h-hist">History</h2>${historyList(pack, readsNotes(ctx) ? changes : changes.filter((c) => !NOTES.includes(c.field || '')), wholeHistory ? null : `${here}?history=all#h-hist`, (f) => moneyLabel(kind, f))}</section>`;
 }
 
 export function archivedList(rows: Array<{ name: string; href: string }>): string {
@@ -357,7 +366,7 @@ export function accountPage(pack: Pack, ctx: BoardContext, code: string, view: A
     fact('Comes due', view ? dueCell(view, ctx.today) : known?.matures_on ? e(dayLabel(known.matures_on)) : ''),
     fact('Spread among banks', known?.spread ? e(MONEY_FIELDS.account.find((f) => f.key === 'spread')!.choices![known.spread]) : unknown),
     filesFact(pack, options.files, here, ctx.canAct),
-    papers({ links: known?.links ?? null, note: known?.note ?? null }),
+    papers(ctx, { links: known?.links ?? null, note: known?.note ?? null }),
   ].join('');
   const edit = ctx.canAct ? `<details${problems.length ? ' open' : ''}><summary>${known ? 'Change what we know' : 'Write down what we know'}</summary>${problemsBox(problems)}${moneyForm(ctx, 'account', values, here, 'Save', known?.revision ?? 0)}</details>` : '';
   const inner = `<p class="label"><a href="${ACCOUNTS}">Accounts</a></p><h1>${e(name)}</h1>${saved ? '<p role="status" class="callout">Saved.</p>' : ''}

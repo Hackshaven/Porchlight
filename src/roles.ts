@@ -55,6 +55,8 @@ export interface DeskUser {
   access?: Access;
   /** The board's shared addresses they hold now, by the part before the @ (src/mail.ts). */
   offices?: string[];
+  /** The role an administrator is looking as (src/preview.ts). `access` is that role's, and nothing they send is saved. */
+  preview?: { id: string; name: string };
 }
 
 export function accessOf(user: DeskUser): Access {

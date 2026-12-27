@@ -12,7 +12,7 @@ import { countyPages, feeOn, feeYears, fundCheck, NOTE_MAX, saleFindings, SETTLE
 import type { FinancialReport } from './reports.ts';
 import { reportHref } from './pages-reports.ts';
 import { timeZoneOf } from './requests.ts';
-import { fact, moneyShell, saidOf, SALES, tile, under } from './pages-money.ts';
+import { fact, moneyShell, noteFor, saidOf, SALES, tile, under } from './pages-money.ts';
 
 const saleHref = (id: number) => `${SALES}/${id}`;
 const percent = (n: number) => `${n}%`;
@@ -61,7 +61,7 @@ ${fee ? `<li><strong>Did the fee come in?</strong> ${e(fee.name)} is ${percent(f
 
 function salesTable(pack: Pack, ctx: BoardContext, sales: Sale[]): string {
   const fee = settingsOf(pack).fee;
-  const row = (s: Sale) => `<tr><td>${e(dayLabel(s.day))}</td><th scope="row" class="text"><a href="${saleHref(s.id)}">${e(s.home)}</a>${under(s.note)}</th><td class="text">${e(deedWords(pack, s))}</td><td class="amount">${e(priceWords(s))}</td>${fee ? `<td class="amount">${e(feeWords(pack, s))}</td>` : ''}<td>${s.checked_on ? e(dayLabel(s.checked_on)) : 'Not yet'}</td></tr>`;
+  const row = (s: Sale) => `<tr><td>${e(dayLabel(s.day))}</td><th scope="row" class="text"><a href="${saleHref(s.id)}">${e(s.home)}</a>${under(noteFor(ctx, s.note))}</th><td class="text">${e(deedWords(pack, s))}</td><td class="amount">${e(priceWords(s))}</td>${fee ? `<td class="amount">${e(feeWords(pack, s))}</td>` : ''}<td>${s.checked_on ? e(dayLabel(s.checked_on)) : 'Not yet'}</td></tr>`;
   return `<div class="table-wrap"><table><caption class="sr">Recorded deeds, the newest first</caption><thead><tr><th scope="col">Date</th><th scope="col">Home</th><th scope="col">Deed</th><th scope="col" class="amount">Price</th>${fee ? '<th scope="col" class="amount">Fee</th>' : ''}<th scope="col">Looked at</th></tr></thead><tbody>${sales.map(row).join('')}</tbody></table></div>`;
 }
 
@@ -125,7 +125,7 @@ export function salePage(pack: Pack, ctx: BoardContext, s: Sale, problems: strin
     fee ? fact('Fee', e(feeWords(pack, s))) : '',
     fact('Deed number', s.paper === s.day ? '' : e(s.paper)),
     fact('Looked at', s.checked_on ? e(`${dayLabel(s.checked_on)}, by ${s.checked_by}`) : 'Not yet'),
-    fact('Found out', e(s.note)),
+    fact('Found out', e(noteFor(ctx, s.note))),
     fact('See', `<span class="go">${homeLinks(pack, ctx, s)}</span>`),
   ].join('');
   const undo = s.checked_on ? `<form method="post" action="${saleHref(s.id)}"><input type="hidden" name="form-action" value="undo">${seenField(s)}<button class="btn outline" type="submit">Put it back on the list to look at</button></form>` : '';

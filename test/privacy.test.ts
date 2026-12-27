@@ -81,8 +81,8 @@ test('every way the page can read is plain', () => {
 test('every cookie the site sets is on the page', () => {
   const dir = new URL('../src/', import.meta.url);
   const set = new Set(readdirSync(dir).filter((f) => f.endsWith('.ts') && f !== 'privacy.ts').flatMap((f) => readFileSync(new URL(f, dir), 'utf8').match(/__Host-[a-z-]+/g) ?? []));
-  // This one is on the staff desk alone: a director put a card away. The page is for residents.
-  set.delete('__Host-agents');
+  // These two are on the staff desk alone: a director put a card away, or an administrator looks as another role. The page is for residents.
+  for (const name of ['__Host-agents', '__Host-as']) assert.ok(set.delete(name), name);
   assert.deepEqual([...set].sort(), Object.keys(COOKIES).sort());
 });
 

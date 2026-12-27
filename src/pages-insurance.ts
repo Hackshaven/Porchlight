@@ -14,7 +14,7 @@ import type { ChangeRow } from './board.ts';
 import { isFor } from './budget.ts';
 import type { FinancialData } from './financials.ts';
 import { COVER_STATE, moneyLabel, moneyValues, percentText, type Cover } from './money-records.ts';
-import { archivedList, fact, INSURANCE, MONEY, moneyForm, moneyShell, papers, recordEnd, under, unknown, type EditOptions } from './pages-money.ts';
+import { archivedList, fact, INSURANCE, MONEY, moneyForm, moneyShell, noteFor, papers, recordEnd, under, unknown, type EditOptions } from './pages-money.ts';
 
 export const coverHref = (id: number) => `${INSURANCE}/${id}`;
 
@@ -59,7 +59,7 @@ export function insurancePage(pack: Pack, ctx: BoardContext, covers: Cover[], po
     ? `<div class="table-wrap"><table><caption class="sr">What is covered</caption><thead><tr><th scope="col">Covers</th><th scope="col">Pays up to</th><th scope="col">The association pays first</th></tr></thead><tbody>${have.map((c) => `<tr><th scope="row" class="text"><a href="${coverHref(c.id)}">${e(c.name)}</a>${recheck(c)}</th><td class="text">${limitWords(c)}</td><td class="text">${deductibleWords(c)}</td></tr>`).join('')}</tbody></table></div>`
     : '<p>Nothing is listed yet. The policy or its certificate has the limits and the deductibles.</p>';
   const gap = (id: string, title: string, say: string, list: Cover[]) => (list.length
-    ? `<section class="card" aria-labelledby="${id}"><h2 id="${id}">${title}</h2><p>${say}</p><ul>${list.map((c) => `<li><a href="${coverHref(c.id)}">${e(c.name)}</a>${c.note ? `. ${e(firstLine(c.note))}` : ''}${recheck(c)}</li>`).join('')}</ul></section>`
+    ? `<section class="card" aria-labelledby="${id}"><h2 id="${id}">${title}</h2><p>${say}</p><ul>${list.map((c) => `<li><a href="${coverHref(c.id)}">${e(c.name)}</a>${noteFor(ctx, c.note) ? `. ${e(firstLine(noteFor(ctx, c.note)))}` : ''}${recheck(c)}</li>`).join('')}</ul></section>`
     : '');
   const inner = `<div class="titlebar"><h1>Insurance</h1><div class="actions">${add}</div></div>
 ${policies ? `<section aria-labelledby="h-pol" style="margin-top:0"><h2 id="h-pol">Policies</h2>${policies.length ? `<ul class="cards">${policies.map((v) => policyCard(v, latest)).join('')}</ul><p class="meta">Policies are kept with the <a href="/desk/board/contracts">contracts</a>, where <a href="${PRICES}">Price history</a> has what earlier ones cost. The budget figures come from the <a href="${MONEY}">latest financial report</a>.</p>` : '<p>No contract here is called insurance. <a href="/desk/board/contracts/new">Add the policy as a contract</a> to see its dates and price.</p>'}</section>` : ''}
@@ -79,7 +79,7 @@ export function coverPage(pack: Pack, ctx: BoardContext, c: Cover, began: string
     c.state === 'yes' ? fact('Pays up to', limitWords(c)) + fact('The association pays first', deductibleWords(c)) : '',
     c.checked_on ? fact(moneyLabel('cover', 'checked_on'), e(dayLabel(c.checked_on))) : '',
     filesFact(pack, options.files, here, ctx.canAct),
-    papers(c),
+    papers(ctx, c),
   ].join('');
   const recheck = !c.archived && isOld(pack, c, began)
     ? `<div class="callout"><p style="margin-top:0">This is from before the policy that began ${e(dayLabel(began!))}. Look it up in the policy, then change it here${ctx.canAct ? ' or say that it still holds' : ''}.</p>${ctx.canAct ? `<form method="post" action="${here}"><input type="hidden" name="form-action" value="checked"><input type="hidden" name="form-seen" value="${c.revision}"><button class="btn" type="submit">It still holds</button></form>` : ''}</div>`
