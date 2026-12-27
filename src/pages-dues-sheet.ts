@@ -42,8 +42,15 @@ export function sheetPage(pack: Pack, ctx: BoardContext, plan: Plan, problems: s
 /** What someone ticked: a cost to change, a new one by its row in the file, or one to take off. */
 export const pickOf = { edit: (l: Line) => `edit-${l.id}`, add: (row: number) => `add-${row}`, drop: (l: Line) => `drop-${l.id}` };
 
-/** What's ticked when a file is first read: everything in it, but nothing that would write over a newer change or take a cost off. */
-export const firstPicks = (c: Compared) => new Set([...c.edits.filter((x) => !x.over.length).map((x) => pickOf.edit(x.line)), ...c.adds.map((a) => pickOf.add(a.at))]);
+/** What only a person ticks: a change that would write over a newer one here, and a new cost with the name of an archived one. */
+export const askFirst = (c: Compared) => [...c.edits.filter((x) => x.over.length).map((x) => pickOf.edit(x.line)), ...c.adds.filter((a) => a.gone).map((a) => pickOf.add(a.at))];
+
+/** What's ticked when a file is first read: everything in it, but not what a person has to tick, and nothing that takes a cost off. */
+export function firstPicks(c: Compared): Set<string> {
+  const picks = new Set([...c.edits.map((x) => pickOf.edit(x.line)), ...c.adds.map((a) => pickOf.add(a.at))]);
+  askFirst(c).forEach((pick) => picks.delete(pick));
+  return picks;
+}
 
 export interface ReviewPage {
   plan: Plan;
@@ -63,7 +70,7 @@ export function reviewPage(pack: Pack, ctx: BoardContext, p: ReviewPage, problem
   const box = (pick: string, title: string, inside: string) => `<li><label class="radio tall"><input type="checkbox" name="pick" value="${pick}"${picked.has(pick) ? ' checked' : ''}><span><strong>${e(title)}</strong>${inside}</span></label></li>`;
   const list = (id: string, title: string, intro: string, items: string[]) => (items.length ? `<section aria-labelledby="${id}"><h2 id="${id}">${title}</h2>${intro}<ul class="picks">${items.join('')}</ul></section>` : '');
   const edits = c.edits.map((x) => box(pickOf.edit(x.line), x.line.name, `${x.changes.map((h) => `<small><b>${e(h.label)}:</b> ${h.old ? `<del>${e(h.old)}</del> ` : ''}→ ${h.now ? e(h.now) : 'cleared'}</small>`).join('')}${x.over.length ? `<small class="over">Newer here than in this file: ${e(x.over.join(', '))}. Tick it to use the file's.</small>` : ''}`));
-  const adds = c.adds.map((a) => box(pickOf.add(a.at), String(a.row.name), a.facts.map((f) => `<small><b>${e(f.label)}:</b> ${e(f.value)}</small>`).join('')));
+  const adds = c.adds.map((a) => box(pickOf.add(a.at), String(a.row.name), `${a.facts.map((f) => `<small><b>${e(f.label)}:</b> ${e(f.value)}</small>`).join('')}${a.gone ? '<small class="over">A cost by this name was archived here. Tick it only to add a new one.</small>' : ''}`));
   const drops = c.missing.map((l) => box(pickOf.drop(l), l.name, ''));
   const notes = [...c.problems, ...file.notes];
   const about = `<p>From <strong>${e(file.name)}</strong>${file.sheet ? `, the "${e(file.sheet)}" sheet` : ''}. ${c.same ? `${saidOf(c.same, 'cost is', 'costs are')} the same as in the plan.` : ''}</p>${notes.length ? `<div class="note-box"><p><strong>About this file</strong></p><ul>${notes.map((n) => `<li>${e(n)}</li>`).join('')}</ul></div>` : ''}`;

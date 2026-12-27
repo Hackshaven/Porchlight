@@ -82,7 +82,7 @@ function centsOf(cell: InCell): number | null {
 /** A yearly percent in hundredths: 0.03 in a workbook, "3%" or "3" in words. In a file from here a 1 is 100%. In someone's own it's 1%. */
 function riseOf(cell: InCell, fromHere: boolean): number | null {
   if (typeof cell === 'string') return readPercent(cell);
-  return typeof cell === 'number' && cell >= 0 ? readPercent((cell < 1 || (fromHere && cell === 1) ? cell * 100 : cell).toFixed(2)) : null;
+  return typeof cell === 'number' && cell >= 0 ? readPercent((toCent((cell < 1 || (fromHere && cell === 1) ? cell * 100 : cell) * 100) / 100).toFixed(2)) : null;
 }
 
 /** Reads the rows under the headings. Null when this sheet has no list of costs for `year`. */
@@ -256,6 +256,8 @@ export interface NewCost {
   at: number;
   row: MoneyColumns;
   facts: Array<{ label: string; value: string }>;
+  /** A cost by this name was archived here, so this may be the same one again. */
+  gone: boolean;
 }
 
 export interface Compared {
@@ -275,6 +277,7 @@ export function compareCosts(file: CostFile, year: number, lines: Line[], archiv
   const gone = new Map(archived.map((l) => [l.id, l]));
   const low = (s: string) => s.toLowerCase();
   const pairs = new Map<FileRow, Line | null>();
+  const again = new Set<FileRow>();
   const taken = new Set<number>();
   const pair = (r: FileRow, l: Line | null) => {
     pairs.set(r, l);
@@ -300,12 +303,16 @@ export function compareCosts(file: CostFile, year: number, lines: Line[], archiv
     // by that name after the download: that's how a cost looks when the same file is brought back a second time.
     const name = low(r.values.name || '');
     const added = file.kept && (r.id === null || byId.has(r.id));
-    const alike = lines.filter((l) => !taken.has(l.id) && low(l.name) === name && !(added && file.kept![l.id]));
+    const called = (l: Line) => low(l.name) === name && !(added && file.kept![l.id]);
+    const alike = lines.filter((l) => !taken.has(l.id) && called(l));
     if (alike.length > 1 || unclear.has(name)) {
       out.problems.push(`The plan has more than one cost called ${r.values.name}, so row ${r.row} was left out. Change that one on the site.`);
       unclear.add(name);
       alike.forEach((l) => taken.add(l.id));
-    } else pair(r, alike[0] ?? null);
+    } else {
+      pair(r, alike[0] ?? null);
+      if (!alike.length && archived.some(called)) again.add(r);
+    }
   }
 
   for (const r of file.rows) {
@@ -352,8 +359,11 @@ export function compareCosts(file: CostFile, year: number, lines: Line[], archiv
     }
     // The dues are worked out from this row before it's saved, and they go by the groups' numbers.
     const row = { ...read, group_id: group, fund_id: fund };
+    // A cost whose group or fund is archived shows none in the file. It keeps the one it has unless the file names another.
+    if (line && !changed.includes('who')) row.group_id = line.group_id;
+    if (line && !changed.includes('fund')) row.fund_id = line.fund_id;
     if (!line || !now) {
-      out.adds.push({ at: r.row, row, facts: KEYS.filter((k) => k !== 'name' && (next[k] || k === 'who')).map((k) => ({ label: sheetLabel(k, year), value: said(k, next[k]) })) });
+      out.adds.push({ at: r.row, row, facts: KEYS.filter((k) => k !== 'name' && (next[k] || k === 'who')).map((k) => ({ label: sheetLabel(k, year), value: said(k, next[k]) })), gone: again.has(r) });
       continue;
     }
     out.edits.push({

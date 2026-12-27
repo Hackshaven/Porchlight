@@ -94,14 +94,14 @@ Some people would rather work in Excel or Google Sheets. **Download as a spreads
 - **Who pays what** is your rules, and each step from a rule to one home's part of a cost. Change a rule there to see what would happen.
 - **Years ahead** is the plan's year and the four after it.
 
-The formulas are plain ones that Excel, Google Sheets, LibreOffice and Numbers all have. There are no macros. Rounding is the same as on the site, so both come to the same cent. Anyone who can open the Money pages can download it. A plan the board adopted downloads the same way.
+The formulas are plain ones that Excel, Google Sheets, LibreOffice and Numbers all have. There are no macros. Rounding is the same as on the site, so both come to the same cent. If someone's own formula leaves part of a cent in a cost, it counts to the nearest cent, as the site will save it. The cells for amounts and percents take only numbers. Anyone who can open the Money pages can download it. A plan the board adopted downloads the same way.
 
 ### Bringing a spreadsheet back
 
 **Bring one back** is beside the download, for people who can change the plan. Choose the file, saved as an Excel workbook (.xlsx). The site then shows what the file would change: costs that are different, with the old and the new, new costs, and costs that aren't in the file. Tick what to save. The page works out the dues with what's ticked, and **nothing is saved until someone presses Save what's ticked**.
 
 - **Only what someone changed counts.** The file remembers how each cost was when it was downloaded. If someone changed another cost on the site in the meantime, that stays. If the site has something newer than the download, the page says so and leaves that box empty.
-- **The same file can come back again.** A new cost that was saved from it isn't added twice. For another round of work, start from a fresh download, so the page can tell what's new.
+- **The same file can come back again.** A new cost that was saved from it isn't added twice. If someone archived that cost since, the page says so and leaves its box empty. For another round of work, start from a fresh download, so the page can tell what's new.
 - **A row that's gone from the file** stays in the plan. Its box is empty at first. Tick it only to take the cost off, which takes it out of this year's total too.
 - **A copied row** is a new cost, even with the old one's number still on it.
 - **Rules don't come back.** If the file has other rules, a different number of homes or another yearly rise, the page says which and leaves them alone. Change those on the site, where the history shows who did.

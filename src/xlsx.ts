@@ -40,8 +40,8 @@ export interface OutSheet {
   widths?: number[];
   /** How many rows and columns stay in place when the sheet scrolls. */
   freeze?: { rows: number; columns: number };
-  /** Cells that offer a list to pick from: the cells, and the range the list is in. */
-  menus?: Array<{ cells: string; list: string; title: string; text: string }>;
+  /** Cells that offer a list to pick from: the cells, and the range the list is in. With no list, they take any number. */
+  menus?: Array<{ cells: string; list?: string; title: string; text: string }>;
   /** Printed sideways. Every sheet prints one page wide. */
   wide?: boolean;
   hidden?: boolean;
@@ -60,6 +60,8 @@ export function placeOf(address: string): { column: number; row: number } {
   return { column: [...letters].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1, row: Number(row) };
 }
 
+/** Cells that take only numbers take them up to this, either way from zero. */
+const LARGEST = 1_000_000_000;
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const OFFICE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -122,7 +124,7 @@ function sheetXml(s: OutSheet, first: boolean, styleOf: (s: CellStyle) => number
   const corner = f && `${columnName(f.columns)}${f.rows + 1}`;
   const pane = f ? `<pane${f.columns ? ` xSplit="${f.columns}"` : ''}${f.rows ? ` ySplit="${f.rows}"` : ''} topLeftCell="${corner}" activePane="${f.columns && f.rows ? 'bottomRight' : f.rows ? 'bottomLeft' : 'topRight'}" state="frozen"/>` : '';
   const menus = s.menus?.length
-    ? `<dataValidations count="${s.menus.length}">${s.menus.map((m) => `<dataValidation type="list" allowBlank="1" showInputMessage="1" showErrorMessage="1" errorTitle="${x(m.title)}" error="${x(m.text)}" sqref="${m.cells}"><formula1>${x(m.list)}</formula1></dataValidation>`).join('')}</dataValidations>`
+    ? `<dataValidations count="${s.menus.length}">${s.menus.map((m) => `<dataValidation type="${m.list ? 'list' : 'decimal'}" allowBlank="1" showInputMessage="1" showErrorMessage="1" errorTitle="${x(m.title)}" error="${x(m.text)}" sqref="${m.cells}"><formula1>${m.list ? x(m.list) : -LARGEST}</formula1>${m.list ? '' : `<formula2>${LARGEST}</formula2>`}</dataValidation>`).join('')}</dataValidations>`
     : '';
   return `${HEAD}<worksheet xmlns="${MAIN}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView showGridLines="0"${first ? ' tabSelected="1"' : ''} workbookViewId="0">${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/>${s.widths ? `<cols>${s.widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>` : ''}<sheetData>${data}</sheetData>${menus}<pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup${s.wide ? ' orientation="landscape"' : ''} fitToWidth="1" fitToHeight="0"/></worksheet>`;
 }

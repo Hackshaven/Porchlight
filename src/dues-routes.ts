@@ -22,7 +22,7 @@ import {
   costsHref, costsPage, duesStart, groupChoices, groupHref, groupPage, homesHref, homesPage, lineChoices, lineHref, linePage, newGroupPage, newHomesPage, newLinePage, ownersPage,
   planChoices, planHref, planPage, planTitle, riseBox, RULES, rulesPage, startPage, voteSeen, type Reference, type Rises, type StartChoices, type TypedCosts,
 } from './pages-dues.ts';
-import { firstPicks, pickOf, reviewPage, sheetPage } from './pages-dues-sheet.ts';
+import { askFirst, firstPicks, pickOf, reviewPage, sheetPage } from './pages-dues-sheet.ts';
 import { DUES, type EditOptions } from './pages-money.ts';
 import { codesIn, isLine } from './reserves.ts';
 import type { FinancialReport } from './reports.ts';
@@ -226,7 +226,7 @@ export async function duesRoutes(form: FormData | null, url: URL, path: string, 
       const choices = lineChoices(w.rules, funds);
       const compared = compareCosts(file, p.year, w.lines, await linesOf(db, p.id, true), namedIn(w.rules, funds), choices);
       // A change that would now write over someone else's has to be ticked again.
-      const late = seen !== String(field('from')) ? compared.edits.filter((x) => x.over.length).map((x) => pickOf.edit(x.line)) : [];
+      const late = seen !== String(field('from')) ? askFirst(compared) : [];
       const picked = ticked ? new Set([...ticked].filter((t) => !late.includes(t))) : firstPicks(compared);
       const edits = compared.edits.filter((x) => picked.has(pickOf.edit(x.line)));
       const adds = compared.adds.filter((a) => picked.has(pickOf.add(a.at)));

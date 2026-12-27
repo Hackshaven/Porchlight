@@ -178,13 +178,15 @@ export function duesSheets(p: ForSheet): OutSheet[] {
   const columns = COLUMNS.filter((c) => (c.key === 'seen' ? words : c.key === 'fund' ? p.funds.length : true));
   const col = (key: string) => columns.findIndex((c) => c.key === key);
   const costs = (key: SheetKey) => on(COSTS, range(col(key), first, end));
+  // A formula someone types may come to part of a cent. The site keeps whole cents, so each cost is rounded before it's added up.
+  const inCents = (key: 'was' | 'now') => `ROUND(${costs(key)},2)`;
 
   const c = sheet(COSTS, { widths: columns.map((x) => x.width), freeze: { rows: HEAD_ROW, columns: 1 }, wide: true });
   c.put(0, 1, `${year} costs`, TITLE);
   c.put(0, 2, 'Change the yellow cells. Put a new cost on an empty yellow row. Money that comes in gets a minus. To drop a cost, make it 0.', NOTE);
   c.put(0, 3, 'All of it', TOTAL);
   const sums = { was: dues.groups.reduce((s, g) => s + g.was, 0), now: dues.needed };
-  for (const key of ['was', 'now'] as const) c.put(col(key), 3, dollars(sums[key]), { ...TOTAL, format: MONEY }, `SUM(${range(col(key), first, end)})`);
+  for (const key of ['was', 'now'] as const) c.put(col(key), 3, dollars(sums[key]), { ...TOTAL, format: MONEY }, `SUMPRODUCT(ROUND(${range(col(key), first, end)},2))`);
   const heads: Record<string, CellValue> = { name: 'Cost', now: year, seen: words ?? '', change: 'Change', id: ID_HEAD };
   columns.forEach(({ key }, i) => c.put(i, HEAD_ROW, heads[key] ?? sheetLabel(key as SheetKey, year), { ...HEAD, ...(['was', 'seen', 'now', 'change', 'rise'].includes(key) ? { align: 'right' } : {}) }));
   for (let row = first; row <= end; row++) {
@@ -192,7 +194,7 @@ export function duesSheets(p: ForSheet): OutSheet[] {
     const v = l && valuesOf(l, named);
     const [was, now] = [`${columnName(col('was'))}${row}`, `${columnName(col('now'))}${row}`];
     columns.forEach(({ key }, i) => {
-      if (key === 'change') c.put(i, row, l && l.was_cents !== null && l.cents !== null ? dollars(weigh(l, l.cents) - weigh(l, l.was_cents)) : '', { ...BODY, format: MONEY }, `IF(OR(${was}="",${now}=""),"",${now}-${was})`);
+      if (key === 'change') c.put(i, row, l && l.was_cents !== null && l.cents !== null ? dollars(weigh(l, l.cents) - weigh(l, l.was_cents)) : '', { ...BODY, format: MONEY }, `IF(OR(${was}="",${now}=""),"",ROUND(${now},2)-ROUND(${was},2))`);
       else if (key === 'id') c.put(i, row, l ? l.id : null, { ...BODY, color: '7F7F7F' });
       else if (key === 'seen') {
         const s = l && p.seen.get(l.id);
@@ -205,9 +207,12 @@ export function duesSheets(p: ForSheet): OutSheet[] {
   }
   const pick = 'Pick one from the list. A new one is added on the site first.';
   const listed = KEYS.length + 2;
+  const amounts = (['was', 'now', 'rise'] as const).map((key) => columnName(col(key)));
   c.out.menus = [
     { cells: `${columnName(col('who'))}${first}:${columnName(col('who'))}${end}`, list: on(KEPT, range(listed, 1, m + 1)), title: 'Who pays', text: pick },
     ...(p.funds.length ? [{ cells: `${columnName(col('fund'))}${first}:${columnName(col('fund'))}${end}`, list: on(KEPT, range(listed + 1, 1, p.funds.length)), title: 'Reserve fund', text: pick }] : []),
+    // A word or a space in one of these would stop every formula that adds them up.
+    { cells: amounts.map((L) => `${L}${first}:${L}${end}`).join(' '), title: 'A number', text: 'Write a number, or press Delete to leave it empty.' },
   ];
 
   // Who pays what: the rules on top, then the steps from a rule to one home's part of a cost.
@@ -272,7 +277,7 @@ export function duesSheets(p: ForSheet): OutSheet[] {
     w.put(at, less, paying ? 1 - total((h) => (g.shares[h.id]?.pays ?? 0) / 10_000) / paying : 0, { ...BODY, format: '0.00%' }, `IF(${L}${all}=0,0,1-SUMPRODUCT(${homesIn},${down(counts)},${down(pays)})/${L}${all})`);
     w.put(at, sharing, total((h) => (g.shares[h.id]?.covers ? 1 : 0)), { ...BODY, format: sizes }, `SUMPRODUCT(${homesIn},${down(counts)},--(${down(covers)}="yes"))`);
     w.put(at, whole, each.reduce((s, x, k) => s + x * homes[k].homes, 0), { ...TOTAL, format: '0.00%' }, `SUMPRODUCT(${homesIn},${down(parts)})`);
-    ([['was', wasRow, was], ['now', nowRow, cents]] as const).forEach(([key, row, sum]) => w.put(at, row, dollars(sum), { ...BODY, format: MONEY }, `SUMPRODUCT(--(${costs('who')}=${L}$${split}),${costs(key)})`));
+    ([['was', wasRow, was], ['now', nowRow, cents]] as const).forEach(([key, row, sum]) => w.put(at, row, dollars(sum), { ...BODY, format: MONEY }, `SUMPRODUCT(--(${costs('who')}=${L}$${split}),${inCents(key)})`));
   });
   if (m) {
     const across = (row: number, rows = 1) => `B${row}:${columnName(m)}${row + rows - 1}`;
@@ -324,7 +329,7 @@ export function duesSheets(p: ForSheet): OutSheet[] {
   d.put(0, sum, 'All of it', TOTAL);
   ([['B', loose?.was ?? 0, sums.was, 'was'], ['C', loose?.cents ?? 0, sums.now, 'now']] as const).forEach(([L, left, total, key], i) => {
     d.put(i + 1, none, dollars(left), { ...BODY, format: MONEY }, m ? `ROUND(${L}${sum}-SUM(${L}${goes + 1}:${L}${goes + m}),2)` : `${L}${sum}`);
-    d.put(i + 1, sum, dollars(total), { ...TOTAL, format: MONEY }, `SUM(${costs(key)})`);
+    d.put(i + 1, sum, dollars(total), { ...TOTAL, format: MONEY }, `SUMPRODUCT(${inCents(key)})`);
   });
   differ(none, loose?.was ?? 0, loose?.cents ?? 0, BODY);
   differ(sum, sums.was, sums.now, TOTAL);
@@ -372,7 +377,7 @@ export function duesSheets(p: ForSheet): OutSheet[] {
     a.put(0, yearly + 1 + y, year + y, { ...BODY, align: 'left' });
     rules.groups.forEach((g, i) => {
       const cost = p.lines.filter((l) => l.group_id === g.id).reduce((s, l) => s + weigh(l, l.cents) * (1 + rate(l) / 10_000) ** y, 0);
-      a.put(i + 1, yearly + 1 + y, dollars(cost), { ...BODY, format: MONEY }, `SUMPRODUCT(--(${costs('who')}=${columnName(i + 1)}$${yearly}),${costs('now')},(1+${costs('rise')}+(${costs('rise')}="")*$B$4)^($A${yearly + 1 + y}-$A$${yearly + 1}))`);
+      a.put(i + 1, yearly + 1 + y, dollars(cost), { ...BODY, format: MONEY }, `SUMPRODUCT(--(${costs('who')}=${columnName(i + 1)}$${yearly}),${inCents('now')},(1+ROUND(${costs('rise')},4)+(${costs('rise')}="")*$B$4)^($A${yearly + 1 + y}-$A$${yearly + 1}))`);
     });
   });
 

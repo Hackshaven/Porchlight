@@ -6,11 +6,11 @@ import type { DeskUser } from '../src/access.ts';
 import { changesFor, recentChanges } from '../src/board.ts';
 import { today } from '../src/clocks.ts';
 import { duesBefore, duesFor, rulesFrom, toCent, yearsAhead, type GroupRule, type HomesRule, type Rules } from '../src/dues.ts';
-import { compareCosts, readCostFile, readKept, REVIEW_LIMIT, SHEET_LIMIT, type CostFile } from '../src/dues-import.ts';
+import { compareCosts, costsWith, readCostFile, readKept, REVIEW_LIMIT, SHEET_LIMIT, type CostFile } from '../src/dues-import.ts';
 import { linesOf, rulesOf, saveSheet, workedFrom, writtenDues } from '../src/dues-records.ts';
 import { COSTS, duesSheets, duesWorkbook, KEPT, namedIn, valuesOf, type ForSheet } from '../src/dues-sheet.ts';
 import { handle, type Env } from '../src/index.ts';
-import { getMoney, type Every, type Group, type Homes, type Line, type Plan, type Share } from '../src/money-records.ts';
+import { addMoney, archiveMoney, getMoney, type Every, type Group, type Homes, type Line, type Plan, type Share } from '../src/money-records.ts';
 import { lineChoices } from '../src/pages-dues.ts';
 import { timeZoneOf } from '../src/requests.ts';
 import type { Pack } from '../src/types.ts';
@@ -449,6 +449,53 @@ test('the same file can come back again without adding its new costs twice', asy
   assert.deepEqual((await costsOf(env)).map((c) => [c[0], c[3]]).slice(3), [['Flood insurance', 70_000], ['Pest control', 100_000]]);
 });
 
+test('a new cost that was archived later is offered again only with an empty box', async () => {
+  const env = envWithDb();
+  await example(env);
+  const file = await download(env);
+  const more = { A8: 'Pest control', B8: 'Grounds', D8: 900 };
+  assert.deepEqual(goes(await send(env, await (await bring(env, await typed(file, more))).text(), 'save')), [303, '/1?saved=1']);
+  await post(env, '/1/costs/4', { 'form-action': 'archive' });
+  const html = await (await bring(env, await typed(file, { ...more, D5: 13_000 }))).text();
+  assert.match(html, /<strong>Pest control<\/strong>(?:<small><b>[^/]*<\/b>[^/]*<\/small>)+<small class="over">A cost by this name was archived here\. Tick it only to add a new one\.<\/small>/);
+  assert.deepEqual(held(html).picks, ['edit-1']);
+  // A file of someone's own has no numbers at all, so there the name is all there is to go by.
+  const own = await (await bring(env, 'Cost,2027\nPest control,950\nLights,300\n', 'x.csv')).text();
+  assert.deepEqual(held(own).picks, ['add-3']);
+  // It can still be added, and someone who archives a cost while the page is open gets to look again.
+  const page = await (await bring(env, await typed(file, { A8: 'Interest from the bank', B8: 'Grounds', D8: -10 }))).text();
+  assert.deepEqual(held(page).picks, ['add-8']);
+  await post(env, '/1/costs/new', { name: 'Interest from the bank', flow: 'income', group_id: '1', cents: '10' });
+  await post(env, '/1/costs/5', { 'form-action': 'archive' });
+  await post(env, '/1/costs', { 'a-2': '9,900', 'g-2': '2', 'r-2': '1' });
+  const stale = await send(env, page, 'save');
+  assert.equal(stale.status, 409);
+  assert.deepEqual(held(await stale.text()).picks, []);
+  const fresh = await (await bring(env, await typed(file, more))).text();
+  assert.deepEqual(goes(await send(env, fresh, 'save', ['add-8'])), [303, '/1?saved=1']);
+  assert.deepEqual((await costsOf(env)).map((c) => c[0]), ['Mowing', 'Insurance', 'Interest', 'Pest control']);
+});
+
+test('a cost keeps its archived group and fund unless the file names another', async () => {
+  const env = envWithDb();
+  await example(env);
+  const db = env.DB!;
+  const fund = await addMoney(db, 'fund', { name: 'Roofs' }, staff);
+  await db.prepare('UPDATE money_lines SET fund_id = ? WHERE id = 2').bind(fund).run();
+  assert.equal(await archiveMoney(db, 'group', 2, true, staff), true);
+  assert.equal(await archiveMoney(db, 'fund', fund, true, staff), true);
+  const file = await download(env);
+  const kept = async () => { const l = (await getMoney(db, 'line', 2))!; return [l.cents, l.group_id, l.fund_id]; };
+  // Its row goes last, under the ones that a group pays.
+  assert.deepEqual(goes(await send(env, await (await bring(env, await typed(file, { D7: 9100 }))).text(), 'save')), [303, '/1?saved=1']);
+  assert.deepEqual(await kept(), [910_000, 2, fund]);
+  assert.deepEqual((await changesFor(db, 'line', '2')).filter((c) => c.via === 'import').map((c) => c.field), ['cents']);
+  const other = await (await bring(env, await typed(await download(env), { B7: 'Grounds' }))).text();
+  assert.match(other, /<b>Who pays:<\/b> <del>Nobody yet<\/del> → Grounds/);
+  assert.deepEqual(goes(await send(env, other, 'save')), [303, '/1?saved=1']);
+  assert.deepEqual(await kept(), [910_000, 1, fund]);
+});
+
 test('a name that two costs share is left out on every row that has it', async () => {
   const env = envWithDb();
   await example(env);
@@ -616,6 +663,31 @@ test('half a cent rounds up, and less than half never does', () => {
   const rules: Rules = { homes: [kind(1, 'Flat', 100_000)], groups: [group(1, { 1: { pays: 10_000 } })] };
   const p = forSheet(plan(), rules, [line(1, 5999.99)]);
   assert.deepEqual([p.dues.each, duesIn(duesSheets(p), 1)], [[0], [0]]);
+});
+
+test('part of a cent and part of a percent count the same in the file and on the site', async () => {
+  const rules: Rules = { homes: [kind(1, 'Flat', 10)], groups: [group(1, { 1: { pays: 10_000 } })] };
+  const lines = [line(1, 12_000, { was_cents: 1_100_000 }), line(1, 600)];
+  const p = forSheet(plan({ rise_bp: 300 }), rules, lines);
+  const sheets = duesSheets(p);
+  // What formulas such as =11650.095*1.03 and =3.335/100 leave in a cell. Ten homes pay $100.005 of the first, which is $100.01.
+  for (const [address, v] of [['C5', 11_000.004], ['D5', 12_000.598], ['F5', 0.03335], ['D6', null]] as const) cellOf(sheets, COSTS, address).value = v;
+  const read = await readCostFile(writeXlsx(sheets, now), 'x.xlsx', { id: 1, year: 2027, site });
+  assert.ok('file' in read, JSON.stringify(read));
+  const c = compareCosts(read.file, 2027, lines, [], namedIn(rules, []), lineChoices(rules, []));
+  const next = costsWith(lines, c.edits, [], []);
+  assert.deepEqual(next.map((l) => [l.was_cents, l.cents, l.rise_bp]), [[1_100_000, 1_200_060, 334], [null, null, null]]);
+  const value = calculator(new Map(sheets.map((s) => [s.name, s.cells])));
+  assert.deepEqual([duesIn(sheets, 1), duesFor(rules, next, 'month').each], [[10_001], [10_001]]);
+  assert.deepEqual([value(COSTS, 'C3'), value(COSTS, 'D3'), value(COSTS, 'E5')].map((v) => Math.round(Number(v) * 1e6) / 1e6), [11_000, 12_000.6, 1000.6]);
+  const later = yearsAhead(rules, next, 'month', (l) => l.rise_bp ?? 300);
+  assert.deepEqual(['B', 'C', 'D', 'E', 'F'].map((L) => Math.round(Number(value('Years ahead', `${L}7`)) * 100)), later.map((y) => y[0]));
+});
+
+test('the cells for amounts and percents take only numbers', () => {
+  const costs = duesSheets(demo()).find((s) => s.name === COSTS)!;
+  const last = 4 + SAMPLE_LINES.length + 25;
+  assert.deepEqual(costs.menus!.filter((m) => !m.list).map((m) => m.cells), [`C5:C${last} D5:D${last} F5:F${last}`]);
 });
 
 test('files that LibreOffice and Google Sheets saved come back with only what someone typed', async () => {

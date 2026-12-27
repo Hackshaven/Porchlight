@@ -89,7 +89,7 @@ export function calculator(sheets: Map<string, Cells>): (sheet: string, address:
         case 'SUM': return [[flat().reduce((s, v) => s + v, 0)]];
         case 'COUNT': return [[flat().length]];
         case 'ABS': return [[Math.abs(number(one(args[0])))]];
-        case 'ROUND': return [[round(number(one(args[0])), number(one(args[1])))]];
+        case 'ROUND': { const places = number(one(args[1])); return args[0].map((r) => r.map((v) => round(number(v), places))); }
         case 'AND': return [[args.every((a) => Boolean(one(a)))]];
         case 'OR': return [[args.some((a) => Boolean(one(a)))]];
         case 'SUMPRODUCT':
