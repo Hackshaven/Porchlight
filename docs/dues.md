@@ -95,6 +95,6 @@ What an owner has to be told about a budget, and how long before a vote, is in y
 
 `migrations/0039_dues.sql` has the tables: `money_homes`, `money_groups`, `money_plans` and `money_lines`. They work like [the other money records](money.md#records), with the same history, archive and stop when two people save at once. No home's address and no owner is in them.
 
-`src/dues.ts` is the arithmetic, with no database and no pages in it. `src/dues-checks.ts` is the checks, `src/dues-records.ts` starts and saves plans, `src/pages-dues.ts` is the pages and `src/dues-routes.ts` the addresses. The forms are the ones in `src/money-records.ts`. The demo's rules and numbers, in `demo/money.ts`, are made up.
+`src/dues.ts` is the arithmetic, with no database and no pages in it. `src/dues-checks.ts` is the checks, `src/dues-records.ts` starts and saves plans, `src/pages-dues.ts` is the pages and `src/dues-routes.ts` the addresses. The forms are the ones in `src/money-records.ts`. The demo's rules and numbers, in `demo/dues.ts`, are made up.
 
 People's own [AI agents](agents.md#parts) can't read the dues planner, even with money opened to them.
