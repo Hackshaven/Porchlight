@@ -26,6 +26,7 @@ const STYLE = `
 .items .tags{flex:0 0 auto;display:flex;flex-wrap:wrap;gap:8px}
 .accounts>section,.cols>div>section{margin-top:40px}
 .accounts .meta{color:var(--muted);font-size:15px}
+.version a{display:inline-flex;align-items:center;min-height:44px}
 .pick{display:grid;gap:4px}form.stack .pick .radio{align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)}.pick .radio input{margin-top:2px}.pick small{display:block;color:var(--muted);font-size:15px}
 .areas{display:grid;margin:0}.areas>div{display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:4px 24px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
 form.stack .areas label{margin:0}.areas dt{font-weight:700}.areas dd{margin:0}
