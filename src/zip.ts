@@ -1,5 +1,6 @@
-// A small zip writer, for the one download the site puts together itself. Files go in as they are,
-// without compression, which every unzip tool reads.
+// A small zip writer, for the downloads the site puts together itself, and a reader for the
+// spreadsheets people bring back (an .xlsx file is a zip). Files go in as they are, without
+// compression, which every unzip tool reads.
 
 const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
   let c = n;
@@ -64,4 +65,47 @@ export function zipText(files: Array<{ path: string; text: string }>, day: strin
     at += p.length;
   }
   return out;
+}
+
+const LOCAL = 0x04034b50;
+const ENTRY = 0x02014b50;
+const END = 0x06054b50;
+
+/** Opens a zip and gives a function that unpacks one of its files as text: null when it isn't there. Null when it's no zip. Unpacking throws when a file is damaged, locked or, with the ones before it, over `max` bytes. */
+export function openZip(bytes: Uint8Array<ArrayBuffer>, max: number): ((path: string) => Promise<string | null>) | null {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  // The list of files is found from the end, where a comment of up to 65,535 bytes may follow it.
+  let end = bytes.length - 22;
+  for (const first = Math.max(0, end - 0xffff); end >= first && view.getUint32(end, true) !== END; ) end--;
+  if (end < 0 || view.getUint32(end, true) !== END) return null;
+  const entries = new Map<string, number>();
+  let at = view.getUint32(end + 16, true);
+  for (let n = view.getUint16(end + 10, true); n > 0 && at + 46 <= end && view.getUint32(at, true) === ENTRY; n--) {
+    const name = view.getUint16(at + 28, true);
+    entries.set(new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + name)), at);
+    at += 46 + name + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+  }
+  let left = max;
+  return async (path) => {
+    const entry = entries.get(path);
+    if (entry === undefined) return null;
+    const [locked, method, size, local] = [view.getUint16(entry + 8, true) & 1, view.getUint16(entry + 10, true), view.getUint32(entry + 20, true), view.getUint32(entry + 42, true)];
+    if (locked || (method !== 0 && method !== 8) || local + 30 > bytes.length || view.getUint32(local, true) !== LOCAL) throw new Error(`${path} can't be unpacked`);
+    const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+    const packed = bytes.subarray(start, start + size);
+    const reader = (method ? new Blob([packed]).stream().pipeThrough(new DecompressionStream('deflate-raw')) : new Blob([packed]).stream()).getReader();
+    // What a file says its size is can be wrong, so what comes out is counted.
+    const decoder = new TextDecoder();
+    let text = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return text + decoder.decode();
+      left -= value.length;
+      if (left < 0) {
+        await reader.cancel().catch(() => {});
+        throw new Error('too much to unpack');
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+  };
 }

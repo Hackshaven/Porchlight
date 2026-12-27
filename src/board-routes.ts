@@ -28,6 +28,8 @@ import { dayMarks } from './pages-weather.ts';
 import { notesIn, weatherBetween } from './weather.ts';
 import { weatherRoutes } from './weather-routes.ts';
 import { contractRoutes } from './contract-routes.ts';
+import { SHEET_LIMIT } from './dues-import.ts';
+import { isSheetPath } from './dues-routes.ts';
 import { moneyRoutes } from './money-routes.ts';
 import { recordsRoutes } from './records-routes.ts';
 import { filedSection, INBOX } from './pages-intake.ts';
@@ -77,7 +79,7 @@ export interface BoardHttp {
   sendFile(key: string, file: { kind: FileKind; content_type: string }, name: string): Promise<Response>;
   notFound(): Response;
   /** `inline` lets a phone open the file in its own app (a calendar file in Calendar) rather than save it. */
-  download(body: string, filename: string, type: string, inline?: boolean): Response;
+  download(body: string | Uint8Array<ArrayBuffer>, filename: string, type: string, inline?: boolean): Response;
 }
 
 export const ICS_TYPE = 'text/calendar; charset=utf-8';
@@ -171,8 +173,9 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
   const longText = path === '/desk/board/reports/add' || path === '/desk/board/packets/new' || path.startsWith(INBOX) || path.startsWith(MINUTES);
   const upload = isPost && http.files && (takesAnswers(path) || takesFiles(path)) ? await http.readUpload(request) : null;
   if (upload?.tooBig) return takesAnswers(path) ? questionsTooBig(path, db, pack, ctx, http) : http.page(filesTooBigPage(pack, ctx, path), 413);
-  const form = upload ? upload.form : isPost ? await http.readForm(request, longText ? TEXT_LIMIT : path === '/desk/board/import' ? IMPORT_LIMIT : undefined) : null;
-  if (isPost && !form) return http.refused(400, longText ? "That's more text than this can take at once. Go back and add fewer pages." : 'That form could not be read.');
+  const sheet = isSheetPath(path);
+  const form = upload ? upload.form : isPost ? await http.readForm(request, longText ? TEXT_LIMIT : sheet ? SHEET_LIMIT : path === '/desk/board/import' ? IMPORT_LIMIT : undefined) : null;
+  if (isPost && !form) return http.refused(400, sheet ? `That file couldn't be read. It may be bigger than ${SHEET_LIMIT / 1_000_000} MB, which is the most this takes. Go back and try a smaller one.` : longText ? "That's more text than this can take at once. Go back and add fewer pages." : 'That form could not be read.');
   const field = (k: string) => (form ? form.get(k) : null);
   const action = String(field('action') || '');
 

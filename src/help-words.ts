@@ -530,6 +530,11 @@ export function deskHowTos(pack: Pack, user: DeskUser, areas: Area[], facts: Des
         steps: ['Open [Dues](/desk/board/money/dues). The first time, it helps you write down your homes and who shares each cost.', 'Press **Change the costs** and write what each one will be.', 'Press **Save and work out the dues**.', 'Press **Page for owners** to see the page you’d print.', 'After the board votes, pick the day and press **The board adopted it**.'],
         note: 'Nothing goes to owners from here. The board still votes on the budget.',
       },
+      {
+        title: 'Work on the dues in Excel or Google Sheets', level: change,
+        steps: ['Open [Dues](/desk/board/money/dues) and press **Download as a spreadsheet**.', 'Change the yellow cells on the Costs sheet. The dues change as you type.', 'Save it as an Excel file.', 'Go back to the plan and press **Bring one back**. Choose your file.', 'Look at what’s different and tick what to keep.', 'Press **Save what’s ticked**.'],
+        note: 'Nothing changes on the site before the last step.',
+      },
     ],
     contracts: [
       {

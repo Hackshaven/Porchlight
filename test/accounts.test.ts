@@ -116,9 +116,9 @@ test('a role opens its own part of the desk and no other, and no page leads to a
         assert.equal((await me.post(bare, { action: 'x' })).status, 403, `${name} POST ${path}`);
         continue;
       }
-      // A form with every cost of a plan is no use to someone who only looks, so they get the plan's page.
-      if (access[area] === 'look' && bare.endsWith('/costs')) {
-        assert.equal(res.headers.get('location')?.replace(/^https?:\/\/[^/]+/, ''), bare.replace(/\/costs$/, ''), `${name} ${path}`);
+      // A form with every cost of a plan, or for bringing a spreadsheet back, is no use to someone who only looks, so they get the plan's page.
+      if (access[area] === 'look' && /\/(costs|spreadsheet)$/.test(bare)) {
+        assert.equal(res.headers.get('location')?.replace(/^https?:\/\/[^/]+/, ''), bare.replace(/\/(costs|spreadsheet)$/, ''), `${name} ${path}`);
         assert.equal((await me.post(bare, { action: 'x' })).status, 403, `${name} POST ${path}`);
         continue;
       }

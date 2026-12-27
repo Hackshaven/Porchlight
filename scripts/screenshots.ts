@@ -153,6 +153,7 @@ const PAGES: Array<{ name: string; title: string; path: string; dark?: boolean; 
   { name: 'board-money', title: 'The budget', path: '/desk/board/money' },
   { name: 'board-dues', title: "Next year's dues", path: '/desk/board/money/dues', dark: true },
   { name: 'board-dues-costs', title: "Changing a year's costs", path: '/desk/board/money/dues/1/costs' },
+  { name: 'board-dues-sheet', title: 'Working on the dues in a spreadsheet', path: '/desk/board/money/dues/1/spreadsheet' },
   { name: 'board-dues-cost', title: 'One cost in the dues', path: '/desk/board/money/dues/1/costs/4' },
   { name: 'board-dues-rules', title: 'Who pays what', path: '/desk/board/money/dues/rules' },
   { name: 'board-dues-group', title: 'How one group of costs is split', path: '/desk/board/money/dues/rules/groups/2' },
