@@ -50,6 +50,7 @@ What each version of Porchlight changes, newest first, and whether there is anyt
 - **Backups work on Windows**: `npm run backup` stopped with an error there, and Git could change the line endings of the scripts so they didn't start. A new settings folder keeps them right. For one you already have, copy [starter/.gitattributes](starter/.gitattributes) into it. A copy of that folder made on Windows before then also needs a fresh clone, because Git doesn't change files it has already written.
 - A long web address in a search result on the questions page wraps, where it made the page wider than a phone.
 - The arrow on lines that fold open is drawn right again on the reports, packet, minutes and review pages, where an older plus sign sat on top of it.
+- **The exact version, for administrators only**: the foot of the staff pages no longer has a version number, which named the last release even on a site that runs newer code. **Accounts and roles** now ends with the commit the site was built from, its date and a link to it ([docs/accounts.md](docs/accounts.md#which-version-the-site-runs)).
 
 Migration 0028 changes the roles and adds no table. Migration 0029 adds two columns to `announcements` and to `public_dates`. Migration 0030 adds two columns to `requests`. Migration 0031 adds four columns to `board_questions` and one to `board_question_files`.
 

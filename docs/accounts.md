@@ -101,7 +101,11 @@ Still by hand: the [AI agents](agents.md) application has a list of its own, tho
 - **Break the form's promise.** The request form promises some senders that the manager won't read their request. While there is such a request, the manager's address (from `community.json`) can't get a role that opens those. If there is none and you choose such a role anyway, the form stops offering "Only the board". The database checks this again as each one is saved, so a request and a role saved at the same moment can't get past it.
 - **Overwrite someone else's change.** If two people edit the same person or role, the second save is turned away and shows the latest.
 
-Every change is in the list at the foot of the page, with who made it and when.
+Every change is in the list near the foot of the page, with who made it and when.
+
+## Which version the site runs
+
+The last line of the page names the commit of Porchlight the site was built from, with its date and a link to it on GitHub. It's here because only administrators open this page. No other page of the site says it.
 
 ## Letting the site keep the sign-in list
 

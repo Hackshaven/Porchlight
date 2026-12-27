@@ -340,6 +340,8 @@ async function photograph(browser: Browser, url: string, check = false): Promise
       const response = await page.goto(url + p.path, { waitUntil: 'load' });
       // Pictures further down load only when they are near the screen.
       await page.evaluate(() => Promise.all([...document.images].map((img) => ((img.loading = 'eager'), img.decode().catch(() => undefined)))));
+      // Which commit it is differs in every picture before and after, and isn't a change to the page.
+      await page.evaluate(() => document.querySelectorAll('.version :is(a, span)').forEach((x) => (x.textContent = 'the same')));
       // A form's photo opens with a press. Its picture loads then. The version before may not have one.
       if (p.name === 'form-spot' && (await page.$('.spot summary'))) {
         await page.click('.spot summary');

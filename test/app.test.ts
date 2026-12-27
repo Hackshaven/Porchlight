@@ -177,10 +177,13 @@ test('a table that scrolls can be reached from the keyboard, and says what it is
   assert.match(page(table.replace('1', '<a href="/faq">1</a>')), /<div class="table-wrap"><table>/, 'a link inside is already a place to land');
 });
 
-test('the version is at the foot of staff pages and nowhere else', () => {
-  const versioned = { ...built, version: '9.8.7' };
-  assert.match(layout(versioned, 'Desk', '/desk', ''), /Porchlight<\/a> 9\.8\.7,/);
-  assert.doesNotMatch(layout(versioned, 'Home', '/', ''), /9\.8\.7/);
+test('the foot of a page names Porchlight, and no version', () => {
+  const known = { ...built, commit: { id: 'c0ffee1'.padEnd(40, '0'), at: '2027-01-15T18:00:00.000Z' } };
+  for (const path of ['/', '/desk']) {
+    const html = layout(known, 'Test', path, '');
+    assert.match(html, /Runs on <a href="[^"]+">Porchlight<\/a>, open-source software/);
+    assert.doesNotMatch(html, /c0ffee1/);
+  }
 });
 
 test('browsers are told to use https only', async () => {

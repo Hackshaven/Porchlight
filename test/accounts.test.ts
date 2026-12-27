@@ -1,8 +1,12 @@
 import { afterEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ACCOUNTS, loadSamples } from '../demo/samples.ts';
+import { commitOf } from '../scripts/commit.ts';
 import { handle, type Env } from '../src/index.ts';
 import { layout } from '../src/render.ts';
 import { accessWords, areaOf, AREA_IDS, AREAS, atPath, EVERYTHING, mayOpenDesk, openLinks, readAccess, ROLE_AREAS, type Access, type Area, type DeskUser } from '../src/roles.ts';
@@ -979,4 +983,35 @@ test('the sample accounts have roles the site comes with', async () => {
   const roles = (await db.prepare('SELECT id, name, access FROM staff_roles').all<{ id: string; name: string; access: string }>()).results;
   for (const a of ACCOUNTS) assert.equal(roles.find((r) => r.id === a.role)?.name, a.roleName, a.email);
   for (const r of roles) for (const area of Object.keys(JSON.parse(r.access))) assert.ok(Object.hasOwn(AREAS, area), `${r.id} ${area}`);
+});
+
+// ---- Which version the site runs
+
+test('the accounts page says which commit the site runs, and no other page does', async () => {
+  const s = await site({}, true);
+  const env = { ...s.env, DEV_STAFF_EMAIL: BOARD };
+  // Late in the evening in the community's own time zone, and already the next day in UTC.
+  const id = 'c0ffee1'.padEnd(40, '0');
+  const known = { ...pack, commit: { id, at: '2027-01-16T03:00:00.000Z' } };
+  const text = async (path: string, p: Pack = known) => (await handle(new Request(origin + path), env, p)).text();
+  const html = await text('/desk/accounts');
+  assert.ok(html.includes(`<a href="https://github.com/Hackshaven/Porchlight/commit/${id}">c0ffee1</a>, from <span>Jan 15, 2027</span>`));
+  for (const path of ['/', '/help', '/privacy', ...PAGES.filter((p) => p !== '/desk/accounts')]) assert.ok(!(await text(path)).includes('c0ffee1'), path);
+  assert.match(await text('/desk/accounts', { ...pack, commit: undefined }), /wasn't built from a Git checkout/);
+});
+
+test("a build knows its own commit, and doesn't take another repository's for it", () => {
+  const top = mkdtempSync(join(tmpdir(), 'porchlight-commit-'));
+  try {
+    assert.equal(commitOf(top), undefined, 'a plain folder');
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.org', '-c', 'commit.gpgsign=false', ...args], { cwd: top, encoding: 'utf8', env: { ...process.env, GIT_COMMITTER_DATE: '2027-01-15T20:00:00-07:00' } }).trim();
+    git('init', '--quiet');
+    assert.equal(commitOf(top), undefined, 'nothing committed yet');
+    git('commit', '--quiet', '--allow-empty', '-m', 'Start');
+    assert.deepEqual(commitOf(top), { id: git('rev-parse', 'HEAD'), at: '2027-01-16T03:00:00.000Z' });
+    mkdirSync(join(top, 'app'));
+    assert.equal(commitOf(join(top, 'app')), undefined, 'a copy inside another repository');
+  } finally {
+    rmSync(top, { recursive: true, force: true });
+  }
 });

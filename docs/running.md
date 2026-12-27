@@ -34,7 +34,7 @@ A new version reaches your site only when you say so.
 1. Read [CHANGELOG.md](../CHANGELOG.md) from your version to the new one. Each version says if there is anything to do by hand.
 2. In your settings repository, change `porchlight.ref` to the new version, such as `v1.1.0`, in a pull request.
 3. When the check is green, merge. The database gets any new tables first, then the new code goes live. If the first part fails, the old version stays up.
-4. Open the site and the desk. The version is at the foot of every staff page.
+4. Open the site and the desk. **Accounts and roles** on the desk says at the foot which commit of Porchlight the site runs, and its date.
 
 To look before you merge, run `scripts/preview.sh` on the branch.
 
