@@ -5,11 +5,11 @@
 
 import type { BudgetYear } from './budget.ts';
 import { same } from './contracts.ts';
-import { adds, duesFor, reportedLines, roundingOf, splitCost, unsized, type Dues, type ReportedLine, type Rules } from './dues.ts';
+import { adds, duesFor, reportedLines, roundingOf, splitCost, TIMES, unsized, type Dues, type ReportedLine, type Rules } from './dues.ts';
 import { dollars, listWords, money, monthLabel } from './findings.ts';
 import type { FinancialData } from './financials.ts';
 import type { Every, Fund, Line, Plan, Work } from './money-records.ts';
-import { amountNeeded, assumptionsOf, codesIn, firstShort, fundBalance, isLine, project, withYearly } from './reserves.ts';
+import { amountNeeded, assumptionsOf, codesIn, firstShort, fundBalance, isLine, leftOutOf, project, withYearly } from './reserves.ts';
 
 export interface Check {
   ok: boolean;
@@ -79,7 +79,8 @@ function lastYear({ plan, rules, lines, written }: ToCheck): Check[] {
   if (!known.length || !lines.some((l) => l.was_cents)) return [];
   const worked = duesFor(rules, lines, plan.every, (l) => l.was_cents).each;
   const before = plan.year - 1;
-  const off = known.filter((k) => Math.abs(k.paid - worked[k.i]) > 1);
+  // Dues written down for each month and then billed by the quarter were rounded three times.
+  const off = known.filter((k) => Math.abs(k.paid - worked[k.i]) > 0.5 + 6 / TIMES[plan.every]);
   if (!off.length) return [{ ok: true, title: `The rules give the ${before} dues.`, text: `Put through these rules, the ${before} budget comes to what homes pay that year.` }];
   return [{
     ok: false,
@@ -101,21 +102,31 @@ function reserves({ plan, rules, lines, report, funds, work }: ToCheck): Check[]
     if (!own.length) {
       return [{ ok: false, title: `Nothing here goes into the ${fund.name} reserve.`, text: fund.yearly_cents ? `Its own page counts on ${dollars(fund.yearly_cents)} a year. Add a line for it, or choose the fund on the line that's for it.` : 'Add a line for it, or choose the fund on the line that is for it.', to: 'costs' }];
     }
-    const { own: held } = fundBalance(fund, report);
+    const balance = fundBalance(fund, report);
+    const held = balance.own;
     if (held === null) return [];
     const a = withYearly(assumptionsOf(fund), yearly, plan.year);
     const jobs = work.filter((w) => w.fund_id === fund.id);
     const rows = project(held, report.asOf, a, jobs);
     const short = firstShort(rows);
-    const puts = `This plan puts in ${dollars(yearly)} a year.`;
-    if (!short) return [{ ok: true, title: `The ${fund.name} reserve lasts through ${rows[rows.length - 1].year}.`, text: puts, to }];
+    const last = rows[rows.length - 1].year;
+    const puts = `This plan ${yearly < 0 ? 'takes out' : 'puts in'} ${dollars(Math.abs(yearly))} a year.`;
+    // Work with no price yet isn't in the forecast, so lasting without it says little.
+    const unsure = leftOutOf(fund, jobs, balance, null, a);
+    if (!short && unsure.length) return [{ ok: false, title: `The ${fund.name} reserve can't be checked in full yet.`, text: [puts, `As far as anyone has written down, it lasts through ${last}.`, ...unsure].join(' '), to }];
+    if (!short) return [{ ok: true, title: `The ${fund.name} reserve lasts through ${last}.`, text: puts, to }];
     const needed = amountNeeded(held, report.asOf, a, jobs);
     const group = rules.groups.find((g) => g.id === own[0].group_id);
     const more = needed !== null && group ? forEach(rules, adds(group, rules.homes, needed - yearly, plan.every)) : '';
     return [{
       ok: false,
       title: `The ${fund.name} reserve runs short in ${short.year}.`,
-      text: needed === null ? `${puts} No yearly amount would be enough: the first work costs more than the fund has before then.` : `${puts} It would take about ${dollars(needed)}.${more ? ` That adds ${more} ${EACH_TIME[plan.every]}.` : ''}`,
+      text: [
+        puts,
+        ...(needed === null ? ['No yearly amount would be enough: the first work costs more than the fund has before then.'] : [`Putting in about ${dollars(needed)} would be enough.`]),
+        ...(more ? [`That adds ${more} ${EACH_TIME[plan.every]}.`] : []),
+        ...unsure,
+      ].join(' '),
       to: { ...to, yearly: needed ?? yearly },
     }];
   });

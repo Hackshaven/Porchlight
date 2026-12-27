@@ -245,7 +245,7 @@ export const MONEY_FIELDS: Record<MoneyKind, MoneyField[]> = {
     { key: 'name', label: 'What sets this one apart', type: 'line', max: 60, hint: 'Only when there is more than one for the year, such as "More for reserves".' },
     { key: 'every', label: 'How often dues are billed', type: 'menu', choices: EVERY },
     { key: 'rise_bp', label: 'Costs go up each year by', type: 'percent', hint: 'For the years after this one. A cost can have its own.' },
-    { key: 'before_dues', label: 'What one home pays the year before', type: 'dues', hint: "Each time dues are billed. Leave a box empty to work it out from that year's costs." },
+    { key: 'before_dues', label: 'What one home pays the year before', type: 'dues', hint: "Each time dues are billed. Leave a box empty to work it out from that year's costs. If you change how often, the amounts you leave alone change with it." },
     NOTE,
   ],
   line: [

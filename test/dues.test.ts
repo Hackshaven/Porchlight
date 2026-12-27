@@ -187,19 +187,34 @@ test('the rules are held against what homes really paid', () => {
   assert.ok(check({ lines, written: { 1: 200_01 } }).some((c) => c.ok && c.title === 'The rules give the 2026 dues.'), 'a cent off is rounding');
   assert.match(wrong({ lines, written: { 1: 200_00, 2: 150_00 } }), /The rules don't give the 2026 dues\. .* \$137\.50 for Flat, not \$150\.00\./);
   assert.equal(check({ lines }).length, 2, 'with nothing written down there is nothing to hold them against');
+  // $166.67 a month is $500.01 a quarter, and the rules say $500.00.
+  const odd = [line(1, 0, { was_cents: 12_000_00 })];
+  const flat: Rules = { homes: [kind(1, 'Flat', 6)], groups: [group(1, { 1: FULL })] };
+  const quarterly = (paid: number) => check({ plan: plan({ every: 'quarter' }), rules: flat, lines: odd, written: { 1: paid } }).find((c) => /2026 dues/.test(c.title))!.ok;
+  assert.deepEqual([quarterly(500_01), quarterly(500_03)], [true, false]);
 });
 
 test('a reserve that runs short says what would be enough, and what that adds for each home', () => {
-  const funds = [{ id: 1, ...SAVED, ...row('fund', { name: 'Buildings', accounts: '1100', yearly_cents: '1,000' }) } as unknown as Fund];
+  const rates = { rise_bp: '0', interest_bp: '0', inflation_bp: '0' };
+  const funds = [{ id: 1, ...SAVED, ...row('fund', { name: 'Buildings', accounts: '1100', yearly_cents: '1,000', ...rates }) } as unknown as Fund];
   const work = [{ id: 1, fund_id: 1, ...SAVED, ...row('work', { name: 'Roofs', cost_cents: '100,000', cost_year: '2026', next_year: '2030' }) } as unknown as Work];
   const own = (cents: number) => [...COSTS(), line(1, cents, { fund_id: 1 })];
   const data = report('2026-10');
   const short = check({ lines: own(1_200), report: data, funds, work }).find((c) => /Buildings/.test(c.title))!;
   assert.equal(short.title, 'The Buildings reserve runs short in 2030.');
-  assert.match(short.text, /^This plan puts in \$1,200 a year\. It would take about \$[\d,]+\. That adds \$[\d.]+ for Rowhome and \$[\d.]+ for Flat a month\.$/);
+  assert.match(short.text, /^This plan puts in \$1,200 a year\. Putting in about \$[\d,]+ would be enough\. That adds \$[\d.]+ for Rowhome and \$[\d.]+ for Flat a month\.$/);
   const enough = (short.to as { yearly: number }).yearly;
   assert.ok(enough > 1_200_00);
   assert.match(check({ lines: own(enough / 100), report: data, funds, work }).find((c) => /Buildings/.test(c.title))!.title, /lasts through/);
+  // Work that can't be counted yet doesn't let a fund pass.
+  const paint = { id: 2, fund_id: 1, ...SAVED, ...row('work', { name: 'Paint', next_year: '2031' }) } as unknown as Work;
+  assert.match(wrong({ lines: own(enough / 100), report: data, funds, work: [...work, paint] }), /^The Buildings reserve can't be checked in full yet\. .* it lasts through 2056\. Not counted, because the price or the year isn't known: Paint\.$/);
+  assert.match(wrong({ lines: own(1_200), report: data, funds, work: [...work, paint] }), /runs short in 2030\. .* a month\. Not counted, .*: Paint\.$/);
+  assert.match(wrong({ lines: own(1_200), report: data, funds }), /can't be checked in full yet\. .* No work is listed yet/);
+  assert.match(wrong({ lines: own(1_200), report: data, funds: [{ ...funds[0], inflation_bp: null }], work }), /Nobody has written down how fast prices rise, so it counts as 0%\./);
+  // A plan can take more out of a fund than it puts in.
+  const out = [...COSTS(), line(1, 4_000, { fund_id: 1, flow: 'income' })];
+  assert.match(wrong({ lines: out, report: data, funds, work }), /This plan takes out \$4,000 a year\. Putting in about/);
   assert.match(wrong({ report: data, funds, work }), /Nothing here goes into the Buildings reserve\. Its own page counts on \$1,000 a year\./);
   assert.ok(!check({ plan: plan({ year: 2024 }), report: data, funds, work }).some((c) => /Buildings/.test(c.title)), 'a plan for a year gone by');
 });
@@ -470,6 +485,26 @@ test('an adopted plan keeps its numbers and its rules until it is a draft again'
   assert.deepEqual(goes(await post(env, '/1', { 'form-action': 'reopen', 'form-seen': '2' })), [303, '/1?saved=1']);
   assert.match(await text(env, '/1'), /<p>8 homes/);
   assert.deepEqual((await changesFor(db, 'plan', '1')).map((c) => [c.what, c.field, c.new !== null]).slice(0, 3), [['changed', 'adopted_on', false], ['changed', 'adopted_on', true], ['added', null, false]]);
+});
+
+test('billing more or less often keeps the year before the same', async () => {
+  const env = envWithDb();
+  await example(env);
+  const db = env.DB!;
+  await post(env, '/1', { 'form-action': 'adopt', 'form-seen': await seenBy(env), adopted_on: now });
+  await post(env, '/new', { year: '2028', from: '1' });
+  const before = async () => JSON.parse((await getMoney(db, 'plan', 2))!.before_dues!);
+  const save = (fields: Record<string, string>) => post(env, '/2', { 'form-action': 'save', 'before-1': '$200', 'before-2': '$137.50', ...fields });
+  assert.deepEqual(goes(await save({ 'form-seen': '1', every: 'quarter' })), [303, '/2?saved=1']);
+  assert.deepEqual(await before(), { 1: 600_00, 2: 412_50 });
+  const body = await text(env, '/2');
+  assert.match(body, /\$600\.00<\/strong><p>6 homes\. The same as 2027[\s\S]*The rules give the 2027 dues\./);
+  assert.equal((await save({ 'form-seen': '2', every: 'quarter', 'before-1': '$600', 'before-2': '' })).status, 303);
+  assert.deepEqual(await before(), { 1: 600_00 }, 'an empty box is still empty');
+  await save({ 'form-seen': '3', every: 'month', 'before-1': '$190', 'before-2': '' });
+  assert.deepEqual(await before(), { 1: 190_00 }, 'a new amount is taken as it was typed');
+  await save({ 'form-seen': '4', every: 'year', 'before-1': '', 'before-2': '' });
+  assert.equal((await getMoney(db, 'plan', 2))!.before_dues, null);
 });
 
 test('a plan is set up, tried with other numbers, archived and brought back', async () => {

@@ -213,6 +213,12 @@ async function byId<K extends MoneyKind>(db: Database, kind: K, text: string): P
   return /^[1-9]\d{0,9}$/.test(text) ? getMoney(db, kind, Number(text)) : null;
 }
 
+/** An amount that may have a minus: a year's budget can take more out of a fund than it puts in. */
+function readSigned(text: string): number | null {
+  const cents = readAmount(text.replace(/^-/, ''));
+  return cents !== null && text.startsWith('-') ? -cents : cents;
+}
+
 /** The numbers in the address, over the saved ones. One that can't be read is said, and the saved one stands. With a first year, the saved amount goes in until then. */
 function trialOf(fund: Fund, query: URLSearchParams): Trial {
   const saved = assumptionsOf(fund);
@@ -221,7 +227,7 @@ function trialOf(fund: Fund, query: URLSearchParams): Trial {
   for (const [name] of TRIES) {
     const text = query.get(name)?.trim();
     if (!text) continue;
-    const value = name === 'yearly' ? readAmount(text) : readPercent(text);
+    const value = name === 'yearly' ? readSigned(text) : readPercent(text);
     if (value === null) problems.push(name === 'yearly' ? 'Write what goes in each year as an amount, such as $30,000.' : `Write "${text.slice(0, 20)}" as a percent, such as 3 or 1.25.`);
     else assumptions[name] = value;
   }

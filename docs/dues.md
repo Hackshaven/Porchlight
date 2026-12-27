@@ -49,7 +49,7 @@ A rowhome's year is $1,400 + $1,000 = $2,400, which is **$200.00** a month. A fl
 
 Another $1,000 a year for the grounds would add $9.72 a month for a rowhome and $6.25 for a flat. The page has a table of this for every group, because it helps a board weigh one cost against another.
 
-Dues are rounded to the cent once, at the end, for each time they're billed. That can be every month, every three months, every six months or once a year.
+Dues are rounded to the cent once, at the end, for each time they're billed. That can be every month, every three months, every six months or once a year. When you change it, what homes paid the year before is shown for the same length of time.
 
 ## A year's costs
 
@@ -70,7 +70,7 @@ The plan checks itself, and says where to go when something needs a look:
 - **Dues match the costs.** What every home pays, added up over the year, comes to what the dues have to cover, except for rounding to the cent.
 - **Every cost has someone paying it.** A cost in no group, a group that can't be split because a size is missing, a cost with no amount, and a kind of home that would pay nothing are each named.
 - **The rules give this year's dues.** If someone wrote down what homes pay now, the page puts this year's budget through your rules. When both come to the same, the rules are right. When they don't, a count, a percent or a cost is off. This is the check that finds the most.
-- **Each reserve lasts.** The amount the plan puts into a fund goes into [that fund's forecast](money.md#reserves) from the plan's year on. Until then, what the fund's own page counts on goes in. If the fund runs short, the page says when, what yearly amount would be enough, and what that adds to each home's dues.
+- **Each reserve lasts.** The amount the plan puts into a fund goes into [that fund's forecast](money.md#reserves) from the plan's year on. Until then, what the fund's own page counts on goes in. Work with no price or year yet can't be counted, so the page names it and doesn't call the fund fine. If the fund runs short, the page says when, what yearly amount would be enough, and what that adds to each home's dues.
 - **Nothing in the manager's report was left out.** A line of the report with $250 or more spent or budgeted that no cost names is listed, with a link that adds it. So is other income of $250 or more that the budget counts on, because it lowers the dues. Money moved to the reserves is listed only when no cost in the plan goes to a fund. When one does, the check on that fund says whether it's enough.
 
 A check that passes doesn't mean the numbers are wise. It means they add up.

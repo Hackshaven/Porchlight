@@ -12,10 +12,10 @@ import { isDay } from './clocks.ts';
 import { contractViews, listContracts, readAmount, type VendorContract } from './contracts.ts';
 import { checksOf } from './dues-checks.ts';
 import { duesBefore, duesFor, reportedLines, yearsAhead, type Rules } from './dues.ts';
-import { addCost, linesOf, listPlans, planFromBudget, planFromPlan, rulesOf, saveCosts, settlePlan, startPlan, workedFrom, writtenDues, type CostChange, type NewPlan } from './dues-records.ts';
+import { addCost, linesOf, listPlans, planFromBudget, planFromPlan, rebilled, rulesOf, saveCosts, settlePlan, startPlan, workedFrom, writtenDues, type CostChange, type NewPlan } from './dues-records.ts';
 import { yearOf } from './financial-checks.ts';
 import { monthLabel } from './findings.ts';
-import { addMoney, archiveMoney, getMoney, isYear, listMoney, moneyValues, readMoney, readPercent, updateMoney, type DuesKind, type Line, type MoneyChoices, type MoneyRows, type MoneyValues, type Plan } from './money-records.ts';
+import { addMoney, archiveMoney, getMoney, isYear, listMoney, moneyValues, readMoney, readPercent, updateMoney, type DuesKind, type Line, type MoneyChoices, type MoneyColumns, type MoneyRows, type MoneyValues, type Plan } from './money-records.ts';
 import {
   costsHref, costsPage, duesCsv, duesStart, groupChoices, groupHref, groupPage, homesHref, homesPage, lineChoices, lineHref, linePage, newGroupPage, newHomesPage, newLinePage, ownersPage,
   planChoices, planHref, planPage, planTitle, riseBox, RULES, rulesPage, startPage, voteSeen, type Reference, type Rises, type StartChoices, type TypedCosts,
@@ -41,7 +41,7 @@ export async function duesRoutes(form: FormData | null, url: URL, path: string, 
   const rest = path.slice(DUES.length + 1);
 
   /** Archives, restores or saves a record from its own page. `show` draws that page again, with what went wrong. */
-  const change = async <K extends DuesKind>(kind: K, row: MoneyRows[K], here: string, choices: MoneyChoices | undefined, show: (fresh: MoneyRows[K], options: EditOptions) => Promise<string>): Promise<Response> => {
+  const change = async <K extends DuesKind>(kind: K, row: MoneyRows[K], here: string, choices: MoneyChoices | undefined, show: (fresh: MoneyRows[K], options: EditOptions) => Promise<string>, settle = (next: MoneyColumns) => next): Promise<Response> => {
     const step = String(field('form-action') || '');
     if (step === 'archive' || step === 'restore') {
       const done = await archiveMoney(db, kind, row.id, step === 'archive', ctx.staff, now);
@@ -53,7 +53,7 @@ export async function duesRoutes(form: FormData | null, url: URL, path: string, 
     const again = async (text: string[], status: number) => http.page(await show(status === 409 ? (await getMoney(db, kind, row.id))! : row, { problems: text, values }), status);
     if (String(field('form-seen')) !== String(row.revision)) return again([STALE_EDIT, ...problems], 409);
     if (!next) return again(problems, 422);
-    return (await updateMoney(db, kind, row, next, ctx.staff, now, undefined, choices)) ? http.redirect(`${here}?saved=1`) : again([STALE_EDIT], 409);
+    return (await updateMoney(db, kind, row, settle(next), ctx.staff, now, undefined, choices)) ? http.redirect(`${here}?saved=1`) : again([STALE_EDIT], 409);
   };
   const addRule = async (kind: 'homes' | 'group', choices: MoneyChoices | undefined, show: (values: MoneyValues, problems: string[]) => string): Promise<Response> => {
     const { values, row, problems } = readMoney(kind, boxes(form!, choices), choices);
@@ -187,7 +187,7 @@ export async function duesRoutes(form: FormData | null, url: URL, path: string, 
       const done = await settlePlan(db, plan, step === 'adopt' ? { day, from } : null, rules, ctx.staff, now);
       return done ? http.redirect(`${planHref(plan.id)}?saved=1`) : stop(MOVED, 409, (await getMoney(db, 'plan', plan.id))!);
     }
-    return change('plan', plan, planHref(plan.id), planChoices(rules), show);
+    return change('plan', plan, planHref(plan.id), planChoices(rules), show, (next) => rebilled(plan, next));
   }
 
   // Its costs, all in one form.

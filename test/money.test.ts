@@ -344,6 +344,11 @@ test("a fund's page says when it runs short, and other numbers can be tried with
   const sheet = parseCsv(await text(env, `${here}.csv?yearly=10000&from=2029`));
   assert.deepEqual(sheet.slice(1, 4).map((r) => r[1]), ['10000', '2029', '1000']);
   assert.match(await text(env, `${here}?from=soon`), /Runs short in 2030, by \$25,750[\s\S]*Write (?:"|&quot;)soon(?:"|&quot;) as a year/);
+  // A plan can take money out, so the amount may have a minus: $69,500 and $750, less $4,000 four times.
+  const less = await text(env, `${here}?yearly=-4000&from=2027`);
+  assert.match(less, /Runs short in 2030, by \$45,750/);
+  assert.match(less, /name="yearly"[^>]* value="-\$4,000"/);
+  assert.match(await text(env, `${here}?yearly=-%244,000&from=2027`), /Runs short in 2030, by \$45,750/, 'as the form sends it back');
   const unread = await text(env, `${here}?yearly=%3Cb%3E&rise=%3Cb%3E`);
   assert.match(unread, /as an amount, such as \$30,000.*Write (?:"|&quot;)&lt;b&gt;(?:"|&quot;) as a percent/s);
   assert.match(unread, /Runs short in 2030, by \$25,750/, 'the saved numbers stand');

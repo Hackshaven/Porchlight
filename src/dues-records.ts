@@ -5,7 +5,7 @@
 import type { Database } from './db.ts';
 import type { BudgetYear } from './budget.ts';
 import { dayLabel } from './findings.ts';
-import { duesFor, reportedLines, rulesFrom, type Rules } from './dues.ts';
+import { duesFor, reportedLines, rulesFrom, TIMES, type Rules } from './dues.ts';
 import { byHome, listMoney, plainAmount, type Fund, type Line, type MoneyColumns, type Plan } from './money-records.ts';
 import { stamp } from './signin.ts';
 
@@ -162,4 +162,13 @@ export async function settlePlan(db: Database, plan: Plan, vote: { day: string; 
   return done.results.length > 0;
 }
 
-export const writtenDues = (plan: Plan) => byHome<number>(plan.before_dues);
+export const writtenDues = (plan: Pick<Plan, 'before_dues'>) => byHome<number>(plan.before_dues);
+
+/** When how often dues are billed changes, the ones written down for the year before change with it, except where someone typed another amount. */
+export function rebilled(was: Plan, next: MoneyColumns): MoneyColumns {
+  const { every, before_dues } = next as unknown as Pick<Plan, 'every' | 'before_dues'>;
+  if (every === was.every || !before_dues) return next;
+  const old = writtenDues(was);
+  const dues = Object.entries(writtenDues({ before_dues })).map(([id, cents]) => [id, cents === old[id] ? Math.round((cents * TIMES[was.every]) / TIMES[every]) : cents]);
+  return { ...next, before_dues: JSON.stringify(Object.fromEntries(dues)) };
+}
