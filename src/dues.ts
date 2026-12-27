@@ -73,8 +73,11 @@ export function splitCost(g: GroupRule, homes: HomesRule[], cents: number): { ea
 /** A line's part of what dues have to pay for. Money that comes in lowers it. */
 export const weigh = (l: Line, cents: number | null) => (l.flow === 'income' ? -1 : 1) * (cents ?? 0);
 
-/** Rounds to the cent the way a spreadsheet does: half a cent goes up, though the arithmetic may have left it a hair short. */
-export const toCent = (cents: number) => Math.sign(cents) * Math.round(Math.abs(cents) + 1e-6);
+/**
+ * Rounds to the cent the way a spreadsheet does: half a cent goes up, though the arithmetic may have left it a hair
+ * short. The hair grows with the amount, as a computer's rounding error does, so an amount that's really below stays below.
+ */
+export const toCent = (cents: number) => Math.sign(cents) * Math.round(Math.abs(cents) * (1 + 2 ** -44));
 
 export interface GroupDues {
   /** Null for lines that nobody pays yet. */

@@ -205,7 +205,7 @@ function yearsAheadPart(p: PlanPage): string {
 <p class="meta">${rises.all === null ? 'Nobody has written down how fast costs go up, so they stay the same here. ' : ''}Nothing you try here is saved.</p></section>`;
 }
 
-/** What the vote's form was drawn from. A draft's dues also move with its costs and the rules, so they count too (workedFrom in dues-records.ts). */
+/** What the vote's form, or a spreadsheet's review, was drawn from. A draft's dues also move with its costs and the rules, so they count too (workedFrom in dues-records.ts). */
 export const voteSeen = (plan: Plan, from: string) => (plan.adopted_on ? String(plan.revision) : `${plan.revision}/${from}`);
 
 function votePart(plan: Plan, from: string, ctx: BoardContext): string {

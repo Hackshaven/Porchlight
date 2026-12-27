@@ -6,9 +6,10 @@
 
 import { CsvError, parseCsv } from './csv.ts';
 import { COLUMNS, COSTS, FIELD, KEPT, KEYS, MARK, NOBODY, said, sheetLabel, tidy, valuesOf, type Named, type SheetKey, type SheetValues, type Shown } from './dues-sheet.ts';
+import { toCent } from './dues.ts';
 import { listWords } from './findings.ts';
 import { percentText, plainAmount, readMoney, readPercent, type Line, type MoneyChoices, type MoneyColumns } from './money-records.ts';
-import { readXlsx, XlsxError, type InCell, type InRows } from './xlsx.ts';
+import { MAX_COLUMNS, MAX_ROWS, readXlsx, XlsxError, type InCell, type InRows } from './xlsx.ts';
 
 /** A row of the file that names a cost. */
 export interface FileRow {
@@ -32,7 +33,10 @@ export interface CostFile {
   notes: string[];
 }
 
+/** The biggest file, in bytes. */
 export const SHEET_LIMIT = 3_000_000;
+/** The review page sends back what the file says, unpacked, and how each cost was before. That can be more than the file. */
+export const REVIEW_LIMIT = 12_000_000;
 const MAX_COSTS = 1000;
 /** A heading is looked for this far down. */
 const HEAD_WITHIN = 40;
@@ -72,17 +76,17 @@ function centsOf(cell: InCell): number | null {
     const m = /^(\(|-)?\s*\$?\s*(-)?\s*(\d{1,3}(?:,\d{3})+|\d+)?(\.\d+)?\s*\)?$/.exec(cell.trim().replace(/\u2212/g, '-'));
     if (m && (m[3] || m[4])) dollars = Number(`${(m[3] || '0').replace(/,/g, '')}${m[4] || ''}`) * (m[1] || m[2] ? -1 : 1);
   }
-  return Math.abs(dollars) < 1e9 ? Math.sign(dollars) * Math.round(Math.abs(dollars) * 100 + 1e-6) || 0 : null;
+  return Math.abs(dollars) < 1e9 ? toCent(dollars * 100) || 0 : null;
 }
 
-/** A yearly percent in hundredths: 0.03 in a workbook, "3%" or "3" in words. */
-function riseOf(cell: InCell): number | null {
+/** A yearly percent in hundredths: 0.03 in a workbook, "3%" or "3" in words. In a file from here a 1 is 100%. In someone's own it's 1%. */
+function riseOf(cell: InCell, fromHere: boolean): number | null {
   if (typeof cell === 'string') return readPercent(cell);
-  return typeof cell === 'number' && cell >= 0 ? readPercent((cell < 1 ? cell * 100 : cell).toFixed(2)) : null;
+  return typeof cell === 'number' && cell >= 0 ? readPercent((cell < 1 || (fromHere && cell === 1) ? cell * 100 : cell).toFixed(2)) : null;
 }
 
 /** Reads the rows under the headings. Null when this sheet has no list of costs for `year`. */
-function costsIn(rows: InRows, year: number): { rows: FileRow[]; notes: string[] } | null {
+function costsIn(rows: InRows, year: number, fromHere = false): { rows: FileRow[]; notes: string[] } | null {
   const numbers = [...rows.keys()].sort((a, b) => a - b);
   let found: ReturnType<typeof headsIn> = null;
   const head = numbers.slice(0, HEAD_WITHIN).find((n) => (found = headsIn(rows.get(n)!, year)));
@@ -101,7 +105,7 @@ function costsIn(rows: InRows, year: number): { rows: FileRow[]; notes: string[]
       if (typeof cell === 'object') bad.push(cell.problem);
       else if (cell === '') values[key] = '';
       else if (key === 'was' || key === 'now' || key === 'rise') {
-        const read = key === 'rise' ? riseOf(cell) : centsOf(cell);
+        const read = key === 'rise' ? riseOf(cell, fromHere) : centsOf(cell);
         if (read === null) bad.push(`${sheetLabel(key, year)} is "${String(cell).slice(0, 30)}"`);
         else values[key] = String(read);
       } else values[key] = key === 'who' && String(cell).trim().toLowerCase() === NOBODY.toLowerCase() ? '' : tidy(key, String(cell));
@@ -182,8 +186,11 @@ export async function readCostFile(bytes: Uint8Array<ArrayBuffer>, name: string,
     // The sheet called Costs comes first, whatever order they're in now.
     const open = sheets.filter((s) => !s.hidden && s !== hidden).sort((a, b) => Number(b.name === COSTS) - Number(a.name === COSTS)).slice(0, 20);
     for (const s of open) {
-      const read = costsIn(await s.rows(), plan.year);
+      const rows = await s.rows();
+      const read = costsIn(rows, plan.year, Boolean(kept));
       if (!read) continue;
+      // Costs that weren't read would look like costs someone took out.
+      if (rows.cut) return { problem: `The "${s.name}" sheet goes past row ${MAX_ROWS.toLocaleString('en-US')} or has more than ${MAX_COLUMNS} columns, which is more than this reads. Put the costs on a sheet of their own, and bring that.` };
       if (read.rows.length > MAX_COSTS) return { problem: tooMany };
       const ours = kept && kept.site === plan.site && kept.plan === plan.id;
       const notes = kept && !ours ? [`This file came from another plan${kept.year ? `, for ${kept.year}` : ''}, so its costs are matched by name.`, ...read.notes] : read.notes;
@@ -191,7 +198,8 @@ export async function readCostFile(bytes: Uint8Array<ArrayBuffer>, name: string,
         const differ = await changedRules(kept.shown, sheets);
         if (differ.length) notes.push(`The file also changes ${some(differ)}. A file brings back costs only, so that isn't saved, and the dues below don't count it.`);
       }
-      return { file: { name, sheet: s.name, kept: ours ? kept.costs : null, rows: read.rows, notes } };
+      const file = { name, sheet: s.name, kept: ours ? kept.costs : null, rows: read.rows, notes };
+      return new TextEncoder().encode(JSON.stringify(file)).length > REVIEW_LIMIT - 200_000 ? { problem: 'The notes in that file are longer than this can take at once. Shorten them, and bring it again.' } : { file };
     }
     return { problem: kept && kept.year !== String(plan.year) ? `That file is for ${kept.year}, and this plan is for ${plan.year}. Open the ${kept.year} plan and bring it there.` : head };
   } catch (err) {
@@ -272,17 +280,18 @@ export function compareCosts(file: CostFile, year: number, lines: Line[], archiv
     pairs.set(r, l);
     if (l) taken.add(l.id);
   };
-  for (const id of byId.keys()) {
+  // The numbers count only in this plan's own file. Another plan's may be the same as some of these by chance.
+  for (const id of file.kept ? byId.keys() : []) {
     const same = file.rows.filter((r) => r.id === id);
     if (!same.length) continue;
     // Someone who copies a row to start a new cost copies its number too. The one that kept its name is the old one.
-    const was = low(file.kept?.[id]?.name ?? byId.get(id)!.name);
+    const was = low(file.kept![id]?.name ?? byId.get(id)!.name);
     pair(same.find((r) => low(r.values.name || '') === was) ?? same[0], byId.get(id)!);
   }
   const unclear = new Set<string>();
   for (const r of file.rows) {
     if (pairs.has(r)) continue;
-    const old = r.id !== null && gone.get(r.id);
+    const old = file.kept && r.id !== null && gone.get(r.id);
     if (old) {
       out.problems.push(`${old.name} was archived here, so its row was left out. To use it, open the plan and bring it back to the list first.`);
       continue;

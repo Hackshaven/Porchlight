@@ -51,7 +51,7 @@ export interface ReviewPage {
   file: CostFile;
   compared: Compared;
   picked: Set<string>;
-  /** What the plan was read as, so a change in between stops the save (workedFrom in dues-records.ts). */
+  /** What the plan was read as, so a change in between stops the save (voteSeen in pages-dues.ts). */
   from: string;
   /** What one home of each kind pays: in the plan now, and with what's ticked. */
   now: number[];

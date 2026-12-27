@@ -159,8 +159,8 @@ export function writeXlsx(sheets: OutSheet[], day: string): Uint8Array<ArrayBuff
 
 /** What a cell in someone's file holds. `error` is what the program that saved it couldn't work out, and `unsaved` a formula it saved without its answer. */
 export type InCell = string | number | { problem: 'error' | 'unsaved' };
-/** Rows by their number, from 1, each with its cells by column, from 0. Empty cells aren't there. */
-export type InRows = Map<number, Map<number, InCell>>;
+/** Rows by their number, from 1, each with its cells by column, from 0. Empty cells aren't there. `cut` says there was more, past the last row or column that this reads. */
+export type InRows = Map<number, Map<number, InCell>> & { cut?: boolean };
 export interface InSheet {
   name: string;
   hidden: boolean;
@@ -174,8 +174,8 @@ export class XlsxError extends Error {
 
 /** What the parts of a workbook that this reads may come to, unpacked. */
 const MAX_UNPACKED = 12_000_000;
-const MAX_ROWS = 5000;
-const MAX_COLUMNS = 200;
+export const MAX_ROWS = 5000;
+export const MAX_COLUMNS = 200;
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 const plain = (text: string) =>
@@ -242,7 +242,7 @@ function sheetRows(xml: string, texts: string[]): InRows {
   let cell: { type: string; value: string; formula: boolean } | null = null;
   let inside = '';
   const keep = () => {
-    if (!cell || row > MAX_ROWS || column >= MAX_COLUMNS) return;
+    if (!cell) return;
     const { type, value, formula } = cell;
     const read: InCell | '' =
       type === 'e' ? { problem: 'error' }
@@ -251,7 +251,9 @@ function sheetRows(xml: string, texts: string[]): InRows {
       : type === 'str' || type === 'inlineStr' || type === 'd' ? value
       : type === 'b' ? (value === '1' ? 'TRUE' : 'FALSE')
       : Number.isFinite(Number(value)) ? Number(value) : value;
-    if (read !== '') rows.set(row, (rows.get(row) || new Map()).set(column, read));
+    if (read === '') return;
+    if (row > MAX_ROWS || column >= MAX_COLUMNS) rows.cut = true;
+    else rows.set(row, (rows.get(row) || new Map()).set(column, read));
   };
   for (const t of tagsOf(xml)) {
     if (typeof t === 'string') {

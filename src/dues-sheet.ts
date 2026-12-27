@@ -19,16 +19,21 @@ export type SheetValues = Record<SheetKey, string>;
 export const FIELD: Record<SheetKey, string> = { name: 'name', who: 'group_id', was: 'was_cents', now: 'cents', rise: 'rise_bp', fund: 'fund_id', heading: 'heading', accounts: 'accounts', note: 'note' };
 export const NOBODY = 'Nobody yet';
 const LONG = new Set<SheetKey>(['note']);
+/** Long enough for the name of any group or fund. The site keeps its number, so that field's own limit is about the number. */
+const NAME_MAX = 200;
 
 export const sheetLabel = (key: SheetKey, year: number) => (key === 'now' ? String(year) : key === 'was' ? `${year - 1} budget` : fieldsOf('line').find((f) => f.key === FIELD[key])!.label);
 
-/** Names people can tell apart: the second "Grounds" is "Grounds (2)". */
-function distinct<T extends { name: string }>(list: T[]): Array<T & { shown: string }> {
-  const seen = new Map<string, number>();
+/** Names people can tell apart: the second "Grounds" is "Grounds (2)", unless another has that name. A spreadsheet takes capitals and small letters as the same. */
+function distinct<T extends { name: string }>(list: T[], taken: string[] = []): Array<T & { shown: string }> {
+  const low = (s: string) => s.toLowerCase();
+  const names = new Set(list.map((x) => low(x.name)));
+  const used = new Set(taken.map(low));
   return list.map((x) => {
-    const n = (seen.get(x.name.toLowerCase()) || 0) + 1;
-    seen.set(x.name.toLowerCase(), n);
-    return { ...x, shown: n > 1 ? `${x.name} (${n})` : x.name };
+    let shown = x.name;
+    for (let n = 2; used.has(low(shown)) || (n > 2 && names.has(low(shown))); n++) shown = `${x.name} (${n})`;
+    used.add(low(shown));
+    return { ...x, shown };
   });
 }
 
@@ -37,13 +42,13 @@ export interface Named {
   groups: Array<{ id: number; shown: string }>;
   funds: Array<{ id: number; shown: string }>;
 }
-export const namedIn = (rules: Rules, funds: Array<{ id: number; name: string }>): Named => ({ groups: distinct(rules.groups), funds: distinct(funds) });
+export const namedIn = (rules: Rules, funds: Array<{ id: number; name: string }>): Named => ({ groups: distinct(rules.groups, [NOBODY]), funds: distinct(funds) });
 
 /** A cell's text as the site would keep it. */
 export const tidy = (key: SheetKey, text: string) => {
   const t = text.replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').trim();
   const f = fieldsOf('line').find((x) => x.key === FIELD[key])!;
-  return (LONG.has(key) ? t : t.replace(/\s+/g, ' ')).slice(0, moneyLimit(f)).trim();
+  return (LONG.has(key) ? t : t.replace(/\s+/g, ' ')).slice(0, key === 'who' || key === 'fund' ? NAME_MAX : moneyLimit(f)).trim();
 };
 
 export function valuesOf(l: Line, named: Named): SheetValues {

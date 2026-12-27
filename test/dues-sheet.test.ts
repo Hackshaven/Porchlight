@@ -5,16 +5,16 @@ import { SAMPLE_GROUPS, SAMPLE_HOMES, SAMPLE_LINES, SAMPLE_PLAN } from '../demo/
 import type { DeskUser } from '../src/access.ts';
 import { changesFor, recentChanges } from '../src/board.ts';
 import { today } from '../src/clocks.ts';
-import { duesBefore, duesFor, rulesFrom, yearsAhead, type GroupRule, type HomesRule, type Rules } from '../src/dues.ts';
-import { compareCosts, readCostFile, readKept, SHEET_LIMIT, type CostFile } from '../src/dues-import.ts';
+import { duesBefore, duesFor, rulesFrom, toCent, yearsAhead, type GroupRule, type HomesRule, type Rules } from '../src/dues.ts';
+import { compareCosts, readCostFile, readKept, REVIEW_LIMIT, SHEET_LIMIT, type CostFile } from '../src/dues-import.ts';
 import { linesOf, rulesOf, saveSheet, workedFrom, writtenDues } from '../src/dues-records.ts';
-import { COSTS, duesSheets, duesWorkbook, KEPT, namedIn, type ForSheet } from '../src/dues-sheet.ts';
+import { COSTS, duesSheets, duesWorkbook, KEPT, namedIn, valuesOf, type ForSheet } from '../src/dues-sheet.ts';
 import { handle, type Env } from '../src/index.ts';
 import { getMoney, type Every, type Group, type Homes, type Line, type Plan, type Share } from '../src/money-records.ts';
 import { lineChoices } from '../src/pages-dues.ts';
 import { timeZoneOf } from '../src/requests.ts';
 import type { Pack } from '../src/types.ts';
-import { columnName, placeOf, readXlsx, writeXlsx, XlsxError, XLSX_TYPE, type OutSheet } from '../src/xlsx.ts';
+import { columnName, MAX_COLUMNS, MAX_ROWS, placeOf, readXlsx, writeXlsx, XlsxError, XLSX_TYPE, type OutCell, type OutSheet } from '../src/xlsx.ts';
 import { openZip } from '../src/zip.ts';
 import { testDatabase } from './helpers/d1.ts';
 import { calculator } from './helpers/formulas.ts';
@@ -33,6 +33,8 @@ let ids = 0;
 const line = (group_id: number | null, dollars: number | null, more: Partial<Line> = {}): Line => ({
   id: ++ids, ...SAVED, plan_id: 1, name: `Cost ${ids}`, flow: 'cost', group_id, cents: dollars === null ? null : Math.round(dollars * 100), was_cents: null, heading: null, accounts: null, fund_id: null, rise_bp: null, note: null, ...more,
 });
+const kind = (id: number, name: string, homes: number): HomesRule => ({ id, name, homes, feet: null, part: null });
+const group = (id: number, shares: Record<string, Share>, more: Partial<GroupRule> = {}): GroupRule => ({ id, name: `Group ${id}`, split: 'each', shares, source: null, ...more });
 const forSheet = (p: Plan, rules: Rules, lines: Line[], more: Partial<ForSheet> = {}): ForSheet => ({
   plan: p, title: `${p.year} dues`, site, day: '2026-12-27', rules, lines, dues: duesFor(rules, lines, p.every), before: duesBefore(rules, lines, p.every, writtenDues(p)), written: writtenDues(p), seen: new Map(), funds: [], ...more,
 });
@@ -367,11 +369,48 @@ test('a plan that changes while someone looks stops the save', async () => {
   const [mowing] = await linesOf(db, 1);
   await post(env, '/rules/homes/2', { 'form-action': 'save', 'form-seen': '1', name: 'Flat', homes: '5', feet: '1500' });
   const save = { edits: [], adds: [{ name: 'Late', flow: 'cost', cents: 100 }], drops: [mowing] };
-  assert.equal(await saveSheet(db, 1, from, save, {}, staff), false);
+  assert.equal(await saveSheet(db, { id: 1, revision: 1 }, from, save, {}, staff), false);
   assert.deepEqual((await linesOf(db, 1)).map((l) => l.name), ['Mowing', 'Insurance', 'Interest', 'Pest control']);
-  assert.equal(await saveSheet(db, 1, await workedFrom(db, 1), save, {}, staff), true);
+  assert.equal(await saveSheet(db, { id: 1, revision: 2 }, await workedFrom(db, 1), save, {}, staff), false, 'someone saved the plan itself');
+  assert.equal(await saveSheet(db, { id: 1, revision: 1 }, await workedFrom(db, 1), save, {}, staff), true);
   assert.deepEqual((await linesOf(db, 1)).map((l) => l.name), ['Insurance', 'Interest', 'Pest control', 'Late']);
-  await assert.rejects(saveSheet(db, 1, await workedFrom(db, 1), { ...save, adds: [{ name: null, flow: 'cost' }] }, {}, staff), 'any other trouble is not hidden');
+  await assert.rejects(saveSheet(db, { id: 1, revision: 1 }, await workedFrom(db, 1), { ...save, adds: [{ name: null, flow: 'cost' }] }, {}, staff), 'any other trouble is not hidden');
+});
+
+test('a change to how often dues are billed stops the save too', async () => {
+  const env = envWithDb();
+  await example(env);
+  const html = await (await bring(env, await typed(await download(env), { D5: 13_000 }))).text();
+  assert.match(html, /What each home would pay a month/);
+  assert.deepEqual(goes(await post(env, '/1', { 'form-action': 'save', 'form-seen': '1', every: 'quarter' })), [303, '/1?saved=1']);
+  const late = await send(env, html, 'save');
+  assert.equal(late.status, 409);
+  const shown = await late.text();
+  assert.match(shown, /so nothing was saved[\s\S]*What each home would pay every three months/);
+  assert.equal((await getMoney(env.DB!, 'line', 1))!.cents, 1_200_000);
+  assert.deepEqual(goes(await send(env, shown, 'save')), [303, '/1?saved=1']);
+});
+
+test('a file with long notes on every cost can be looked over and saved', async () => {
+  const env = envWithDb();
+  await example(env);
+  // Over 2 MB of notes, which is more than the database takes in one value, and more than a file may be.
+  const note = 'x'.repeat(3900);
+  const many = Array.from({ length: 1000 }, (_, i) => `Cost ${i},${i + 1},${note}`);
+  const wide = { name: 'x.csv', sheet: '', kept: null, notes: [], rows: many.map((_, i) => ({ row: i + 2, id: null, values: { name: `Cost ${i}`, now: String((i + 1) * 100), note } })) } satisfies CostFile;
+  assert.ok(JSON.stringify(wide).length > SHEET_LIMIT && JSON.stringify(wide).length < REVIEW_LIMIT);
+  const page = await (await bring(env, 'Cost,2027\nA,1\n', 'x.csv')).text();
+  const form = new FormData();
+  for (const [k, v] of [['kept', JSON.stringify(wide)], ['from', held(page).from], ['step', 'save'], ...many.map((_, i) => ['pick', `add-${i + 2}`])]) form.append(k, v);
+  const saved = await handle(new Request(`${origin}${base}/1/spreadsheet`, { method: 'POST', headers: { origin }, body: form }), env, pack);
+  assert.deepEqual(goes(saved), [303, '/1?saved=1']);
+  const lines = await linesOf(env.DB!, 1);
+  assert.deepEqual([lines.length, lines.at(-1)!.name, lines.at(-1)!.note?.length], [1003, 'Cost 999', 3900]);
+  assert.equal((await changesFor(env.DB!, 'line', String(lines.at(-1)!.id)))[0].via, 'import');
+  // The file itself still has its own limit, and says so on the page.
+  const big = await bring(env, `Cost,2027\nA,1\n${' '.repeat(SHEET_LIMIT)}`, 'x.csv');
+  assert.equal(big.status, 422);
+  assert.match(await big.text(), /That file is bigger than 3 MB/);
 });
 
 test('rows that were deleted, copied or archived are told apart', async () => {
@@ -521,8 +560,62 @@ test('two costs, groups or funds with one name are told apart', () => {
   const file = (rows: CostFile['rows'], kept: CostFile['kept'] = null): CostFile => ({ name: '', sheet: '', kept, rows, notes: [] });
   const by = (f: CostFile) => compareCosts(f, 2027, lines, [], named, lineChoices(rules, []));
   assert.match(by(file([{ row: 2, id: null, values: { name: 'Mowing', now: '700' } }])).problems[0], /more than one cost called Mowing/);
-  const one = by(file([{ row: 2, id: lines[0].id, values: { name: 'Mowing', who: 'Grounds', now: '500' } }]));
+  const kept = Object.fromEntries(lines.map((l) => [l.id, valuesOf(l, named)]));
+  const one = by(file([{ row: 2, id: lines[0].id, values: { name: 'Mowing', who: 'Grounds', now: '500' } }], kept));
   assert.deepEqual([one.edits.map((x) => [x.line.id, x.changes, x.row.group_id]), one.missing.length], [[[lines[0].id, [{ label: 'Who pays', old: 'grounds (2)', now: 'Grounds' }], 1]], 1]);
+});
+
+test('a name that looks like the second of two is not taken twice', () => {
+  const groups = ['Grounds', 'GROUNDS', 'Grounds (2)', 'Nobody yet'].map((name, i) => group(i + 1, { 1: { pays: 10_000 } }, { name }));
+  const rules: Rules = { homes: [kind(1, 'Flat', 10)], groups };
+  assert.deepEqual(namedIn(rules, []).groups.map((g) => g.shown), ['Grounds', 'GROUNDS (3)', 'Grounds (2)', 'Nobody yet (2)']);
+  const p = forSheet(plan(), rules, groups.map((g, i) => line(g.id, 100 * (i + 1))));
+  assert.deepEqual(wrongAnswers(duesSheets(p)), []);
+});
+
+test('the numbers of another plan\'s costs mean nothing here', () => {
+  const rules: Rules = { homes: [kind(1, 'Flat', 10)], groups: [group(1, { 1: { pays: 10_000 } })] };
+  const lines = [line(1, 5, { name: 'Mowing' }), line(1, 6, { name: 'Snow' })];
+  const gone = [line(1, 7, { name: 'Pool' })];
+  // From another community, whose Snow has our Mowing's number, and whose Trees has the number of one archived here.
+  const rows = [{ row: 5, id: lines[0].id, values: { name: 'Snow', now: '900' } }, { row: 6, id: gone[0].id, values: { name: 'Trees', now: '800' } }];
+  const c = compareCosts({ name: '', sheet: '', kept: null, rows, notes: [] }, 2027, lines, gone, namedIn(rules, []), lineChoices(rules, []));
+  assert.deepEqual([c.edits.map((x) => [x.line.name, x.row.name, x.row.cents]), c.adds.map((a) => a.row.name), c.missing.map((l) => l.name), c.problems], [[['Snow', 'Snow', 900]], ['Trees'], ['Mowing'], []]);
+});
+
+test('long names and a rise of 100% come back as they went out', async () => {
+  const [long, fund] = ['Grounds, snow, trees and everything else outside that all the homes share alike', 'The reserve for roofs, siding, gutters, decks, stairs and every other outside part'].map((s) => s.slice(0, 80).trim());
+  const rules: Rules = { homes: [kind(1, 'Flat', 10)], groups: [group(1, { 1: { pays: 10_000 } }, { name: long })] };
+  const lines = [line(1, 500, { rise_bp: 10_000, fund_id: 1 }), line(1, 600, { rise_bp: 100 })];
+  const funds = [{ id: 1, name: fund }];
+  const read = await readCostFile(duesWorkbook(forSheet(plan(), rules, lines, { funds })), 'x.xlsx', { id: 1, year: 2027, site });
+  assert.ok('file' in read, JSON.stringify(read));
+  assert.deepEqual(compareCosts(read.file, 2027, lines, [], namedIn(rules, funds), lineChoices(rules, funds as never)), { edits: [], adds: [], missing: [], same: 2, problems: [] });
+  // In a file of someone's own, a plain 1 under a percent is 1%.
+  const mine = await readCostFile(new TextEncoder().encode('Cost,2027,Yearly increase\nA,5,1\n'), 'x.csv', { id: 1, year: 2027, site });
+  assert.ok('file' in mine);
+  assert.equal(mine.file.rows[0].values.rise, '100');
+});
+
+test('costs past the last row or column that\'s read stop the file, and other sheets don\'t', async () => {
+  const sheet = (name: string, cells: Record<string, string | number>): OutSheet => ({ name, cells: new Map(Object.entries(cells).map(([a, value]) => [a, { value } as OutCell])) });
+  const read = (...sheets: OutSheet[]) => readCostFile(writeXlsx(sheets, '2026-12-27'), 'x.xlsx', { id: 1, year: 2027, site });
+  const costs = { A1: 'Cost', B1: 2027, A2: 'Mowing', B2: 5 };
+  for (const far of [`A${MAX_ROWS + 1}`, `${columnName(MAX_COLUMNS)}2`]) {
+    const cut = await read(sheet('Budget', { ...costs, [far]: 'Snow' }));
+    assert.match('problem' in cut ? cut.problem : '', /The "Budget" sheet goes past row 5,000 or has more than 200 columns/, far);
+  }
+  const fine = await read(sheet('Ledger', { A1: 'Day', [`A${MAX_ROWS + 1}`]: 'x' }), sheet('Budget', { ...costs, [`A${MAX_ROWS}`]: 'Snow', [`B${MAX_ROWS}`]: 6 }));
+  assert.ok('file' in fine, JSON.stringify(fine));
+  assert.deepEqual(fine.file.rows.map((r) => r.values.name), ['Mowing', 'Snow']);
+});
+
+test('half a cent rounds up, and less than half never does', () => {
+  // $5,999.99 a year over 100,000 homes is a hair under half a cent a month.
+  assert.deepEqual([599_999 / 100_000 / 12, 0.5, 1.005 * 100, 70_000.5 - 1e-11, -2.5].map(toCent), [0, 1, 101, 70_001, -3]);
+  const rules: Rules = { homes: [kind(1, 'Flat', 100_000)], groups: [group(1, { 1: { pays: 10_000 } })] };
+  const p = forSheet(plan(), rules, [line(1, 5999.99)]);
+  assert.deepEqual([p.dues.each, duesIn(duesSheets(p), 1)], [[0], [0]]);
 });
 
 test('files that LibreOffice and Google Sheets saved come back with only what someone typed', async () => {

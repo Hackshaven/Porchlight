@@ -151,37 +151,53 @@ export interface SheetSave {
   drops: Line[];
 }
 
-/** Saves what a person picked from a file, all or none. False when a cost or a rule changed since `from` was read (workedFrom), or the plan was adopted or archived. */
-export async function saveSheet(db: Database, plan: number, from: string, { edits, adds, drops }: SheetSave, choices: MoneyChoices, actor: string, now = new Date()): Promise<boolean> {
+/** A list as JSON, in pieces the database takes: a value it's given can be 2 MB at most, and a file can hold more. */
+function pieces(list: unknown[]): string[] {
+  const out: string[] = [];
+  let [part, size]: [string[], number] = [[], 0];
+  for (const x of list) {
+    const json = JSON.stringify(x);
+    const bytes = new TextEncoder().encode(json).length + 1;
+    if (part.length && size + bytes > 1_500_000) {
+      out.push(`[${part.join(',')}]`);
+      [part, size] = [[], 0];
+    }
+    part.push(json);
+    size += bytes;
+  }
+  return part.length ? [...out, `[${part.join(',')}]`] : out;
+}
+
+/** Saves what a person picked from a file, all or none. False when a cost or a rule changed since `from` was read (workedFrom), or when someone saved, adopted or archived the plan since `plan` was. */
+export async function saveSheet(db: Database, plan: Pick<Plan, 'id' | 'revision'>, from: string, { edits, adds, drops }: SheetSave, choices: MoneyChoices, actor: string, now = new Date()): Promise<boolean> {
   const at = stamp(now);
   const names = Object.keys(EMPTY);
-  const same = `EXISTS (SELECT 1 FROM money_plans WHERE id = ? AND adopted_on IS NULL AND archived = 0 AND ${WORKED_FROM} = ?)`;
+  const same = `EXISTS (SELECT 1 FROM money_plans WHERE id = ? AND revision = ? AND adopted_on IS NULL AND archived = 0 AND ${WORKED_FROM} = ?)`;
   const told = [
     ...edits.flatMap(({ line, row }) => changedFields('line', line, row, choices).map((c) => ({ id: line.id, what: 'changed', ...c }))),
     ...drops.map((l) => ({ id: l.id, what: 'archived' })),
   ];
   const by = [at, actor];
+  /** `sql` for a list, whose rows it takes as its last value. */
+  const forAll = (list: unknown[], sql: string, ...values: unknown[]) => pieces(list).map((json) => db.prepare(sql).bind(...values, json));
   try {
     await db.batch([
       // The first statement fails when something moved, and then the database undoes the whole batch.
-      db.prepare(`SELECT json(CASE WHEN ${same} THEN '1' ELSE 'changed' END)`).bind(plan, from),
-      db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what, field, old, new, via)
-          SELECT 'line', value ->> 'id', ?, ?, value ->> 'what', value ->> 'field', value ->> 'old', value ->> 'new', 'import' FROM json_each(?) ORDER BY key`)
-        .bind(...by, JSON.stringify(told)),
-      db.prepare(`UPDATE money_lines SET ${names.map((n) => `${n} = c.value ->> '${n}'`).join(', ')}, revision = revision + 1, updated_at = ?, updated_by = ? FROM json_each(?) AS c WHERE money_lines.id = c.value ->> 'id'`)
-        .bind(...by, JSON.stringify(edits.map(({ line, row }) => ({ ...row, id: line.id })))),
-      db.prepare('UPDATE money_lines SET archived = 1, revision = revision + 1, updated_at = ?, updated_by = ? WHERE id IN (SELECT value FROM json_each(?))')
-        .bind(...by, JSON.stringify(drops.map((l) => l.id))),
-      db.prepare(`INSERT INTO money_lines (plan_id, ${names.join(', ')}, created_at, created_by, updated_at, updated_by)
-          SELECT ?, ${names.map((n) => `value ->> '${n}'`).join(', ')}, ?, ?, ?, ? FROM json_each(?) ORDER BY key`)
-        .bind(plan, ...by, ...by, JSON.stringify(adds)),
+      db.prepare(`SELECT json(CASE WHEN ${same} THEN '1' ELSE 'changed' END)`).bind(plan.id, plan.revision, from),
+      ...forAll(told, `INSERT INTO board_changes (kind, item_id, at, actor, what, field, old, new, via)
+          SELECT 'line', value ->> 'id', ?, ?, value ->> 'what', value ->> 'field', value ->> 'old', value ->> 'new', 'import' FROM json_each(?) ORDER BY key`, ...by),
+      ...forAll(edits.map(({ line, row }) => ({ ...row, id: line.id })), `UPDATE money_lines SET ${names.map((n) => `${n} = c.value ->> '${n}'`).join(', ')}, revision = revision + 1, updated_at = ?, updated_by = ?
+          FROM json_each(?) AS c WHERE money_lines.id = c.value ->> 'id'`, ...by),
+      ...forAll(drops.map((l) => l.id), 'UPDATE money_lines SET archived = 1, revision = revision + 1, updated_at = ?, updated_by = ? WHERE id IN (SELECT value FROM json_each(?))', ...by),
+      ...forAll(adds, `INSERT INTO money_lines (plan_id, ${names.join(', ')}, created_at, created_by, updated_at, updated_by)
+          SELECT ?, ${names.map((n) => `value ->> '${n}'`).join(', ')}, ?, ?, ?, ? FROM json_each(?) ORDER BY key`, plan.id, ...by, ...by),
       // IDs only go up, so the newest lines are the ones just added.
       db.prepare("INSERT INTO board_changes (kind, item_id, at, actor, what, via) SELECT 'line', id, ?, ?, 'added', 'import' FROM (SELECT id FROM money_lines ORDER BY id DESC LIMIT ?) ORDER BY id")
         .bind(...by, adds.length),
     ]);
     return true;
   } catch (err) {
-    const still = await db.prepare(`SELECT ${same} AS yes`).bind(plan, from).first<{ yes: number }>();
+    const still = await db.prepare(`SELECT ${same} AS yes`).bind(plan.id, plan.revision, from).first<{ yes: number }>();
     if (still?.yes) throw err;
     return false;
   }

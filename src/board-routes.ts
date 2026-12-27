@@ -28,7 +28,7 @@ import { dayMarks } from './pages-weather.ts';
 import { notesIn, weatherBetween } from './weather.ts';
 import { weatherRoutes } from './weather-routes.ts';
 import { contractRoutes } from './contract-routes.ts';
-import { SHEET_LIMIT } from './dues-import.ts';
+import { REVIEW_LIMIT, SHEET_LIMIT } from './dues-import.ts';
 import { isSheetPath } from './dues-routes.ts';
 import { moneyRoutes } from './money-routes.ts';
 import { recordsRoutes } from './records-routes.ts';
@@ -174,7 +174,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
   const upload = isPost && http.files && (takesAnswers(path) || takesFiles(path)) ? await http.readUpload(request) : null;
   if (upload?.tooBig) return takesAnswers(path) ? questionsTooBig(path, db, pack, ctx, http) : http.page(filesTooBigPage(pack, ctx, path), 413);
   const sheet = isSheetPath(path);
-  const form = upload ? upload.form : isPost ? await http.readForm(request, longText ? TEXT_LIMIT : sheet ? SHEET_LIMIT : path === '/desk/board/import' ? IMPORT_LIMIT : undefined) : null;
+  const form = upload ? upload.form : isPost ? await http.readForm(request, longText ? TEXT_LIMIT : sheet ? REVIEW_LIMIT : path === '/desk/board/import' ? IMPORT_LIMIT : undefined) : null;
   if (isPost && !form) return http.refused(400, sheet ? `That file couldn't be read. It may be bigger than ${SHEET_LIMIT / 1_000_000} MB, which is the most this takes. Go back and try a smaller one.` : longText ? "That's more text than this can take at once. Go back and add fewer pages." : 'That form could not be read.');
   const field = (k: string) => (form ? form.get(k) : null);
   const action = String(field('action') || '');
