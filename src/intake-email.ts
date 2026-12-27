@@ -23,7 +23,7 @@ export const EMAIL_MAX = 5_000_000;
 /** The most text files taken from one message. */
 const FILES_MAX = 5;
 
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", ndash: '–', mdash: '—', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”', hellip: '…', bull: '•', middot: '·' };
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", ndash: '–', mdash: '—', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”', hellip: '…', bull: '•', middot: '·', euro: '€', trade: '™', minus: '−', sbquo: '‚', bdquo: '„', lsaquo: '‹', rsaquo: '›', dagger: '†', permil: '‰', larr: '←', uarr: '↑', rarr: '→', darr: '↓', ne: '≠', le: '≤', ge: '≥', ensp: '\u2002', emsp: '\u2003', thinsp: '\u2009', zwnj: '\u200c', zwj: '\u200d' };
 
 /** The letters from Latin-1 that have a name, from the one with number 160. */
 const LETTERS = new Map(

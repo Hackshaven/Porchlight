@@ -10,6 +10,7 @@ import { escapeHtml as e } from './markdown.ts';
 /** What a piece of text can be, as bits. The order here is the order they're written in. */
 const MARKS = [['b', 1], ['i', 2], ['u', 4], ['s', 8], ['big', 16], ['code', 32], ['sub', 64], ['sup', 128]] as const;
 const BOLD = 1;
+const ITALIC = 2;
 const UNDERLINE = 4;
 const BIG = 16;
 
@@ -45,13 +46,17 @@ const isLine = (b: Block): b is Line => 'runs' in b;
 interface El {
   tag: string;
   attrs: Record<string, string>;
+  /** The marks its words get, and the ones they lose again, as normal words inside bold ones do. */
   marks: number;
+  off: number;
   kids: Array<El | string>;
 }
 interface Open {
   tag: string;
   el: El;
   hidden: boolean;
+  /** Letters of no size. What's inside can have a size of its own again. */
+  tiny: boolean;
 }
 /** An email's HTML as a tree, with what its plain version may say about it in words of its own. */
 interface Tree {
@@ -60,6 +65,8 @@ interface Tree {
   deep: boolean;
   /** Where its links go and its pictures come from, and what its pictures are called. */
   links: Set<string>;
+  /** The ones of those that only a picture has, which has no words here. */
+  bare: Set<string>;
   pictures: Set<string>;
   lists: Set<string>;
 }
@@ -79,44 +86,73 @@ const BLOCKS = new Set([
 ]);
 const MARK_OF: Record<string, number> = { b: 1, strong: 1, i: 2, em: 2, u: 4, ins: 4, s: 8, strike: 8, del: 8, big: 16, code: 32, tt: 32, sub: 64, sup: 128 };
 
-/** The marks an element's own style gives its words, or null when it hides them. */
-function styled(tag: string, attrs: Record<string, string>): number | null {
+/** What an element's own style does to its words: marks they get and lose, and a size of nothing. Null when it hides them. */
+function styled(tag: string, attrs: Record<string, string>): { on: number; off: number; tiny?: boolean } | null {
   if (attrs.hidden !== undefined) return null;
-  let marks = Object.hasOwn(MARK_OF, tag) ? MARK_OF[tag] : 0;
-  if (tag === 'font' && /^(?:[4-7]|\+[1-4])$/.test(attrs.size ?? '')) marks |= BIG;
-  if (!attrs.style) return marks;
+  let on = Object.hasOwn(MARK_OF, tag) ? MARK_OF[tag] : 0;
+  let off = 0;
+  let tiny: boolean | undefined;
+  const size = tag === 'font' ? (attrs.size ?? '') : '';
+  if (/^(?:[4-7]|\+[1-4])$/.test(size)) on |= BIG;
+  if (/^[1-3]$/.test(size)) off |= BIG;
+  if (!attrs.style) return { on, off };
+  /** Later rules for the same thing win. */
+  const hides: Record<string, boolean> = {};
+  let flat = false;
+  let clipped = false;
+  const nothing = (say: string) => /^[\d.]+(?:[a-z]+|%)?$/.test(say) && Number.parseFloat(say) === 0;
   for (const rule of attrs.style.toLowerCase().split(';')) {
     const colon = rule.indexOf(':');
     if (colon < 0) continue;
+    const what = rule.slice(0, colon).trim();
     const say = rule.slice(colon + 1).replace('!important', '').trim();
-    switch (rule.slice(0, colon).trim()) {
+    switch (what) {
       case 'display':
-        if (say === 'none') return null;
+        hides[what] = say === 'none';
         break;
       case 'visibility':
-        if (say === 'hidden') return null;
+        hides[what] = say === 'hidden' || say === 'collapse';
+        break;
+      case 'opacity':
+        hides[what] = nothing(say);
+        break;
+      case 'mso-hide':
+        hides[what] = say === 'all';
+        break;
+      case 'height':
+      case 'max-height':
+        flat ||= nothing(say);
+        break;
+      case 'overflow':
+      case 'overflow-y':
+        clipped = say === 'hidden';
         break;
       case 'font-weight':
         // Google Docs wraps everything it copies in <b style="font-weight:normal">.
-        marks = /^(?:bold|bolder|[6-9]\d\d)$/.test(say) ? marks | BOLD : marks & ~BOLD;
+        on = /^(?:bold|bolder|[6-9]\d\d)$/.test(say) ? on | BOLD : on & ~BOLD;
+        if (/^(?:normal|lighter|[1-5]\d\d)$/.test(say)) off |= BOLD;
         break;
       case 'font-style':
-        if (/^(?:italic|oblique)/.test(say)) marks |= 2;
+        on = /^(?:italic|oblique)/.test(say) ? on | ITALIC : on & ~ITALIC;
+        if (say === 'normal') off |= ITALIC;
         break;
       case 'text-decoration':
       case 'text-decoration-line':
-        if (say.includes('underline')) marks |= UNDERLINE;
-        if (say.includes('line-through')) marks |= 8;
+        if (say.includes('underline')) on |= UNDERLINE;
+        if (say.includes('line-through')) on |= 8;
         break;
       case 'font-size': {
-        if (/^0(?:\.0+)?(?:px|pt|em|%)?$/.test(say)) return null;
-        const size = /^([\d.]+)(px|pt|r?em|%)$/.exec(say);
-        const px = size ? Number(size[1]) * { px: 1, pt: 4 / 3, em: 16, rem: 16, '%': 0.16 }[size[2] as 'px' | 'pt' | 'em' | 'rem' | '%'] : 0;
-        if (px >= 18 || /^(?:x+-)?large(?:r)?$/.test(say)) marks |= BIG;
+        tiny = nothing(say);
+        const [, n, unit] = /^([\d.]+)(px|pt|r?em|%)$/.exec(say) ?? [];
+        const px = Number(n ?? 0) * ({ px: 1, pt: 4 / 3, em: 16, rem: 16, '%': 0.16 }[unit] ?? 0);
+        if (px >= 18 || /^(?:x+-)?large(?:r)?$/.test(say)) on |= BIG;
+        // A size of its own ends a big one around it. "em" and "%" only change that one a little.
+        else if (px > 0 && unit !== 'em' && unit !== '%') off |= BIG;
+        else if (/^(?:x+-)?small$|^medium$/.test(say)) off |= BIG;
       }
     }
   }
-  return marks;
+  return (flat && clipped) || Object.values(hides).some(Boolean) ? null : { on, off, tiny };
 }
 
 const USED = new Set(['style', 'href', 'src', 'alt', 'size', 'start', 'colspan', 'rowspan', 'role', 'dir', 'class', 'hidden', 'data-emoji']);
@@ -125,13 +161,13 @@ const ATTR = /[\s/]*([^\s=>/"'][^\s=>/]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>
 
 /** Reads HTML from start to end, once. It never fails: what it can't make sense of is left out. */
 function parse(html: string): Tree {
-  const root: El = { tag: 'body', attrs: {}, marks: 0, kids: [] };
-  const tree: Tree = { root, deep: false, links: new Set(), pictures: new Set(), lists: new Set() };
-  const open: Open[] = [{ tag: 'body', el: root, hidden: false }];
+  const root: El = { tag: 'body', attrs: {}, marks: 0, off: 0, kids: [] };
+  const tree: Tree = { root, deep: false, links: new Set(), bare: new Set(), pictures: new Set(), lists: new Set() };
+  const open: Open[] = [{ tag: 'body', el: root, hidden: false, tiny: false }];
   const top = () => open[open.length - 1];
   const text = (from: number, to: number) => {
-    const { el, hidden } = top();
-    if (from >= to || hidden) return;
+    const { el, hidden, tiny } = top();
+    if (from >= to || hidden || tiny) return;
     el.kids.push(decoded(html.slice(from, to)));
   };
   /** Closes the nearest of `tags`, and all that's open inside it, unless one of `stop` is in between. */
@@ -201,30 +237,32 @@ function parse(html: string): Tree {
     if (tag === 'tr') close(['tr'], (t) => t === 'table');
     if (tag === 'td' || tag === 'th') close(['td', 'th'], (t) => t === 'table' || t === 'tr');
     if (tag === 'a') close(['a'], (t) => BLOCKS.has(t));
-    const { el: parent, hidden } = top();
-    if (tag === 'img' && !hidden && styled(tag, attrs) !== null) {
+    const { el: parent, hidden, tiny } = top();
+    const look = styled(tag, attrs);
+    if (tag === 'img' && !hidden && look && !look.tiny) {
       if (attrs['data-emoji']) parent.kids.push(attrs['data-emoji'].slice(0, 20));
-      if (attrs.src) tree.links.add(place(attrs.src));
+      if (attrs.src) tree.bare.add(place(attrs.src));
       if (attrs.alt) tree.pictures.add(plainly(attrs.alt));
+      const link = open.findLast((o) => o.tag === 'a')?.el.attrs.href;
+      if (link) tree.bare.add(place(link));
     }
     if (VOID.has(tag)) {
-      if ((tag === 'br' || tag === 'hr') && !hidden) parent.kids.push({ tag, attrs: {}, marks: 0, kids: [] });
+      if ((tag === 'br' || tag === 'hr') && !hidden && !tiny) parent.kids.push({ tag, attrs: {}, marks: 0, off: 0, kids: [] });
       continue;
     }
     if (open.length >= OPEN_MAX) {
       tree.deep = true;
       return tree;
     }
-    const marks = styled(tag, attrs);
-    const gone = hidden || marks === null || DROPPED.has(tag);
+    const gone = hidden || !look || DROPPED.has(tag);
     depth = open.length;
     // Something that changes nothing, or that is too deep to follow, has its words in what it's in.
-    const plain = !BLOCKS.has(tag) && tag !== 'a' && !marks;
-    const el: El = gone || plain || depth > DEPTH_MAX ? parent : { tag, attrs, marks: marks!, kids: [] };
+    const plain = !BLOCKS.has(tag) && tag !== 'a' && !look?.on && !look?.off;
+    const el: El = gone || plain || depth > DEPTH_MAX ? parent : { tag, attrs, marks: look.on, off: look.off, kids: [] };
     if (el !== parent) parent.kids.push(el);
     if (tag === 'a' && attrs.href && !gone) tree.links.add(place(attrs.href));
     if ((tag === 'ol' || tag === 'ul') && !gone) tree.lists.add(tag);
-    open.push({ tag, el, hidden: gone });
+    open.push({ tag, el, hidden: gone, tiny: look?.tiny ?? tiny });
   }
   text(at, html.length);
   return tree;
@@ -286,6 +324,8 @@ interface Style {
   pre?: boolean;
 }
 
+const marksIn = (s: Style, { marks, off }: El): number => (s.marks & ~off) | marks;
+
 function blocksOf(el: El, style: Style, as: LineTag = 'div', rtl = false): Block[] {
   const out: Block[] = [];
   let line: Line | null = null;
@@ -308,10 +348,10 @@ function blocksOf(el: El, style: Style, as: LineTag = 'div', rtl = false): Block
     for (const k of kids) {
       if (typeof k === 'string') say(s.pre ? k.replace(/\r\n?/g, '\n') : k.replace(/[ \t\r\n\f]+/g, ' '), s);
       else if (k.tag === 'br') say('\n', s);
-      else if (!BLOCKS.has(k.tag)) walk(k.kids, { ...s, marks: s.marks | k.marks, ...(k.tag === 'a' ? { href: safeHref(k.attrs.href) } : {}) });
+      else if (!BLOCKS.has(k.tag)) walk(k.kids, { ...s, marks: marksIn(s, k), ...(k.tag === 'a' ? { href: safeHref(k.attrs.href) } : {}) });
       else {
         end();
-        out.push(...blockOf(k, { ...s, marks: s.marks | k.marks }, as, rtl || /^rtl$/i.test(k.attrs.dir ?? '')));
+        out.push(...blockOf(k, { ...s, marks: marksIn(s, k) }, as, rtl || /^rtl$/i.test(k.attrs.dir ?? '')));
       }
     }
   };
@@ -333,7 +373,7 @@ function blockOf(el: El, s: Style, as: LineTag, rtl: boolean): Block[] {
       const items: Block[][] = [];
       for (const k of el.kids) {
         if (typeof k === 'string' && !k.trim()) continue;
-        const kids = typeof k !== 'string' && k.tag === 'li' ? blocksOf(k, { ...s, marks: s.marks | k.marks }, 'div', rtl) : blocksOf({ ...el, kids: [k] }, s, 'div', rtl);
+        const kids = typeof k !== 'string' && k.tag === 'li' ? blocksOf(k, { ...s, marks: marksIn(s, k) }, 'div', rtl) : blocksOf({ ...el, kids: [k] }, s, 'div', rtl);
         // Some mail apps put a list straight into another one. It belongs to the point above it.
         const inner = typeof k !== 'string' && (k.tag === 'ul' || k.tag === 'ol');
         if (inner && items.length) items[items.length - 1].push(...kids);
@@ -345,7 +385,7 @@ function blockOf(el: El, s: Style, as: LineTag, rtl: boolean): Block[] {
       const rows = within(el, ['tr']).map((tr) => within(tr, ['td', 'th']));
       const strays = within(el, ['caption']).flatMap((c) => blocksOf(c, s, 'div', rtl));
       if (!rows.some((r) => r.length)) return blocksOf({ ...el, tag: 'div' }, s, 'div', rtl);
-      const cell = (c: El) => blocksOf(c, { ...s, marks: s.marks | c.marks }, 'div', rtl);
+      const cell = (c: El) => blocksOf(c, { ...s, marks: marksIn(s, c) }, 'div', rtl);
       if (forLayout(el, rows)) return [...strays, ...rows.flatMap((r) => r.flatMap(cell))];
       const made = rows.map((r) => r.map((c): Cell => ({ head: c.tag === 'th', cols: count(c.attrs.colspan, 50), rows: count(c.attrs.rowspan, 200), kids: trimmed(cell(c)) })));
       return [...strays, { tag: 'table', rows: made.filter((r) => r.length) }];
@@ -424,13 +464,13 @@ function wordsIn(text: string, from = 0): Array<{ word: string; at: number; end:
 /** What a mail app may write in its plain version and not in the other one: where links go, names of pictures, the numbers of a list. */
 const EXTRA = /https?:\/\/[^\s<>[\]]+|<\s*(?:(?:https?|mailto|tel|cid|file):[^<>]{1,2000}|[^\s<>@]{1,100}@[^\s<>@]{1,200})>|\[([^[\]]{1,300})\]|^[ \t>]*(?:(\d{1,3}|[a-z]|[ivx]{2,5})[.)]|[o§])[ \t]/gimu;
 
-/** Where those are in `text`, as long as the other version has the link, the picture or the list they're about. */
-function extrasIn(text: string, tree: Tree): Array<[from: number, to: number]> {
+/** Where those are in `text`, as long as the other version has the link (one of `links`), the picture or the list they're about. */
+function extrasIn(text: string, tree: Tree, links: Set<string>): Array<[from: number, to: number]> {
   const out: Array<[number, number]> = [];
   EXTRA.lastIndex = 0;
   for (let m = EXTRA.exec(text); m; m = EXTRA.exec(text)) {
     const [all, name, number] = m;
-    const link = (at: string) => tree.links.has(place(at));
+    const link = (at: string) => links.has(place(at)) || tree.bare.has(place(at));
     const known =
       name !== undefined ? link(name) || tree.pictures.has(plainly(name.replace(/^\s*image:/i, '')))
       : all[0] === '<' && !/^<\s*[a-z]+:/i.test(all) ? link(`mailto:${all.slice(1, -1)}`)
@@ -450,13 +490,13 @@ const EXTRA_MAX = 500;
  * Where in `flat` the words of `text` end, when `flat` starts with exactly those words. Null when it doesn't,
  * so nothing is ever taken for someone's words that isn't also in the plain version of their email.
  */
-function endOf(flat: string, from: number, text: string, tree: Tree): number | null {
+function endOf(flat: string, from: number, text: string, tree: Tree, links = tree.links): number | null {
   const has = wordsIn(flat, from);
   const wants = wordsIn(text);
   if (!has.length || !wants.length || has.length > WORDS_MAX || wants.length > WORDS_MAX) return null;
   const extra = wants.map(() => false);
   let w = 0;
-  for (const [first, last] of extrasIn(text, tree)) {
+  for (const [first, last] of extrasIn(text, tree, links)) {
     while (w < wants.length && wants[w].at < first) w++;
     for (; w < wants.length && wants[w].at < last; w++) extra[w] = true;
   }
@@ -484,6 +524,20 @@ function endOf(flat: string, from: number, text: string, tree: Tree): number | n
     if (places[places.length - 1] >= tail) end = h.end;
   }
   return end;
+}
+
+/** Where the links go that have words before a place in the words of `blocks`. */
+function linksIn(blocks: Block[], to: number): Set<string> {
+  const out = new Set<string>();
+  let at = 0;
+  for (const line of linesOf(blocks)) {
+    for (const r of line.runs) {
+      if (r.href && at < to && /\S/.test(r.text)) out.add(place(r.href));
+      at += r.text.length;
+    }
+    at++;
+  }
+  return out;
 }
 
 /** Keeps what's between two places in the words of `blocks`, and drops the rest. */
@@ -545,13 +599,17 @@ function goesTo(href: string, text: string): string {
   const url = new URL(href);
   const site = (host: string) => host.toLowerCase().replace(/^www\./, '');
   if (url.protocol === 'mailto:' || url.protocol === 'tel:') {
-    let to = url.pathname;
+    let first = url.pathname;
     try {
-      to = decodeURIComponent(to);
+      first = decodeURIComponent(first);
     } catch {
       // It isn't written right, so it shows as it came.
     }
-    return text.toLowerCase().split(/[\s<>()[\],;:]+/).includes(to.toLowerCase()) ? '' : ` (${to})`;
+    // A link can fill in more people to write to, and not all of them where someone would look.
+    const more = [...new URLSearchParams(url.search.replace(/\+/g, '%2B'))].filter(([name]) => /^(?:to|cc|bcc)$/i.test(name)).map(([, to]) => to);
+    const all = [first, ...more].flatMap((to) => to.split(',')).map((to) => to.trim()).filter(Boolean);
+    const words = text.toLowerCase().split(/[\s<>()[\],;:]+/);
+    return all.every((to) => words.includes(to.toLowerCase())) ? '' : ` (${all.join(', ')})`;
   }
   const named = text.split(/[^\p{L}\p{N}.-]+/u).filter((w) => /[^.]\.[\p{L}\d-]{2,}$/u.test(w));
   return named.length && named.every((w) => site(w) === site(url.hostname)) ? '' : ` (${url.hostname})`;
@@ -635,7 +693,12 @@ export function formatOf(html: string | undefined, own: string, way: 'in' | 'out
   const rest = way === 'out' ? addressed(flat) : null;
   const from = rest && (rest.to.length || rest.cc.length || rest.bad.length) ? flat.trimEnd().length - rest.text.length : 0;
   if (way === 'out' && !own.trim()) return null;
-  const end = endOf(flat, from, own, tree);
+  let end = endOf(flat, from, own, tree);
+  // A link further down, in what is left out, is no reason to leave out where someone's own words point to.
+  if (end !== null) {
+    const kept = linksIn(blocks, end);
+    if (kept.size < tree.links.size) end = endOf(flat, from, own, tree, kept);
+  }
   if (end === null && way === 'out') return some ? '' : null;
   if (end !== null) {
     const line = flat.indexOf('\n', end);

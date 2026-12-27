@@ -76,6 +76,8 @@ test('signs that change what is said have to be the same in both versions, and s
   differs('<b>Approve.</b>', 'Approve <only if insured>.');
   differs('<b>Approve.</b> <img src="https://example.org/a.png" alt="Our logo">', 'Approve [only if insured].');
   differs('<b>Read this</b>', 'Read this https://example.org/a');
+  differs('<p><b>Read this</b></p><p><a href="https://example.org/a">Other</a></p>', 'Read this https://example.org/a');
+  differs('<b>Read this</b> <a href="file:///a">here</a>', 'Read this here <file:///a>');
   differs('<b>Approve</b>', '10. Approve');
   // A mail app's own signs for bold, a point, a line and a quote aren't the writer's.
   assert.equal(out('<ul><li><b>$10</b></li><li>−10°</li></ul><hr><p>Yes</p>', ' - *$10*\n - -10°\n------------------------------\n\nYes'), '<ul><li><b>$10</b></li><li>−10°</li></ul>\n<hr>\n<p>Yes</p>');
@@ -115,9 +117,20 @@ test("none of an email's own markup gets through, whatever it is", () => {
   assert.equal(formatOf(kept, '', 'in'), kept, 'reading it again changes nothing');
 });
 
+test('normal words inside bold, slanted or big ones stay normal', () => {
+  assert.equal(out('<b>Bold <span style="font-weight:normal">plain</span></b>', 'Bold plain'), '<div><b>Bold </b>plain</div>');
+  assert.equal(out('<div style="font-style:italic">One <span style="font-style:normal">two</span> <i style="font-weight:bold">three</i></div>', 'One two three'), '<div><i>One </i>two<i> </i><b><i>three</i></b></div>');
+  assert.equal(out('<p>These are the words of the day.</p><font size="5">Big <span style="font-size:small">small</span></font>', 'These are the words of the day.\nBig small'), '<p>These are the words of the day.</p>\n<div><big>Big </big>small</div>');
+  assert.equal(out('<b>Total &euro;10</b>', 'Total €10'), '<div><b>Total €10</b></div>');
+});
+
 test('hidden things stay hidden, however they are hidden or deep they are', () => {
   for (const how of ['hidden', 'style="display:none"', 'style="font-size:0"']) assert.equal(formatOf(`<b>Yes</b><img data-emoji="no" ${how}>`, 'Yes', 'in'), '<div><b>Yes</b></div>');
   assert.equal(formatOf('<b>Yes</b><img data-emoji="🙂">', 'Yes 🙂', 'in'), '<div><b>Yes</b>🙂</div>');
+  for (const how of ['display:none', 'font-size:0rem', 'font-size: 0 !important', 'opacity:0', 'opacity:0.0', 'visibility:hidden', 'mso-hide:all', 'max-height:0;overflow:hidden'])
+    assert.equal(formatOf(`<div style="${how}">Not <i>this</i></div><b>Yes</b>`, 'Yes', 'in'), '<div><b>Yes</b></div>', how);
+  assert.equal(formatOf('<b style="opacity:0.8;display:none;display:block;max-height:0">Yes</b>', 'Yes', 'in'), '<div><b>Yes</b></div>');
+  assert.equal(formatOf('<div style="font-size:0px">no<div style="font-size:13px"><b>Yes</b></div>no</div>', 'Something else', 'in'), '<div><b>Yes</b></div>', 'as newsletters take the space out between their boxes');
   const deep = (n: number) => `${'<div>'.repeat(n)}<b>Yes</b><span hidden>no</span>${'</div>'.repeat(n)}`;
   assert.equal(formatOf(deep(50), 'Something else', 'in'), '<div><b>Yes</b></div>');
   assert.equal(formatOf(deep(150), 'Something else', 'in'), null, 'its words are there, and its formatting is not followed that far');
@@ -131,6 +144,7 @@ test('a link on the page says where it goes, and opens only when its email is fr
   assert.match(link('https://bank.example.org@k.example.net/', 'https://bank.example.org/'), /<\/a> \(k\.example\.net\)/);
   assert.match(link('https://ex.net/', 'www.annex.net'), /<\/a> \(ex\.net\)/, 'the end of another name is not its name');
   assert.match(link('mailto:pat@example.org', 'Write to Pat'), /<\/a> \(pat@example\.org\)/);
+  assert.match(link('mailto:pat@example.org?subject=Hi&amp;BCC=a+b@example.net,c@example.net', 'pat@example.org'), /<\/a> \(pat@example\.org, a\+b@example\.net, c@example\.net\)/, 'everyone it would write to');
   assert.match(link('mailto:%FF@example.org', 'Write'), /<\/a> \(%FF@example\.org\)/, 'an address that is not written right');
   assert.equal(link('https://k.example.net/', '<b>Open</b> it', false), '<div><b>Open</b> it (k.example.net)</div>');
   assert.equal(safeHref('https://www.google.com/url?q=javascript:alert(1)'), 'https://www.google.com/url?q=javascript:alert(1)');
