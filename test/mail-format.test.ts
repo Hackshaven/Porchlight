@@ -64,6 +64,24 @@ test("nothing goes out with formatting unless its words are the ones in the emai
   assert.equal(out('<div>On Tue, Jan 5, 2027 Jane wrote:</div><blockquote>Can you?</blockquote><div><b>Yes.</b></div><blockquote>Board mail · secretary@example.org</blockquote>', between, true), '<div>On Tue, Jan 5, 2027 Jane wrote:</div>\n<blockquote><div>Can you?</div></blockquote>\n<div><b>Yes.</b></div>');
 });
 
+test('signs that change what is said have to be the same in both versions, and so do the words in brackets', () => {
+  const differs = (html: string, text: string) => assert.equal(out(html, text), '', text);
+  differs('<b>Balance: $10.</b>', 'Balance: -$10.');
+  differs('<b>Balance: $10.</b>', 'Balance: ($10).');
+  differs('<b>Balance: $50</b>', 'Balance: $.50');
+  differs('<b>Balance: €10</b>', 'Balance: $10');
+  differs('<b>We go up 5</b>', 'We go up 5%');
+  differs('<b>We approve it.</b>', 'We approve it?');
+  differs('<b>Approve.</b>', 'Approve [only if insured].');
+  differs('<b>Approve.</b>', 'Approve <only if insured>.');
+  differs('<b>Approve.</b> <img src="https://example.org/a.png" alt="Our logo">', 'Approve [only if insured].');
+  differs('<b>Read this</b>', 'Read this https://example.org/a');
+  differs('<b>Approve</b>', '10. Approve');
+  // A mail app's own signs for bold, a point, a line and a quote aren't the writer's.
+  assert.equal(out('<ul><li><b>$10</b></li><li>−10°</li></ul><hr><p>Yes</p>', ' - *$10*\n - -10°\n------------------------------\n\nYes'), '<ul><li><b>$10</b></li><li>−10°</li></ul>\n<hr>\n<p>Yes</p>');
+  assert.equal(out('<p><b>Hi</b> <img src="cid:logo@1" alt="Our\nlogo"></p><p><a href="mailto:pat@example.org">Pat</a></p>', 'Hi [image: Our logo] [cid:logo@1] [Our logo]\n\nPat <pat@example.org>'), '<p><b>Hi</b></p>\n<p><a href="mailto:pat@example.org">Pat</a></p>');
+});
+
 test('an email without formatting stays words, and an address that shows as itself is no formatting', () => {
   assert.equal(out('<div dir="ltr">Hello,<div><br></div><div>See <a href="https://example.org/a">https://example.org/a</a> or <a href="mailto:jane@example.org">jane@example.org</a>.</div></div>', 'Hello,\n\nSee https://example.org/a or jane@example.org.'), null);
   assert.equal(formatOf(undefined, 'Hello', 'in'), null);
@@ -97,6 +115,15 @@ test("none of an email's own markup gets through, whatever it is", () => {
   assert.equal(formatOf(kept, '', 'in'), kept, 'reading it again changes nothing');
 });
 
+test('hidden things stay hidden, however they are hidden or deep they are', () => {
+  for (const how of ['hidden', 'style="display:none"', 'style="font-size:0"']) assert.equal(formatOf(`<b>Yes</b><img data-emoji="no" ${how}>`, 'Yes', 'in'), '<div><b>Yes</b></div>');
+  assert.equal(formatOf('<b>Yes</b><img data-emoji="🙂">', 'Yes 🙂', 'in'), '<div><b>Yes</b>🙂</div>');
+  const deep = (n: number) => `${'<div>'.repeat(n)}<b>Yes</b><span hidden>no</span>${'</div>'.repeat(n)}`;
+  assert.equal(formatOf(deep(50), 'Something else', 'in'), '<div><b>Yes</b></div>');
+  assert.equal(formatOf(deep(150), 'Something else', 'in'), null, 'its words are there, and its formatting is not followed that far');
+  assert.equal(formatOf(deep(199), 'Something else', 'in'), '', 'too deep to follow');
+});
+
 test('a link on the page says where it goes, and opens only when its email is from who it says', () => {
   const link = (href: string, words: string, links = true) => pageHtml(`<div><a href="${href}">${words}</a></div>`, links).replace(/ rel="[^"]*"/, '');
   assert.equal(link('https://www.example.org/a', 'example.org'), '<div><a href="https://www.example.org/a">example.org</a></div>');
@@ -104,6 +131,7 @@ test('a link on the page says where it goes, and opens only when its email is fr
   assert.match(link('https://bank.example.org@k.example.net/', 'https://bank.example.org/'), /<\/a> \(k\.example\.net\)/);
   assert.match(link('https://ex.net/', 'www.annex.net'), /<\/a> \(ex\.net\)/, 'the end of another name is not its name');
   assert.match(link('mailto:pat@example.org', 'Write to Pat'), /<\/a> \(pat@example\.org\)/);
+  assert.match(link('mailto:%FF@example.org', 'Write'), /<\/a> \(%FF@example\.org\)/, 'an address that is not written right');
   assert.equal(link('https://k.example.net/', '<b>Open</b> it', false), '<div><b>Open</b> it (k.example.net)</div>');
   assert.equal(safeHref('https://www.google.com/url?q=javascript:alert(1)'), 'https://www.google.com/url?q=javascript:alert(1)');
 });

@@ -53,6 +53,16 @@ interface Open {
   el: El;
   hidden: boolean;
 }
+/** An email's HTML as a tree, with what its plain version may say about it in words of its own. */
+interface Tree {
+  root: El;
+  /** Whether more was open at once than this follows, so something hidden could have been missed. */
+  deep: boolean;
+  /** Where its links go and its pictures come from, and what its pictures are called. */
+  links: Set<string>;
+  pictures: Set<string>;
+  lists: Set<string>;
+}
 
 /** The longest HTML this reads, and how deep it follows elements inside each other. */
 const HTML_MAX = 500_000;
@@ -109,13 +119,14 @@ function styled(tag: string, attrs: Record<string, string>): number | null {
   return marks;
 }
 
-const USED = new Set(['style', 'href', 'size', 'start', 'colspan', 'rowspan', 'role', 'dir', 'class', 'hidden', 'data-emoji']);
+const USED = new Set(['style', 'href', 'src', 'alt', 'size', 'start', 'colspan', 'rowspan', 'role', 'dir', 'class', 'hidden', 'data-emoji']);
 const NAME = /<(\/?)([a-z][^\s/>]*)|<[!?/]/iy;
 const ATTR = /[\s/]*([^\s=>/"'][^\s=>/]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*)))?/y;
 
 /** Reads HTML from start to end, once. It never fails: what it can't make sense of is left out. */
-function parse(html: string): El {
+function parse(html: string): Tree {
   const root: El = { tag: 'body', attrs: {}, marks: 0, kids: [] };
+  const tree: Tree = { root, deep: false, links: new Set(), pictures: new Set(), lists: new Set() };
   const open: Open[] = [{ tag: 'body', el: root, hidden: false }];
   const top = () => open[open.length - 1];
   const text = (from: number, to: number) => {
@@ -139,7 +150,7 @@ function parse(html: string): El {
     at = lt;
     if (html.startsWith('<!--', at)) {
       const end = html.indexOf('-->', at + 4);
-      if (end < 0) return root;
+      if (end < 0) return tree;
       at = end + 3;
       continue;
     }
@@ -152,7 +163,7 @@ function parse(html: string): El {
     }
     if (m[2] === undefined) {
       const end = html.indexOf('>', at);
-      if (end < 0) return root;
+      if (end < 0) return tree;
       at = end + 1;
       continue;
     }
@@ -166,7 +177,7 @@ function parse(html: string): El {
       if (USED.has(key) && attrs[key] === undefined) attrs[key] = decoded(a[2] ?? a[3] ?? a[4] ?? '');
     }
     const end = html.indexOf('>', at);
-    if (end < 0) return root;
+    if (end < 0) return tree;
     at = end + 1;
 
     if (m[1]) {
@@ -175,13 +186,13 @@ function parse(html: string): El {
       close([tag], tag === 'table' || tag === 'tr' ? (t) => t === 'table' : BLOCKS.has(tag) ? inCell : (t) => BLOCKS.has(t));
       continue;
     }
-    if (tag === 'plaintext') return root;
+    if (tag === 'plaintext') return tree;
     const done = RAW.get(tag);
     if (done) {
       done.lastIndex = at;
       const last = done.exec(html);
       const gt = last ? html.indexOf('>', last.index) : -1;
-      if (gt < 0) return root;
+      if (gt < 0) return tree;
       at = gt + 1;
       continue;
     }
@@ -191,12 +202,19 @@ function parse(html: string): El {
     if (tag === 'td' || tag === 'th') close(['td', 'th'], (t) => t === 'table' || t === 'tr');
     if (tag === 'a') close(['a'], (t) => BLOCKS.has(t));
     const { el: parent, hidden } = top();
-    if (tag === 'img' && attrs['data-emoji'] && !hidden) parent.kids.push(attrs['data-emoji'].slice(0, 20));
+    if (tag === 'img' && !hidden && styled(tag, attrs) !== null) {
+      if (attrs['data-emoji']) parent.kids.push(attrs['data-emoji'].slice(0, 20));
+      if (attrs.src) tree.links.add(place(attrs.src));
+      if (attrs.alt) tree.pictures.add(plainly(attrs.alt));
+    }
     if (VOID.has(tag)) {
       if ((tag === 'br' || tag === 'hr') && !hidden) parent.kids.push({ tag, attrs: {}, marks: 0, kids: [] });
       continue;
     }
-    if (open.length >= OPEN_MAX) continue;
+    if (open.length >= OPEN_MAX) {
+      tree.deep = true;
+      return tree;
+    }
     const marks = styled(tag, attrs);
     const gone = hidden || marks === null || DROPPED.has(tag);
     depth = open.length;
@@ -204,10 +222,12 @@ function parse(html: string): El {
     const plain = !BLOCKS.has(tag) && tag !== 'a' && !marks;
     const el: El = gone || plain || depth > DEPTH_MAX ? parent : { tag, attrs, marks: marks!, kids: [] };
     if (el !== parent) parent.kids.push(el);
+    if (tag === 'a' && attrs.href && !gone) tree.links.add(place(attrs.href));
+    if ((tag === 'ol' || tag === 'ul') && !gone) tree.lists.add(tag);
     open.push({ tag, el, hidden: gone });
   }
   text(at, html.length);
-  return root;
+  return tree;
 }
 
 // ---- From the tree to lines, lists and tables
@@ -228,6 +248,14 @@ export function safeHref(href: string | undefined): string | undefined {
     return undefined;
   }
 }
+
+/** An address the way both versions of an email can be compared by, whatever stands after it in a sentence. */
+const place = (href: string): string => {
+  const raw = href.slice(0, 4000).replace(/\s+/g, '');
+  return (safeHref(raw) ?? raw).replace(/[/.,;:!?)'"\]]+$/, '');
+};
+/** The words of a picture's name, with one space between them. */
+const plainly = (text: string): string => text.slice(0, 1000).replace(/\s+/g, ' ').trim();
 
 const count = (text: string | undefined, max: number): number => Math.min(max, Math.max(1, /^\d{1,4}$/.test(text ?? '') ? Number(text) : 1));
 const wordy = (b: Block): boolean => (isLine(b) ? b.runs.some((r) => /\S/.test(r.text)) : b.tag === 'hr' || (b.tag === 'table' ? b.rows.some((r) => r.some((c) => c.kids.some(wordy))) : b.tag === 'blockquote' ? b.kids.some(wordy) : b.items.some((i) => i.some(wordy))));
@@ -269,6 +297,7 @@ function blocksOf(el: El, style: Style, as: LineTag = 'div', rtl = false): Block
     line = null;
   };
   const say = (text: string, s: Style) => {
+    if (!text) return;
     line ??= { tag: as, rtl, runs: [] };
     const marks = as[0] === 'h' ? s.marks & ~(BOLD | BIG) : s.href ? s.marks & ~UNDERLINE : s.marks;
     const last = line.runs[line.runs.length - 1];
@@ -367,61 +396,92 @@ function linesOf(blocks: Block[]): Line[] {
   return blocks.flatMap((b) => (isLine(b) ? [b] : b.tag === 'hr' ? [] : b.tag === 'table' ? b.rows.flatMap((r) => r.flatMap((c) => linesOf(c.kids))) : b.tag === 'blockquote' ? linesOf(b.kids) : b.items.flatMap(linesOf)));
 }
 
-function read(html: string): Block[] {
-  const blocks = trimmed(blocksOf(parse(html), { marks: 0 }));
+function blocksIn({ root }: Tree): Block[] {
+  const blocks = trimmed(blocksOf(root, { marks: 0 }));
   const runs = linesOf(blocks).flatMap((l) => l.runs);
   const letters = (list: Run[]) => list.reduce((n, r) => n + r.text.length, 0);
   // When most of it is big, that's just how someone likes their letters.
   if (letters(runs.filter((r) => r.marks & BIG)) * 2 > letters(runs)) for (const r of runs) r.marks &= ~BIG;
   return blocks;
 }
+const read = (html: string): Block[] => blocksIn(parse(html));
 
 // ---- Matching the words
 
-/** The words of a text and where they are. Signs, spaces and the marks a mail app writes for bold don't count. */
+/**
+ * The words of a text and where they are, with the signs that change what they say: money, percent, a minus,
+ * a decimal point, a question. Other signs and spaces don't count, since a mail app writes some of its own in
+ * the plain version, such as stars around bold words and a dash before a point.
+ */
 function wordsIn(text: string, from = 0): Array<{ word: string; at: number; end: number }> {
-  const what = /[\p{L}\p{M}\p{N}]+|\p{Extended_Pictographic}/gu;
+  const what = /[\p{L}\p{M}\p{N}]+|\p{Extended_Pictographic}|[\p{Sc}%‰±×÷≤≥≠°§&?]|\.(?=\d)|[(#](?=[-+−–]?(?:\p{Sc}|\.?\d))|(?<![\p{L}\p{M}\p{N}])[-+−–](?=\p{Sc}|\.?\d)/gu;
   what.lastIndex = from;
   const out = [];
-  for (let m = what.exec(text); m; m = what.exec(text)) out.push({ word: m[0].normalize('NFC'), at: m.index, end: what.lastIndex });
+  for (let m = what.exec(text); m; m = what.exec(text)) out.push({ word: /^[−–]$/.test(m[0]) ? '-' : m[0].normalize('NFC'), at: m.index, end: what.lastIndex });
   return out;
 }
 
-/** What a mail app writes in its plain version and not in the other one: where links go, names of pictures, the numbers of a list. */
-const EXTRA = /https?:\/\/[^\s<>]+|<[^<>]{1,2000}>|\[[^[\]]{1,300}\]|^[ \t>]*(?:\d{1,3}[.)]|o)[ \t]/gimu;
+/** What a mail app may write in its plain version and not in the other one: where links go, names of pictures, the numbers of a list. */
+const EXTRA = /https?:\/\/[^\s<>[\]]+|<\s*(?:(?:https?|mailto|tel|cid|file):[^<>]{1,2000}|[^\s<>@]{1,100}@[^\s<>@]{1,200})>|\[([^[\]]{1,300})\]|^[ \t>]*(?:(\d{1,3}|[a-z]|[ivx]{2,5})[.)]|[o§])[ \t]/gimu;
+
+/** Where those are in `text`, as long as the other version has the link, the picture or the list they're about. */
+function extrasIn(text: string, tree: Tree): Array<[from: number, to: number]> {
+  const out: Array<[number, number]> = [];
+  EXTRA.lastIndex = 0;
+  for (let m = EXTRA.exec(text); m; m = EXTRA.exec(text)) {
+    const [all, name, number] = m;
+    const link = (at: string) => tree.links.has(place(at));
+    const known =
+      name !== undefined ? link(name) || tree.pictures.has(plainly(name.replace(/^\s*image:/i, '')))
+      : all[0] === '<' && !/^<\s*[a-z]+:/i.test(all) ? link(`mailto:${all.slice(1, -1)}`)
+      : /^<|^http/i.test(all) ? link(all.replace(/^<|>$/g, ''))
+      : tree.lists.has(number === undefined ? 'ul' : 'ol');
+    if (known) out.push([m.index, EXTRA.lastIndex]);
+    // Someone's own brackets are part of what they say, and there can be an address in them.
+    else if (name !== undefined) EXTRA.lastIndex = m.index + 1;
+  }
+  return out;
+}
+
 const WORDS_MAX = 30_000;
-const EXTRA_MAX = 200;
+const EXTRA_MAX = 500;
 
 /**
  * Where in `flat` the words of `text` end, when `flat` starts with exactly those words. Null when it doesn't,
  * so nothing is ever taken for someone's words that isn't also in the plain version of their email.
  */
-function endOf(flat: string, from: number, text: string): number | null {
+function endOf(flat: string, from: number, text: string, tree: Tree): number | null {
   const has = wordsIn(flat, from);
   const wants = wordsIn(text);
   if (!has.length || !wants.length || has.length > WORDS_MAX || wants.length > WORDS_MAX) return null;
   const extra = wants.map(() => false);
   let w = 0;
-  for (const m of text.matchAll(EXTRA)) {
-    while (w < wants.length && wants[w].at < m.index) w++;
-    for (; w < wants.length && wants[w].at < m.index + m[0].length; w++) extra[w] = true;
+  for (const [first, last] of extrasIn(text, tree)) {
+    while (w < wants.length && wants[w].at < first) w++;
+    for (; w < wants.length && wants[w].at < last; w++) extra[w] = true;
   }
-  // The places in `text` that the words so far could have led to. More than one only around an extra.
+  // From here on nothing in `text` has to be there.
+  let tail = wants.length;
+  while (tail > 0 && extra[tail - 1]) tail--;
+  // The places in `text` that the words so far could have led to, in order. More than one only around an extra.
   let places = [0];
   let end: number | null = null;
   for (const h of has) {
     const next: number[] = [];
+    let seen = -1;
     for (const p of places) {
+      // What can follow a place inside the same extra has been looked at already.
+      if (p <= seen) continue;
       for (let i = p; i < wants.length; i++) {
         if (i - p > EXTRA_MAX) return null;
-        if (wants[i].word === h.word && !next.includes(i + 1)) next.push(i + 1);
+        seen = i;
+        if (wants[i].word === h.word) next.push(i + 1);
         if (!extra[i]) break;
       }
     }
     if (!next.length) break;
-    if (next.length > EXTRA_MAX) return null;
     places = next;
-    for (const p of places) if (wants.length - p <= EXTRA_MAX && extra.slice(p).every(Boolean)) end = h.end;
+    if (places[places.length - 1] >= tail) end = h.end;
   }
   return end;
 }
@@ -485,7 +545,12 @@ function goesTo(href: string, text: string): string {
   const url = new URL(href);
   const site = (host: string) => host.toLowerCase().replace(/^www\./, '');
   if (url.protocol === 'mailto:' || url.protocol === 'tel:') {
-    const to = decodeURIComponent(url.pathname.replace(/%(?![\da-f]{2})/gi, '%25'));
+    let to = url.pathname;
+    try {
+      to = decodeURIComponent(to);
+    } catch {
+      // It isn't written right, so it shows as it came.
+    }
     return text.toLowerCase().split(/[\s<>()[\],;:]+/).includes(to.toLowerCase()) ? '' : ` (${to})`;
   }
   const named = text.split(/[^\p{L}\p{N}.-]+/u).filter((w) => /[^.]\.[\p{L}\d-]{2,}$/u.test(w));
@@ -561,14 +626,16 @@ const KEEP_MAX = 200_000;
 export function formatOf(html: string | undefined, own: string, way: 'in' | 'out'): string | null {
   if (!html?.trim()) return null;
   if (html.length > HTML_MAX) return '';
-  let blocks = read(html);
+  const tree = parse(html);
+  if (tree.deep) return '';
+  let blocks = blocksIn(tree);
   const some = formatted(blocks);
   const flat = linesOf(blocks).map((l) => l.runs.map((r) => r.text).join('')).join('\n');
   // The lines that say who it's for are for the site.
   const rest = way === 'out' ? addressed(flat) : null;
   const from = rest && (rest.to.length || rest.cc.length || rest.bad.length) ? flat.trimEnd().length - rest.text.length : 0;
   if (way === 'out' && !own.trim()) return null;
-  const end = endOf(flat, from, own);
+  const end = endOf(flat, from, own, tree);
   if (end === null && way === 'out') return some ? '' : null;
   if (end !== null) {
     const line = flat.indexOf('\n', end);

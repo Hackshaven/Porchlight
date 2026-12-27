@@ -26,7 +26,7 @@ When something can't be sent, it comes back to them with the reason and their ow
 
 **Formatting.** Someone writes in their own mail app as usual. Bold, italics, underlines, big letters, headings, lists, tables, quotes and links go out with the words, and the site shows them too. Fonts and colors are left out, and pictures inside the message go as attached files. What someone writes on the page goes out as plain words.
 
-The site writes the formatting out again from the words, and never passes on an email's own HTML. The formatted words have to be the same ones as in the plain version that every mail app sends with an email. If they aren't, the plain words go out alone, and the conversation says so. That keeps hidden text, and what a mail app puts under an answer, from going outside. Answers written between the lines of the other person's message often go as plain words for the same reason.
+The site writes the formatting out again from the words, and never passes on an email's own HTML. The formatted words have to be the same ones as in the plain version that every mail app sends with an email, down to a minus or a dollar sign. If they aren't, the plain words go out alone, and the conversation says so. That keeps hidden text, and what a mail app puts under an answer, from going outside. Answers written between the lines of the other person's message often go as plain words for the same reason.
 
 ## Who sees what
 
