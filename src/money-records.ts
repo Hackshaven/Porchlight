@@ -431,8 +431,8 @@ export async function getMoney<K extends MoneyKind>(db: Database, kind: K, id: n
   return db.prepare(`SELECT * FROM ${TABLES[kind]} WHERE id = ?`).bind(id).first<MoneyRows[K]>();
 }
 
-/** Adds a row. `fixed` holds the columns the form doesn't ask for: the fund a piece of work is for, an account's number, or the plan a cost is in. */
-export async function addMoney(db: Database, kind: MoneyKind, row: MoneyColumns, actor: string, now = new Date(), fixed: { fund_id?: number; code?: string; plan_id?: number } = {}, files?: Along): Promise<number> {
+/** Adds a row. `fixed` holds the columns the form doesn't ask for: the fund a piece of work is for, or an account's number. A cost is added with addCost (dues-records.ts). */
+export async function addMoney(db: Database, kind: MoneyKind, row: MoneyColumns, actor: string, now = new Date(), fixed: { fund_id?: number; code?: string } = {}, files?: Along): Promise<number> {
   const at = stamp(now);
   const all: MoneyColumns = { ...fixed, ...row, created_at: at, created_by: actor, updated_at: at, updated_by: actor };
   const names = Object.keys(all);
@@ -445,7 +445,10 @@ export async function addMoney(db: Database, kind: MoneyKind, row: MoneyColumns,
   return made.results[0].id;
 }
 
-/** Saves over `was`, and records each changed field. False when someone else saved it since, and then nothing is. */
+/** A cost can change only while its plan is a draft that isn't archived, so this goes with every write to one. */
+const canWrite = (kind: MoneyKind) => (kind === 'line' ? ' AND EXISTS (SELECT 1 FROM money_plans p WHERE p.id = plan_id AND p.adopted_on IS NULL AND p.archived = 0)' : '');
+
+/** Saves over `was`, and records each changed field. False when someone else saved it since, or its plan was adopted or archived, and then nothing is. */
 export async function updateMoney<K extends MoneyKind>(db: Database, kind: K, was: MoneyRows[K], row: MoneyColumns, actor: string, now = new Date(), files?: Along, choices?: MoneyChoices): Promise<boolean> {
   const [old, next] = [moneyValues(kind, was), moneyValues(kind, row as Partial<MoneyRows[K]>)];
   const changed = fieldsOf(kind, choices).filter((f) => old[f.key] !== next[f.key]);
@@ -453,27 +456,30 @@ export async function updateMoney<K extends MoneyKind>(db: Database, kind: K, wa
   const at = stamp(now);
   const names = Object.keys(row);
   const found = [was.id, was.revision];
+  const same = `WHERE id = ? AND revision = ?${canWrite(kind)}`;
   const done = await db.batch<{ id: number }>([
     // The files and the history go first, while the old revision still matches.
-    ...(files ? [files.keep({ sql: `SELECT CAST(id AS TEXT) FROM ${TABLES[kind]} WHERE id = ? AND revision = ?`, values: found }), files.told] : []),
+    ...(files ? [files.keep({ sql: `SELECT CAST(id AS TEXT) FROM ${TABLES[kind]} ${same}`, values: found }), files.told] : []),
     ...changed.map((f) =>
       db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what, field, old, new)
-          SELECT ?, id, ?, ?, 'changed', ?, ?, ? FROM ${TABLES[kind]} WHERE id = ? AND revision = ?`)
+          SELECT ?, id, ?, ?, 'changed', ?, ?, ? FROM ${TABLES[kind]} ${same}`)
         .bind(kind, at, actor, f.key, shown(f, old[f.key]), shown(f, next[f.key]), ...found)),
     changed.length
-      ? db.prepare(`UPDATE ${TABLES[kind]} SET ${names.map((c) => `${c} = ?`).join(', ')}, revision = revision + 1, updated_at = ?, updated_by = ? WHERE id = ? AND revision = ? RETURNING id`)
+      ? db.prepare(`UPDATE ${TABLES[kind]} SET ${names.map((c) => `${c} = ?`).join(', ')}, revision = revision + 1, updated_at = ?, updated_by = ? ${same} RETURNING id`)
         .bind(...names.map((c) => row[c]), at, actor, ...found)
-      : db.prepare(`SELECT id FROM ${TABLES[kind]} WHERE id = ? AND revision = ?`).bind(...found),
+      : db.prepare(`SELECT id FROM ${TABLES[kind]} ${same}`).bind(...found),
   ]);
   return done[done.length - 1].results.length > 0;
 }
 
-/** Takes a row off its list, or puts it back. Nothing is deleted. */
-export async function archiveMoney(db: Database, kind: MoneyKind, id: number, archived: boolean, actor: string, now = new Date()): Promise<void> {
+/** Takes a row off its list, or puts it back. Nothing is deleted. False when it was there already, or its plan was adopted or archived. */
+export async function archiveMoney(db: Database, kind: MoneyKind, id: number, archived: boolean, actor: string, now = new Date()): Promise<boolean> {
   const at = stamp(now);
   const [to, from] = archived ? [1, 0] : [0, 1];
-  await db.batch([
-    db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what) SELECT ?, id, ?, ?, ? FROM ${TABLES[kind]} WHERE id = ? AND archived = ?`).bind(kind, at, actor, archived ? 'archived' : 'restored', id, from),
-    db.prepare(`UPDATE ${TABLES[kind]} SET archived = ?, revision = revision + 1, updated_at = ?, updated_by = ? WHERE id = ? AND archived = ?`).bind(to, at, actor, id, from),
+  const where = `WHERE id = ? AND archived = ?${canWrite(kind)}`;
+  const [, done] = await db.batch<{ id: number }>([
+    db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what) SELECT ?, id, ?, ?, ? FROM ${TABLES[kind]} ${where}`).bind(kind, at, actor, archived ? 'archived' : 'restored', id, from),
+    db.prepare(`UPDATE ${TABLES[kind]} SET archived = ?, revision = revision + 1, updated_at = ?, updated_by = ? ${where} RETURNING id`).bind(to, at, actor, id, from),
   ]);
+  return done.results.length > 0;
 }

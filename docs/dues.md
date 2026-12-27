@@ -70,8 +70,8 @@ The plan checks itself, and says where to go when something needs a look:
 - **Dues match the costs.** What every home pays, added up over the year, comes to what the dues have to cover, except for rounding to the cent.
 - **Every cost has someone paying it.** A cost in no group, a group that can't be split because a size is missing, a cost with no amount, and a kind of home that would pay nothing are each named.
 - **The rules give this year's dues.** If someone wrote down what homes pay now, the page puts this year's budget through your rules. When both come to the same, the rules are right. When they don't, a count, a percent or a cost is off. This is the check that finds the most.
-- **Each reserve lasts.** The amount the plan puts into a fund goes into [that fund's forecast](money.md#reserves). If the fund runs short, the page says when, what yearly amount would be enough, and what that adds to each home's dues.
-- **Nothing in the manager's report was left out.** A line of the report with $250 or more spent or budgeted that no cost names is listed, with a link that adds it.
+- **Each reserve lasts.** The amount the plan puts into a fund goes into [that fund's forecast](money.md#reserves) from the plan's year on. Until then, what the fund's own page counts on goes in. If the fund runs short, the page says when, what yearly amount would be enough, and what that adds to each home's dues.
+- **Nothing in the manager's report was left out.** A line of the report with $250 or more spent or budgeted that no cost names is listed, with a link that adds it. So is other income of $250 or more that the budget counts on, because it lowers the dues. Money moved to the reserves is listed only when no cost in the plan goes to a fund. When one does, the check on that fund says whether it's enough.
 
 A check that passes doesn't mean the numbers are wise. It means they add up.
 
@@ -89,7 +89,7 @@ What an owner has to be told about a budget, and how long before a vote, is in y
 
 ## After the vote
 
-**The board adopted it** writes down the day. From then on the plan's costs can't change, and it keeps a copy of the rules, so a later change to a count or a percent doesn't touch it. **Make it a draft again** undoes that, and the history shows both.
+**The board adopted it** writes down the day. From then on the plan's costs can't change, and it keeps a copy of the rules, so a later change to a count or a percent doesn't touch it. **Make it a draft again** undoes that, and the history shows both. If someone changes a cost or a rule while you have the page open, the vote isn't written down. The page comes back with the new dues, so that the board's day is only ever put on numbers someone saw.
 
 ## Records
 

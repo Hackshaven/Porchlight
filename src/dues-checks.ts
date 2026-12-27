@@ -5,18 +5,18 @@
 
 import type { BudgetYear } from './budget.ts';
 import { same } from './contracts.ts';
-import { adds, duesFor, roundingOf, splitCost, unsized, type Dues, type Rules } from './dues.ts';
+import { adds, duesFor, reportedLines, roundingOf, splitCost, unsized, type Dues, type ReportedLine, type Rules } from './dues.ts';
 import { dollars, listWords, money, monthLabel } from './findings.ts';
 import type { FinancialData } from './financials.ts';
 import type { Every, Fund, Line, Plan, Work } from './money-records.ts';
-import { amountNeeded, assumptionsOf, codesIn, firstShort, fundBalance, isLine, project, type Assumptions } from './reserves.ts';
+import { amountNeeded, assumptionsOf, codesIn, firstShort, fundBalance, isLine, project, withYearly } from './reserves.ts';
 
 export interface Check {
   ok: boolean;
   title: string;
   text: string;
   /** Where to do something about it. */
-  to?: 'costs' | 'rules' | 'plan' | { fund: number; yearly: number } | { add: string };
+  to?: 'costs' | 'rules' | 'plan' | { fund: number; yearly: number; from: number } | { add: string };
 }
 
 export interface ToCheck {
@@ -97,16 +97,13 @@ function reserves({ plan, rules, lines, report, funds, work }: ToCheck): Check[]
   return funds.flatMap((fund): Check[] => {
     const own = lines.filter((l) => l.fund_id === fund.id);
     const yearly = goesIn(lines, fund);
-    const to = { fund: fund.id, yearly };
+    const to = { fund: fund.id, yearly, from: plan.year };
     if (!own.length) {
       return [{ ok: false, title: `Nothing here goes into the ${fund.name} reserve.`, text: fund.yearly_cents ? `Its own page counts on ${dollars(fund.yearly_cents)} a year. Add a line for it, or choose the fund on the line that's for it.` : 'Add a line for it, or choose the fund on the line that is for it.', to: 'costs' }];
     }
     const { own: held } = fundBalance(fund, report);
     if (held === null) return [];
-    const saved = assumptionsOf(fund);
-    // The plan's amount goes in from its year on. Until then, what goes in now does.
-    const until = saved.from !== null && saved.from >= plan.year ? 0 : saved.yearly;
-    const a: Assumptions = { ...saved, yearly, from: plan.year, until };
+    const a = withYearly(assumptionsOf(fund), yearly, plan.year);
     const jobs = work.filter((w) => w.fund_id === fund.id);
     const rows = project(held, report.asOf, a, jobs);
     const short = firstShort(rows);
@@ -119,26 +116,34 @@ function reserves({ plan, rules, lines, report, funds, work }: ToCheck): Check[]
       ok: false,
       title: `The ${fund.name} reserve runs short in ${short.year}.`,
       text: needed === null ? `${puts} No yearly amount would be enough: the first work costs more than the fund has before then.` : `${puts} It would take about ${dollars(needed)}.${more ? ` That adds ${more} ${EACH_TIME[plan.every]}.` : ''}`,
-      to: { fund: fund.id, yearly: needed ?? yearly },
+      to: { ...to, yearly: needed ?? yearly },
     }];
   });
 }
 
-/** Lines of the manager's report that no cost here names. */
+/** Lines of the manager's report that nothing here names. Income counts when the budget does, because a board can't plan on the rest. */
 function leftOut({ plan, lines, budget }: ToCheck): Check[] {
   const year = budget && Number(budget.latest.period.slice(0, 4));
   if (!budget || !year || year > plan.year || year < plan.year - 1) return [];
   const codes = lines.flatMap((l) => codesIn(l.accounts));
-  const missing = budget.spending
-    .flatMap((g) => g.rows)
-    .filter((r) => Math.max(r.spent, r.annual) >= WORTH_ASKING && !codes.some((c) => isLine(r.line, c)) && !lines.some((l) => same(l.name, r.line.name)))
-    .sort((a, b) => Math.max(b.spent, b.annual) - Math.max(a.spent, a.annual));
+  // Once a cost goes to a reserve fund, the check on that fund says whether what's moved is enough.
+  const saving = lines.some((l) => l.fund_id !== null);
+  const moved = (r: ReportedLine) => r.flow === 'cost' && budget.transfers.includes(r.row);
+  const size = ({ row, flow }: ReportedLine) => Math.max(flow === 'income' ? 0 : Math.abs(row.spent), Math.abs(row.annual));
+  const missing = reportedLines(budget)
+    .filter((r) => size(r) >= WORTH_ASKING && !(saving && moved(r)) && !codes.some((c) => isLine(r.row.line, c)) && !lines.some((l) => same(l.name, r.row.line.name)))
+    .sort((a, b) => size(b) - size(a));
   const shows = `The ${monthLabel(budget.latest.period)} report shows`;
-  if (!missing.length) return [{ ok: true, title: "Nothing in the manager's report was left out.", text: `Every line with ${dollars(WORTH_ASKING)} or more in the ${monthLabel(budget.latest.period)} report has a cost here.` }];
+  if (!missing.length) return [{ ok: true, title: "Nothing in the manager's report was left out.", text: `Every cost of ${dollars(WORTH_ASKING)} or more in the ${monthLabel(budget.latest.period)} report is here, and so is the other income it counts on.` }];
   const [named, rest] = missing.length > 3 ? [missing.slice(0, 2), missing.slice(2)] : [missing, []];
+  const amounts = (r: ReportedLine) => {
+    const [spent, annual] = [dollars(Math.abs(r.row.spent)), dollars(Math.abs(r.row.annual))];
+    if (r.flow === 'income') return `${annual} budgeted to come in for ${year}, which would lower the dues`;
+    return `${spent} ${moved(r) ? 'moved' : 'spent'} in ${year}${r.row.annual ? ` and ${annual} budgeted` : ', with no budget'}`;
+  };
   return [
-    ...named.map((r): Check => ({ ok: false, title: `${r.line.name} isn't in this plan.`, text: `${shows} ${dollars(r.spent)} spent in ${year}${r.annual ? ` and ${dollars(r.annual)} budgeted` : ', with no budget'}.`, to: { add: r.line.code || r.line.name } })),
-    ...(rest.length ? [{ ok: false, title: `${rest.length} more lines of the report aren't in this plan.`, text: `${shows} ${some(rest.map((r) => r.line.name))}.`, to: 'costs' as const }] : []),
+    ...named.map((r): Check => ({ ok: false, title: `${r.row.line.name} isn't in this plan.`, text: `${shows} ${amounts(r)}.`, to: { add: r.row.line.code || r.row.line.name } })),
+    ...(rest.length ? [{ ok: false, title: `${rest.length} more lines of the report aren't in this plan.`, text: `${shows} ${some(rest.map((r) => r.row.line.name))}.`, to: 'costs' as const }] : []),
   ];
 }
 

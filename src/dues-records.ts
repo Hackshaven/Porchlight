@@ -3,10 +3,10 @@
 // it. One record at a time is money-records.ts, and the arithmetic is dues.ts. See docs/dues.md.
 
 import type { Database } from './db.ts';
-import type { BudgetRow, BudgetYear } from './budget.ts';
+import type { BudgetYear } from './budget.ts';
 import { dayLabel } from './findings.ts';
-import { duesFor, rulesFrom, type Rules } from './dues.ts';
-import { byHome, listMoney, plainAmount, type Fund, type Line, type Plan } from './money-records.ts';
+import { duesFor, reportedLines, rulesFrom, type Rules } from './dues.ts';
+import { byHome, listMoney, plainAmount, type Fund, type Line, type MoneyColumns, type Plan } from './money-records.ts';
 import { stamp } from './signin.ts';
 
 /** The rules a plan goes by: the ones kept with it when it was adopted, or today's. */
@@ -32,9 +32,6 @@ export interface NewPlan extends Pick<Plan, 'year' | 'every' | 'rise_bp' | 'befo
 }
 
 const EMPTY: NewLine = { name: '', flow: 'cost', group_id: null, cents: null, was_cents: null, heading: null, accounts: null, fund_id: null, rise_bp: null, note: null };
-/** What owners pay is what the plan works out, so it isn't one of its lines. */
-const IS_DUES = /\b(?:assessments?|dues|hoa fees?|condo fees?|common charges)\b/i;
-const IS_RESERVE = /\breserves?\b/i;
 
 /** This year's budget as the start of a plan. What goes to reserves comes from the report when it's there, and from the funds when it isn't. */
 export function planFromBudget(b: BudgetYear, year: number, funds: Fund[], rules: Rules): NewPlan {
@@ -42,23 +39,20 @@ export function planFromBudget(b: BudgetYear, year: number, funds: Fund[], rules
   const before = year === reported + 1;
   // With one group there is nothing to choose.
   const group_id = rules.groups.length === 1 ? rules.groups[0].id : null;
-  const line = (r: BudgetRow, flow: Line['flow'], heading: string | null): NewLine => {
-    const cents = Math.abs(r.annual);
-    const code = r.line.code || r.line.name;
-    return { ...EMPTY, name: r.line.name, flow, group_id, cents, was_cents: before ? cents : null, heading, accounts: /[,;]/.test(code) ? null : code };
-  };
-  const spending = b.spending.flatMap((g) => g.rows).filter((r) => r.annual).map((r) => line(r, r.annual < 0 ? 'income' : 'cost', IS_RESERVE.test(r.line.name) ? 'Reserves' : r.line.group || null));
-  const moved = b.transfers.filter((r) => r.annual).map((r) => line(r, r.annual < 0 ? 'cost' : 'income', 'Reserves'));
-  const told = [...spending, ...moved].filter((l) => l.flow === 'cost' && IS_RESERVE.test(l.name));
-  if (told.length === 1 && funds.length === 1) told[0].fund_id = funds[0].id;
+  const budgeted = reportedLines(b).filter((r) => r.row.annual);
+  const told = budgeted.filter((r) => r.flow === 'cost' && r.reserve);
+  const fund_id = told.length === 1 && funds.length === 1 ? funds[0].id : null;
+  const lines = budgeted.map((r): NewLine => {
+    const cents = Math.abs(r.row.annual);
+    return { ...EMPTY, name: r.row.line.name, flow: r.flow, group_id, cents, was_cents: before ? cents : null, heading: r.heading, accounts: r.account, fund_id: r === told[0] ? fund_id : null };
+  });
   const kept = told.length
     ? []
     : funds.filter((f) => f.yearly_cents).map((f): NewLine => {
         const already = f.yearly_from === null || f.yearly_from <= reported;
         return { ...EMPTY, name: `Into the ${f.name} reserve`, group_id, cents: f.yearly_cents, was_cents: before ? (already ? f.yearly_cents : 0) : null, heading: 'Reserves', fund_id: f.id };
       });
-  const income = b.income.flatMap((g) => g.rows).filter((r) => r.annual > 0 && !IS_DUES.test(`${r.line.name} ${r.line.group}`)).map((r) => line(r, 'income', null));
-  return { year, every: 'month', rise_bp: null, before_dues: null, lines: [...spending, ...moved, ...kept, ...income] };
+  return { year, every: 'month', rise_bp: null, before_dues: null, lines: [...lines, ...kept] };
 }
 
 /** Another plan as the start of one: next year's from this year's, or a second look at the same year. */
@@ -87,6 +81,19 @@ export async function startPlan(db: Database, p: NewPlan, actor: string, now = n
       .bind(at, actor, at, actor, JSON.stringify(p.lines)),
   ]);
   return made.results[0].id;
+}
+
+/** Adds a cost to a draft. Null when the board adopted the plan or someone archived it in the meantime, and then nothing is added. */
+export async function addCost(db: Database, plan: number, row: MoneyColumns, actor: string, now = new Date()): Promise<number | null> {
+  const at = stamp(now);
+  const all: MoneyColumns = { ...row, plan_id: plan, created_at: at, created_by: actor, updated_at: at, updated_by: actor };
+  const names = Object.keys(all);
+  const open = 'WHERE EXISTS (SELECT 1 FROM money_plans WHERE id = ? AND adopted_on IS NULL AND archived = 0)';
+  const [made] = await db.batch<{ id: number }>([
+    db.prepare(`INSERT INTO money_lines (${names.join(', ')}) SELECT ${names.map(() => '?').join(', ')} ${open} RETURNING id`).bind(...Object.values(all), plan),
+    db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what) SELECT 'line', (SELECT MAX(id) FROM money_lines), ?, ?, 'added' ${open}`).bind(at, actor, plan),
+  ]);
+  return made.results[0]?.id ?? null;
 }
 
 // Changing many costs at once.
@@ -126,15 +133,30 @@ export async function saveCosts(db: Database, changes: CostChange[], groupName: 
 
 // The board's vote.
 
-/** Writes down the day the board adopted a plan and keeps the rules it was worked out with, or with no day makes it a draft again. False when someone saved it since. */
-export async function settlePlan(db: Database, plan: Plan, day: string | null, rules: Rules, actor: string, now = new Date()): Promise<boolean> {
+const revisions = (table: string, where: string) => `COALESCE((SELECT GROUP_CONCAT(v) FROM (SELECT id || '.' || revision AS v FROM ${table} WHERE ${where} ORDER BY id)), '')`;
+/** What a plan's dues are worked out from, besides the plan itself: its costs and the rules, each by its revision. */
+const WORKED_FROM = [revisions('money_lines', 'plan_id = money_plans.id AND archived = 0'), revisions('money_homes', 'archived = 0'), revisions('money_groups', 'archived = 0')].join(" || '/' || ");
+
+/** Changes whenever the dues could. Read it before the costs and the rules, so that a change in between shows. */
+export async function workedFrom(db: Database, plan: number): Promise<string> {
+  return (await db.prepare(`SELECT ${WORKED_FROM} AS v FROM money_plans WHERE id = ?`).bind(plan).first<{ v: string }>())?.v ?? '';
+}
+
+/**
+ * Writes down the day the board adopted a plan and keeps the rules it was worked out with, or with no
+ * day makes it a draft again. False when someone saved it since. Adopting also takes what the dues
+ * were worked out from, so a cost or a rule that changed since stops it.
+ */
+export async function settlePlan(db: Database, plan: Plan, vote: { day: string; from: string } | null, rules: Rules, actor: string, now = new Date()): Promise<boolean> {
   const at = stamp(now);
-  const same = [plan.id, plan.revision];
+  const day = vote && vote.day;
+  const where = `WHERE id = ? AND revision = ? AND archived = 0${vote ? ` AND ${WORKED_FROM} = ?` : ''}`;
+  const same = [plan.id, plan.revision, ...(vote ? [vote.from] : [])];
   const [, done] = await db.batch<{ id: number }>([
     db.prepare(`INSERT INTO board_changes (kind, item_id, at, actor, what, field, old, new)
-        SELECT 'plan', id, ?, ?, 'changed', 'adopted_on', ?, ? FROM money_plans WHERE id = ? AND revision = ?`)
+        SELECT 'plan', id, ?, ?, 'changed', 'adopted_on', ?, ? FROM money_plans ${where}`)
       .bind(at, actor, plan.adopted_on && dayLabel(plan.adopted_on), day && dayLabel(day), ...same),
-    db.prepare('UPDATE money_plans SET adopted_on = ?, kept = ?, revision = revision + 1, updated_at = ?, updated_by = ? WHERE id = ? AND revision = ? RETURNING id')
+    db.prepare(`UPDATE money_plans SET adopted_on = ?, kept = ?, revision = revision + 1, updated_at = ?, updated_by = ? ${where} RETURNING id`)
       .bind(day, day && JSON.stringify(rules), at, actor, ...same),
   ]);
   return done.results.length > 0;

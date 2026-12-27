@@ -52,7 +52,7 @@ A fund's page then goes year by year, 30 years past this one:
 - Work with no price or no year can't be counted, and the page names it. A percent nobody wrote down counts as 0%, and the page says that too.
 - Work that comes after the last year isn't counted either. The page names it, because the money for it has to build up before then.
 
-The page says the first year the fund runs short and by how much, and the smallest yearly amount, to the next $100, that would last. **Try other numbers** works the same table out with a different amount, rise, interest or price rise. It saves nothing, and the address holds the numbers, so a link shows someone else the same thing. The spreadsheet download has the numbers on the page.
+The page says the first year the fund runs short and by how much, and the smallest yearly amount, to the next $100, that would last. **Try other numbers** works the same table out with a different amount, rise, interest or price rise. With a first year for the amount, what the fund has written down goes in until then. It saves nothing, and the address holds the numbers, so a link shows someone else the same thing. The spreadsheet download has the numbers on the page.
 
 With the balance the last study planned for a coming year, the page also says how far from the plan the fund is.
 

@@ -3,6 +3,7 @@
 // split and who covers the difference when some pay less than a full share. Nothing here knows any
 // community's rules, reads the database or renders HTML. docs/dues.md follows one example by hand.
 
+import type { BudgetRow, BudgetYear } from './budget.ts';
 import { byHome, type Every, type Group, type Homes, type Line, type Share, type Split } from './money-records.ts';
 
 export interface HomesRule {
@@ -19,6 +20,8 @@ export interface GroupRule {
   split: Split;
   /** By HomesRule.id. Homes that aren't here pay nothing. */
   shares: Record<string, Share>;
+  /** Where the rule comes from, such as a section of the declaration. */
+  source: string | null;
 }
 
 /** What a plan needs to work out its dues. An adopted one keeps a copy, so later changes leave it alone. */
@@ -29,7 +32,7 @@ export interface Rules {
 
 export const rulesFrom = (homes: Homes[], groups: Group[]): Rules => ({
   homes: homes.map(({ id, name, homes: count, feet, part }) => ({ id, name, homes: count, feet, part })),
-  groups: groups.map(({ id, name, split, shares }) => ({ id, name, split, shares: byHome<Share>(shares) })),
+  groups: groups.map(({ id, name, split, shares, source }) => ({ id, name, split, shares: byHome<Share>(shares), source })),
 });
 
 /** How many times a year dues are billed. */
@@ -122,6 +125,39 @@ export const adds = (g: GroupRule, homes: HomesRule[], cents: number, every: Eve
 export function duesBefore(rules: Rules, lines: Line[], every: Every, written: Record<string, number>): Array<number | null> {
   const worked = lines.some((l) => l.was_cents !== null) ? duesFor(rules, lines, every, (l) => l.was_cents).each : null;
   return rules.homes.map((h, i) => written[h.id] ?? (worked ? worked[i] : null));
+}
+
+/** A line of the manager's report, as a plan would have it. */
+export interface ReportedLine {
+  row: BudgetRow;
+  flow: Line['flow'];
+  heading: string | null;
+  /** How a plan's cost names the line. One that has a comma in it can't be named. */
+  account: string | null;
+  /** Money for the reserves. */
+  reserve: boolean;
+}
+
+/** What owners pay is what the plan works out, so it isn't one of its lines. */
+const IS_DUES = /\b(?:assessments?|dues|hoa fees?|condo fees?|common charges)\b/i;
+const IS_RESERVE = /\breserves?\b/i;
+
+/** Every line of the report that a plan could have: spending, money moved to or from the reserves, and income other than dues. */
+export function reportedLines(b: BudgetYear): ReportedLine[] {
+  const rows = (groups: BudgetYear['spending']) => groups.flatMap((g) => g.rows);
+  const read = (row: BudgetRow, flow: Line['flow'], reserve: boolean, heading: string | null): ReportedLine => {
+    const account = row.line.code || row.line.name;
+    return { row, flow, reserve, heading, account: /[,;]/.test(account) ? null : account };
+  };
+  return [
+    ...rows(b.spending).map((r) => {
+      const reserve = IS_RESERVE.test(r.line.name);
+      return read(r, r.annual < 0 ? 'income' : 'cost', reserve, reserve ? 'Reserves' : r.line.group || null);
+    }),
+    // The report shows what goes out as a minus.
+    ...b.transfers.map((r) => read(r, (r.annual || r.spent) < 0 ? 'cost' : 'income', true, 'Reserves')),
+    ...rows(b.income).filter((r) => r.annual >= 0 && !IS_DUES.test(`${r.line.name} ${r.line.group}`)).map((r) => read(r, 'income', false, null)),
+  ];
 }
 
 /** Years shown after the plan's own. */

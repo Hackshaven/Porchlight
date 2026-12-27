@@ -11,7 +11,7 @@ import { budgetCsv, budgetYear } from './budget.ts';
 import { contractViews, listContracts, readAmount } from './contracts.ts';
 import { yearOf } from './financial-checks.ts';
 import { lateReports, listReports, type FinancialReport } from './reports.ts';
-import { addMoney, archiveMoney, getMoney, listMoney, moneyValues, readMoney, readPercent, updateMoney, type Fund, type MoneyKind, type MoneyRows, type MoneyValues, type Work } from './money-records.ts';
+import { addMoney, archiveMoney, getMoney, isYear, listMoney, moneyValues, readMoney, readPercent, updateMoney, type Fund, type MoneyKind, type MoneyRows, type MoneyValues, type Work } from './money-records.ts';
 import { amountNeeded, assumptionsOf, fundBalance, leftOutOf, looseReserves, project, type Assumptions } from './reserves.ts';
 import { accountHref, accountPage, ACCOUNTS, accountsPage, accountViews, budgetPage, DUES, INSURANCE, MONEY, newMoneyPage, RESERVES, SALES, type EditOptions } from './pages-money.ts';
 import { fundCsv, fundHref, fundPage, reservesPage, TRIES, workHref, workPage, type FundView, type Trial } from './pages-reserves.ts';
@@ -213,10 +213,10 @@ async function byId<K extends MoneyKind>(db: Database, kind: K, text: string): P
   return /^[1-9]\d{0,9}$/.test(text) ? getMoney(db, kind, Number(text)) : null;
 }
 
-/** The numbers in the address, over the saved ones. One that can't be read is said, and the saved one stands. */
+/** The numbers in the address, over the saved ones. One that can't be read is said, and the saved one stands. With a first year, the saved amount goes in until then. */
 function trialOf(fund: Fund, query: URLSearchParams): Trial {
   const saved = assumptionsOf(fund);
-  const assumptions = { ...saved };
+  let assumptions = { ...saved };
   const problems: string[] = [];
   for (const [name] of TRIES) {
     const text = query.get(name)?.trim();
@@ -225,5 +225,8 @@ function trialOf(fund: Fund, query: URLSearchParams): Trial {
     if (value === null) problems.push(name === 'yearly' ? 'Write what goes in each year as an amount, such as $30,000.' : `Write "${text.slice(0, 20)}" as a percent, such as 3 or 1.25.`);
     else assumptions[name] = value;
   }
-  return { assumptions, changed: TRIES.some(([name]) => assumptions[name] !== saved[name]), problems };
+  const year = query.get('from')?.trim();
+  if (year && !isYear(year)) problems.push(`Write "${year.slice(0, 20)}" as a year, such as 2031.`);
+  else if (year && Number(year) !== saved.from) assumptions = { ...assumptions, from: Number(year), before: { yearly: saved.yearly, from: saved.from } };
+  return { assumptions, changed: [...TRIES.map(([name]) => name), 'from' as const].some((name) => assumptions[name] !== saved[name]), problems };
 }

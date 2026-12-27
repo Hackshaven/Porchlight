@@ -9,10 +9,10 @@ import { budgetYear } from '../src/budget.ts';
 import { today } from '../src/clocks.ts';
 import { parseCsv } from '../src/csv.ts';
 import { checksOf, type ToCheck } from '../src/dues-checks.ts';
-import { linesOf, listPlans, planFromBudget, saveCosts } from '../src/dues-records.ts';
+import { addCost, linesOf, listPlans, planFromBudget, rulesOf, saveCosts, settlePlan, workedFrom } from '../src/dues-records.ts';
 import { adds, duesBefore, duesFor, roundingOf, splitCost, unsized, yearsAhead, type GroupRule, type HomesRule, type Rules } from '../src/dues.ts';
 import { readFinancials, type FinancialData } from '../src/financials.ts';
-import { addMoney, getMoney, listMoney, readMoney, type Fund, type Line, type MoneyKind, type Plan, type Share, type Work } from '../src/money-records.ts';
+import { addMoney, archiveMoney, getMoney, listMoney, readMoney, updateMoney, type Fund, type Line, type MoneyKind, type Plan, type Share, type Work } from '../src/money-records.ts';
 import { byHeading, changeWords, whoWords } from '../src/pages-dues.ts';
 import { sortPages, splitPages } from '../src/report-text.ts';
 import { addReport } from '../src/reports.ts';
@@ -49,7 +49,7 @@ const SAVED = { revision: 1, archived: 0, created_at: '', created_by: '', update
 const FULL: Share = { pays: 10_000 };
 const COVERS: Share = { pays: 10_000, covers: true };
 const kind = (id: number, name: string, homes: number, more: Partial<HomesRule> = {}): HomesRule => ({ id, name, homes, feet: null, part: null, ...more });
-const group = (id: number, shares: Record<string, Share>, more: Partial<GroupRule> = {}): GroupRule => ({ id, name: `Group ${id}`, split: 'each', shares, ...more });
+const group = (id: number, shares: Record<string, Share>, more: Partial<GroupRule> = {}): GroupRule => ({ id, name: `Group ${id}`, split: 'each', shares, source: null, ...more });
 let ids = 0;
 const line = (group_id: number | null, dollars: number | null, more: Partial<Line> = {}): Line => ({
   id: ++ids, ...SAVED, plan_id: 1, name: `Cost ${ids}`, flow: 'cost', group_id, cents: dollars === null ? null : dollars * 100, was_cents: null, heading: null, accounts: null, fund_id: null, rise_bp: null, note: null, ...more,
@@ -204,16 +204,42 @@ test('a reserve that runs short says what would be enough, and what that adds fo
   assert.ok(!check({ plan: plan({ year: 2024 }), report: data, funds, work }).some((c) => /Buildings/.test(c.title)), 'a plan for a year gone by');
 });
 
+test("what a fund's own page counts on goes in until the plan's year, from the year it says", () => {
+  const roofs = [{ id: 1, fund_id: 1, ...SAVED, ...row('work', { name: 'Roofs', cost_cents: '100,000', cost_year: '2026', next_year: '2032' }) } as unknown as Work];
+  const enough = (fields: Record<string, string>) => {
+    const funds = [{ id: 1, ...SAVED, ...row('fund', { name: 'Buildings', accounts: '1100', ...fields }) } as unknown as Fund];
+    const to = check({ plan: plan({ year: 2030 }), lines: [line(1, 100, { fund_id: 1 })], report: report('2026-10'), funds, work: roofs }).find((c) => /Buildings/.test(c.title))!.to as { yearly: number; from: number };
+    assert.equal(to.from, 2030);
+    return to.yearly;
+  };
+  // Three payments are left by 2032, so each $3,000 that goes in before the plan's year takes $1,000 off.
+  const [never, late, sooner, rising] = [enough({}), enough({ yearly_cents: '6,000', yearly_from: '2029' }), enough({ yearly_cents: '6,000', yearly_from: '2028' }), enough({ yearly_cents: '6,000', yearly_from: '2028', rise_bp: '50' })];
+  assert.deepEqual([never - late, never - sooner], [2_000_00, 4_000_00]);
+  assert.ok(rising < sooner, 'the saved rise counts before the plan too');
+  assert.equal(enough({ yearly_cents: '6,000', yearly_from: '2031' }), never, 'an amount that was to start later never does');
+});
+
 test("a line of the manager's report that no cost names is pointed out", () => {
   const budget = budgetYear([report('2026-10')], []);
   const named = budget.spending.flatMap((g) => g.rows);
-  const codes = named.map((r) => r.line.code!);
+  const interest = budget.income.flatMap((g) => g.rows).find((r) => /interest/i.test(r.line.name))!;
+  const codes = [...named, interest].map((r) => r.line.code!);
   const but = (left: string[]) => check({ budget, lines: [line(1, 12_000, { accounts: codes.filter((c) => !left.includes(c)).join(', ') })] }).filter((c) => /report/.test(c.text));
   assert.deepEqual(but([]).map((c) => c.title), ["Nothing in the manager's report was left out."]);
   const [missing] = but([codes[0]]);
   assert.equal(missing.title, `${named[0].line.name} isn't in this plan.`);
   assert.deepEqual(missing.to, { add: codes[0] });
   assert.equal(but(codes.slice(0, 6)).length, 3, 'a long list comes together in one');
+  // Income that the budget counts on lowers the dues, so it's asked about too. The dues themselves aren't.
+  const [income] = but([interest.line.code!]);
+  assert.equal(income.title, `${interest.line.name} isn't in this plan.`);
+  assert.match(income.text, /\$480 budgeted to come in for 2026, which would lower the dues\.$/);
+  // Money moved to the reserves is shown as a minus. A cost that goes to a fund answers for it.
+  const moved = { ...named[0], line: { ...named[0].line, name: 'Transfer to Reserves', code: '3900' }, spent: -5_000_00, annual: -6_000_00 };
+  const accounts = codes.join(', ');
+  const said = (lines: Line[]) => check({ budget: { ...budget, transfers: [moved] }, lines }).filter((c) => /report/.test(c.text));
+  assert.match(said([line(1, 12_000, { accounts })]).map((c) => `${c.title} ${c.text}`).join(), /^Transfer to Reserves isn't in this plan\. .* \$5,000 moved in 2026 and \$6,000 budgeted\.$/);
+  assert.deepEqual(said([line(1, 12_000, { accounts }), line(1, 6_000, { fund_id: 1 })]).map((c) => c.ok), [true]);
   assert.deepEqual(check({ plan: plan({ year: 2030 }), budget }).length, 2, 'a report from years before says nothing about a plan');
 });
 
@@ -339,11 +365,77 @@ test('many costs are saved at once, or none of them', async () => {
   assert.ok(recent.some((r) => /2027 dues plan: 2 costs were changed/.test(r)), recent.join('\n'));
 });
 
+/** What the vote's form on a plan's page says it was drawn from. */
+const seenBy = async (env: Env, id = 1) => /value="adopt"><input type="hidden" name="form-seen" value="([^"]+)"/.exec(await text(env, `/${id}`))![1];
+
+test('the board votes on the dues it saw, so a cost or a rule that changed since stops it', async () => {
+  const env = envWithDb();
+  await example(env);
+  const db = env.DB!;
+  const vote = (seen: string) => post(env, '/1', { 'form-action': 'adopt', 'form-seen': seen, adopted_on: now });
+  const flat = { name: 'Flat', homes: '4', feet: '1500', 'form-action': 'save' };
+  const group = { split: 'each', 'pays-1': 'yes', 'covers-1': 'yes', 'pays-2': 'yes', 'part-2': '75', 'form-action': 'save' };
+  const changes: Array<[string, () => Promise<Response>]> = [
+    ['a cost', () => post(env, '/1/costs/1', { 'form-action': 'save', 'form-seen': '1', name: 'Mowing', flow: 'cost', group_id: '1', cents: '13,000' })],
+    ['a new cost', () => post(env, '/1/costs/new', { name: 'Trees', flow: 'cost', group_id: '1', cents: '600' })],
+    ['a cost taken off', () => post(env, '/1/costs/3', { 'form-action': 'archive' })],
+    ['how many homes', () => post(env, '/rules/homes/2', { ...flat, 'form-seen': '1', homes: '5' })],
+    ['who pays', () => post(env, '/rules/groups/1', { ...group, 'form-seen': '1', name: 'Grounds', 'part-2': '50' })],
+    ['a new kind of home', () => post(env, '/rules/homes/new', { name: 'Loft', homes: '1', feet: '900' })],
+    ['the plan itself', () => post(env, '/1', { 'form-action': 'save', 'form-seen': '1', every: 'quarter' })],
+  ];
+  for (const [what, change] of changes) {
+    const seen = await seenBy(env);
+    assert.equal((await change()).status, 303, what);
+    const late = await vote(seen);
+    assert.equal(late.status, 409, what);
+    const body = await late.text();
+    assert.match(body, /so the vote isn(?:'|&#39;)t written down yet[\s\S]*What each home would pay/, 'said above the dues to check');
+    assert.ok(body.includes(`name="form-seen" value="${await seenBy(env)}"`), 'the page that comes back can be voted on');
+  }
+  // The same holds when the change lands between reading the page and writing the vote down.
+  const [was, from, rules] = [(await getMoney(db, 'plan', 1))!, await workedFrom(db, 1), await rulesOf(db)];
+  await post(env, '/1/costs/2', { 'form-action': 'save', 'form-seen': '1', name: 'Insurance', flow: 'cost', group_id: '2', cents: '9,900' });
+  assert.equal(await settlePlan(db, was, { day: now, from }, rules, staff), false);
+  assert.equal((await changesFor(db, 'plan', '1')).filter((c) => c.field === 'adopted_on').length, 0);
+  // A change to another plan's costs is nothing to this vote.
+  const seen = await seenBy(env);
+  await post(env, '/new', { year: '2028', from: '1' });
+  assert.deepEqual(goes(await vote(seen)), [303, '/1?saved=1']);
+});
+
+test('a cost can only change while its plan is a draft, even when the vote comes in between', async () => {
+  const env = envWithDb();
+  await example(env);
+  const db = env.DB!;
+  const [mowing] = await linesOf(db, 1);
+  const was = (await getMoney(db, 'plan', 1))!;
+  const values = row('line', { name: 'Mowing', flow: 'cost', cents: '1' });
+  const tries = async () => [await updateMoney(db, 'line', mowing, values, staff), await archiveMoney(db, 'line', 1, true, staff), await addCost(db, 1, values, staff)];
+  const told = async () => (await db.prepare("SELECT COUNT(*) AS n FROM board_changes WHERE kind = 'line'").first<{ n: number }>())!.n;
+  const before = await told();
+  assert.equal(await settlePlan(db, was, { day: now, from: await workedFrom(db, 1) }, await rulesOf(db), staff), true);
+  assert.deepEqual(await tries(), [false, false, null]);
+  assert.equal(await settlePlan(db, (await getMoney(db, 'plan', 1))!, null, await rulesOf(db), staff), true);
+  assert.equal(await archiveMoney(db, 'plan', 1, true, staff), true);
+  assert.deepEqual(await tries(), [false, false, null], 'nor in an archived one');
+  assert.deepEqual([await linesOf(db, 1), await told()], [[mowing, (await linesOf(db, 1))[1]], before], 'and the history says nothing happened');
+  // What someone typed for a new cost comes back with the reason.
+  const late = await post(env, '/1/costs/new', { name: 'Trees', flow: 'cost', group_id: '1', cents: '600' });
+  assert.equal(late.status, 409);
+  assert.match(await late.text(), /This plan is archived\.[\s\S]*value="Trees"/);
+  for (const step of ['adopt', 'reopen', 'save', '']) assert.equal((await post(env, '/1', { 'form-action': step, 'form-seen': '4', every: 'year', adopted_on: now })).status, 409, step);
+  await archiveMoney(db, 'plan', 1, false, staff);
+  assert.equal(await addCost(db, 1, values, staff), 3);
+  assert.deepEqual((await changesFor(db, 'line', '3')).map((c) => c.what), ['added']);
+});
+
 test('an adopted plan keeps its numbers and its rules until it is a draft again', async () => {
   const env = envWithDb();
   await example(env);
   const db = env.DB!;
-  const vote = (fields: Record<string, string>) => post(env, '/1', { 'form-action': 'adopt', 'form-seen': '1', adopted_on: now, ...fields });
+  const seen = await seenBy(env);
+  const vote = (fields: Record<string, string>) => post(env, '/1', { 'form-action': 'adopt', 'form-seen': seen, adopted_on: now, ...fields });
   assert.equal((await vote({ adopted_on: '2999-01-01' })).status, 422);
   assert.equal((await vote({ adopted_on: '' })).status, 422);
   assert.equal((await vote({ 'form-seen': '9' })).status, 409);
@@ -352,15 +444,16 @@ test('an adopted plan keeps its numbers and its rules until it is a draft again'
   // A change to the rules moves drafts, and not what the board voted on.
   const flat = { name: 'Flat', homes: '8', feet: '1500', 'form-action': 'save', 'form-seen': '1' };
   assert.equal((await post(env, '/rules/homes/2', flat)).status, 303);
+  assert.equal((await post(env, '/rules/groups/1', { 'form-action': 'save', 'form-seen': '1', name: 'Grounds', split: 'each', 'pays-1': 'yes', 'pays-2': 'yes', source: 'Declaration 5.2' })).status, 303);
   const body = await text(env, '/1');
   assert.match(body, /Adopted<\/span>[\s\S]*Flat<\/h3><strong class="big">\$137\.50<\/strong><p>4 homes/);
   assert.doesNotMatch(body, />Change the costs</);
-  assert.match(await text(env, '/1/owners'), /badge done">Adopted /);
+  assert.match(await text(env, '/1/owners'), /badge done">Adopted [\s\S]*Flat pays 75% of a share\. See Declaration 5\.1\.</, 'the rule and where it came from, as they were that day');
   assert.deepEqual(goes(await get(env, '/1/costs')), [303, '/1']);
   assert.deepEqual(goes(await post(env, '/1/costs', { 'a-1': '1', 'g-1': '1', 'r-1': '1' })), [303, '/1']);
   assert.equal((await post(env, '/1/costs/1', { 'form-action': 'save', 'form-seen': '1', name: 'Mowing', flow: 'cost', cents: '1' })).status, 409);
   assert.equal((await post(env, '/1/costs/1', { 'form-action': 'archive' })).status, 409);
-  assert.equal((await post(env, '/1', { 'form-action': 'save', 'form-seen': '2', every: 'year' })).status, 409);
+  for (const step of ['save', '', 'other']) assert.equal((await post(env, '/1', { 'form-action': step, 'form-seen': '2', every: 'year' })).status, 409, step);
   const [mowing] = await linesOf(db, 1);
   assert.deepEqual([mowing.cents, mowing.revision], [12_000_00, 1]);
   assert.equal(await saveCosts(db, [{ line: mowing, seen: 1, cents: 1, group_id: 1 }], () => null, staff), false, 'not even past the page');
@@ -431,6 +524,9 @@ test('the pages take what the manager and the contracts say when they are there'
   const form = await text(env, `/2/costs/new?add=${first.accounts}`);
   assert.ok(form.includes(`value="${first.name}"`));
   assert.match(form, new RegExp(`name="accounts"[^>]*value="${first.accounts}"`));
+  const interest = lines.find((l) => l.flow === 'income')!;
+  const income = await text(env, `/2/costs/new?add=${interest.accounts}`);
+  assert.match(income, new RegExp(`value="${interest.name}"[\\s\\S]*<option value="income" selected>[\\s\\S]*name="was_cents"[^>]*value="\\$480"`), 'what comes in is not taken for a cost');
   for (const [fields, says] of [[{ year: '27', from: 'report' }, /Write the year/], [{ year: '2027', from: '77' }, /Choose what it starts from/]] as const) {
     const res = await post(env, '/new', fields);
     assert.equal(res.status, 422);

@@ -11,14 +11,14 @@ import { budgetYear, contractsFor, type BudgetRow, type BudgetYear, type LineCon
 import { isDay } from './clocks.ts';
 import { contractViews, listContracts, readAmount, type VendorContract } from './contracts.ts';
 import { checksOf } from './dues-checks.ts';
-import { duesBefore, duesFor, yearsAhead, type Rules } from './dues.ts';
-import { linesOf, listPlans, planFromBudget, planFromPlan, rulesOf, saveCosts, settlePlan, startPlan, writtenDues, type CostChange, type NewPlan } from './dues-records.ts';
+import { duesBefore, duesFor, reportedLines, yearsAhead, type Rules } from './dues.ts';
+import { addCost, linesOf, listPlans, planFromBudget, planFromPlan, rulesOf, saveCosts, settlePlan, startPlan, workedFrom, writtenDues, type CostChange, type NewPlan } from './dues-records.ts';
 import { yearOf } from './financial-checks.ts';
 import { monthLabel } from './findings.ts';
 import { addMoney, archiveMoney, getMoney, isYear, listMoney, moneyValues, readMoney, readPercent, updateMoney, type DuesKind, type Line, type MoneyChoices, type MoneyRows, type MoneyValues, type Plan } from './money-records.ts';
 import {
   costsHref, costsPage, duesCsv, duesStart, groupChoices, groupHref, groupPage, homesHref, homesPage, lineChoices, lineHref, linePage, newGroupPage, newHomesPage, newLinePage, ownersPage,
-  planChoices, planHref, planPage, planTitle, riseBox, RULES, rulesPage, startPage, type Reference, type Rises, type StartChoices, type TypedCosts,
+  planChoices, planHref, planPage, planTitle, riseBox, RULES, rulesPage, startPage, voteSeen, type Reference, type Rises, type StartChoices, type TypedCosts,
 } from './pages-dues.ts';
 import { DUES, type EditOptions } from './pages-money.ts';
 import { codesIn, isLine } from './reserves.ts';
@@ -26,6 +26,10 @@ import type { FinancialReport } from './reports.ts';
 
 const CSV = 'text/csv; charset=utf-8';
 const ADOPTED = 'The board adopted this plan, so its numbers stay as they are. To change them, make it a draft again first.';
+const ARCHIVED = 'This plan is archived. Bring it back to change it.';
+const MOVED = "Someone changed this plan or the rules while you had it open, so the vote isn't written down yet. The page now shows the latest dues. Check them and write it down again.";
+/** Why a plan and its costs can't change, if they can't. */
+const closed = (p: Plan) => (p.archived ? ARCHIVED : p.adopted_on ? ADOPTED : null);
 
 export async function duesRoutes(form: FormData | null, url: URL, path: string, db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, financials: FinancialReport[], now: Date): Promise<Response> {
   const report = financials[financials.length - 1];
@@ -40,8 +44,9 @@ export async function duesRoutes(form: FormData | null, url: URL, path: string, 
   const change = async <K extends DuesKind>(kind: K, row: MoneyRows[K], here: string, choices: MoneyChoices | undefined, show: (fresh: MoneyRows[K], options: EditOptions) => Promise<string>): Promise<Response> => {
     const step = String(field('form-action') || '');
     if (step === 'archive' || step === 'restore') {
-      await archiveMoney(db, kind, row.id, step === 'archive', ctx.staff, now);
-      return http.redirect(here);
+      const done = await archiveMoney(db, kind, row.id, step === 'archive', ctx.staff, now);
+      const fresh = (await getMoney(db, kind, row.id))!;
+      return done || Boolean(fresh.archived) === (step === 'archive') ? http.redirect(here) : http.page(await show(fresh, { problems: [STALE_EDIT] }), 409);
     }
     const { values, row: next, problems } = readMoney(kind, boxes(form!, choices), choices);
     // The page that comes back carries the latest revision, so this is said before what's wrong with the form.
@@ -50,10 +55,11 @@ export async function duesRoutes(form: FormData | null, url: URL, path: string, 
     if (!next) return again(problems, 422);
     return (await updateMoney(db, kind, row, next, ctx.staff, now, undefined, choices)) ? http.redirect(`${here}?saved=1`) : again([STALE_EDIT], 409);
   };
-  const add = async (kind: DuesKind, choices: MoneyChoices | undefined, fixed: { plan_id?: number }, show: (values: MoneyValues, problems: string[]) => string, href: (id: number) => string): Promise<Response> => {
+  const addRule = async (kind: 'homes' | 'group', choices: MoneyChoices | undefined, show: (values: MoneyValues, problems: string[]) => string): Promise<Response> => {
     const { values, row, problems } = readMoney(kind, boxes(form!, choices), choices);
     if (!row) return http.page(show(values, problems), 422);
-    return http.redirect(href(await addMoney(db, kind, row, ctx.staff, now, fixed)));
+    await addMoney(db, kind, row, ctx.staff, now);
+    return http.redirect(RULES);
   };
 
   // The rules.
@@ -61,13 +67,13 @@ export async function duesRoutes(form: FormData | null, url: URL, path: string, 
     const rules = await rulesOf(db);
     if (path === RULES) {
       if (form) return nothingToSend();
-      return http.page(rulesPage(pack, ctx, rules, await listMoney(db, 'group'), { homes: await listMoney(db, 'homes', true), groups: await listMoney(db, 'group', true) }));
+      return http.page(rulesPage(pack, ctx, rules, { homes: await listMoney(db, 'homes', true), groups: await listMoney(db, 'group', true) }));
     }
     const [, kind, id] = /^\/(homes|groups)\/(new|[1-9]\d{0,9})$/.exec(path.slice(RULES.length)) || [];
     if (kind === 'homes') {
       if (id === 'new') {
         const show = (values: MoneyValues, problems: string[] = []) => newHomesPage(pack, ctx, values, problems);
-        return form ? add('homes', undefined, {}, show, () => RULES) : http.page(show(moneyValues('homes')));
+        return form ? addRule('homes', undefined, show) : http.page(show(moneyValues('homes')));
       }
       const homes = await getMoney(db, 'homes', Number(id));
       if (!homes) return http.notFound();
@@ -80,7 +86,7 @@ export async function duesRoutes(form: FormData | null, url: URL, path: string, 
         // Without a kind of home there is nobody to pick.
         if (!rules.homes.length) return http.redirect(RULES);
         const show = (values: MoneyValues, problems: string[] = []) => newGroupPage(pack, ctx, rules, values, problems);
-        return form ? add('group', choices, {}, show, () => RULES) : http.page(show(moneyValues('group', { split: 'each' })));
+        return form ? addRule('group', choices, show) : http.page(show(moneyValues('group', { split: 'each' })));
       }
       const group = await getMoney(db, 'group', Number(id));
       if (!group) return http.notFound();
@@ -142,25 +148,28 @@ export async function duesRoutes(form: FormData | null, url: URL, path: string, 
   }
   if (!rest && form) return nothingToSend();
 
-  const rules = await rulesOf(db, plan);
-  const lines = await linesOf(db, plan.id);
-  const dues = duesFor(rules, lines, plan.every);
-  const written = writtenDues(plan);
-  const before = duesBefore(rules, lines, plan.every, written);
+  /** What the dues of a plan are worked out from, and what they come to. */
+  const workOut = async (p: Plan) => {
+    const from = await workedFrom(db, p.id);
+    const [rules, lines, written] = [await rulesOf(db, p), await linesOf(db, p.id), writtenDues(p)];
+    return { from, rules, lines, written, dues: duesFor(rules, lines, p.every), before: duesBefore(rules, lines, p.every, written) };
+  };
+  const worked = await workOut(plan);
+  const { from, rules, lines, dues, before } = worked;
   const contracts = contractsOf(lines, budget, vendors, plan.year);
 
   if (more === '.csv') return form ? nothingToSend() : http.download(duesCsv(plan, rules, dues, before), `dues-${plan.year}.csv`, CSV);
-  if (more === '/owners') return form ? nothingToSend() : http.page(ownersPage(pack, ctx, plan, rules, dues, before, lines, [...(await listMoney(db, 'group')), ...(await listMoney(db, 'group', true))]));
+  if (more === '/owners') return form ? nothingToSend() : http.page(ownersPage(pack, ctx, plan, rules, dues, before, lines));
 
   // One plan.
   if (!more) {
     const show = async (fresh: Plan, options: EditOptions) => {
-      const now2 = fresh === plan ? { dues, before, written } : { dues: duesFor(rules, lines, fresh.every), before: duesBefore(rules, lines, fresh.every, writtenDues(fresh)), written: writtenDues(fresh) };
+      const { from, rules, lines, dues, before, written } = fresh === plan ? worked : await workOut(fresh);
       const rises = risesOf(fresh, lines, url.searchParams);
       const own = new Map(rises.own.map((r) => [r.line.id, r.bp]));
-      const checks = checksOf({ plan: fresh, rules, lines, dues: now2.dues, written: now2.written, report: report?.data, budget, funds: await listMoney(db, 'fund'), work: await listMoney(db, 'work') });
+      const checks = checksOf({ plan: fresh, rules, lines, dues, written, report: report?.data, budget, funds: await listMoney(db, 'fund'), work: await listMoney(db, 'work') });
       return planPage(pack, ctx, {
-        plan: fresh, rules, dues: now2.dues, before: now2.before, checks, rises, contracts, plans,
+        plan: fresh, from, rules, dues, before, checks, rises, contracts, plans,
         years: yearsAhead(rules, lines, fresh.every, (l) => own.get(l.id) ?? rises.all ?? 0),
         archivedLines: await linesOf(db, plan.id, true),
         changes: await history('plan', plan.id),
@@ -168,13 +177,16 @@ export async function duesRoutes(form: FormData | null, url: URL, path: string, 
     };
     if (!form) return http.page(await show(plan, seen));
     const step = String(field('form-action') || '');
+    const stop = async (problem: string, status = 409, fresh = plan) => http.page(await show(fresh, { problems: [problem] }), status);
+    const why = step === 'archive' || step === 'restore' || (step === 'reopen' && !plan.archived) ? null : closed(plan);
+    if (why) return stop(why);
     if (step === 'adopt' || step === 'reopen') {
-      const day = step === 'adopt' ? String(field('adopted_on') || '') : null;
-      if (String(field('form-seen')) !== String(plan.revision) || Boolean(plan.adopted_on) !== (step === 'reopen')) return http.page(await show(plan, { problems: [STALE_EDIT] }), 409);
-      if (day !== null && (!isDay(day) || day > ctx.today)) return http.page(await show(plan, { problems: ['Choose the day the board voted. It can\'t be a day that hasn\'t come yet.'] }), 422);
-      return (await settlePlan(db, plan, day, rules, ctx.staff, now)) ? http.redirect(`${planHref(plan.id)}?saved=1`) : http.page(await show((await getMoney(db, 'plan', plan.id))!, { problems: [STALE_EDIT] }), 409);
+      const day = String(field('adopted_on') || '');
+      if (String(field('form-seen')) !== voteSeen(plan, from) || Boolean(plan.adopted_on) !== (step === 'reopen')) return stop(MOVED);
+      if (step === 'adopt' && (!isDay(day) || day > ctx.today)) return stop("Choose the day the board voted. It can't be a day that hasn't come yet.", 422);
+      const done = await settlePlan(db, plan, step === 'adopt' ? { day, from } : null, rules, ctx.staff, now);
+      return done ? http.redirect(`${planHref(plan.id)}?saved=1`) : stop(MOVED, 409, (await getMoney(db, 'plan', plan.id))!);
     }
-    if (plan.adopted_on && step === 'save') return http.page(await show(plan, { problems: [ADOPTED] }), 409);
     return change('plan', plan, planHref(plan.id), planChoices(rules), show);
   }
 
@@ -197,15 +209,20 @@ export async function duesRoutes(form: FormData | null, url: URL, path: string, 
   const choices = lineChoices(rules, await listMoney(db, 'fund'));
   const id = more.slice('/costs/'.length);
   if (id === 'new') {
-    if (plan.adopted_on || plan.archived) return http.redirect(planHref(plan.id));
     const show = (values: MoneyValues, problems: string[] = []) => newLinePage(pack, ctx, plan, choices, values, problems);
-    return form ? add('line', choices, { plan_id: plan.id }, show, () => planHref(plan.id)) : http.page(show(moneyValues('line', suggested(url.searchParams.get('add'), budget, plan, rules))));
+    if (!form) return closed(plan) ? http.redirect(planHref(plan.id)) : http.page(show(moneyValues('line', suggested(url.searchParams.get('add'), budget, plan, rules))));
+    const { values, row, problems } = readMoney('line', boxes(form, choices), choices);
+    if (!row) return http.page(show(values, problems), 422);
+    if ((await addCost(db, plan.id, row, ctx.staff, now)) !== null) return http.redirect(planHref(plan.id));
+    return http.page(show(values, [closed((await getMoney(db, 'plan', plan.id))!) || STALE_EDIT]), 409);
   }
   const line = await getMoney(db, 'line', Number(id));
   if (!line || line.plan_id !== plan.id) return http.notFound();
-  const show = async (fresh: Line, options: EditOptions) => linePage(pack, ctx, plan, fresh, choices, contracts.get(line.id) || [], references.get(line.id), await history('line', fresh.id), options);
+  // The plan is read again after a save that didn't go through, because the board may have adopted it since.
+  const show = async (fresh: Line, options: EditOptions) => linePage(pack, ctx, fresh === line ? plan : (await getMoney(db, 'plan', plan.id))!, fresh, choices, contracts.get(line.id) || [], references.get(line.id), await history('line', fresh.id), options);
   if (!form) return http.page(await show(line, seen));
-  if (plan.adopted_on || plan.archived) return http.page(await show(line, { problems: [plan.adopted_on ? ADOPTED : 'This plan is archived. Bring it back to change its costs.'] }), 409);
+  const why = closed(plan);
+  if (why) return http.page(await show(line, { problems: [why] }), 409);
   return change('line', line, lineHref(line), choices, show);
 }
 
@@ -276,10 +293,10 @@ function referencesOf(lines: Line[], budget: BudgetYear | null, year: number): M
 /** The boxes of a new cost, from the line of the report it's for. */
 function suggested(code: string | null, budget: BudgetYear | null, plan: Plan, rules: Rules): Partial<Line> {
   const start: Partial<Line> = { flow: 'cost', group_id: rules.groups.length === 1 ? rules.groups[0].id : null };
-  const row = code ? budget?.spending.flatMap((g) => g.rows).find((r) => isLine(r.line, code)) : undefined;
-  if (!row) return start;
+  const found = code && budget ? reportedLines(budget).find((r) => isLine(r.row.line, code)) : undefined;
+  if (!found) return start;
   const before = Number(budget!.latest.period.slice(0, 4)) === plan.year - 1;
-  return { ...start, name: row.line.name, heading: row.line.group || null, accounts: row.line.code || row.line.name, was_cents: before ? Math.max(0, row.annual) : null };
+  return { ...start, name: found.row.line.name, flow: found.flow, heading: found.heading, accounts: found.account, was_cents: before ? Math.abs(found.row.annual) : null };
 }
 
 /** How fast costs go up in the years ahead: the saved percents, with any in the address over them. */

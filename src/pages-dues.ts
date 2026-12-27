@@ -24,6 +24,7 @@ export const costsHref = (id: number) => `${planHref(id)}/costs`;
 export const lineHref = (l: { plan_id: number; id: number }) => `${costsHref(l.plan_id)}/${l.id}`;
 
 export const DUES_STYLE = `
+.titlebar+.problems{margin-top:16px}
 .rates strong.big{font-family:var(--display);font-size:32px;color:var(--brand)}
 .rates h3{margin:0;font-family:var(--body);font-size:16px;color:var(--ink)}
 .rates p{margin:2px 0 0;color:var(--muted)}
@@ -124,7 +125,7 @@ function checkItem(c: Check, plan: Plan, canChange: boolean): string {
   let go = '';
   if (c.to === 'rules') go = link(RULES, 'See who pays what');
   else if (c.to === 'costs') go = canChange ? link(costsHref(plan.id), 'Change the costs') : '';
-  else if (typeof c.to === 'object' && 'fund' in c.to) go = link(`${fundHref(c.to.fund)}?yearly=${c.to.yearly / 100}`, 'Open the forecast');
+  else if (typeof c.to === 'object' && 'fund' in c.to) go = link(`${fundHref(c.to.fund)}?yearly=${c.to.yearly / 100}&from=${c.to.from}`, 'Open the forecast');
   else if (typeof c.to === 'object') go = canChange ? link(`${costsHref(plan.id)}/new?add=${encodeURIComponent(c.to.add)}`, 'Add a line') : '';
   return `<li>${c.ok ? OK_MARK : LOOK_MARK}<p><span class="sr">${c.ok ? 'Fine: ' : 'Needs a look: '}</span><strong>${e(c.title)}</strong> ${e(c.text)}${go}</p></li>`;
 }
@@ -141,6 +142,8 @@ export interface Rises {
 
 export interface PlanPage {
   plan: Plan;
+  /** What its dues were worked out from, for the vote (workedFrom in dues-records.ts). */
+  from: string;
   rules: Rules;
   dues: Dues;
   before: Array<number | null>;
@@ -201,10 +204,13 @@ function yearsAheadPart(p: PlanPage): string {
 <p class="meta">${rises.all === null ? 'Nobody has written down how fast costs go up, so they stay the same here. ' : ''}Nothing you try here is saved.</p></section>`;
 }
 
-function votePart(plan: Plan, ctx: BoardContext): string {
+/** What the vote's form was drawn from. A draft's dues also move with its costs and the rules, so they count too (workedFrom in dues-records.ts). */
+export const voteSeen = (plan: Plan, from: string) => (plan.adopted_on ? String(plan.revision) : `${plan.revision}/${from}`);
+
+function votePart(plan: Plan, from: string, ctx: BoardContext): string {
   if (!ctx.canAct || plan.archived) return '';
   const here = planHref(plan.id);
-  const seen = `<input type="hidden" name="form-seen" value="${plan.revision}">`;
+  const seen = `<input type="hidden" name="form-seen" value="${e(voteSeen(plan, from))}">`;
   if (plan.adopted_on) {
     return `<section aria-labelledby="h-vote"><h2 id="h-vote">The board's vote</h2><p>The board adopted this on ${e(dayLabel(plan.adopted_on))}. Its costs and its rules stay as they were that day.</p><form method="post" action="${here}"><input type="hidden" name="form-action" value="reopen">${seen}<button class="btn outline" type="submit">Make it a draft again</button></form></section>`;
   }
@@ -225,9 +231,11 @@ export function planPage(pack: Pack, ctx: BoardContext, p: PlanPage, options: Ed
   const buttons = `${canChange ? `<a class="btn" href="${costsHref(plan.id)}">Change the costs</a>` : ''}<a class="btn outline" href="${here}/owners">Page for owners</a>`;
   // The groups that cost the most come first, after what nobody pays.
   const groups = [...dues.groups].sort((a, b) => Number(a.group !== null) - Number(b.group !== null) || b.cents - a.cents);
-  const settings = canChange ? `<details${problems.length ? ' open' : ''}><summary>Change how it's set up</summary>${problemsBox(problems)}${moneyForm(ctx, 'plan', values || moneyValues('plan', plan), here, 'Save changes', plan.revision, planChoices(rules))}</details>` : problemsBox(problems);
+  // What's wrong with the settings goes beside them. Anything else, such as a vote that came too late, goes on top.
+  const beside = canChange && values !== undefined;
+  const settings = canChange ? `<details${beside && problems.length ? ' open' : ''}><summary>Change how it's set up</summary>${beside ? problemsBox(problems) : ''}${moneyForm(ctx, 'plan', values || moneyValues('plan', plan), here, 'Save changes', plan.revision, planChoices(rules))}</details>` : '';
   const inner = `<div class="titlebar"><div><h1 style="margin-bottom:4px">${e(planTitle(plan))}</h1><p class="meta" style="margin:0">${badge} Billed ${EVERY[plan.every].toLowerCase()}. Only people who can open the Money pages see this.</p></div><div class="actions">${buttons}</div></div>
-${planPicker(p.plans, plan.id)}${plan.archived ? '<p class="callout">This plan is archived.</p>' : ''}${saved ? '<p role="status" class="callout">Saved.</p>' : ''}
+${planPicker(p.plans, plan.id)}${plan.archived ? '<p class="callout">This plan is archived.</p>' : ''}${saved ? '<p role="status" class="callout">Saved.</p>' : ''}${beside ? '' : problemsBox(problems)}
 <section aria-labelledby="h-each"><h2 id="h-each">What each home ${plan.adopted_on ? 'pays' : 'would pay'} ${EACH_TIME[plan.every]}</h2><ul class="cards rates">${cards}</ul><p class="after"><a href="${RULES}">See who pays what, and why</a></p></section>
 <section aria-labelledby="h-checks"><h2 id="h-checks">Checks</h2><ul class="checks">${p.checks.map((c) => checkItem(c, plan, canChange)).join('')}</ul></section>
 <section aria-labelledby="h-goes"><div class="sumline"><h2 id="h-goes">Where the money goes</h2><p>${e(dollars(dues.needed))} in all${known ? `, ${e(by(dues.needed, was))} from ${plan.year - 1}` : ''}</p></div>${groups.map((g, i) => groupBlock(g, p, i === 0)).join('')}
@@ -235,7 +243,7 @@ ${planPicker(p.plans, plan.id)}${plan.archived ? '<p class="callout">This plan i
 <section aria-labelledby="h-more"><h2 id="h-more">What another $1,000 a year would add</h2><p>To each home, ${EACH_TIME[plan.every]}. It helps when the board weighs one cost against another.</p>${thousandTable(p)}</section>
 ${yearsAheadPart(p)}
 ${plan.note ? `<section class="card" aria-labelledby="h-note"><h2 id="h-note">Notes</h2><p style="white-space:pre-line;margin:0">${e(plan.note)}</p></section>` : ''}
-${votePart(plan, ctx)}
+${votePart(plan, p.from, ctx)}
 <section aria-labelledby="h-set"><h2 id="h-set">This plan</h2>${settings}
 ${ctx.canAct ? `<p class="after"><a href="${DUES}/new?from=${plan.id}">Start another one from this</a></p>` : ''}
 ${archivedList(p.archivedLines.map((l) => ({ name: l.name, href: lineHref(l) })))}</section>
@@ -274,7 +282,7 @@ export function startPage(pack: Pack, ctx: BoardContext, form: StartForm, choice
 
 const sizeWords = (h: { feet: number | null; part: number | null }) => [h.feet === null ? '' : `${h.feet.toLocaleString('en-US')} square feet each`, h.part === null ? '' : `${partText(h.part)} of ownership each`].filter(Boolean).join(', ');
 
-export function rulesPage(pack: Pack, ctx: BoardContext, rules: Rules, groups: Group[], archived: { homes: Homes[]; groups: Group[] }): string {
+export function rulesPage(pack: Pack, ctx: BoardContext, rules: Rules, archived: { homes: Homes[]; groups: Group[] }): string {
   const add = (href: string, words: string) => (ctx.canAct ? `<div class="actions"><a class="btn outline" href="${href}">${words}</a></div>` : '');
   const homes = rules.homes.length
     ? `<ul class="cards rates">${rules.homes.map((h) => `<li><h3><a href="${homesHref(h.id)}">${e(h.name)}</a></h3><strong class="big">${h.homes}</strong><p>${h.homes === 1 ? 'home' : 'homes'}${sizeWords(h) ? `, ${e(sizeWords(h))}` : ''}</p></li>`).join('')}</ul><p class="meta">${saidOf(homesIn(rules), 'home', 'homes')} in all.</p>`
@@ -282,8 +290,7 @@ export function rulesPage(pack: Pack, ctx: BoardContext, rules: Rules, groups: G
   const cell = (s: Share | undefined, differs: boolean) => (!s ? '<td class="amount none">Doesn\'t pay</td>' : `<td class="amount${s.pays < 10_000 ? ' part' : ''}">${s.pays < 10_000 ? `<strong>${percentText(s.pays)} of a share</strong>` : 'Full share'}${differs && s.covers ? under('and the difference') : ''}</td>`);
   const rows = rules.groups.map((g) => {
     const differs = Object.values(g.shares).some((s) => s.pays < 10_000);
-    const source = groups.find((x) => x.id === g.id)?.source;
-    return `<tr><th scope="row"><a href="${groupHref(g.id)}">${e(g.name)}</a>${under(SPLIT[g.split])}${source ? under(source) : ''}</th>${rules.homes.map((h) => cell(g.shares[h.id], differs)).join('')}</tr>`;
+    return `<tr><th scope="row"><a href="${groupHref(g.id)}">${e(g.name)}</a>${under(SPLIT[g.split])}${g.source ? under(g.source) : ''}</th>${rules.homes.map((h) => cell(g.shares[h.id], differs)).join('')}</tr>`;
   }).join('');
   const table = rules.groups.length
     ? `<div class="table-wrap"><table class="who"><caption class="sr">Who pays for each group of costs</caption><thead><tr><th scope="col">Group of costs</th>${rules.homes.map((h) => `<th scope="col" class="amount">${e(h.name)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div><p class="meta">"And the difference" means those homes cover what the others don't pay.</p>`
@@ -320,7 +327,7 @@ export const newGroupPage = (pack: Pack, ctx: BoardContext, rules: Rules, values
 export function groupPage(pack: Pack, ctx: BoardContext, g: Group, rules: Rules, latest: { plan: Plan; cents: number } | null, changes: ChangeRow[], options: EditOptions = {}): string {
   const { problems = [], values, saved, wholeHistory } = options;
   const here = groupHref(g.id);
-  const rule: GroupRule = { id: g.id, name: g.name, split: g.split, shares: byHome<Share>(g.shares) };
+  const rule: GroupRule = { id: g.id, name: g.name, split: g.split, shares: byHome<Share>(g.shares), source: g.source };
   const effect = latest ? effectWords(rule, rules, latest.cents, latest.plan) : '';
   const facts = [fact('How the cost is split', e(SPLIT[g.split])), fact('Who pays', e(whoWords(rule, rules))), fact('Where the rule comes from', g.source ? e(g.source) : unknown), fact('Notes', e(g.note || ''))].join('');
   const edit = ctx.canAct ? `<details${problems.length ? ' open' : ''}><summary>Change this group</summary>${problemsBox(problems)}${moneyForm(ctx, 'group', values || moneyValues('group', g), here, 'Save this group', g.revision, groupChoices(rules))}</details>` : '';
@@ -423,7 +430,7 @@ export function byHeading(lines: Line[]): Array<{ name: string; cents: number }>
   return [...sums.values()].filter((x) => x.cents).sort((a, b) => b.cents - a.cents);
 }
 
-export function ownersPage(pack: Pack, ctx: BoardContext, plan: Plan, rules: Rules, dues: Dues, before: Array<number | null>, lines: Line[], groups: Group[]): string {
+export function ownersPage(pack: Pack, ctx: BoardContext, plan: Plan, rules: Rules, dues: Dues, before: Array<number | null>, lines: Line[]): string {
   const c = pack.community;
   const known = before.some((b) => b !== null);
   const each = rules.homes.map((h, i) => {
@@ -432,10 +439,7 @@ export function ownersPage(pack: Pack, ctx: BoardContext, plan: Plan, rules: Rul
     return `<tr><th scope="row">${e(h.name)} <small style="display:inline">(${h.homes})</small></th>${known ? `<td class="amount">${was === null ? '' : e(money(was))}</td>` : ''}<td class="amount"><strong>${e(money(dues.each[i]))}</strong></td>${known ? `<td class="amount">${e(off)}</td>` : ''}</tr>`;
   }).join('');
   const costs = byHeading(lines).map((x) => `<tr><th scope="row">${e(x.name)}</th><td class="amount">${e(dollars(x.cents))}</td></tr>`).join('');
-  const shared = dues.groups.filter((g) => g.group && g.cents).map(({ group }) => {
-    const source = groups.find((x) => x.id === group!.id)?.source;
-    return `<li><strong>${e(group!.name)}:</strong> ${e(whoWords(group!, rules))}${source ? ` See ${e(source.replace(/\.$/, ''))}.` : ''}</li>`;
-  }).join('');
+  const shared = dues.groups.flatMap(({ group: g, cents }) => (g && cents ? [`<li><strong>${e(g.name)}:</strong> ${e(whoWords(g, rules))}${g.source ? ` See ${e(g.source.replace(/\.$/, ''))}.` : ''}</li>`] : [])).join('');
   const state = plan.adopted_on ? `<span class="badge done">Adopted ${e(dayLabel(plan.adopted_on))}</span>` : '<span class="badge waiting">Draft, not adopted</span>';
   return page(pack, ctx, `${plan.year} budget and dues`, `<div class="noprint">${up(planHref(plan.id), planTitle(plan))}<p>This is the page to give owners. To print it or save it as a PDF, use your browser's Print. The site doesn't send it to anyone.</p></div>
 <article class="owners"><div class="titlebar" style="align-items:center"><p class="label">${e(c.name)}</p>${state}</div><h1>${plan.year} budget and dues</h1>
