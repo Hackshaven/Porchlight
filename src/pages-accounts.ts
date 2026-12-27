@@ -139,9 +139,12 @@ export function officePage(ctx: AccountsContext, v: OfficeView): string {
   const free = v.people.filter((email) => !now.some((h) => h.email === email));
   const holder = (h: MailHolder) => `<li><div><strong>${e(h.name)}${h.email === who ? ' (you)' : ''}</strong><small>${e(h.email)} · since ${e(dayText(ctx, h.started_at))}</small>${v.people.includes(h.email) ? '' : '<small>They can\'t open the staff desk now, so nothing is sent to them.</small>'}</div>${canAct ? button(here, 'take', `Take it back<span class="sr"> from ${e(h.name)}</span>`, 'outline', `<input type="hidden" name="holder" value="${h.id}">`) : ''}</li>`;
   const label = (email: string) => (v.names.get(email) ? `${v.names.get(email)} (${email})` : email);
+  // People named in the settings have no name here, and an email address is no name to send outside.
+  const named = free.filter((email) => v.names.get(email)).length;
+  const nameHint = !named ? 'People outside see it.' : `People outside see it. Leave it empty to use their name from Accounts and roles.${named < free.length ? ' If the list above shows only an email address, type their name here.' : ''}`;
   const give = !canAct ? '' : `<section aria-labelledby="h-give"><h2 id="h-give">Give it to someone</h2>${free.length
     ? `<form class="stack" method="post" action="${here}"><div><label for="email">Person <span class="hint">Anyone who can open the staff desk. <a href="${ACCOUNTS}/new">Add someone</a> first if they aren't here.</span></label><select id="email" name="email" required><option value="">Choose</option>${free.map((email) => `<option value="${e(email)}"${email === v.typed.email ? ' selected' : ''}>${e(label(email))}</option>`).join('')}</select></div>
-<div><label for="name">Name on what they send <span class="hint">People outside see it. Leave it empty to use the name on their account.</span></label><input id="name" name="name" type="text" maxlength="${HOLDER_NAME_MAX}" autocomplete="off" value="${e(v.typed.name)}"></div>
+<div><label for="name">Name on what they send <span class="hint">${nameHint}</span></label><input id="name" name="name" type="text"${named ? '' : ' required'} maxlength="${HOLDER_NAME_MAX}" autocomplete="off" value="${e(v.typed.name)}"></div>
 <div><button class="btn" type="submit" name="action" value="give">Give it to them</button></div></form>`
     : `<p>Everyone who can open the staff desk has it. <a href="${ACCOUNTS}/new">Add someone</a> first to give it to them.</p>`}</section>`;
   const tell = `You now have ${own}.
