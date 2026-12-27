@@ -79,7 +79,7 @@ const OPEN_MAX = 200;
 const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
 /** What's in these is never words of the message, up to their own end mark, which is what each pattern finds. */
 const RAW = new Map(['script', 'style', 'title', 'textarea', 'xmp', 'iframe', 'noembed', 'noframes'].map((tag) => [tag, new RegExp(`</${tag}[\\s/>]`, 'gi')]));
-const DROPPED = new Set(['svg', 'math', 'template', 'object', 'select', 'noscript', 'audio', 'video', 'canvas', 'map', 'datalist']);
+const DROPPED = new Set(['svg', 'math', 'template', 'object', 'select', 'noscript', 'audio', 'video', 'canvas', 'map', 'datalist', 'dialog']);
 const LINES = new Set(['p', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
 const BLOCKS = new Set([
   ...LINES, 'div', 'ul', 'ol', 'li', 'blockquote', 'table', 'tr', 'td', 'th', 'hr', 'address', 'article', 'aside', 'body', 'caption', 'center', 'dd', 'dl', 'dt', 'fieldset', 'figure', 'figcaption', 'footer', 'form', 'header', 'main', 'nav', 'section',
@@ -104,11 +104,7 @@ function styled(tag: string, attrs: Record<string, string>): { on: number; off: 
   let rules = attrs.style.toLowerCase().split(';');
   const first = (rule: string) => /!\s*important\s*$/.test(rule);
   if (attrs.style.includes('!')) rules = [...rules.filter((rule) => !first(rule)), ...rules.filter(first)];
-  for (const rule of rules) {
-    const colon = rule.indexOf(':');
-    if (colon < 0) continue;
-    const what = rule.slice(0, colon).trim();
-    const say = rule.slice(colon + 1).replace(/!\s*important\s*$/, '').trim();
+  const set = (what: string, say: string): void => {
     switch (what) {
       case 'display':
         hides[what] = say === 'none';
@@ -130,6 +126,13 @@ function styled(tag: string, attrs: Record<string, string>): { on: number; off: 
       case 'overflow-y':
         clipped = say === 'hidden';
         break;
+      case 'font':
+        // All of it in one: "bold 14px/1.5 Arial".
+        if (!say.includes(' ')) break;
+        set('font-weight', /\bbold|\b[6-9]00\s/.test(say) ? 'bold' : 'normal');
+        set('font-style', /\b(?:italic|oblique)\b/.test(say) ? 'italic' : 'normal');
+        set('font-size', /(?:^|\s)(0|[\d.]+(?:[a-z]+|%))(?=[\s/])/.exec(say)?.[1] ?? '');
+        break;
       case 'font-weight':
         // Google Docs wraps everything it copies in <b style="font-weight:normal">.
         on = /^(?:bold|bolder|[6-9]\d\d)$/.test(say) ? on | BOLD : on & ~BOLD;
@@ -145,15 +148,20 @@ function styled(tag: string, attrs: Record<string, string>): { on: number; off: 
         if (say.includes('line-through')) on |= 8;
         break;
       case 'font-size': {
-        tiny = nothing(say);
         const [, n, unit] = /^([\d.]+)(px|pt|r?em|%)$/.exec(say) ?? [];
         const px = Number(n ?? 0) * ({ px: 1, pt: 4 / 3, em: 16, rem: 16, '%': 0.16 }[unit] ?? 0);
-        if (px >= 18 || /^(?:x+-)?large(?:r)?$/.test(say)) on |= BIG;
-        // A size of its own ends a big one around it. "em" and "%" only change that one a little.
-        else if (px > 0 && unit !== 'em' && unit !== '%') off |= BIG;
-        else if (/^(?:x+-)?small$|^medium$/.test(say)) off |= BIG;
+        const big = px >= 18 || /^(?:x+-)?large(?:r)?$/.test(say);
+        // A size of its own ends the one around it. "em" and "%" are a part of that one, and a part of nothing is nothing.
+        const own = (px > 0 && unit !== 'em' && unit !== '%') || /^(?:x+-)?(?:small|large)$|^medium$/.test(say);
+        on = big ? on | BIG : own ? on & ~BIG : on;
+        if (own && !big) off |= BIG;
+        tiny = nothing(say) ? true : own ? false : undefined;
       }
     }
+  };
+  for (const rule of rules) {
+    const colon = rule.indexOf(':');
+    if (colon > 0) set(rule.slice(0, colon).trim(), rule.slice(colon + 1).replace(/!\s*important\s*$/, '').trim());
   }
   return (flat && clipped) || Object.values(hides).some(Boolean) ? null : { on, off, tiny };
 }
@@ -161,6 +169,9 @@ function styled(tag: string, attrs: Record<string, string>): { on: number; off: 
 const USED = new Set(['style', 'href', 'src', 'alt', 'size', 'start', 'colspan', 'rowspan', 'role', 'dir', 'class', 'hidden', 'data-emoji']);
 const NAME = /<(\/?)([a-z][^\s/>]*)|<[!?/]/iy;
 const ATTR = /[\s/]*([^\s=>/"'][^\s=>/]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*)))?/y;
+
+/** Without the marks that turn the direction of letters around, which could make an address read as another one. */
+const straight = (text: string): string => text.replace(/[\u202a-\u202e\u2066-\u2069]/g, '');
 
 /** Reads HTML from start to end, once. It never fails: what it can't make sense of is left out. */
 function parse(html: string): Tree {
@@ -171,8 +182,7 @@ function parse(html: string): Tree {
   const text = (from: number, to: number) => {
     const { el, hidden, tiny } = top();
     if (from >= to || hidden || tiny) return;
-    // Marks that turn the direction of letters around could make an address read as another one.
-    el.kids.push(decoded(html.slice(from, to)).replace(/[\u202a-\u202e\u2066-\u2069]/g, ''));
+    el.kids.push(straight(decoded(html.slice(from, to))));
   };
   /** Closes the nearest of `tags`, and all that's open inside it, unless one of `stop` is in between. */
   const close = (tags: string[], stop: (tag: string) => boolean) => {
@@ -244,7 +254,7 @@ function parse(html: string): Tree {
     const { el: parent, hidden, tiny } = top();
     const look = styled(tag, attrs);
     if (tag === 'img' && !hidden && look && !look.tiny) {
-      if (attrs['data-emoji']) parent.kids.push(attrs['data-emoji'].slice(0, 20));
+      if (attrs['data-emoji']) parent.kids.push(straight(attrs['data-emoji'].slice(0, 20)));
       if (attrs.src) tree.bare.add(place(attrs.src));
       if (attrs.alt) tree.pictures.add(plainly(attrs.alt));
       const link = open.findLast((o) => o.tag === 'a')?.el.attrs.href;
@@ -474,7 +484,8 @@ function extrasIn(text: string, tree: Tree, links: Set<string>): Array<[from: nu
   EXTRA.lastIndex = 0;
   for (let m = EXTRA.exec(text); m; m = EXTRA.exec(text)) {
     const [all, name, number] = m;
-    const link = (at: string) => links.has(place(at)) || tree.bare.has(place(at));
+    // Mail apps write a picture's own link and source in brackets. One without them is something someone wrote.
+    const link = (at: string) => links.has(place(at)) || (/^[<[]/.test(all) && tree.bare.has(place(at)));
     const known =
       name !== undefined ? link(name) || tree.pictures.has(plainly(name.replace(/^\s*image:/i, '')))
       : all[0] === '<' && !/^<\s*[a-z]+:/i.test(all) ? link(`mailto:${all.slice(1, -1)}`)
@@ -530,14 +541,15 @@ function endOf(flat: string, from: number, text: string, tree: Tree, links = tre
   return end;
 }
 
-/** Where the links go that have words before a place in the words of `blocks`. */
-function linksIn(blocks: Block[], to: number): Set<string> {
+/** Where the links go that have words between two places in the words of `blocks`. */
+function linksIn(blocks: Block[], from: number, to: number): Set<string> {
   const out = new Set<string>();
   let at = 0;
   for (const line of linesOf(blocks)) {
     for (const r of line.runs) {
-      if (r.href && at < to && /\S/.test(r.text)) out.add(place(r.href));
+      const start = at;
       at += r.text.length;
+      if (r.href && start < to && at > from && /\S/.test(r.text)) out.add(place(r.href));
     }
     at++;
   }
@@ -613,7 +625,7 @@ function goesTo(href: string, text: string): string {
     const more = [...new URLSearchParams(url.search.replace(/\+/g, '%2B'))].filter(([name]) => /^(?:to|cc|bcc)$/i.test(name)).map(([, to]) => to);
     const all = [first, ...more].flatMap((to) => to.split(',')).map((to) => to.trim()).filter(Boolean);
     const words = text.toLowerCase().split(/[\s<>()[\],;:]+/);
-    return all.every((to) => words.includes(to.toLowerCase())) ? '' : ` (${all.join(', ')})`;
+    return all.every((to) => words.includes(to.toLowerCase())) ? '' : ` (${straight(all.join(', '))})`;
   }
   const named = text.split(/[^\p{L}\p{N}.-]+/u).filter((w) => /[^.]\.[\p{L}\d-]{2,}$/u.test(w));
   return named.length && named.every((w) => site(w) === site(url.hostname)) ? '' : ` (${url.hostname})`;
@@ -732,7 +744,7 @@ export function formatOf(html: string | undefined, own: string, way: 'in' | 'out
   let end = endOf(flat, from, own, tree);
   // A link further down, in what is left out, is no reason to leave out where someone's own words point to.
   if (end !== null) {
-    const kept = linksIn(blocks, end);
+    const kept = linksIn(blocks, from, end);
     if (kept.size < tree.links.size) end = endOf(flat, from, own, tree, kept);
   }
   if (end === null && way === 'out') return some ? '' : null;
