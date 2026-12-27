@@ -142,7 +142,7 @@ test('hidden things stay hidden, however they are hidden or deep they are', () =
   assert.equal(formatOf('<span style="font-size:0"><img data-emoji="\u{1f642}"></span><img data-emoji="words"><b>Yes</b>', 'Something else', 'in'), '<div><b>Yes</b></div>');
   assert.equal(formatOf('<b>Yes</b><img data-emoji="🙂">', 'Yes 🙂', 'in'), '<div><b>Yes</b>🙂</div>');
   for (const how of ['display:none', 'font-size:0rem', 'font-size: 0 !important', 'font:0/0 a', 'opacity:0', 'opacity:0.0', 'visibility:hidden', 'mso-hide:all', 'max-height:0;overflow:hidden',
-    'display:none;display:invalid', 'visibility:hidden;visibility:maybe', 'opacity:0;opacity:0px', 'font-size:0;font-size:big', 'max-height:0;overflow:hidden;overflow:yes', 'display:/* x */none', 'display:\\6e one', 'color:red/*;*/;display:none/*'])
+    'display:none;display:invalid', 'visibility:hidden;visibility:maybe', 'opacity:0;opacity:0px', 'font-size:0;font-size:big', 'max-height:0;overflow:hidden;overflow:yes', 'height:0;overflow:hidden;overflow:visible invalid', 'height:0;overflow:auto hidden', 'display:/* x */none', 'display:\\6e one', 'color:red/*;*/;display:none/*'])
     assert.equal(formatOf(`<div style="${how}">Not <i>this</i></div><b>Yes</b>`, 'Yes', 'in'), '<div><b>Yes</b></div>', how);
   assert.equal(formatOf('<div style="display:none !important;display:block">Not this</div><b>Yes</b>', 'Yes', 'in'), '<div><b>Yes</b></div>');
   assert.equal(formatOf('<b style="opacity:0.8;display:none;display:block;max-height:0">Yes</b>', 'Yes', 'in'), '<div><b>Yes</b></div>');

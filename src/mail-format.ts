@@ -139,7 +139,8 @@ function styled(tag: string, attrs: Record<string, string>): { on: number; off: 
         break;
       case 'overflow':
       case 'overflow-y':
-        if (/^(?:visible|hidden|scroll|auto|clip)\b/.test(say)) clipped = /^(?:hidden|clip)/.test(say);
+        // Once is enough here: nobody writes this on a box without height to show what's in it.
+        clipped ||= /\b(?:hidden|clip)\b/.test(say);
         break;
       case 'font':
         // All of it in one: "bold 14px/1.5 Arial".
