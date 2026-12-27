@@ -57,7 +57,9 @@ test('an administrator gives an address to someone and takes it back, and it all
   assert.deepEqual(did(await s.give('secretary', priya)), [303, 'mail-given'], "her account's name is used");
   assert.equal((await s.give('secretary', priya)).status, 303, 'twice changes nothing');
   assert.deepEqual((await holdersOf(s.db)).map((h) => [h.office, h.email, h.name, h.started_by]), [['secretary', priya, 'Priya Shah', robin]]);
-  assert.equal((await s.give('secretary', lee)).status, 422, 'no name to put on what they send');
+  const noName = await s.give('secretary', lee);
+  assert.equal(noName.status, 422, 'no name to put on what they send');
+  assert.match(main(await noName.text()), /Type their name\. Accounts and roles has none for them/);
   assert.equal((await s.give('secretary', lee, 'lee@example.org')).status, 422, "a name isn't an address");
   assert.equal((await s.give('secretary', 'stranger@example.org', 'A Stranger')).status, 422, 'only for people who can open the desk');
   assert.equal((await s.give('constructor', priya)).status, 404);
@@ -221,6 +223,22 @@ test('a copy that failed goes out later, when someone opens the mail', async () 
   assert.deepEqual(s.sent.map((m) => m.to), [['jane@example.org'], lee]);
   s.db.exec("UPDATE mail_messages SET sent_at = NULL, tried_at = '2026-12-01T00:00:00Z'");
   assert.match(main(await me.text('/desk/mail/1')), /This may not have been sent\.<\/strong> The site stopped/);
+});
+
+test("the form to give an address says when the site has no name for someone, and asks for it when it has none at all", async () => {
+  const s = await site();
+  const form = async () => main(await s.as(robin).text('/desk/accounts/mail/secretary'));
+  const input = (html: string) => /<input id="name"[^>]*>/.exec(html)![0];
+  // Priya's account has a name. Lee's has none, and Robin is only in the settings.
+  assert.match(await form(), /Leave it empty to use their name from Accounts and roles\. If the list above shows only an email address, type their name here\./);
+  assert.doesNotMatch(input(await form()), /required/);
+  await s.give('secretary', priya);
+  assert.doesNotMatch(await form(), /Leave it empty/);
+  assert.match(input(await form()), / required/);
+  await s.as(robin).post('/desk/accounts/mail/secretary', { action: 'take', holder: '1' });
+  s.db.exec(`UPDATE staff_accounts SET name = 'Lee Park' WHERE email = '${lee}'`);
+  await s.give('secretary', robin, 'Robin Vale');
+  assert.match(await form(), /Leave it empty to use their name from Accounts and roles\.<\/span>/);
 });
 
 test('files and originals are saved to a device, and never open in the page', async () => {

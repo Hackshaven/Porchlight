@@ -141,7 +141,7 @@ export async function staffAccountRoutes(
     const name = typed.name || (one && (await accountFor(db, one.who))?.name) || '';
     const problems = [
       ...(!one ? ['Choose someone who can open the staff desk. Add them there first if they can\'t.'] : []),
-      ...(one && !name ? ['Give their name. It goes on what they send.'] : []),
+      ...(one && !name ? ['Type their name. Accounts and roles has none for them, and people outside see it on what they send.'] : []),
       ...(name.length > HOLDER_NAME_MAX ? [`Keep the name to ${HOLDER_NAME_MAX} characters.`] : []),
       ...(name.includes('@') ? ['Give a name, not an email address. People outside see it.'] : []),
     ];
