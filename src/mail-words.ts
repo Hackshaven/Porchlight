@@ -3,10 +3,10 @@
 
 import { escapeHtml as e } from './markdown.ts';
 
-/** Words as HTML, with the web addresses in them as links. */
-export const linked = (text: string): string => e(text).replace(/\bhttps?:\/\/[^\s<>]+[^\s<>.,;:!?)'\]]/g, (url) => `<a href="${url}">${url}</a>`);
-/** Plain words as HTML, with their lines. */
-export const wordsHtml = (text: string): string => linked(text).replace(/\n/g, '<br>\n');
+/** The web addresses in words, without the signs that end a sentence. */
+export const WEB = /\bhttps?:\/\/[^\s<>]+[^\s<>.,;:!?)'\]]/g;
+/** Plain words as HTML, with their lines, and links on the web addresses in them. */
+export const wordsHtml = (text: string): string => e(text).replace(WEB, (url) => `<a href="${url}">${url}</a>`).replace(/\n/g, '<br>\n');
 
 /** One line, for a subject or a name. */
 export const oneLine = (text: string, max: number): string => {

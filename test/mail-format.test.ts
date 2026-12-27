@@ -67,7 +67,10 @@ test("nothing goes out with formatting unless its words are the ones in the emai
 test('signs that change what is said have to be the same in both versions, and so do the words in brackets', () => {
   const differs = (html: string, text: string) => assert.equal(out(html, text), '', text);
   differs('<b>Balance: $10.</b>', 'Balance: -$10.');
+  differs('<b>Balance: $10.</b>', 'Balance: - $10.');
+  differs('<b>Balance: $10.</b>', 'Balance: − $10.');
   differs('<b>Balance: $10.</b>', 'Balance: ($10).');
+  differs('<b>Homes with > 10 trees</b>', 'Homes with < 10 trees');
   differs('<b>Balance: $50</b>', 'Balance: $.50');
   differs('<b>Balance: €10</b>', 'Balance: $10');
   differs('<b>We go up 5</b>', 'We go up 5%');
@@ -117,6 +120,13 @@ test("none of an email's own markup gets through, whatever it is", () => {
   assert.equal(formatOf(kept, '', 'in'), kept, 'reading it again changes nothing');
 });
 
+test('a web address in the words gets a link that goes all the way, or none', () => {
+  const sent = (html: string) => emailHtml(formatOf(html, '', 'in')!).replace(/ style="[^"]*"/g, '');
+  assert.equal(sent('<b>https://example.org</b>/account?a=1&amp;b=2. <i>Yes</i>'), '<div><a href="https://example.org/account?a=1&amp;b=2"><b>https://example.org</b>/account?a=1&amp;b=2</a>. <i>Yes</i></div>');
+  assert.equal(sent('<i>See</i> https://example.org/a and <b>https://example.org/b</b>'), '<div><i>See</i> <a href="https://example.org/a">https://example.org/a</a> and <a href="https://example.org/b"><b>https://example.org/b</b></a></div>');
+  assert.equal(sent('https://example.org<a href="https://example.net/">/account</a>'), '<div>https://example.org<a href="https://example.net/">/account</a></div>');
+});
+
 test('normal words inside bold, slanted or big ones stay normal', () => {
   assert.equal(out('<b>Bold <span style="font-weight:normal">plain</span></b>', 'Bold plain'), '<div><b>Bold </b>plain</div>');
   assert.equal(out('<div style="font-style:italic">One <span style="font-style:normal">two</span> <i style="font-weight:bold">three</i></div>', 'One two three'), '<div><i>One </i>two<i> </i><b><i>three</i></b></div>');
@@ -129,6 +139,7 @@ test('hidden things stay hidden, however they are hidden or deep they are', () =
   assert.equal(formatOf('<b>Yes</b><img data-emoji="🙂">', 'Yes 🙂', 'in'), '<div><b>Yes</b>🙂</div>');
   for (const how of ['display:none', 'font-size:0rem', 'font-size: 0 !important', 'opacity:0', 'opacity:0.0', 'visibility:hidden', 'mso-hide:all', 'max-height:0;overflow:hidden'])
     assert.equal(formatOf(`<div style="${how}">Not <i>this</i></div><b>Yes</b>`, 'Yes', 'in'), '<div><b>Yes</b></div>', how);
+  assert.equal(formatOf('<div style="display:none !important;display:block">Not this</div><b>Yes</b>', 'Yes', 'in'), '<div><b>Yes</b></div>');
   assert.equal(formatOf('<b style="opacity:0.8;display:none;display:block;max-height:0">Yes</b>', 'Yes', 'in'), '<div><b>Yes</b></div>');
   assert.equal(formatOf('<div style="font-size:0px">no<div style="font-size:13px"><b>Yes</b></div>no</div>', 'Something else', 'in'), '<div><b>Yes</b></div>', 'as newsletters take the space out between their boxes');
   const deep = (n: number) => `${'<div>'.repeat(n)}<b>Yes</b><span hidden>no</span>${'</div>'.repeat(n)}`;
@@ -143,6 +154,7 @@ test('a link on the page says where it goes, and opens only when its email is fr
   assert.match(link('https://k.example.net/', 'www.bank.example.org'), /<\/a> \(k\.example\.net\)/);
   assert.match(link('https://bank.example.org@k.example.net/', 'https://bank.example.org/'), /<\/a> \(k\.example\.net\)/);
   assert.match(link('https://ex.net/', 'www.annex.net'), /<\/a> \(ex\.net\)/, 'the end of another name is not its name');
+  assert.equal(link('https://k.example.net/', 'Pay \u202ehere'), '<div><a href="https://k.example.net/">Pay here</a> (k.example.net)</div>', 'nothing turns the address around');
   assert.match(link('mailto:pat@example.org', 'Write to Pat'), /<\/a> \(pat@example\.org\)/);
   assert.match(link('mailto:pat@example.org?subject=Hi&amp;BCC=a+b@example.net,c@example.net', 'pat@example.org'), /<\/a> \(pat@example\.org, a\+b@example\.net, c@example\.net\)/, 'everyone it would write to');
   assert.match(link('mailto:%FF@example.org', 'Write'), /<\/a> \(%FF@example\.org\)/, 'an address that is not written right');

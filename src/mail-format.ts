@@ -4,7 +4,7 @@
 // looked, no hidden words, no scripts.
 
 import { decoded } from './intake-email.ts';
-import { addressed, linked } from './mail-words.ts';
+import { addressed, WEB } from './mail-words.ts';
 import { escapeHtml as e } from './markdown.ts';
 
 /** What a piece of text can be, as bits. The order here is the order they're written in. */
@@ -96,16 +96,19 @@ function styled(tag: string, attrs: Record<string, string>): { on: number; off: 
   if (/^(?:[4-7]|\+[1-4])$/.test(size)) on |= BIG;
   if (/^[1-3]$/.test(size)) off |= BIG;
   if (!attrs.style) return { on, off };
-  /** Later rules for the same thing win. */
+  /** Later rules for the same thing win, and after those the ones marked important. */
   const hides: Record<string, boolean> = {};
   let flat = false;
   let clipped = false;
   const nothing = (say: string) => /^[\d.]+(?:[a-z]+|%)?$/.test(say) && Number.parseFloat(say) === 0;
-  for (const rule of attrs.style.toLowerCase().split(';')) {
+  let rules = attrs.style.toLowerCase().split(';');
+  const first = (rule: string) => /!\s*important\s*$/.test(rule);
+  if (attrs.style.includes('!')) rules = [...rules.filter((rule) => !first(rule)), ...rules.filter(first)];
+  for (const rule of rules) {
     const colon = rule.indexOf(':');
     if (colon < 0) continue;
     const what = rule.slice(0, colon).trim();
-    const say = rule.slice(colon + 1).replace('!important', '').trim();
+    const say = rule.slice(colon + 1).replace(/!\s*important\s*$/, '').trim();
     switch (what) {
       case 'display':
         hides[what] = say === 'none';
@@ -168,7 +171,8 @@ function parse(html: string): Tree {
   const text = (from: number, to: number) => {
     const { el, hidden, tiny } = top();
     if (from >= to || hidden || tiny) return;
-    el.kids.push(decoded(html.slice(from, to)));
+    // Marks that turn the direction of letters around could make an address read as another one.
+    el.kids.push(decoded(html.slice(from, to)).replace(/[\u202a-\u202e\u2066-\u2069]/g, ''));
   };
   /** Closes the nearest of `tags`, and all that's open inside it, unless one of `stop` is in between. */
   const close = (tags: string[], stop: (tag: string) => boolean) => {
@@ -351,7 +355,7 @@ function blocksOf(el: El, style: Style, as: LineTag = 'div', rtl = false): Block
       else if (!BLOCKS.has(k.tag)) walk(k.kids, { ...s, marks: marksIn(s, k), ...(k.tag === 'a' ? { href: safeHref(k.attrs.href) } : {}) });
       else {
         end();
-        out.push(...blockOf(k, { ...s, marks: marksIn(s, k) }, as, rtl || /^rtl$/i.test(k.attrs.dir ?? '')));
+        for (const b of blockOf(k, { ...s, marks: marksIn(s, k) }, as, rtl || /^rtl$/i.test(k.attrs.dir ?? ''))) out.push(b);
       }
     }
   };
@@ -376,7 +380,7 @@ function blockOf(el: El, s: Style, as: LineTag, rtl: boolean): Block[] {
         const kids = typeof k !== 'string' && k.tag === 'li' ? blocksOf(k, { ...s, marks: marksIn(s, k) }, 'div', rtl) : blocksOf({ ...el, kids: [k] }, s, 'div', rtl);
         // Some mail apps put a list straight into another one. It belongs to the point above it.
         const inner = typeof k !== 'string' && (k.tag === 'ul' || k.tag === 'ol');
-        if (inner && items.length) items[items.length - 1].push(...kids);
+        if (inner && items.length) for (const kid of kids) items[items.length - 1].push(kid);
         else if (kids.some(wordy)) items.push(trimmed(kids));
       }
       return items.length ? [{ tag: el.tag, start: /^\d{1,6}$/.test(el.attrs.start ?? '') ? Number(el.attrs.start) : 1, items }] : [];
@@ -451,10 +455,10 @@ const read = (html: string): Block[] => blocksIn(parse(html));
 /**
  * The words of a text and where they are, with the signs that change what they say: money, percent, a minus,
  * a decimal point, a question. Other signs and spaces don't count, since a mail app writes some of its own in
- * the plain version, such as stars around bold words and a dash before a point.
+ * the plain version, such as stars around bold words and a dash with a space at the start of a line.
  */
 function wordsIn(text: string, from = 0): Array<{ word: string; at: number; end: number }> {
-  const what = /[\p{L}\p{M}\p{N}]+|\p{Extended_Pictographic}|[\p{Sc}%‰±×÷≤≥≠°§&?]|\.(?=\d)|[(#](?=[-+−–]?(?:\p{Sc}|\.?\d))|(?<![\p{L}\p{M}\p{N}])[-+−–](?=\p{Sc}|\.?\d)/gu;
+  const what = /[\p{L}\p{M}\p{N}]+|\p{Extended_Pictographic}|[\p{Sc}%‰±×÷≤≥≠°§&?]|\.(?=\d)|[(#](?=[ \t\u00a0]*[-+−–]?(?:\p{Sc}|\.?\d))|(?<=[^\s>][ \t\u00a0]{0,20})[-+−–<>=≈~](?=[ \t\u00a0]*(?:\p{Sc}|\.?\d))|(?<![^\s*_])[-+−–](?=\p{Sc}|\.?\d)/gu;
   what.lastIndex = from;
   const out = [];
   for (let m = what.exec(text); m; m = what.exec(text)) out.push({ word: /^[−–]$/.test(m[0]) ? '-' : m[0].normalize('NFC'), at: m.index, end: what.lastIndex });
@@ -616,7 +620,7 @@ function goesTo(href: string, text: string): string {
 }
 
 function runHtml(r: Run, w: Writer): string {
-  const words = (w.look === 'email' && !r.href ? linked(r.text) : e(r.text)).replace(/\n/g, '<br>');
+  const words = e(r.text).replace(/\n/g, '<br>');
   const on = MARKS.filter(([, bit]) => r.marks & bit).map(([tag]) => tag);
   const span = w.look === 'kept' ? null : `<span${w.look === 'page' ? ' class="big"' : at(w, 'big')}>`;
   const open = on.map((tag) => (tag === 'big' && span ? span : `<${tag}>`)).join('');
@@ -624,14 +628,46 @@ function runHtml(r: Run, w: Writer): string {
   return `${open}${words}${shut}`;
 }
 
+/** The same pieces, with links on the web addresses in them. One can be in a few pieces, such as half of it in bold. */
+function withLinks(runs: Run[]): Run[] {
+  const found = [...runs.map((r) => r.text).join('').matchAll(WEB)].map((m) => ({ href: m[0], from: m.index, to: m.index + m[0].length }));
+  if (!found.length) return runs;
+  let at = 0;
+  const placed = runs.map((r) => ({ ...r, from: at, to: (at += r.text.length) }));
+  let next = 0;
+  // An address that runs into a link of the writer's own is left as words, since half of it would go elsewhere.
+  const free = found.filter((f) => {
+    while (placed[next].to <= f.from) next++;
+    for (let i = next; i < placed.length && placed[i].from < f.to; i++) if (placed[i].href) return false;
+    return true;
+  });
+  next = 0;
+  return placed.flatMap(({ from, to, ...r }) => {
+    if (r.href) return [r];
+    const out: Run[] = [];
+    const add = (until: number, href?: string) => {
+      if (until > from) out.push({ text: r.text.slice(r.text.length - (to - from), r.text.length - (to - until)), marks: r.marks, ...(href ? { href } : {}) });
+      from = Math.max(from, until);
+    };
+    while (next < free.length && free[next].to <= from) next++;
+    for (let i = next; i < free.length && free[i].from < to; i++) {
+      add(free[i].from);
+      add(Math.min(to, free[i].to), free[i].href);
+    }
+    add(to);
+    return out;
+  });
+}
+
 function lineHtml(line: Line, w: Writer): string {
+  const runs = w.look === 'email' ? withLinks(line.runs) : line.runs;
   let out = '';
-  for (let i = 0; i < line.runs.length; ) {
+  for (let i = 0; i < runs.length; ) {
     // A link can have a few pieces, such as one word of it in bold.
-    const { href } = line.runs[i];
+    const { href } = runs[i];
     const from = i;
-    while (i < line.runs.length && line.runs[i].href === href) i++;
-    const piece = line.runs.slice(from, i);
+    while (i < runs.length && runs[i].href === href) i++;
+    const piece = runs.slice(from, i);
     const inner = piece.map((r) => runHtml(r, w)).join('');
     const text = piece.map((r) => r.text).join('');
     if (!href || !text.trim()) out += inner;
