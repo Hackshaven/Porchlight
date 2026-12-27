@@ -36,6 +36,24 @@ function linkOk(href: string): boolean {
   return /^\/(?!\/)/.test(href) || href.startsWith('https://');
 }
 
+/** Checks community.mail: the domain, and an address for each office. */
+function mailProblems(mail: unknown): string[] {
+  if (typeof mail !== 'object' || mail === null || Array.isArray(mail)) return ['community.mail must have a domain and offices'];
+  const { domain, offices } = mail as Record<string, unknown>;
+  const errors: string[] = [];
+  if (!str(domain) || !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(domain)) errors.push('community.mail.domain must be what comes after the @, in small letters, such as example.org');
+  if (!Array.isArray(offices) || !offices.length || offices.length > 20) return [...errors, 'community.mail.offices needs 1 to 20 offices, such as { "id": "secretary", "name": "Secretary" }'];
+  const seen = new Set<string>();
+  for (const o of offices as Array<Record<string, unknown> | null>) {
+    // A plus sign starts the part of an address that says whose answer it is, so the office can't have one.
+    if (!str(o?.id) || !/^[a-z0-9](?:[a-z0-9.-]{0,28}[a-z0-9])?$/.test(o.id)) errors.push('community.mail.offices: each id is what comes before the @, up to 30 small letters, numbers, dots and dashes');
+    else if (seen.has(o.id)) errors.push(`community.mail.offices has ${o.id} twice`);
+    else seen.add(o.id);
+    if (!str(o?.name) || o.name.length > 40 || /["<>@\n]/.test(o.name)) errors.push('community.mail.offices: each name is up to 40 characters, such as "Secretary"');
+  }
+  return errors;
+}
+
 /** Checks community.privacy, and the association's own page when it has one. */
 function privacyProblems(pack: Pack): string[] {
   const p = pack.community.privacy as unknown;
@@ -155,6 +173,8 @@ export function validatePack(pack: Pack): string[] {
   }
 
   if (c.visits !== undefined && (typeof c.visits !== 'object' || c.visits === null)) errors.push('community.visits must be an object, such as {}');
+
+  if (c.mail !== undefined) errors.push(...mailProblems(c.mail));
 
   const homeTypeIds = new Set((c.homeTypes || []).map((h) => h.id));
 

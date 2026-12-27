@@ -1,10 +1,11 @@
 // The staff pages for who gets in and what they can do (docs/accounts.md): everyone with access, one
 // person, and one role.
 
-import type { Pack } from './types.ts';
+import type { BoardMail, MailOffice, Pack } from './types.ts';
 import type { ListState } from './signin-list.ts';
 import { ACCOUNT_MAX, type AccessChange, type AccountRow, type AccountText, type Role, type RoleText } from './accounts.ts';
 import { dayOf, showDate } from './clocks.ts';
+import { addressOf, HOLDER_NAME_MAX, type MailHolder } from './mail.ts';
 import { escapeHtml as e } from './markdown.ts';
 import { deskHead } from './pages-forms.ts';
 import { problemsBox } from './pages-requests.ts';
@@ -13,6 +14,7 @@ import { timeZoneOf } from './requests.ts';
 import { accessWords, ADMIN, AREA_IDS, AREAS, BOARD_AREAS, ROLE_AREAS, YES_NO, type Area, type DeskUser, type Level } from './roles.ts';
 
 export const ACCOUNTS = '/desk/accounts';
+export const officeHref = (office: string): string => `${ACCOUNTS}/mail/${office}`;
 const GUIDE = `${SOURCE_URL}/blob/main/docs/accounts.md#letting-the-site-keep-the-sign-in-list`;
 const UP: Array<[string, string]> = [[ACCOUNTS, 'Accounts and roles']];
 
@@ -42,7 +44,7 @@ export interface AccountsContext {
 
 /** The parts of the desk this site uses, so nobody is asked about one it doesn't have. */
 function areasOn(pack: Pack): Area[] {
-  const off: Partial<Record<Area, boolean>> = { reviews: !pack.reviews, people: !pack.community.signIn, forms: !pack.forms, map: !pack.map, neighbors: !(pack.community.neighbors || pack.community.neighborsTrial) };
+  const off: Partial<Record<Area, boolean>> = { reviews: !pack.reviews, people: !pack.community.signIn, forms: !pack.forms, map: !pack.map, neighbors: !(pack.community.neighbors || pack.community.neighborsTrial), mail: !pack.community.mail };
   if (!pack.board) for (const a of BOARD_AREAS) off[a] = true;
   if (!pack.board?.reports) off.reports = off.money = true;
   return AREA_IDS.filter((a) => !off[a]);
@@ -80,6 +82,8 @@ const CHANGES: Record<string, string> = {
   'access:role': 'Changed the role',
   'access:role-add': 'Added the role',
   'access:role-remove': 'Deleted the role',
+  'access:mail-give': 'Gave an address to',
+  'access:mail-take': 'Took an address back from',
   'access:agents-on': 'Opened to AI agents:',
   'access:agents-off': 'Closed to AI agents:',
 };
@@ -97,6 +101,62 @@ export interface AccountsView {
   changes: AccessChange[];
   /** Cloudflare's sign-in list, or null when the site has no key for it. */
   list: ListState | null;
+  /** Who holds the board's shared addresses now. */
+  holders: MailHolder[];
+}
+
+/** The board's shared addresses, each with who has it. */
+function mailList(ctx: AccountsContext, holders: MailHolder[]): string {
+  const mail = ctx.pack.community.mail;
+  if (!mail) return '';
+  const row = (o: MailOffice) => {
+    const has = holders.filter((h) => h.office === o.id);
+    return `<li><div><a href="${officeHref(o.id)}">${e(addressOf(mail, o.id))}</a><small>${has.length ? e(has.map((h) => h.name).join(', ')) : 'Nobody has it. Its email waits under Mail.'}</small></div><span class="tags">${has.length ? `<span class="badge">${people(has.length)}</span>` : '<span class="badge owner">Nobody</span>'}</span></li>`;
+  };
+  return `<section aria-labelledby="h-mail"><h2 id="h-mail">Shared addresses</h2><p>These belong to the board, not to a person. Whoever has one gets its email in their own mailbox and answers from there. When someone new takes over, change it here, and the old email stays under <a href="/desk/mail?show=all">Mail</a>.</p>
+<ul class="items">${mail.offices.map(row).join('')}</ul></section>`;
+}
+
+export interface OfficeView {
+  mail: BoardMail;
+  office: MailOffice;
+  /** Everyone who has or had it, the present ones first. */
+  holders: MailHolder[];
+  /** Everyone who can open the staff desk now, by email. */
+  people: string[];
+  names: Map<string, string>;
+  typed: { email: string; name: string };
+  problems: string[];
+}
+
+/** One shared address: who has it, who had it, and giving it to someone. */
+export function officePage(ctx: AccountsContext, v: OfficeView): string {
+  const { canAct, who } = ctx.user;
+  const own = addressOf(v.mail, v.office.id);
+  const here = officeHref(v.office.id);
+  const now = v.holders.filter((h) => !h.ended_at);
+  const past = v.holders.filter((h) => h.ended_at);
+  const free = v.people.filter((email) => !now.some((h) => h.email === email));
+  const holder = (h: MailHolder) => `<li><div><strong>${e(h.name)}${h.email === who ? ' (you)' : ''}</strong><small>${e(h.email)} · since ${e(dayText(ctx, h.started_at))}</small>${v.people.includes(h.email) ? '' : '<small>They can\'t open the staff desk now, so nothing is sent to them.</small>'}</div>${canAct ? button(here, 'take', `Take it back<span class="sr"> from ${e(h.name)}</span>`, 'outline', `<input type="hidden" name="holder" value="${h.id}">`) : ''}</li>`;
+  const label = (email: string) => (v.names.get(email) ? `${v.names.get(email)} (${email})` : email);
+  const give = !canAct ? '' : `<section aria-labelledby="h-give"><h2 id="h-give">Give it to someone</h2>${free.length
+    ? `<form class="stack" method="post" action="${here}"><div><label for="email">Person <span class="hint">Anyone who can open the staff desk. <a href="${ACCOUNTS}/new">Add someone</a> first if they aren't here.</span></label><select id="email" name="email" required><option value="">Choose</option>${free.map((email) => `<option value="${e(email)}"${email === v.typed.email ? ' selected' : ''}>${e(label(email))}</option>`).join('')}</select></div>
+<div><label for="name">Name on what they send <span class="hint">People outside see it. Leave it empty to use the name on their account.</span></label><input id="name" name="name" type="text" maxlength="${HOLDER_NAME_MAX}" autocomplete="off" value="${e(v.typed.name)}"></div>
+<div><button class="btn" type="submit" name="action" value="give">Give it to them</button></div></form>`
+    : `<p>Everyone who can open the staff desk has it. <a href="${ACCOUNTS}/new">Add someone</a> first to give it to them.</p>`}</section>`;
+  const tell = `You now have ${own}.
+
+Email to it comes to your own mailbox. Press Reply to answer. Your answer goes out from ${own}, and nobody outside sees your own address.
+
+To write to someone new, send an email to ${own} with this on the first line:
+To: name@example.org
+
+Everything is kept with the board's records, so you can delete your copies.`;
+  return page(ctx, own, `<p>Email to this address is kept with the board's records, and a copy goes to everyone below.</p>${problemsBox(v.problems)}
+<section aria-labelledby="h-now"><h2 id="h-now">Who has it</h2>${now.length ? `<ul class="items">${now.map(holder).join('')}</ul>` : `<p class="callout">Nobody has it right now. Its email is kept under <a href="/desk/mail?office=${e(v.office.id)}">Mail</a>, and whoever reads the board's mail gets a note about each one.</p>`}</section>
+${give}
+<section class="card" aria-labelledby="h-tell"><h2 id="h-tell" style="font-size:21px">What to tell them</h2><p>The site doesn't write to them. Send this yourself.</p><p class="tell">${e(tell)}</p></section>
+${past.length ? `<details><summary>Had it before (${past.length})</summary><ul class="items">${past.map((h) => `<li><div><strong>${e(h.name)}</strong><small>${e(h.email)} · ${e(dayText(ctx, h.started_at))} to ${e(dayText(ctx, h.ended_at!))}</small></div></li>`).join('')}</ul></details>` : ''}`);
 }
 
 export function accountsPage(ctx: AccountsContext, v: AccountsView): string {
@@ -130,6 +190,7 @@ ${past.length ? `<details><summary>No longer have access (${past.length})</summa
 <section aria-labelledby="h-roles"><div class="titlebar"><h2 id="h-roles">Roles</h2>${canAct ? `<p><a class="btn outline" href="${ACCOUNTS}/roles/new">Add a role</a></p>` : ''}</div>
 <p>A role says what someone opens. Change a role, and it changes for everyone who has it.</p>
 <ul class="items">${v.roles.map((r) => `<li><div><a href="${ACCOUNTS}/roles/${e(r.id)}">${e(r.name)}</a><p style="margin:0">${e(accessWords(r.access, on))}</p>${r.about ? `<small>${e(r.about)}</small>` : ''}</div><span class="tags"><span class="badge${r.people ? '' : ' ask'}">${r.people ? people(r.people) : 'Nobody'}</span></span></li>`).join('')}</ul></section>
+${mailList(ctx, v.holders)}
 <section aria-labelledby="h-list"><h2 id="h-list">The sign-in list</h2>${list}</section>
 <section aria-labelledby="h-log"><h2 id="h-log">What changed lately</h2>${changeList(ctx, v.changes)}</section>`;
   return page(ctx, 'Accounts and roles', inner, []);
@@ -164,6 +225,8 @@ export interface AccountView {
   list: ListState | null;
   /** How many of their calendar links still work. */
   links: number;
+  /** The board's shared addresses they have now. */
+  offices: string[];
   changes: AccessChange[];
 }
 
@@ -220,7 +283,9 @@ ${canAct ? `<p><a class="btn outline" href="${ACCOUNTS}/new?again=${a.id}">Give 
 ${signInCard(ctx, v)}${log}`);
   }
   const namedNote = v.named ? `<p class="callout"><strong>The site's settings name this address too.</strong> The settings come first, so they open ${v.named.requestsOnly ? 'requests only' : 'everything'}, whatever the role here says.</p>` : '';
-  const facts = `<p><strong>${e(role?.name || 'No role')}.</strong> ${role ? e(accessWords(role.access, areasOn(ctx.pack))) : ''}</p><p class="meta">Added ${e(dayText(ctx, a.added_at))} by ${e(a.added_by)}. ${a.seen_on ? `Last here ${e(showDate(a.seen_on))}.` : 'Not here yet.'}</p>`;
+  const mail = ctx.pack.community.mail;
+  const shared = mail && v.offices.length ? `<p>Has ${v.offices.map((o) => `<a href="${officeHref(o)}">${e(addressOf(mail, o))}</a>`).join(' and ')}.</p>` : '';
+  const facts = `<p><strong>${e(role?.name || 'No role')}.</strong> ${role ? e(accessWords(role.access, areasOn(ctx.pack))) : ''}</p><p class="meta">Added ${e(dayText(ctx, a.added_at))} by ${e(a.added_by)}. ${a.seen_on ? `Last here ${e(showDate(a.seen_on))}.` : 'Not here yet.'}</p>${shared}`;
   const t: AccountText = v.typed ?? { email: a.email, name: a.name, role: a.role, notices: a.notices === 1 };
   const form = self
     ? '<p class="card">This is your own access. Another administrator can change it.</p>'
@@ -228,7 +293,7 @@ ${signInCard(ctx, v)}${log}`);
       ? ''
       : `<section aria-labelledby="h-change"><h2 id="h-change">Change it</h2><form class="stack" method="post" action="${here}"><input type="hidden" name="seen" value="${a.rev}">${personFields(ctx, v.roles, t)}
 <div><button class="btn" type="submit" name="action" value="save">Save</button></div></form></section>`;
-  const stops = [v.links ? `${v.links === 1 ? 'The calendar link they made stops' : `The ${v.links} calendar links they made stop`} working.` : '', 'What they wrote stays.'].filter(Boolean).join(' ');
+  const stops = [v.links ? `${v.links === 1 ? 'The calendar link they made stops' : `The ${v.links} calendar links they made stop`} working.` : '', mail && v.offices.length ? `${v.offices.map((o) => addressOf(mail, o)).join(' and ')} ${v.offices.length === 1 ? 'is' : 'are'} taken back too.` : '', 'What they wrote stays.'].filter(Boolean).join(' ');
   const end = self || !canAct ? '' : `<section aria-labelledby="h-end"><h2 id="h-end">Take their access away</h2><details><summary>Take access away from ${e(nameOf(a))}</summary><p>The staff desk closes to them right away, even if they're signed in. ${stops} You can give it back later.</p>${button(here, 'end', 'Take their access away', '')}</details></section>`;
   return page(ctx, nameOf(a), `${top}${namedNote}<div class="cols" style="margin-top:16px"><div>${facts}${form}${end}</div><aside>${signInCard(ctx, v)}${self ? '' : tellCard(ctx, a, role)}</aside></div>${log}`);
 }

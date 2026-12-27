@@ -17,6 +17,11 @@ import { FEED_PATH, feedFor } from './feeds.ts';
 import { deskFormRoutes, FORM_PATH, formRoutes, type FormHttp, type Sending } from './form-routes.ts';
 import { fieldOf, formForKind, generalSpot, hasAnswerForms, SPOT_PROBLEM, waitingFor } from './forms.ts';
 import { receiveEmail, type InboundMessage } from './intake-email.ts';
+import { receiveMail } from './mail-in.ts';
+import { mailRoutes, type MailHttp } from './mail-routes.ts';
+import type { MailSite } from './mail-out.ts';
+import { officeIn, officesOf } from './mail.ts';
+import { MAIL } from './pages-mail.ts';
 import { boardCalendarFile, boardRoutes, ICS_TYPE, type BoardHttp } from './board-routes.ts';
 import { isReviewPath, reviewRoutes } from './review-routes.ts';
 import { reviewHref } from './pages-reviews.ts';
@@ -571,6 +576,31 @@ function boardHttp(pack: Pack, env: Env): BoardHttp {
   };
 }
 
+/** What the board's shared addresses need, or null when this site has none (docs/mail.md). */
+function mailSite(env: Env, pack: Pack, origin: string | undefined): MailSite | null {
+  const { DB: db, FILES: files, EMAIL: mailer } = env;
+  const mail = pack.community.mail;
+  if (!mail || !db) return null;
+  return { pack, mail, db, files, mailer, noticeFrom: env.NOTICE_FROM || env.EMAIL_FROM, origin: origin?.replace(/\/+$/, ''), everyone: () => everyone(accessSettings(env, pack), db), log };
+}
+
+function mailHttp(pack: Pack, env: Env): MailHttp {
+  return {
+    page: (body, status) => privateHtml(body, status),
+    redirect: (location) => redirect(location),
+    refused,
+    readForm,
+    notFound: () => privateHtml(notFound(pack), 404),
+    filesOff: env.FILES ? '' : filesOff(env) || 'This site keeps no files.',
+    // A stranger chose the name and the type, so a file is only ever saved, and never opened in the page.
+    save(body, name, type) {
+      const plain = name.normalize('NFKD').replace(/[^A-Za-z0-9 ._()-]/g, '').trim() || 'file';
+      const whole = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+      return new Response(body as BodyInit, { headers: { ...FILE_HEADERS, 'content-type': type === 'message/rfc822' ? type : 'application/octet-stream', 'content-disposition': `attachment; filename="${plain}"; filename*=UTF-8''${whole}` } });
+    },
+  };
+}
+
 const ACCOUNT_PATH = /^\/(signin(\/(code|link))?|signout|me(\/r\/[A-Z]-\d{4,}(\/f\/f_[A-Za-z0-9_-]{16})?)?)$/;
 
 /** Sign the person in: start a session and go to their home page. */
@@ -985,6 +1015,7 @@ async function privacyFacts(env: Env, pack: Pack, signIn: boolean, notices: Noti
     aiOnRequests: Boolean(db && ai),
     cloudflareAi: (env.AI_MODEL || DEFAULT_MODEL).startsWith('@cf/'),
     check: Boolean(turnstileKey(env)),
+    mail: Boolean(db && env.FILES && pack.community.mail),
   };
 }
 
@@ -1032,6 +1063,8 @@ async function deskRoutes(request: Request, url: URL, path: string, env: Env, pa
   if (path === '/desk/news' || path.startsWith('/desk/news/')) return deskNewsRoutes(request, url, path, env.DB, pack, user, newsHttp(pack, env), () => outsideNow(env, pack, new Date()));
   if (pack.reviews && isReviewPath(path)) return reviewRoutes(request, url, path, env.DB, pack, user, boardHttp(pack, env), { ai: env.AI, model: env.AI_MODEL, notices, later, log });
   if (pack.community.visits && path === VISITS && !isPost) return visitRoutes(url, env.DB, pack, user, () => everyone(accessSettings(env, pack), env.DB!), (body) => privateHtml(body));
+  const mail = path === MAIL || path.startsWith(`${MAIL}/`) ? mailSite(env, pack, url.origin) : null;
+  if (mail) return mailRoutes(request, url, path, mail, user, mailHttp(pack, env));
   if (isAccountsPath(path)) return staffAccountRoutes(request, url, path, env.DB, pack, user, answerHttp(pack), accessSettings(env, pack), signInList(env, log));
   if (path === '/desk' && !isPost) {
     // The list of requests was here once, and people have links to its closed ones.
@@ -1436,7 +1469,8 @@ async function respond(request: Request, env: Env, pack: Pack, door: Door, waitU
 
   // The staff desk, behind Cloudflare Access.
   if (path === '/desk' || path.startsWith('/desk/')) {
-    const user = demoStaff ?? await deskUser(request, accessSettings(env, pack));
+    const found = demoStaff ?? await deskUser(request, accessSettings(env, pack));
+    const user = found && env.DB && pack.community.mail ? { ...found, offices: await officesOf(env.DB, found.who) } : found;
     if (!user) {
       log({ event: 'desk', step: 'refused', reason: 'not-staff', part: deskPart(path) });
       return privateHtml(staffOnly(pack), 403);
@@ -1588,13 +1622,24 @@ async function respond(request: Request, env: Env, pack: Pack, door: Door, waitU
   return html(notFound(pack), 404);
 }
 
+/**
+ * Takes in one email: for one of the board's shared addresses, or forwarded to someone's private inbox.
+ * An error here makes the sender's mail system try again later.
+ */
+export async function handleEmail(message: InboundMessage, env: Env, pack: Pack = builtPack): Promise<void> {
+  const to = officeIn(pack, message.to);
+  const site = to && mailSite(env, pack, env.SITE_URL);
+  if (site?.files) return receiveMail(message, to!, site);
+  if (to) return message.setReject("This address doesn't take mail yet.");
+  const db = env.INTAKE_ADDRESS ? env.DB : undefined;
+  await receiveEmail(message, db, db ? await inboxOwners(accessSettings(env, pack), db) : [], log, timeZoneOf(pack));
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: { waitUntil(work: Promise<unknown>): void }): Promise<Response> {
     return handle(request, env, builtPack, (work) => ctx.waitUntil(work));
   },
-  /** Email forwarded to someone's private inbox address. An error here makes the sender's mail system try again later. */
   async email(message: InboundMessage, env: Env): Promise<void> {
-    const db = env.INTAKE_ADDRESS ? env.DB : undefined;
-    await receiveEmail(message, db, db ? await inboxOwners(accessSettings(env), db) : [], log, timeZoneOf(builtPack));
+    return handleEmail(message, env);
   },
 };

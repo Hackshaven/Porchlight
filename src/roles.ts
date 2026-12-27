@@ -16,6 +16,7 @@ export const AREAS = {
   forms: { name: 'Forms', about: 'Forms residents fill in, with every answer. Change: start and close forms, add answers from paper.' },
   neighbors: { name: 'Neighbor cards', about: "What neighbors report about each other's cards, posts and messages. Change: take things down or put them back. A volunteer can have this and nothing else." },
   map: { name: "The board's map", about: 'Pins, fence conditions and where requests are. Change: add and move them.' },
+  mail: { name: 'Board mail', about: "Every email to and from the board's shared addresses, whoever holds them. Change: mark it done, file it, or mark it as spam. Only someone who holds an address writes from it, and they see that address's mail whatever this says." },
   board: { name: 'Board room', about: "The board's own work: projects, calendar, decisions, minutes, records and filed email. Change: edit them. Each person has an inbox of their own there." },
   meetings: { name: 'Meetings and packets', about: "When the board meets, and each meeting's packet on one page. Change: add a packet and check its summary." },
   reports: { name: "The manager's reports", about: 'The monthly financial and management reports, and the questions the board has sent the manager. Change: add reports, and answer the questions.' },
@@ -37,8 +38,8 @@ export const ADMIN = 'admin';
 
 const all = (level: Level): Access => Object.fromEntries(AREA_IDS.map((a) => [a, level])) as Access;
 export const EVERYTHING: Access = Object.freeze(all('change'));
-/** For a service that checks the site. What neighbors write to each other isn't part of that. */
-export const LOOK_ONLY: Access = Object.freeze({ ...all('look'), private: 'change', neighbors: 'none' });
+/** For a service that checks the site. What neighbors write to each other isn't part of that, and neither is the board's mail. */
+export const LOOK_ONLY: Access = Object.freeze({ ...all('look'), private: 'change', neighbors: 'none', mail: 'none' });
 export const REQUESTS_ONLY: Access = Object.freeze({ ...all('none'), requests: 'change' });
 
 const atLeast = (level: Level, wanted: Level) => LEVELS.indexOf(level) >= LEVELS.indexOf(wanted);
@@ -52,6 +53,8 @@ export interface DeskUser {
   requestsOnly?: boolean;
   /** What their role opens. Without it, they open everything, or requests only. */
   access?: Access;
+  /** The board's shared addresses they hold now, by the part before the @ (src/mail.ts). */
+  offices?: string[];
 }
 
 export function accessOf(user: DeskUser): Access {
@@ -59,6 +62,9 @@ export function accessOf(user: DeskUser): Access {
 }
 
 export const opens = (user: DeskUser, area: Area, wanted: Level = 'look'): boolean => atLeast(accessOf(user)[area], wanted);
+
+/** Whether someone opens any of an area: by their role, or because they hold one of the board's addresses and so have its mail. */
+export const opensSome = (user: DeskUser, area: Area): boolean => opens(user, area) || (area === 'mail' && Boolean(user.offices?.length));
 
 /** The parts of the board room, in the order its menu has them. A role can open some without the rest. */
 export const BOARD_AREAS: Area[] = ['board', 'meetings', 'reports', 'money', 'contracts'];
@@ -69,7 +75,7 @@ const BOARD_PAGES: Record<string, Area> = {
   records: 'board', climate: 'board', inbox: 'board', filed: 'board', agents: 'board', feedback: 'board', import: 'board',
   meetings: 'meetings', meeting: 'meetings', packets: 'meetings', reports: 'reports', money: 'money', contracts: 'contracts', 'contracts.csv': 'contracts',
 };
-const DESK_PAGES: Record<string, Area> = { reviews: 'reviews', people: 'people', answers: 'answers', news: 'news', forms: 'forms', map: 'map', neighbors: 'neighbors', accounts: 'accounts', visits: 'board' };
+const DESK_PAGES: Record<string, Area> = { reviews: 'reviews', people: 'people', answers: 'answers', news: 'news', forms: 'forms', map: 'map', neighbors: 'neighbors', mail: 'mail', accounts: 'accounts', visits: 'board' };
 const REQUEST = /^\/desk\/r\/[A-Z]-\d{4,}$/;
 export const REQUEST_FILE = /^\/desk\/r\/[A-Z]-\d{4,}\/f\/[^/]+$/;
 
@@ -100,8 +106,8 @@ export function deskPlace(path: string): string | null {
   return page === 'requests' || page === 'help' || Object.hasOwn(DESK_PAGES, page) ? `desk/${page}` : 'desk';
 }
 
-/** Whether every part of the desk is open to this person, at least to look at. What neighbors report has nothing to do with the rest. */
-export const seesAll = (user: DeskUser): boolean => AREA_IDS.every((a) => a === 'neighbors' || opens(user, a));
+/** Whether every part of the desk is open to this person, at least to look at. What neighbors report and what the board's mail says have nothing to do with the rest. */
+export const seesAll = (user: DeskUser): boolean => AREA_IDS.every((a) => a === 'neighbors' || a === 'mail' || opens(user, a));
 
 /** Whether this person may open an address on the staff desk. */
 export function mayOpenDesk(user: DeskUser, path: string): boolean {
@@ -110,13 +116,15 @@ export function mayOpenDesk(user: DeskUser, path: string): boolean {
   const area = areaOf(path);
   if (!area) return seesAll(user);
   // An application's drawings are part of its review. The page checks that the request is one.
-  return opens(user, area) || (REQUEST_FILE.test(path) && opens(user, 'reviews'));
+  return opensSome(user, area) || (REQUEST_FILE.test(path) && opens(user, 'reviews'));
 }
 
 /** The same person with `canAct` saying what they may do at this address. */
 export function atPath(user: DeskUser, path: string): DeskUser {
   const area = areaOf(path);
-  return { ...user, canAct: user.canAct && (area ? opens(user, area, 'change') : seesAll(user)) };
+  // Someone who holds an address can work on its mail. The pages check which conversation it is.
+  const holds = area === 'mail' && Boolean(user.offices?.length);
+  return { ...user, canAct: user.canAct && (area ? holds || opens(user, area, 'change') : seesAll(user)) };
 }
 
 /** Whether requests sent to only the board stay hidden from this person. */

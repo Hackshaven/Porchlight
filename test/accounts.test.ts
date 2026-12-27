@@ -32,7 +32,7 @@ const FOR_ALL = ['/desk', '/desk/help'];
 type Db = ReturnType<typeof testDatabase>;
 
 async function site(extra: Partial<Env> = {}, samples = false) {
-  const sent: Array<{ to: string; subject: string }> = [];
+  const sent: Array<{ to: string | string[]; subject: string }> = [];
   const db = testDatabase();
   if (samples) {
     db.exec('CREATE TABLE demo_links (request_id TEXT PRIMARY KEY, token TEXT NOT NULL)');
@@ -152,7 +152,7 @@ test('every page of the desk has the staff menu, with only what the role opens',
   const all = [
     'Home',
     'Help',
-    'Requests', 'Reviews', 'People',
+    'Requests', 'Reviews', 'People', 'Mail',
     'Projects', 'Calendar', 'Decisions', 'Minutes', 'Records', 'Your inbox',
     'Budget and reserves', 'Reports', 'Contracts',
     'News', 'Questions', 'Forms', 'Visits',
@@ -215,7 +215,7 @@ test('the staff menu says what waits, on every page, to someone who opens it', a
   const mine = (await s.db.prepare('SELECT COUNT(*) AS n FROM intake_items WHERE owner = ?').bind(BOARD).first<{ n: number }>())!.n;
   const notes = (await s.db.prepare('SELECT COUNT(*) AS n FROM feedback WHERE done_at IS NULL').first<{ n: number }>())!.n;
   const reported = (await s.db.prepare('SELECT COUNT(*) AS n FROM neighbor_reports WHERE settled_at IS NULL').first<{ n: number }>())!.n;
-  const all = [...(mine ? [`Your inbox: ${mine} waiting`] : []), `Cards to check: ${reported} reported`, `Feedback: ${notes} not done`];
+  const all = ['Mail: 1 waiting', ...(mine ? [`Your inbox: ${mine} waiting`] : []), `Cards to check: ${reported} reported`, `Feedback: ${notes} not done`];
   for (const path of ['/desk', '/desk/news', '/desk/board/projects']) assert.deepEqual(await waiting(BOARD, path), [...all, ...all], path);
   assert.deepEqual(await waiting(ELLIS, '/desk/reviews'), [], 'someone without the board room learns nothing about it');
 });
@@ -280,8 +280,8 @@ test('money stays out of the board room for a role without it', async () => {
 test("the manager opens the packets, the reports and the money, and nothing of the board's own on those pages", async () => {
   const s = await site({}, true);
   const [me, board] = [s.as('jamie.cole@example.org'), s.as(BOARD)];
-  assert.deepEqual(menuOn(await me.text('/desk')), ['Home*', 'Help', 'Requests', 'Meetings', 'Budget and reserves', 'Reports']);
-  assert.match(await me.text('/desk/board/projects'), /It opens Requests, Meetings and packets, The manager(&#39;|')s reports and Money\./);
+  assert.deepEqual(menuOn(await me.text('/desk')), ['Home*', 'Help', 'Requests', 'Mail', 'Meetings', 'Budget and reserves', 'Reports'], 'and the mail of the address they hold');
+  assert.match(await me.text('/desk/board/projects'), /It opens Requests, Meetings and packets, The manager(&#39;|')s reports, Money and Board mail\./);
   for (const path of ['/desk/board', '/desk/board/calendar', '/desk/board/projects', '/desk/board/minutes', '/desk/board/contracts', '/desk/board/contracts.csv', '/desk/board/reports/questions', '/desk/board/reports/questions/1/f/x']) {
     assert.equal((await me.get(path)).status, 403, path);
   }
@@ -357,7 +357,7 @@ test("splitting the board room leaves each role with what it had, and opens the 
   assert.deepEqual(role('broken'), ['', 1]);
   assert.deepEqual(role('review'), ['reviews:change', 1]);
   // An area added since stays closed until someone opens it for a role.
-  const then = ROLE_AREAS.filter((a) => a !== 'neighbors');
+  const then = ROLE_AREAS.filter((a) => a !== 'neighbors' && a !== 'mail');
   assert.equal(role('board')[0], then.map((a) => `${a}:change`).join(' '));
   assert.equal(role('look')[0], then.filter((a) => a !== 'private').map((a) => `${a}:look`).join(' '));
   const opened = 'requests:change meetings:change reports:change money:look';

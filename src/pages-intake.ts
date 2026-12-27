@@ -72,7 +72,7 @@ ${ctx.canAct ? `${list}${addressCard(pack, o.base, o.address)}${add}` : '<p clas
 }
 
 /** The projects and meetings something can be filed with, as one list to choose from. */
-function placeSelect(pack: Pack, ctx: BoardContext, id: string, projects: BoardItem[], dates: BoardItem[], chosen: string): string {
+export function placeSelect(pack: Pack, ctx: Pick<BoardContext, 'today'>, id: string, projects: BoardItem[], dates: BoardItem[], chosen: string): string {
   const option = (value: string, label: string) => `<option value="${e(value)}"${value === chosen ? ' selected' : ''}>${e(label)}</option>`;
   const day = (d: BoardItem) => showDate(d.on_date!).replace(/^\w+, /, '');
   // The meetings people file things with are the ones closest to today.

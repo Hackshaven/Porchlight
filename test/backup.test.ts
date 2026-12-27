@@ -145,6 +145,8 @@ test('a backup lists the files to copy, without the ones that were removed', asy
   const db = testDatabase();
   db.exec(`INSERT INTO requests (id, kind, tracking_hash, title, body) VALUES ('M-0001', 'maintenance', 'h', 'Gate', 'Stuck');
     INSERT INTO request_files (id, request_id, added_by, kind, content_type, bytes, sha256, created_at) VALUES ('f_1', 'M-0001', 'requester', 'photo', 'image/jpeg', 1, 's', '2026-12-01'), ('f_2', 'M-0001', 'requester', 'photo', 'image/jpeg', 1, 's', '2026-12-01');
-    UPDATE request_files SET removed_at = '2026-12-02' WHERE id = 'f_2';`);
-  assert.deepEqual((await backup(ask(db))).files, ['requests/M-0001/f_1']);
+    UPDATE request_files SET removed_at = '2026-12-02' WHERE id = 'f_2';
+    INSERT INTO mail_threads (id, key, office, subject, who, started_at, last_at) VALUES (1, 'k', 'secretary', 'The gate', 'Jane', '2026-12-01', '2026-12-01');
+    INSERT INTO mail_messages (thread_id, direction, sender, sender_email, subject, stored, at) VALUES (1, 'in', 'Jane', 'jane@example.org', 'The gate', 'mail/2026/12/a.eml', '2026-12-01'), (1, 'out', 'Robin', 'secretary@example.org', 'Re: The gate', NULL, '2026-12-01');`);
+  assert.deepEqual((await backup(ask(db))).files, ['requests/M-0001/f_1', 'mail/2026/12/a.eml'], 'and the email the board was sent, as it came');
 });

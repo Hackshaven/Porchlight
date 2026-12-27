@@ -5,7 +5,7 @@ import type { Database } from './db.ts';
 import { opens, type DeskUser } from './roles.ts';
 import type { FileKind, FileStore } from './files.ts';
 import type { Pack } from './types.ts';
-import { showDate, today } from './clocks.ts';
+import { dayOf, showDate, today } from './clocks.ts';
 import { timeZoneOf } from './requests.ts';
 import {
   addDecision, addFeedback, addItem, applyImport, boxLimit, changesFor, checkValues, columnLabel, editableColumns, formValues, getItem, itemsCsv, listDecisions, listFeedback, listItems, meetingOn,
@@ -31,6 +31,8 @@ import { contractRoutes } from './contract-routes.ts';
 import { moneyRoutes } from './money-routes.ts';
 import { recordsRoutes } from './records-routes.ts';
 import { filedSection, INBOX } from './pages-intake.ts';
+import { threadsAbout } from './mail.ts';
+import { mailSection } from './pages-mail.ts';
 import { RECORDING_STYLE, recordingSection } from './pages-recordings.ts';
 import { recordingRoutes } from './recording-routes.ts';
 import { recordingLeft, recordingOf, type RecordingRow } from './recordings.ts';
@@ -122,6 +124,12 @@ function lists(pack: Pack, kind: ItemKind, projects: BoardItem[], dates: BoardIt
 /** The short form for a meeting works only when the calendar has a category to set. */
 const meetingForm = (pack: Pack) => editableColumns(pack, 'date').some((c) => c.key === 'category');
 
+/** The board's email filed with a project or meeting, for someone who may read it. */
+async function mailAbout(db: Database, pack: Pack, ctx: BoardContext, kind: ItemKind, id: string): Promise<string> {
+  if (!pack.community.mail || !ctx.user) return '';
+  return mailSection(await threadsAbout(db, ctx.user, kind, id), (at) => showDate(dayOf(timeZoneOf(pack), at)).replace(/^\w+, /, ''));
+}
+
 /** The meeting page's parts about its packet, its minutes, and what's filed with it. */
 async function meetingParts(db: Database, pack: Pack, ctx: BoardContext, http: BoardHttp, url: URL, meeting: BoardItem): Promise<MeetingParts> {
   const top = has(ctx, 'meetings') ? packetSection(pack, forPart(ctx, 'meetings'), meeting, await packetsFor(db, meeting.id)) : '';
@@ -132,7 +140,7 @@ async function meetingParts(db: Database, pack: Pack, ctx: BoardContext, http: B
   const recording = http.files && isMeeting(pack, meeting) ? recordingSection(pack, board, meeting, await recordingOf(db, meeting.id), await recordingLeft(db, meeting.id), url.searchParams.get('recording') || '') : '';
   return {
     top: top + minutesSection(pack, board, meeting, await listMinutes(db, meeting.id)),
-    end: recording + filedSection(pack, board, await filedFor(db, 'date', meeting.id)),
+    end: recording + filedSection(pack, board, await filedFor(db, 'date', meeting.id)) + (await mailAbout(db, pack, ctx, 'date', meeting.id)),
     style,
   };
 }
@@ -386,7 +394,7 @@ export async function boardRoutes(request: Request, url: URL, path: string, db: 
       const source = suggested ? `what the ${suggested.from} management report said` : task ? 'the task from the minutes' : '';
       const note = source ? `"${columnLabel(pack, 'project', 'next')}" now ends with ${source}. Change it as you like. Nothing is saved until you press "Save changes".`
         : [filled && Object.keys(filled).length ? filledNote(Object.keys(filled).map((k) => columnLabel(pack, 'project', k)), 'Save changes') : '', full].filter(Boolean).join(' ');
-      return http.page(projectPage(pack, ctx, fresh, changes, await listDecisions(db, { project: id }), l, problems, values, saved, whole, note, filedSection(pack, ctx, await filedFor(db, 'project', id)), files), status);
+      return http.page(projectPage(pack, ctx, fresh, changes, await listDecisions(db, { project: id }), l, problems, values, saved, whole, note, filedSection(pack, ctx, await filedFor(db, 'project', id)) + (await mailAbout(db, pack, ctx, 'project', id)), files), status);
     }
     const offer = isMeeting(pack, fresh) && !fresh.archived && Boolean(fresh.on_date && fresh.on_date >= ctx.today);
     const residents = pack.community.calendar ? boardDateNote(await sharedFrom(db, fresh.id), fresh, offer, user.canAct) : '';

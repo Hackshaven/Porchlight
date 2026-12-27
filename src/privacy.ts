@@ -37,6 +37,8 @@ export interface PrivacyFacts {
   cloudflareAi?: boolean;
   /** Forms ask Cloudflare whether the visitor is a person. */
   check?: boolean;
+  /** The board's shared addresses keep what comes to them. */
+  mail?: boolean;
 }
 
 /** What each cookie is for. The page names the ones this site uses. */
@@ -92,6 +94,11 @@ export function aboutThisSite(pack: Pack, facts: PrivacyFacts): string {
       facts.answers && '- **Your answer to a poll or an RSVP.** The board sees it, and so does anyone it picks to look after forms. Neighbors don’t see who sent it.',
       facts.files && '- **Your photos.** Phones add hidden details, such as the camera and the place. We take them out before we save a photo. If a photo says where you took it, the people who see your request can see the spot.',
       facts.files && '- **Your PDFs.** We save a PDF the way you send it. Look it over first for things you don’t want to share.',
+    )],
+    [facts.mail && c.mail, 'When you email the board', lines(
+      `- **Which addresses.** ${joined(c.mail?.offices.map((o) => `${plain(o.id)}@${plain(c.mail!.domain)}`) ?? [])}.`,
+      '- **Who reads it.** The person who has that address now gets a copy in their own mailbox. The board can read it too, and so can the next person who gets the address.',
+      '- **What we keep.** All of your email and its files, as part of the board’s records. The site doesn’t delete it by itself, and no AI reads it.',
     )],
     [facts.signIn, 'When you sign in', said(
       facts.requests && 'You don’t have to sign in to send a request.',

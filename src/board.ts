@@ -959,7 +959,9 @@ const seenBy = (user?: DeskUser) => (!user ? '' : !opens(user, 'requests') ? ' A
 export function isFor(user: DeskUser, need: Need): boolean {
   const path = need.href.replace(/[?#].*$/, '');
   const area = areaOf(path);
-  return mayOpenDesk(user, path) && (opens(user, 'board') || Boolean(area && opens(user, area, 'change')));
+  // Whoever holds one of the board's addresses can answer its mail, whatever their role opens.
+  const holds = area === 'mail' && Boolean(user.offices?.length);
+  return mayOpenDesk(user, path) && (holds || opens(user, 'board') || Boolean(area && opens(user, area, 'change')));
 }
 
 const TONES: Need['tone'][] = ['late', 'soon', 'info'];

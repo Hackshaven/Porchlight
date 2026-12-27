@@ -61,6 +61,15 @@
   },
   "neighbors": {},
   "visits": {},
+  "mail": {
+    "domain": "example.org",
+    "offices": [
+      { "id": "president", "name": "President" },
+      { "id": "secretary", "name": "Secretary" },
+      { "id": "treasurer", "name": "Treasurer" },
+      { "id": "management", "name": "Management" }
+    ]
+  },
   "porch": {
     "tagline": "A made-up neighborhood for trying Porchlight",
     "quickLinks": [

@@ -6,7 +6,7 @@ import { handle, type Env } from '../src/index.ts';
 import { stopHref, WELCOME_PATH } from '../src/help.ts';
 import { deskHowTos, deskTour, homeTour, siteHowTos, siteTour, type DeskFacts, type HowToGroup, type Says, type Stop, type TourId } from '../src/help-words.ts';
 import { deskLanding } from '../src/pages-requests.ts';
-import { AREA_IDS, EVERYTHING, LOOK_ONLY, readAccess, REQUESTS_ONLY, ROLE_AREAS, type Area, type DeskUser } from '../src/roles.ts';
+import { AREA_IDS, EVERYTHING, LOOK_ONLY, opensSome, readAccess, REQUESTS_ONLY, ROLE_AREAS, type Area, type DeskUser } from '../src/roles.ts';
 import { cookie, createSession, SESSION_COOKIE } from '../src/signin.ts';
 import type { Pack } from '../src/types.ts';
 import { testDatabase } from './helpers/d1.ts';
@@ -24,8 +24,9 @@ const AI = { run: async () => { throw new Error('nobody asks anything here'); } 
 const only = (access: Partial<Record<Area, 'look' | 'change'>>): DeskUser => ({ who: 'someone@example.org', canAct: true, access: readAccess('test', JSON.stringify(access)) });
 /** People who open different parts of the desk. */
 const PEOPLE: Record<string, DeskUser> = {
-  administrator: { who: BOARD, canAct: true, access: EVERYTHING },
-  board: { who: BOARD, canAct: true, access: { ...EVERYTHING, accounts: 'none', neighbors: 'none' } },
+  administrator: { who: BOARD, canAct: true, access: EVERYTHING, offices: ['secretary'] },
+  board: { who: BOARD, canAct: true, access: { ...EVERYTHING, accounts: 'none', neighbors: 'none' }, offices: ['secretary'] },
+  'holds an address and nothing else': { who: BOARD, canAct: true, access: readAccess('test', '{}'), offices: ['secretary'] },
   manager: { who: MANAGER, canAct: true, access: readAccess('test', JSON.stringify({ requests: 'change', people: 'change', news: 'change', forms: 'change', meetings: 'change', reports: 'change', money: 'look' })) },
   'look only': { who: 'lee.novak@example.org', canAct: false, access: LOOK_ONLY },
   'requests only': { who: MANAGER, canAct: true, requestsOnly: true, access: REQUESTS_ONLY },
@@ -375,7 +376,7 @@ test('each Help page has steps for every part someone can open, and pages lead t
     const html = await (await s.get('/desk/help', user)).text();
     const groups = [...html.matchAll(/<section id="([a-z]+)" aria-labelledby="h-\1">/g)].map((m) => m[1]);
     assert.ok(groups.length, `${name} has no steps`);
-    if (user.access) for (const a of AREA_IDS) if (a !== 'private') assert.equal(groups.includes(a), user.access[a] !== 'none' && !(a === 'accounts' && user.access[a] !== 'change'), `${name}: ${a}`);
+    if (user.access) for (const a of AREA_IDS) if (a !== 'private') assert.equal(groups.includes(a), opensSome(user, a) && !(a === 'accounts' && user.access[a] !== 'change'), `${name}: ${a}`);
     const landing = await (await s.get(deskLanding(pack, user), user)).text();
     const link = /<a class="pill page-help" href="\/desk\/help(?:#([a-z]+))?">/.exec(landing);
     assert.ok(link, `${name}: the way to Help`);

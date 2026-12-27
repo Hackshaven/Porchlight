@@ -29,7 +29,7 @@ import { modelName } from './drafting.ts';
 import { gapIn, markGaps } from './gaps.ts';
 import { mayRead, promisesIn, type SuggestionRow } from './request-ai.ts';
 import { SPOT_STYLE, spotField, spotPicture, spotScript } from './pages-spot.ts';
-import { AREAS, opens, type Area, type DeskUser, type Level } from './roles.ts';
+import { AREAS, opens, opensSome, type Area, type DeskUser, type Level } from './roles.ts';
 import { listWords } from './findings.ts';
 
 const main = (inner: string) => `<main id="content"><div class="wrap">${inner}</div></main>`;
@@ -299,11 +299,12 @@ export function deskParts(pack: Pack, user: DeskUser): Array<[href: string, name
     ['/desk/answers', 'Questions and answers', 'answers', true],
     ['/desk/forms', 'Forms', 'forms', pack.forms],
     ['/desk/people', 'People and homes', 'people', pack.community.signIn],
+    ['/desk/mail', AREAS.mail.name, 'mail', pack.community.mail],
     ['/desk/map', 'Map', 'map', pack.map],
     ['/desk/neighbors', 'Cards to check', 'neighbors', pack.community.neighbors],
     ['/desk/accounts', 'Accounts and roles', 'accounts', true],
   ];
-  return parts.filter(([, , area, on]) => on && opens(user, area)).map(([href, name, area]) => [href, name, area]);
+  return parts.filter(([, , area, on]) => on && opensSome(user, area)).map(([href, name, area]) => [href, name, area]);
 }
 
 /** Where someone starts on the desk: its front page, or the one part their role opens. The board room's front page is the desk's own. */

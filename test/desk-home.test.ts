@@ -25,6 +25,8 @@ async function site(samples = true) {
     db.exec('CREATE TABLE demo_links (request_id TEXT PRIMARY KEY, token TEXT NOT NULL)');
     await loadSamples(db, pack, BOARD, pack.community.contacts.manager!.email!);
   }
+  // Somebody has each of the board's addresses, as on a site that is up and running.
+  else for (const o of pack.community.mail!.offices) db.exec(`INSERT INTO mail_holders (office, email, name, started_at, started_by) VALUES ('${o.id}', '${BOARD}', 'Casey Birch', '2026-12-01', '${BOARD}')`);
   const get = (email: string, path = '/desk', p = pack, over: Partial<Env> = {}) =>
     handle(new Request(origin + path), { DB: db, ASSETS: { fetch: async () => new Response('no', { status: 404 }) }, STAFF_EMAILS: BOARD, DEV_STAFF_EMAIL: email, ...over } as unknown as Env, p);
   /** Gives someone a role that opens just this, and signs them in. */

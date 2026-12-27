@@ -86,6 +86,7 @@ Leave out the title, because the page is always called "Your privacy". Without t
 | Polls and RSVPs | A form in `forms.json` takes answers, or staff started one, or there are answers on file |
 | Signing in | `signIn` is in the pack and email is set up |
 | Neighbor cards and messages | `neighbors` is in the pack |
+| Email to the board's shared addresses | `mail` is in the pack ([mail.md](mail.md)), and there are a records database and a private bucket |
 | How visits are counted | `visits` is in the pack ([visits.md](visits.md)), and there is a records database |
 | The AI helper, and AI on requests | There is an AI binding. Cloudflare's promise not to train on it is there only for Cloudflare's own models |
 | The check that a visitor is a person | Turnstile is set up |
