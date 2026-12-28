@@ -92,9 +92,28 @@ test('"Who fixes this?" shows the building picture with numbered spots', async (
   assert.match(body, /The answer is the same for every rowhome\./);
   assert.match(body, /<nav class="crumbs" aria-label="Breadcrumb"><a href="\/">Home<\/a>/);
   assert.match(body, /<h1>Who fixes this\?<\/h1>/);
-  // The home type without a picture keeps the drawing, as a tab.
-  assert.match(body, /<a href="\/explorer\?type=house&amp;part=roof">Detached house<\/a>/);
+  assert.match(body, /<a href="\/explorer\?view=house-front&amp;part=roof">Detached house<\/a>/);
+  // A home type without a picture keeps the drawing, as a tab.
+  const pack = structuredClone(built);
+  pack.maintenance!.views!.pop();
+  assert.match(await (await get('/explorer', pack)).text(), /<a href="\/explorer\?type=house&amp;part=roof">Detached house<\/a>/);
   assert.match(body, /<hr class="row">/);
+});
+
+test('the demo has a picture of each kind of home, with every part numbered and the spots apart', async () => {
+  const views = built.maintenance!.views!;
+  assert.deepEqual(views.map((v) => v.homeType), built.community.homeTypes.map((t) => t.id));
+  for (const v of views) {
+    const { width, height } = built.art![v.file];
+    assert.deepEqual(Object.keys(v.pins).sort(), built.maintenance!.parts.map((p) => p.id).sort(), v.id);
+    const spots = Object.entries(v.pins).map(([id, [x, y]]) => ({ id, x: (x / 100) * width, y: (y / 100) * height }));
+    // 140 px in a picture 1600 px wide, as docs/pack-format.md asks, so they don't touch on a phone.
+    for (const [i, a] of spots.entries()) for (const b of spots.slice(i + 1)) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= (140 / 1600) * width, `${v.id}: ${a.id} and ${b.id}`);
+  }
+  const body = await (await get('/explorer?type=house&part=gutters')).text();
+  assert.match(body, /<img src="\/art\/house-[0-9a-f]{10}\.svg" alt="Drawing of a made-up two-story house[^"]*" width="1200" height="720">/);
+  assert.match(body, /href="\/explorer\?view=house-front&amp;part=gutters#answer" tabindex="-1" aria-current="true"/);
+  assert.match(body, /Owners clean and repair their gutters/);
 });
 
 test('sections are divided the way the theme says', async () => {

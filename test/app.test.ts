@@ -42,7 +42,10 @@ test('artwork is served as SVG with the security headers', async () => {
 });
 
 test('the house drawing links each tied part and marks the chosen one', async () => {
-  const body = await (await get('/explorer?type=house&part=front-door')).text();
+  // A home type gets the drawing until the pack has a picture of it.
+  const pack = structuredClone(built);
+  pack.maintenance!.views = pack.maintenance!.views!.filter((v) => v.homeType !== 'house');
+  const body = await (await get('/explorer?type=house&part=front-door', pack)).text();
   assert.match(body, /<svg class="house"/);
   assert.match(body, /<a href="\/explorer\?type=house&amp;part=roof" tabindex="-1"><title>Roof<\/title>/);
   assert.match(body, /<a href="\/explorer\?type=house&amp;part=front-door" tabindex="-1" class="on">/);
