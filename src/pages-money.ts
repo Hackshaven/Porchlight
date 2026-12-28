@@ -151,7 +151,8 @@ export const fact = (label: string, html: string) => (html ? `<dt>${e(label)}</d
  */
 export const readsNotes = (ctx: BoardContext): boolean => ctx.canAct || has(ctx, 'contracts');
 export const noteFor = (ctx: BoardContext, note: string | null | undefined): string => (readsNotes(ctx) ? note || '' : '');
-const NOTES = ['note', 'held_note'];
+/** The fields a record's history leaves out for someone who doesn't read the notes. */
+export const hiddenFrom = (ctx: BoardContext): string[] => (readsNotes(ctx) ? [] : ['note', 'held_note']);
 
 export const papers = (ctx: BoardContext, r: { links: string | null; note: string | null }) => fact('Documents', r.links ? linkList(r.links) : '') + fact('Notes', e(noteFor(ctx, r.note)));
 
@@ -160,7 +161,7 @@ export function recordEnd(pack: Pack, ctx: BoardContext, kind: MoneyKind, here: 
   const archive = ctx.canAct && archived !== null
     ? `<div class="actions"><form method="post" action="${e(here)}"><input type="hidden" name="form-action" value="${archived ? 'restore' : 'archive'}"><button class="btn outline" type="submit">${archived ? 'Bring back to the list' : 'Archive this'}</button></form></div>`
     : '';
-  return `${archive}<section aria-labelledby="h-hist"><h2 id="h-hist">History</h2>${historyList(pack, readsNotes(ctx) ? changes : changes.filter((c) => !NOTES.includes(c.field || '')), wholeHistory ? null : `${here}?history=all#h-hist`, (f) => moneyLabel(kind, f))}</section>`;
+  return `${archive}<section aria-labelledby="h-hist"><h2 id="h-hist">History</h2>${historyList(pack, changes, wholeHistory ? null : `${here}?history=all#h-hist`, (f) => moneyLabel(kind, f))}</section>`;
 }
 
 export function archivedList(rows: Array<{ name: string; href: string }>): string {

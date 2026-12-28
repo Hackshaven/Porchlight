@@ -144,10 +144,31 @@ test('only an administrator can look as a role, and only as one there is', async
     assert.equal(unmarked(html), unmarked(await s.as(PRIYA).text('/desk')));
   }
   assert.equal((await s.as(JAMIE, '__Host-as=board').get('/desk/board/contracts')).status, 403);
-  for (const role of ['admin', 'nobody', '../x', '']) {
+  for (const role of ['admin', '../x', '']) {
     assert.doesNotMatch(await s.as(BOARD, `__Host-as=${role}`).text('/desk'), /class="looking"/, role);
     assert.equal((await s.as(BOARD).post(PREVIEW, { role })).headers.get('location'), '/desk/accounts', role);
   }
+});
+
+test('a role deleted while someone looks as it leaves them looking until they go back', async () => {
+  const s = await site();
+  s.db.exec("INSERT INTO staff_roles (id, name, access) VALUES ('helper', 'Helper', '{\"requests\":\"change\"}')");
+  const me = s.as(BOARD, '__Host-as=helper');
+  assert.match(await me.text('/desk/requests'), /seeing the desk as <strong>Helper/);
+  s.db.exec("DELETE FROM staff_roles WHERE id = 'helper'");
+  const before = await everything(s.db);
+  // A form from before they started looking has no mark, and the cookie alone has to stop it.
+  const press = await me.post('/desk/board/projects/new', { title: 'A made-up project' });
+  assert.equal(press.status, 403);
+  assert.match(await press.text(), /Nothing was saved[\s\S]*a role that has been deleted/);
+  assert.equal(await everything(s.db), before);
+  const home = await me.get('/desk');
+  assert.equal(home.status, 200);
+  assert.match(await home.text(), /The role you were looking as was deleted\. Nothing you press here is saved\.[\s\S]*Back to your own view/);
+  assert.equal((await me.get('/desk/requests')).status, 403);
+  const stop = await me.post(PREVIEW);
+  assert.deepEqual([stop.status, stop.headers.get('location')], [303, '/desk/accounts']);
+  assert.match(stop.headers.get('set-cookie')!, /Max-Age=0/);
 });
 
 test("the map can't be changed while looking, and the board's shared addresses stay with their people", async () => {
@@ -182,6 +203,13 @@ test("what the board wrote beside its figures stays off the manager's pages", as
     assert.ok((await s.as(PRIYA).text(path)).includes(said), `${path}, for the board`);
     assert.ok(!(await s.as(BOARD, MANAGER).text(path)).includes(said), `${path}, as the manager`);
   }
+  // Notes are left out before the history is cut, so a page full of them doesn't hide the rest or the link to it.
+  for (let n = 0; n < 101; n++) s.db.exec(`INSERT INTO board_changes (kind, item_id, at, actor, what, field, old, new) VALUES ('fund', '${fund}', '2026-12-${n % 2 ? '03' : '02'}T00:00:00Z', '${BOARD}', 'changed', 'note', '', '${said}'), ('fund', '${fund}', '2026-11-01T00:00:00Z', '${BOARD}', 'changed', 'name', 'Made up ${n}', 'Older')`);
+  const cut = await s.as(JAMIE).text(pages[0]);
+  assert.ok(!cut.includes(said));
+  assert.equal(/<ul class="history">([\s\S]*?)<\/ul>/.exec(cut)![1].match(/<li>/g)!.length, 100);
+  assert.match(cut, /Show the whole history/);
+  assert.equal((await s.as(JAMIE).text(pages[1])).match(/<del>Made up \d+<\/del>/g)?.length, 101);
   // The spreadsheet of a dues plan has a column of notes.
   const book = async (email: string) => {
     const sheets = await readXlsx(new Uint8Array(await (await s.as(email).get(`${money}/dues/${plan}.xlsx`)).arrayBuffer()));

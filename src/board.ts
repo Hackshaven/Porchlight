@@ -473,11 +473,15 @@ export interface ChangeRow {
 /** The field a change has when a file was added, renamed or taken away (board-files.ts). The dash keeps it apart from a community's own columns. */
 export const FILE_CHANGE = 'a-file';
 
-/** An item's changes, newest first: the latest `limit`, or all of them when `limit` is 0. */
-export async function changesFor(db: Database, kind: ChangeKind, id: string, limit = HISTORY_SHOWN + 1): Promise<ChangeRow[]> {
-  const sql = `SELECT * FROM board_changes WHERE kind = ? AND item_id = ? ORDER BY at DESC, id DESC${limit ? ' LIMIT ?' : ''}`;
+/**
+ * An item's changes, newest first: the latest `limit`, or all of them when `limit` is 0. `without` names the
+ * fields the reader may not see. They're left out here, before the limit, so the page still knows if there are more.
+ */
+export async function changesFor(db: Database, kind: ChangeKind, id: string, limit = HISTORY_SHOWN + 1, without: readonly string[] = []): Promise<ChangeRow[]> {
+  const sql = `SELECT * FROM board_changes WHERE kind = ? AND item_id = ? AND (field IS NULL OR field NOT IN (SELECT value FROM json_each(?))) ORDER BY at DESC, id DESC${limit ? ' LIMIT ?' : ''}`;
   const q = db.prepare(sql);
-  return (await (limit ? q.bind(kind, id, limit) : q.bind(kind, id)).all<ChangeRow>()).results;
+  const hidden = JSON.stringify(without);
+  return (await (limit ? q.bind(kind, id, hidden, limit) : q.bind(kind, id, hidden)).all<ChangeRow>()).results;
 }
 
 /** How many changes an item's page shows before offering the rest. */

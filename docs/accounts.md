@@ -81,7 +81,7 @@ Not sure whether a role opens what its people need? Look for yourself. **See the
 
 - **You get the pages its people get**: the front page, the menu, the lists and what is left out of them. A page the role doesn't open is closed to you too. A bar at the top of every page names the role and has **Back to your own view**.
 - **It's for looking only.** The buttons and forms are there, because that's part of what the role's people see, but nothing you press on the desk is saved. The page says so and changes nothing. That goes for a page you left open in another tab, too, after you go back.
-- **It lasts until you go back or close the browser.** It's in that one browser. Nobody else sees a difference, and the person whose role it is isn't told.
+- **It lasts until you go back or close the browser.** It's in that one browser. If someone deletes the role meanwhile, you see an empty desk until you go back. Nobody else sees a difference, and the person whose role it is isn't told.
 - **What belongs to a person isn't shown.** A role's people may each have more than the role: [a shared address](mail.md) and its mail, or an [inbox](minutes.md) of their own. You see the role without the first, and your own inbox in place of the second.
 - **Only administrators can.** Nobody else has the button, and a role can't be used to see more than your own. Where the site [counts visits](visits.md), the visit is counted as yours.
 

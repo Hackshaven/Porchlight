@@ -1487,11 +1487,11 @@ async function respond(request: Request, env: Env, pack: Pack, door: Door, waitU
     if (isPost && path === PREVIEW && env.DB && mayPreview(user)) {
       const role = await roleToSee(env.DB, (await readForm(request))?.get('role'));
       if (role) return redirect('/desk', [startLooking(role.id)]);
-      return redirect(shown.preview ? `${ACCOUNTS}/roles/${shown.preview.id}` : ACCOUNTS, [stopLooking()]);
+      return redirect(shown.preview?.name ? `${ACCOUNTS}/roles/${shown.preview.id}` : ACCOUNTS, [stopLooking()]);
     }
     if (isPost && (shown.preview || isMarked(url))) {
       log({ event: 'desk', step: 'refused', reason: 'preview', part: deskPart(path) });
-      return asStaff(request, privateHtml(notSavedPage(pack, shown.preview?.name ?? null), 403), pack, shown, path, env);
+      return asStaff(request, privateHtml(notSavedPage(pack, shown.preview), 403), pack, shown, path, env);
     }
     return asStaff(request, await deskRoutes(request, url, path, env, pack, shown, notices, later), pack, shown, path, env);
   }
