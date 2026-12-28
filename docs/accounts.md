@@ -71,9 +71,21 @@ What the parts are:
 | Contracts and questions for the manager | [What each vendor charges](board.md#contracts), the manager included. What stands out in the reports, and [the questions](reports.md#questions-for-the-manager) before they're sent |
 
 - **New parts start closed.** When an update adds a page, only administrators open it until someone gives it to a role.
-- **Pages show only what the person may open.** The budget leaves out vendors' names and prices for a role without contracts, the front page leaves out the board's projects for a role without the board room, and links to closed pages aren't shown.
+- **Pages show only what the person may open.** The budget leaves out vendors' names and prices for a role without contracts, the money pages leave out [the board's notes](money.md) for a role that can only look at them and doesn't open contracts, the front page leaves out the board's projects for a role without the board room, and links to closed pages aren't shown.
 - **A manager who already had the role keeps what it opened.** Before the board room was split into parts, Community manager opened requests alone. An update opens the rest only on a site where nobody has the role and nobody has changed it. Anywhere else, an administrator can open the parts on the role's page.
 - **Accounts come only with Administrator**, because whoever gives out roles could give themselves any of them.
+
+## Seeing the desk as a role
+
+Not sure whether a role opens what its people need? Look for yourself. **See the desk as this role** is beside each role on the Accounts page, on the role's own page, and on the page of each person who has it.
+
+- **You get the pages its people get**: the front page, the menu, the lists and what is left out of them. A page the role doesn't open is closed to you too. A bar at the top of every page names the role and has **Back to your own view**.
+- **It's for looking only.** The buttons and forms are there, because that's part of what the role's people see, but nothing you press on the desk is saved. The page says so and changes nothing. That goes for a page you left open in another tab, too, after you go back.
+- **It lasts until you go back or close the browser.** It's in that one browser. If someone deletes the role meanwhile, you see an empty desk until you go back. Nobody else sees a difference, and the person whose role it is isn't told.
+- **What belongs to a person isn't shown.** A role's people may each have more than the role: [a shared address](mail.md) and its mail, or an [inbox](minutes.md) of their own. You see the role without the first, and your own inbox in place of the second.
+- **Only administrators can.** Nobody else has the button, and a role can't be used to see more than your own. Where the site [counts visits](visits.md), the visit is counted as yours.
+
+A change to a role counts right away, so you can change it, look, and change it again before you add anyone.
 
 ## Adding someone
 
@@ -127,4 +139,5 @@ What the site does with it: it reads the list when an administrator opens the pa
 - A new page on the desk needs a line in `DESK_PAGES` or `BOARD_PAGES`, and a place in `PAGES` in `scripts/screenshots.ts`. `test/accounts.test.ts` then opens it with every role, and fails if a page links to one the role can't open.
 - `asStaff` in `src/index.ts` puts the staff menu on every page of the desk, so a new page gets it without doing anything. To list a page in the menu, add a line to `groups` in `src/desk-menu.ts`. A new part of the desk also needs a line in `deskParts` in `src/pages-requests.ts`.
 - The front page is `src/desk-home.ts` (what waits) and `src/pages-desk-home.ts` (the page). Each card is a `Need` with a link, and `isFor` in `src/board.ts` drops the ones whose link the person can't open or, outside the board room, can't do anything about.
+- `src/preview.ts` is the desk as another role. `src/index.ts` swaps the person for the role before any staff page runs, so a new page gets it without doing anything, and turns away every form. A page whose script saves without a form has to look at `user.preview`, as the map does.
 - Hiding a link isn't enough. If a page shows something from another part, such as a request on the map, leave it out of the query for people who can't open that part.

@@ -13,7 +13,7 @@ import { yearOf } from './financial-checks.ts';
 import { lateReports, listReports, type FinancialReport } from './reports.ts';
 import { addMoney, archiveMoney, getMoney, isYear, listMoney, moneyValues, readMoney, readPercent, updateMoney, type Fund, type MoneyKind, type MoneyRows, type MoneyValues, type Work } from './money-records.ts';
 import { amountNeeded, assumptionsOf, fundBalance, leftOutOf, looseReserves, project, type Assumptions } from './reserves.ts';
-import { accountHref, accountPage, ACCOUNTS, accountsPage, accountViews, budgetPage, DUES, INSURANCE, MONEY, newMoneyPage, RESERVES, SALES, type EditOptions } from './pages-money.ts';
+import { accountHref, accountPage, ACCOUNTS, accountsPage, accountViews, budgetPage, DUES, hiddenFrom, INSURANCE, MONEY, newMoneyPage, RESERVES, SALES, type EditOptions } from './pages-money.ts';
 import { fundCsv, fundHref, fundPage, reservesPage, TRIES, workHref, workPage, type FundView, type Trial } from './pages-reserves.ts';
 import { duesRoutes } from './dues-routes.ts';
 import { checkSale, listSales, salesRead, uncheckSale } from './property.ts';
@@ -29,7 +29,7 @@ export async function moneyRoutes(form: FormData | null, url: URL, path: string,
   const late = lateReports(pack, reports, ctx.today).find((l) => l.kind === 'financial')?.late || [];
   const nothingToSend = () => http.refused(405, 'Nothing to send here.');
   const whole = url.searchParams.get('history') === 'all';
-  const history = (kind: MoneyKind, id: number) => changesFor(db, kind, String(id), whole ? 0 : undefined);
+  const history = (kind: MoneyKind, id: number) => changesFor(db, kind, String(id), whole ? 0 : undefined, hiddenFrom(ctx));
   const filesOf = (kind: MoneyKind, id: number) => boardFiles(db, kind, [String(id)]);
   const field = (key: string) => form!.get(key);
   // What vendors charge is a part of its own, so a role without it gets the figures alone.

@@ -114,8 +114,8 @@ async function labelsFor(s: Awaited<ReturnType<typeof site>>, start: string[], u
 }
 const named = (texts: string[]): string[] => [...new Set(texts.flatMap((t) => [...t.matchAll(/\*\*([^*]+)\*\*/g)].map((m) => plain(m[1]))))];
 
-/** Buttons that show only once an earlier step is done, or in someone's own inbox. The made-up records don't have that step waiting for everyone. */
-const LATER = ['Send the decision to the owner', "I've checked it", 'Record the approval', 'Save the report', 'File it', "Save what's ticked"];
+/** Buttons that show only once an earlier step is done, in someone's own inbox, or while someone looks as another role. The made-up records don't have that step waiting for everyone. */
+const LATER = ['Send the decision to the owner', "I've checked it", 'Record the approval', 'Save the report', 'File it', "Save what's ticked", 'Back to your own view'];
 
 test('every button a tour or how-to names is on a page that person can open', async () => {
   const s = await site();
@@ -137,7 +137,7 @@ test('every button a tour or how-to names is on a page that person can open', as
     }
   }
   assert.deepEqual(wrong, []);
-  const pages = readdirSync(new URL('../src/', import.meta.url)).filter((f) => /^pages-.*\.ts$/.test(f)).map((f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')).join('');
+  const pages = readdirSync(new URL('../src/', import.meta.url)).filter((f) => /^(?:pages-.*|preview)\.ts$/.test(f)).map((f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')).join('');
   for (const n of LATER) assert.match(pages, new RegExp(`<button[^>]*>${n}</button>|, '${n}'`), n);
 });
 

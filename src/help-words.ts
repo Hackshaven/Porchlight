@@ -543,7 +543,7 @@ export function deskHowTos(pack: Pack, user: DeskUser, areas: Area[], facts: Des
       },
       {
         title: 'Ask the manager something', level: change, on: pack.board?.reports,
-        steps: ['Open [Questions for the manager](/desk/board/reports/questions).', 'Look over the ones the site suggests, then press **Save these choices**.', 'Copy the list into an email to the manager.', 'Press **I sent these**. The manager can now answer on this site too.', 'When the answer is enough, press **That settles it**.'],
+        steps: ['Open [Questions for the manager](/desk/board/reports/questions).', 'Look over the ones the site suggests, then press **Save these choices**.', 'Copy the list into an email to the manager.', 'Tick the ones you sent and press **I sent these**. The manager can now answer on this site too.', 'When the answer is enough, press **That settles it**.'],
       },
       {
         title: 'See which contracts end soon',
@@ -642,6 +642,10 @@ export function deskHowTos(pack: Pack, user: DeskUser, areas: Area[], facts: Des
         title: 'Let someone in', level: change,
         steps: ['Open [Accounts](/desk/accounts) and press **Add someone**.', 'Type their email and pick a role.', 'Press **Give them access**. The next page has a note you can send them.'],
         note: 'Give each person the smallest role that lets them do the job. You can change it later.',
+      },
+      {
+        title: 'See what a role opens', level: change,
+        steps: ['Open [Accounts](/desk/accounts#h-roles) and find the role.', 'Press **See the desk as this role**. You get the pages its people get.', 'Look around. Nothing you press is saved.', 'Press **Back to your own view** when you’re done.'],
       },
       {
         title: 'Take someone’s access away', level: change,

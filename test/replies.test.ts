@@ -81,6 +81,27 @@ test('what the board asked comes first on the manager\'s front page, the longest
   assert.doesNotMatch(board, /The board is waiting|signed snow agreement/, 'the board has its own list');
 });
 
+test('the board ticks which questions it sent, and the rest stay with the board', async () => {
+  const s = site();
+  const [first, second] = [await s.ask('Which bank holds the CD?'), await s.ask('Is the snow contract signed?')];
+  const boxes = (html: string) => [...html.matchAll(/<label class="check"><input type="checkbox" name="ids" value="(\d+)"( checked)?> (\d+)\. ([^<]*)<\/label>/g)].map((m) => [Number(m[1]), Boolean(m[2]), m[3], m[4]]);
+  const page = await s.board.text(QUESTIONS);
+  assert.deepEqual(boxes(page), [[first, false, '1', 'Which bank holds the CD?'], [second, false, '2', 'Is the snow contract signed?']], 'numbered as in the list to copy');
+  assert.match(page, /<legend>Which ones did you send\?<\/legend>/);
+  assert.doesNotMatch(page, /type="hidden" name="ids"/);
+
+  const none = await s.board.post(QUESTIONS, { 'form-action': 'asked' });
+  assert.equal(none.status, 400);
+  assert.match(await none.text(), /Nothing was marked\. Tick the ones you sent/);
+  assert.deepEqual([(await s.row(first)).status, (await s.row(second)).status], ['kept', 'kept']);
+
+  assert.equal((await s.board.post(QUESTIONS, { 'form-action': 'asked', ids: String(second) })).status, 303);
+  assert.deepEqual([(await s.row(first)).status, (await s.row(second)).status], ['kept', 'asked']);
+  assert.match(await s.manager.text(ASKED), /Is the snow contract signed\?/);
+  assert.doesNotMatch(await s.manager.text(ASKED), /Which bank/);
+  assert.deepEqual(boxes(await s.board.text(QUESTIONS)), [[first, true, '1', 'Which bank holds the CD?']], 'one alone is ticked already');
+});
+
 test('a long list is cut on the front page, and whole where it is answered', async () => {
   const s = site();
   for (let i = 1; i <= 8; i++) await s.ask(`Question number ${i}. ${'More words. '.repeat(40)}The end of ${i}.`, '2026-01-05');

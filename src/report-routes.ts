@@ -190,9 +190,12 @@ async function questionsRoute(form: FormData | null, url: URL, db: Database, pac
       await decideQuestions(db, chosen, ctx.staff, now);
       return http.redirect(`${here}?saved=1`);
     }
-    case 'asked':
-      await markAsked(db, form.getAll('ids').map(Number).filter(Number.isInteger), ctx.today, ctx.staff, now);
+    case 'asked': {
+      const ids = form.getAll('ids').map(Number).filter(Number.isInteger);
+      if (!ids.length) return questionsHome(db, pack, ctx, http, '', { problems: ['Nothing was marked. Tick the ones you sent, then press "I sent these".'] }, 400);
+      await markAsked(db, ids, ctx.today, ctx.staff, now);
       return http.redirect(`${here}?asked=1`);
+    }
     case 'own':
       await addQuestion(db, field(form, 'text'), ctx.staff, now);
       return http.redirect(`${here}?saved=1`);

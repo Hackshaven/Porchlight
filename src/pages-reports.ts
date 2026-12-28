@@ -58,6 +58,7 @@ export const REPORT_STYLE = `${CHART_STYLE}
 .qfiles small{color:var(--muted)}
 .check{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:700}
 .check input{width:22px;height:22px;flex:none}
+.sent{margin:20px 0 12px}.sent .check{align-items:flex-start;font-weight:400;padding:10px 0}
 #reader-status:empty{display:none}
 input[type=file]{min-height:48px;width:100%;font:17px/1.4 var(--body)}
 `;
@@ -428,11 +429,13 @@ ${ctx.canAct ? `<form method="post" action="${QUESTIONS}"><input type="hidden" n
     : '';
   const kept = by('kept');
   const letter = kept.map((q, i) => `${i + 1}. ${q.text}`).join('\n\n');
+  // What gets marked reaches the manager and can't be called back, so nobody marks a list by pressing once.
+  const sent = kept.map((q, i) => `<label class="check"><input type="checkbox" name="ids" value="${q.id}"${kept.length === 1 ? ' checked' : ''}> ${i + 1}. ${e(q.text)}</label>`).join('');
   const ready = kept.length
     ? `<section aria-labelledby="h-ready"><h2 id="h-ready">Ready to send (${kept.length})</h2>
-<p>Copy this into an email to the manager. The app doesn't send it. Once you press "I sent these", a manager who signs in here also sees them first thing, and can answer them.</p>
+<p>Copy what you need into an email to the manager. The app doesn't send it. Then tick the ones you sent and press "I sent these". A manager who signs in here sees those first thing, and can answer them. The rest stay on this list.</p>
 <label for="letter">Questions</label>${copyable(`<textarea id="letter" readonly style="min-height:240px">${e(letter)}</textarea>`, 'letter', 'the questions')}
-${ctx.canAct ? `<form method="post" action="${QUESTIONS}" class="actions"><input type="hidden" name="form-action" value="asked">${kept.map((q) => `<input type="hidden" name="ids" value="${q.id}">`).join('')}<button class="btn" type="submit">I sent these</button></form>
+${ctx.canAct ? `<form method="post" action="${QUESTIONS}" ><input type="hidden" name="form-action" value="asked"><fieldset class="sent"><legend>Which ones did you send?</legend>${sent}</fieldset><div class="actions"><button class="btn" type="submit">I sent these</button></div></form>
 <details><summary>Change or take out one of these</summary><ul class="qs" style="margin-top:12px">${kept.map((q) => `<li>${questionForm(q.id, 'text', `<label for="t-${q.id}">Question</label><textarea id="t-${q.id}" name="text" maxlength="1500">${e(q.text)}</textarea><div class="actions"><button class="btn outline" ${SMALL} type="submit">Save the wording</button></div>`)}${questionForm(q.id, 'drop', `<button class="btn outline" ${SMALL} type="submit">Take it out</button>`)}</li>`).join('')}</ul></details>` : ''}</section>`
     : '';
   // What the manager wrote waits here until someone on the board says it settles the question.

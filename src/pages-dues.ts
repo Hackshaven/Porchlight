@@ -12,7 +12,7 @@ import type { LineContract } from './budget.ts';
 import { EACH_TIME, forEach, type Check } from './dues-checks.ts';
 import { adds, splitCost, TIMES, weigh, type Dues, type GroupDues, type GroupRule, type Rules } from './dues.ts';
 import { byHome, EVERY, moneyValues, partText, percentText, plainAmount, SPLIT, type Every, type Group, type Homes, type Line, type MoneyChoices, type MoneyValues, type Plan, type Share, type Split } from './money-records.ts';
-import { archivedList, contractWords, DUES, fact, moneyForm, moneyShell, newMoneyPage, recordEnd, saidOf, under, unknown, type EditOptions } from './pages-money.ts';
+import { archivedList, contractWords, DUES, fact, moneyForm, moneyShell, newMoneyPage, noteFor, recordEnd, saidOf, under, unknown, type EditOptions } from './pages-money.ts';
 import { fundHref } from './pages-reserves.ts';
 
 export const RULES = `${DUES}/rules`;
@@ -243,7 +243,7 @@ ${planPicker(p.plans, plan.id)}${plan.archived ? '<p class="callout">This plan i
 <p class="after go"><a href="${here}.xlsx">Download as a spreadsheet</a>${canChange ? `<a href="${sheetHref(plan.id)}">Bring one back</a>` : ''}</p></section>
 <section aria-labelledby="h-more"><h2 id="h-more">What another $1,000 a year would add</h2><p>To each home, ${EACH_TIME[plan.every]}. It helps when the board weighs one cost against another.</p>${thousandTable(p)}</section>
 ${yearsAheadPart(p)}
-${plan.note ? `<section class="card" aria-labelledby="h-note"><h2 id="h-note">Notes</h2><p style="white-space:pre-line;margin:0">${e(plan.note)}</p></section>` : ''}
+${noteFor(ctx, plan.note) ? `<section class="card" aria-labelledby="h-note"><h2 id="h-note">Notes</h2><p style="white-space:pre-line;margin:0">${e(noteFor(ctx, plan.note))}</p></section>` : ''}
 ${votePart(plan, p.from, ctx)}
 <section aria-labelledby="h-set"><h2 id="h-set">This plan</h2>${settings}
 ${ctx.canAct ? `<p class="after"><a href="${DUES}/new?from=${plan.id}">Start another one from this</a></p>` : ''}
@@ -312,7 +312,7 @@ export function homesPage(pack: Pack, ctx: BoardContext, h: Homes, changes: Chan
     fact('How many there are', String(h.homes)),
     fact('Square feet of one', h.feet === null ? unknown : h.feet.toLocaleString('en-US')),
     fact("One home's share of ownership", h.part === null ? unknown : e(partText(h.part))),
-    fact('Notes', e(h.note || '')),
+    fact('Notes', e(noteFor(ctx, h.note))),
   ].join('');
   const edit = ctx.canAct ? `<details${problems.length ? ' open' : ''}><summary>Change this kind of home</summary>${problemsBox(problems)}${moneyForm(ctx, 'homes', values || moneyValues('homes', h), here, 'Save changes', h.revision)}</details>` : '';
   return page(pack, ctx, h.name, `${up(RULES, 'Who pays what')}<h1>${e(h.name)}</h1>${h.archived ? '<p class="callout">This kind of home is archived, so no draft counts it.</p>' : ''}${saved ? '<p role="status" class="callout">Saved.</p>' : ''}
@@ -330,7 +330,7 @@ export function groupPage(pack: Pack, ctx: BoardContext, g: Group, rules: Rules,
   const here = groupHref(g.id);
   const rule: GroupRule = { id: g.id, name: g.name, split: g.split, shares: byHome<Share>(g.shares), source: g.source };
   const effect = latest ? effectWords(rule, rules, latest.cents, latest.plan) : '';
-  const facts = [fact('How the cost is split', e(SPLIT[g.split])), fact('Who pays', e(whoWords(rule, rules))), fact('Where the rule comes from', g.source ? e(g.source) : unknown), fact('Notes', e(g.note || ''))].join('');
+  const facts = [fact('How the cost is split', e(SPLIT[g.split])), fact('Who pays', e(whoWords(rule, rules))), fact('Where the rule comes from', g.source ? e(g.source) : unknown), fact('Notes', e(noteFor(ctx, g.note)))].join('');
   const edit = ctx.canAct ? `<details${problems.length ? ' open' : ''}><summary>Change this group</summary>${problemsBox(problems)}${moneyForm(ctx, 'group', values || moneyValues('group', g), here, 'Save this group', g.revision, groupChoices(rules))}</details>` : '';
   return page(pack, ctx, g.name, `${up(RULES, 'Who pays what')}<h1>${e(g.name)}</h1>${g.archived ? '<p class="callout">This group is archived. A draft\'s costs in it have nobody to pay them.</p>' : ''}${saved ? '<p role="status" class="callout">Saved.</p>' : ''}
 <section class="card"><dl class="facts">${facts}</dl></section>${effect ? `<div class="note-box">${effect}</div>` : ''}${edit}${recordEnd(pack, ctx, 'group', here, g.archived, changes, wholeHistory)}`);
@@ -409,7 +409,7 @@ export function linePage(pack: Pack, ctx: BoardContext, plan: Plan, l: Line, cho
     fact('Reserve fund it goes to', l.fund_id !== null && choices.fund_id[l.fund_id] ? `<a href="${fundHref(l.fund_id)}">${e(choices.fund_id[l.fund_id])}</a>` : ''),
     fact('Heading on the page for owners', e(l.heading || '')),
     fact("Its lines in the manager's report", e(l.accounts || '')),
-    fact('Notes', e(l.note || '')),
+    fact('Notes', e(noteFor(ctx, l.note))),
   ].join('');
   const open = ctx.canAct && !plan.adopted_on && !plan.archived;
   const edit = open ? `<details${problems.length ? ' open' : ''}><summary>Change this cost</summary>${problemsBox(problems)}${moneyForm(ctx, 'line', values || moneyValues('line', l), here, 'Save changes', l.revision, choices)}</details>` : problemsBox(problems);

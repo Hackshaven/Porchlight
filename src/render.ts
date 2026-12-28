@@ -66,6 +66,9 @@ nav.side a:hover{background:var(--tint)}nav.side a[aria-current]{background:var(
 nav.side .foot{margin-top:4px;padding-top:10px;border-top:1px solid var(--line)}nav.side .foot p{padding:4px 12px;color:var(--muted)}nav.side .foot p span{display:block}nav.side .away{display:none}}
 @media (min-width:1000px) and (any-pointer:coarse){nav.side a{min-height:44px}}
 @media print{.desk .frame{display:block}nav.side{display:none}}
+.looking{position:sticky;top:0;z-index:6;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 20px;padding:8px 24px;background:var(--warm);color:var(--ink)}.looking p,.looking form{margin:0}
+@media (min-width:1000px){.looking~.frame nav.side{top:64px;max-height:calc(100vh - 64px)}}
+@media print{.looking{position:static}.looking form{display:none}}
 header.site a.pill{order:2}
 header.site a.pill,.hero a.pill{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid var(--tint);border-radius:999px;font-weight:400;font-size:15px}
 @media (max-width:960px){header.site .wrap{column-gap:12px}header.site a.pill{padding:0 12px}.brandname{font-size:18px}}

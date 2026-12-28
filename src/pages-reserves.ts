@@ -14,7 +14,7 @@ import type { BalanceLine } from './financials.ts';
 import type { FinancialReport } from './reports.ts';
 import { moneyLabel, moneyValues, percentText, plainAmount, type Fund, type Work } from './money-records.ts';
 import { firstShort, untilThen, type Assumptions, type FundBalance, type YearRow } from './reserves.ts';
-import { amount, archivedList, fact, fromReport, moneyForm, moneyShell, papers, recordEnd, RESERVES, saidOf, tile, under, unknown, type EditOptions } from './pages-money.ts';
+import { amount, archivedList, fact, fromReport, moneyForm, moneyShell, noteFor, papers, recordEnd, RESERVES, saidOf, tile, under, unknown, type EditOptions } from './pages-money.ts';
 
 export const fundHref = (id: number) => `${RESERVES}/${id}`;
 export const workHref = (w: { fund_id: number; id: number }) => `${fundHref(w.fund_id)}/work/${w.id}`;
@@ -157,13 +157,13 @@ ${plan ? `<p>${e(plan)}</p>` : ''}
     : '<p>Nothing is listed yet.</p>';
   const facts = [
     fact('Accounts', balance.lines.length ? balance.lines.map((l) => `${e(l.name)}${l.code ? ` (${e(l.code)})` : ''}: ${e(dollars(l.cents))}`).join('<br>') : fund.accounts ? e(fund.accounts) : unknown),
-    fact("Not the fund's", fund.held_cents ? `${e(dollars(fund.held_cents))}${under(fund.held_note || '')}` : ''),
+    fact("Not the fund's", fund.held_cents ? `${e(dollars(fund.held_cents))}${under(noteFor(ctx, fund.held_note))}` : ''),
     fact('Goes in each year', fund.yearly_cents === null ? unknown : `${e(dollars(fund.yearly_cents))}${under([fund.yearly_from ? `From ${fund.yearly_from}` : '', fund.rise_bp === null ? '' : `Rises ${percentText(fund.rise_bp)} each year`].filter(Boolean).join('. '))}`),
     fact('Interest', fund.interest_bp === null ? unknown : e(percentText(fund.interest_bp))),
     fact('Prices rise by', fund.inflation_bp === null ? unknown : `${e(percentText(fund.inflation_bp))} each year`),
     fact('Last reserve study', `${fund.study_on ? e(studyWords(fund, ctx.today)) : unknown}${fund.plan_cents !== null ? under(`It planned to have ${dollars(fund.plan_cents)} at the start of ${fund.plan_year}`) : ''}`),
     filesFact(pack, options.files, here, ctx.canAct),
-    papers(fund),
+    papers(ctx, fund),
   ].join('');
   const edit = ctx.canAct ? `<details${problems.length ? ' open' : ''}><summary>Change this fund</summary>${problemsBox(problems)}${moneyForm(ctx, 'fund', values || moneyValues('fund', fund), here, 'Save changes', fund.revision)}</details>` : '';
   const inner = `<p class="label"><a href="${RESERVES}">Reserves</a></p><h1>${e(fund.name)}</h1>
@@ -186,7 +186,7 @@ export function workPage(pack: Pack, ctx: BoardContext, fund: Fund, w: Work, cha
     fact('Next due', w.next_year === null ? unknown : String(w.next_year)),
     fact('Comes around', everyWords(w)),
     filesFact(pack, options.files, here, ctx.canAct),
-    papers(w),
+    papers(ctx, w),
   ].join('');
   const edit = ctx.canAct ? `<details${problems.length ? ' open' : ''}><summary>Change this work</summary>${problemsBox(problems)}${moneyForm(ctx, 'work', values || moneyValues('work', w), here, 'Save changes', w.revision)}</details>` : '';
   const inner = `<p class="label"><a href="${fundHref(fund.id)}">${e(fund.name)}</a></p><h1>${e(w.name)}</h1>

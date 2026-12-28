@@ -185,6 +185,7 @@ const PAGES: Array<{ name: string; title: string; path: string; dark?: boolean; 
   { name: 'account-ended', title: 'Someone whose access was taken away', path: '/desk/accounts/1' },
   { name: 'account-new', title: 'Add someone to the desk', path: '/desk/accounts/new' },
   { name: 'account-role', title: 'One role', path: '/desk/accounts/roles/board' },
+  { name: 'account-preview', title: 'The desk as another role', path: '/desk/accounts/roles/manager', dark: true },
   { name: 'requests-only', title: 'The desk with requests only', path: '/desk/requests', as: 'requests' },
   { name: 'requests-only-request', title: 'A request, with requests only', path: '/desk/r/M-0002', as: 'requests' },
   { name: 'requests-only-closed', title: 'A staff page closed to requests only', path: '/desk/board/projects', as: 'requests', status: 403 },
@@ -351,6 +352,9 @@ async function photograph(browser: Browser, url: string, check = false): Promise
       }
       // Only a narrow window has the menu behind a button.
       if (p.name.endsWith('menu') && (await page.isVisible('nav.main summary'))) await page.click('nav.main summary');
+      // The way in to another role's desk is a button, and so is the way back.
+      const looks = p.name === 'account-preview' && Boolean(await page.$('form[action="/desk/accounts/preview"] button'));
+      if (looks) await Promise.all([page.waitForURL(`${url}/desk`), page.click('form[action="/desk/accounts/preview"] button')]);
       // The 3D map draws after the page loads. Its message goes away when it is ready.
       if (await page.$('canvas#view')) await page.waitForSelector('#load', { state: 'hidden', timeout: 60_000 });
       if (p.name === 'map-home' && (await page.$('#find'))) {
@@ -393,6 +397,7 @@ async function photograph(browser: Browser, url: string, check = false): Promise
         shots.set(`${p.name}-dark-${size.name}`, { ...shot, png: await page.screenshot({ fullPage: true, animations: 'disabled' }), tooWide: [], barriers: [] });
         await page.emulateMedia({ colorScheme: 'light' });
       }
+      if (looks) await context.clearCookies({ name: '__Host-as' });
     }
     await context.close();
   }));
