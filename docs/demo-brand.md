@@ -91,7 +91,7 @@ Say that it's made up wherever someone could take the history for real: the Our 
 | `art/footer.svg` | The neighborhood at dusk with the porch lights on |
 | `art/crate-label.svg` | Ida's 1911 label |
 | `art/same-hill.svg` | The same hill in five years. `art/same-hill-dark.svg` is the same with light lettering, for dark pages |
-| `art/rowhomes.svg` | The building in "Who fixes this?" |
+| `art/rowhomes.svg`, `art/house.svg` | The buildings in "Who fixes this?" |
 | `art/acorn.svg` | Acorn |
 
 All are drawings made for this project, under the packs' license (CC BY 4.0).

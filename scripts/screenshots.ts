@@ -39,6 +39,7 @@ const PAGES: Array<{ name: string; title: string; path: string; dark?: boolean; 
   { name: 'home-storm', title: 'Home in a thunderstorm', path: '/?weather=storm' },
   { name: 'explorer', title: 'Who fixes this?', path: '/explorer' },
   { name: 'explorer-part', title: 'Who fixes this? (gutters)', path: '/explorer?part=gutters', dark: true },
+  { name: 'explorer-house', title: 'Who fixes this? (a detached house)', path: '/explorer?type=house', dark: true },
   { name: 'faq', title: 'Questions', path: '/faq' },
   { name: 'menu', title: 'The menu, open', path: '/faq', dark: true },
   { name: 'faq-search', title: 'Questions (search)', path: '/faq?q=fense' },
